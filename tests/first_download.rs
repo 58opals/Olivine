@@ -9,11 +9,8 @@ use std::{
 use bitcoin_hashes::{Hash, sha256d};
 
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
-const CHECKPOINT: [u8; 32] = [
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
-    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
-];
-const CHECKPOINT_TEXT: &str = "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100";
+mod common;
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header};
 
 // These peers build and inspect the wire bytes independently of the executable.
 fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
@@ -90,17 +87,6 @@ fn handshake_and_request(stream: &mut TcpStream) {
     );
 }
 
-fn header(previous: [u8; 32], nonce: u32) -> [u8; 80] {
-    let mut bytes = [0; 80];
-    bytes[..4].copy_from_slice(&1_i32.to_le_bytes());
-    bytes[4..36].copy_from_slice(&previous);
-    bytes[36..68].copy_from_slice(&[0x22; 32]);
-    bytes[68..72].copy_from_slice(&1_700_000_000_u32.to_le_bytes());
-    bytes[72..76].copy_from_slice(&0x1d00ffff_u32.to_le_bytes());
-    bytes[76..80].copy_from_slice(&nonce.to_le_bytes());
-    bytes
-}
-
 fn hash_text(hash: &[u8; 32]) -> String {
     hash.iter()
         .rev()
@@ -144,7 +130,7 @@ fn command(address: SocketAddr) -> Command {
         "--peer",
         &address.to_string(),
         "--checkpoint-height",
-        "42",
+        &CHECKPOINT_HEIGHT.to_string(),
         "--checkpoint-hash",
         CHECKPOINT_TEXT,
         "--timeout-seconds",
@@ -159,8 +145,8 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn handshake_ping_and_first_linked_batch() {
-    let first = header(CHECKPOINT, 7);
-    let second = header(sha256d::Hash::hash(&first).to_byte_array(), 8);
+    let first = header(0);
+    let second = header(1);
     let expected_hash = hash_text(&sha256d::Hash::hash(&second).to_byte_array());
     let output = run_peer(move |stream| {
         handshake_and_request(stream);
@@ -176,7 +162,7 @@ fn handshake_ping_and_first_linked_batch() {
     assert!(stdout.contains("Handshake complete"), "{stdout}");
     assert!(
         stdout.contains(&format!(
-            "Received 2 linked headers; height 44 hash {expected_hash}"
+            "Received 2 linked headers; height 970894 hash {expected_hash}"
         )),
         "{stdout}"
     );
@@ -192,7 +178,7 @@ fn empty_response_keeps_the_checkpoint_tip() {
     let stdout = text(&output.stdout);
     assert!(
         stdout.contains(&format!(
-            "Received 0 linked headers; height 42 hash {CHECKPOINT_TEXT}"
+            "Received 0 linked headers; height 970892 hash {CHECKPOINT_TEXT}"
         )),
         "{stdout}"
     );
@@ -203,7 +189,11 @@ fn divergent_batch_fails_without_reporting_download_success() {
     let output = run_peer(|stream| {
         handshake_and_request(stream);
         let mut payload = vec![1];
-        payload.extend_from_slice(&header([0x55; 32], 7));
+        payload.extend_from_slice(&{
+            let mut bytes = header(0);
+            bytes[4] ^= 1;
+            bytes
+        });
         payload.push(0);
         stream.write_all(&frame("headers", &payload)).unwrap();
     });

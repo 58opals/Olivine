@@ -7,7 +7,7 @@ use std::{
 
 use bitcoin_hashes::{Hash, HashEngine, sha256d};
 
-use crate::{client::Checkpoint, protocol::sha256d as header_hash};
+use crate::{client::Checkpoint, pow::validate_header};
 
 const FORMAT_MAGIC: &[u8; 8] = b"OLIVHDR1";
 const NETWORK_MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
@@ -107,7 +107,7 @@ impl HeaderStore {
                     "new headers diverge from the stored tip or preceding header",
                 ));
             }
-            hash = header_hash(header);
+            hash = validate_header(header)?;
         }
 
         // Reload before replacing, so external edits or deletion during the
@@ -232,7 +232,7 @@ fn validate(file: &mut File, checkpoint: Checkpoint) -> io::Result<Snapshot> {
                 "stored header linkage diverges from its checkpoint or preceding header",
             ));
         }
-        hash = header_hash(&header);
+        hash = validate_header(&header)?;
     }
     let mut checksum = [0_u8; CHECKSUM_LEN];
     reader.read_exact(&mut checksum)?;
@@ -346,6 +346,7 @@ impl Drop for TemporaryFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::sha256d as header_hash;
     use std::{
         sync::atomic::{AtomicU64, Ordering},
         time::{SystemTime, UNIX_EPOCH},
@@ -381,23 +382,30 @@ mod tests {
         }
     }
 
+    const CHECKPOINT_HEIGHT: u32 = 970_892;
+
     fn checkpoint() -> Checkpoint {
         Checkpoint {
-            height: 42,
-            hash: [0x12; 32],
+            height: CHECKPOINT_HEIGHT,
+            hash: fixture(0)[4..36].try_into().unwrap(),
         }
     }
 
-    fn header(previous: [u8; 32], nonce: u32) -> [u8; 80] {
-        let mut header = [0_u8; 80];
-        header[..4].copy_from_slice(&1_i32.to_le_bytes());
-        header[4..36].copy_from_slice(&previous);
-        header[76..].copy_from_slice(&nonce.to_le_bytes());
-        header
+    fn fixture(index: usize) -> [u8; 80] {
+        let text = include_str!("../tests/fixtures/mainnet-970893-970900.hex")
+            .lines()
+            .nth(index)
+            .unwrap();
+        assert_eq!(text.len(), 160);
+        let mut bytes = [0; 80];
+        for (byte, pair) in bytes.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
+            *byte = u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap();
+        }
+        bytes
     }
 
     fn seeded(path: &Path) -> [u8; 80] {
-        let first = header(checkpoint().hash, 1);
+        let first = fixture(0);
         HeaderStore::open(path, checkpoint())
             .unwrap()
             .append(&[first])
@@ -413,8 +421,8 @@ mod tests {
         let bytes = fs::read(&path).unwrap();
         assert_eq!(bytes.len(), 56 + 80 + 32);
         assert_eq!(&bytes[..12], b"OLIVHDR1\xe3\xe1\xf3\xe8");
-        assert_eq!(&bytes[12..16], &42_u32.to_le_bytes());
-        assert_eq!(&bytes[16..48], &[0x12; 32]);
+        assert_eq!(&bytes[12..16], &CHECKPOINT_HEIGHT.to_le_bytes());
+        assert_eq!(&bytes[16..48], &checkpoint().hash);
         assert_eq!(&bytes[48..56], &1_u64.to_le_bytes());
         assert_eq!(&bytes[56..136], &first);
         assert_eq!(
@@ -423,7 +431,7 @@ mod tests {
         );
         let store = HeaderStore::open(&path, checkpoint()).unwrap();
         assert_eq!(store.header_count(), 1);
-        assert_eq!(store.tip().height, 43);
+        assert_eq!(store.tip().height, CHECKPOINT_HEIGHT + 1);
         assert_eq!(store.tip().hash, header_hash(&first));
     }
 
@@ -487,7 +495,7 @@ mod tests {
         let before = fs::read(&path).unwrap();
         for checkpoint in [
             Checkpoint {
-                height: 43,
+                height: CHECKPOINT_HEIGHT + 1,
                 ..checkpoint()
             },
             Checkpoint {
@@ -507,13 +515,53 @@ mod tests {
         let first = seeded(&path);
         let before = fs::read(&path).unwrap();
         let mut store = HeaderStore::open(&path, checkpoint()).unwrap();
-        let next = header(header_hash(&first), 2);
-        let divergent = header(checkpoint().hash, 3);
+        let next = fixture(1);
+        let divergent = fixture(0);
         assert!(store.append(&[next, divergent]).is_err());
         assert!(store.append(&vec![next; 2001]).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
         assert_eq!(store.header_count(), 1);
         assert_eq!(store.tip().hash, header_hash(&first));
+    }
+
+    #[test]
+    fn invalid_work_after_a_valid_prefix_does_not_commit_any_part_of_the_batch() {
+        let directory = Directory::new();
+        let path = directory.file();
+        let first = seeded(&path);
+        let before = fs::read(&path).unwrap();
+        let mut store = HeaderStore::open(&path, checkpoint()).unwrap();
+        let next = fixture(1);
+        let mut invalid_work = fixture(2);
+        invalid_work[76] ^= 1;
+        // Its previous hash still names the valid first header of this batch.
+        assert_eq!(invalid_work[4..36], header_hash(&next));
+        let error = store.append(&[next, invalid_work]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("proof"), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(store.header_count(), 1);
+        assert_eq!(store.tip().height, CHECKPOINT_HEIGHT + 1);
+        assert_eq!(store.tip().hash, header_hash(&first));
+    }
+
+    #[test]
+    fn correctly_checksummed_snapshot_with_invalid_work_is_rejected_on_reopen() {
+        let directory = Directory::new();
+        let path = directory.file();
+        seeded(&path);
+        let mut bytes = fs::read(&path).unwrap();
+        // The previous client checked linkage and checksum without checking work.
+        // Alter only the nonce, retaining the checkpoint link and valid target.
+        bytes[PREFIX_LEN + 76] ^= 1;
+        let checksum_start = bytes.len() - CHECKSUM_LEN;
+        let checksum = sha256d::Hash::hash(&bytes[..checksum_start]).to_byte_array();
+        bytes[checksum_start..].copy_from_slice(&checksum);
+        fs::write(&path, &bytes).unwrap();
+        let error = HeaderStore::open(&path, checkpoint()).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("proof"), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 
     #[test]
@@ -524,7 +572,7 @@ mod tests {
         store.append(&[]).unwrap();
         assert!(!path.exists());
         assert_eq!(store.header_count(), 0);
-        store.append(&[header(checkpoint().hash, 1)]).unwrap();
+        store.append(&[fixture(0)]).unwrap();
         let bytes = fs::read(&path).unwrap();
         let modified = path.metadata().unwrap().modified().unwrap();
         store.append(&[]).unwrap();
@@ -561,10 +609,10 @@ mod tests {
     fn changed_existing_file_is_not_overwritten_by_a_later_append() {
         let directory = Directory::new();
         let path = directory.file();
-        let first = seeded(&path);
+        seeded(&path);
         let mut store = HeaderStore::open(&path, checkpoint()).unwrap();
         fs::write(&path, b"external edit").unwrap();
-        assert!(store.append(&[header(header_hash(&first), 2)]).is_err());
+        assert!(store.append(&[fixture(1)]).is_err());
         assert_eq!(fs::read(path).unwrap(), b"external edit");
     }
 
@@ -577,7 +625,7 @@ mod tests {
             ..checkpoint()
         };
         let mut store = HeaderStore::open(&path, checkpoint).unwrap();
-        assert!(store.append(&[header(checkpoint.hash, 1)]).is_err());
+        assert!(store.append(&[fixture(0)]).is_err());
         assert!(!path.exists());
         assert!(HeaderStore::open(&directory.0.join("absent/headers.dat"), checkpoint).is_err());
     }

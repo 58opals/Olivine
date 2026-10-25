@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Validate each downloaded or stored header's proof of work against its declared compact target and BCH mainnet's proof-of-work limit. Reject zero, negative, overflowing or excessive targets and hashes above the target.
+- Recheck existing snapshots on open and before replacement without changing the file format. Stop on invalid work without retrying or saving any part of the rejected batch.
+- Use real mined BCH header fixtures for successful download, storage, sync, watch and reconnect tests.
+
+These checks do not compute BCH's required difficulty or validate timestamps, accumulated chainwork or fork selection.
+
 ## 0.1.0 - 2026-10-25
 
 Initial trusted-peer Bitcoin Cash headers-client release.

@@ -15,11 +15,8 @@ use std::{
 use bitcoin_hashes::{Hash, sha256d};
 
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
-const CHECKPOINT: [u8; 32] = [
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
-    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
-];
-const CHECKPOINT_TEXT: &str = "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100";
+mod common;
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header};
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct TestDirectory(PathBuf);
@@ -172,17 +169,6 @@ fn send_headers(stream: &mut TcpStream, headers: &[[u8; 80]]) {
     stream.write_all(&headers_frame(headers)).unwrap();
 }
 
-fn header(previous: [u8; 32], nonce: u32) -> [u8; 80] {
-    let mut bytes = [0; 80];
-    bytes[..4].copy_from_slice(&1_i32.to_le_bytes());
-    bytes[4..36].copy_from_slice(&previous);
-    bytes[36..68].copy_from_slice(&[0x22; 32]);
-    bytes[68..72].copy_from_slice(&1_700_000_000_u32.to_le_bytes());
-    bytes[72..76].copy_from_slice(&0x1d00ffff_u32.to_le_bytes());
-    bytes[76..80].copy_from_slice(&nonce.to_le_bytes());
-    bytes
-}
-
 fn digest(header: &[u8; 80]) -> [u8; 32] {
     sha256d::Hash::hash(header).to_byte_array()
 }
@@ -192,7 +178,7 @@ fn assert_snapshot(path: &Path, headers: &[[u8; 80]]) {
     assert_eq!(bytes.len(), 56 + 80 * headers.len() + 32);
     assert_eq!(&bytes[..8], b"OLIVHDR1");
     assert_eq!(bytes[8..12], MAGIC);
-    assert_eq!(bytes[12..16], 42_u32.to_le_bytes());
+    assert_eq!(bytes[12..16], CHECKPOINT_HEIGHT.to_le_bytes());
     assert_eq!(bytes[16..48], CHECKPOINT);
     assert_eq!(bytes[48..56], (headers.len() as u64).to_le_bytes());
     assert_eq!(bytes[56..bytes.len() - 32].as_chunks::<80>().0, headers);
@@ -240,7 +226,7 @@ fn command(address: SocketAddr, path: &Path, mode: Option<&str>) -> Command {
         "--peer",
         &address.to_string(),
         "--checkpoint-height",
-        "42",
+        &CHECKPOINT_HEIGHT.to_string(),
         "--checkpoint-hash",
         CHECKPOINT_TEXT,
         "--timeout-seconds",
@@ -263,20 +249,20 @@ fn reconnects_to_the_same_endpoint_from_the_last_durable_batch() {
     let directory = TestDirectory::new();
     let path = directory.file();
     let server_path = path.clone();
-    let first = header(CHECKPOINT, 7);
-    let second = header(digest(&first), 8);
+    let first = header(0);
+    let second = header(1);
     let (listener, address) = listener();
     let server = thread::spawn(move || {
         {
             let mut stream = accept(&listener);
-            handshake(&mut stream, 42);
+            handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             send_headers(&mut stream, &[first]);
             request(&mut stream, digest(&first));
             assert_snapshot(&server_path, &[first]);
         }
         let mut stream = accept(&listener);
-        handshake(&mut stream, 43);
+        handshake(&mut stream, CHECKPOINT_HEIGHT + 1);
         request(&mut stream, digest(&first));
         send_headers(&mut stream, &[second]);
         request(&mut stream, digest(&second));
@@ -286,7 +272,7 @@ fn reconnects_to_the_same_endpoint_from_the_last_durable_batch() {
     server.join().unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(text(&output.stderr).contains("retry 1/3"));
-    assert!(text(&output.stdout).contains("Caught up with peer; height 44 hash"));
+    assert!(text(&output.stdout).contains("Caught up with peer; height 970894 hash"));
     assert_snapshot(&path, &[first, second]);
 }
 
@@ -295,14 +281,14 @@ fn interrupted_frame_retries_from_committed_progress_without_duplicates() {
     let directory = TestDirectory::new();
     let path = directory.file();
     let server_path = path.clone();
-    let first = header(CHECKPOINT, 7);
-    let second = header(digest(&first), 8);
+    let first = header(0);
+    let second = header(1);
     let (listener, address) = listener();
     let server = thread::spawn(move || {
         let before;
         {
             let mut stream = accept(&listener);
-            handshake(&mut stream, 42);
+            handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             send_headers(&mut stream, &[first]);
             request(&mut stream, digest(&first));
@@ -313,7 +299,7 @@ fn interrupted_frame_retries_from_committed_progress_without_duplicates() {
         }
         let mut stream = accept(&listener);
         assert_eq!(fs::read(&server_path).unwrap(), before);
-        handshake(&mut stream, 43);
+        handshake(&mut stream, CHECKPOINT_HEIGHT + 1);
         request(&mut stream, digest(&first));
         send_headers(&mut stream, &[second]);
         request(&mut stream, digest(&second));
@@ -331,22 +317,22 @@ fn watch_reconnects_after_an_idle_disconnect_and_detects_the_next_header() {
     let directory = TestDirectory::new();
     let path = directory.file();
     let server_path = path.clone();
-    let first = header(CHECKPOINT, 7);
-    let second = header(digest(&first), 8);
+    let first = header(0);
+    let second = header(1);
     let (listener, address) = listener();
     let (done_tx, done_rx) = mpsc::channel();
     let (stop_tx, stop_rx) = mpsc::channel();
     let server = thread::spawn(move || {
         {
             let mut stream = accept(&listener);
-            handshake(&mut stream, 42);
+            handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             send_headers(&mut stream, &[first]);
             request(&mut stream, digest(&first));
             send_headers(&mut stream, &[]);
         }
         let mut stream = accept(&listener);
-        handshake(&mut stream, 43);
+        handshake(&mut stream, CHECKPOINT_HEIGHT + 1);
         request(&mut stream, digest(&first));
         send_headers(&mut stream, &[second]);
         request(&mut stream, digest(&second));
@@ -362,11 +348,11 @@ fn watch_reconnects_after_an_idle_disconnect_and_detects_the_next_header() {
     stop_tx.send(()).unwrap();
     server.join().unwrap();
     assert!(text(&output.stderr).contains("retry 1/3"));
-    assert!(text(&output.stdout).contains("Stored 2 headers; height 44 hash"));
+    assert!(text(&output.stdout).contains("Stored 2 headers; height 970894 hash"));
     assert_snapshot(&path, &[first, second]);
 }
 
-fn assert_no_reconnect(mode: Option<&str>, response: Option<Vec<u8>>) {
+fn assert_no_reconnect(mode: Option<&str>, response: Option<Vec<u8>>) -> Output {
     let directory = TestDirectory::new();
     let path = directory.file();
     let (listener, address) = listener();
@@ -374,7 +360,7 @@ fn assert_no_reconnect(mode: Option<&str>, response: Option<Vec<u8>>) {
     let server = thread::spawn(move || {
         {
             let mut stream = accept(&listener);
-            handshake(&mut stream, 42);
+            handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             if let Some(bytes) = response {
                 stream.write_all(&bytes).unwrap();
@@ -406,6 +392,7 @@ fn assert_no_reconnect(mode: Option<&str>, response: Option<Vec<u8>>) {
         text(&output.stderr)
     );
     assert!(!path.exists(), "failed first batch must not be stored");
+    output
 }
 
 #[test]
@@ -413,12 +400,29 @@ fn protocol_checksum_and_chain_failures_are_fatal_and_one_batch_remains_fail_fas
     let malformed = frame("headers", &[0xfd, 0, 0]); // Noncanonical CompactSize.
     let mut bad_checksum = headers_frame(&[]);
     bad_checksum[20] ^= 1;
-    let divergent = headers_frame(&[header([0x55; 32], 7)]);
+    let divergent = headers_frame(&[{
+        let mut bytes = header(0);
+        bytes[4] ^= 1;
+        bytes
+    }]);
     for response in [malformed, bad_checksum, divergent] {
         assert_no_reconnect(Some("--sync"), Some(response));
     }
     // The original one-batch command still stops on a transport EOF.
     assert_no_reconnect(None, None);
+}
+
+#[test]
+fn invalid_proof_of_work_is_fatal_for_sync_and_watch() {
+    // The preceding hash and nBits remain valid: only the mined nonce changes.
+    // Complete framing and a valid checksum must not turn this into a retry.
+    let mut unmined = header(0);
+    unmined[76] ^= 1;
+    for mode in ["--sync", "--watch"] {
+        let output = assert_no_reconnect(Some(mode), Some(headers_frame(&[unmined])));
+        let stderr = text(&output.stderr);
+        assert!(stderr.contains("proof of work"), "{stderr}");
+    }
 }
 
 #[test]
@@ -435,9 +439,9 @@ fn retry_budget_is_bounded_and_does_not_reset_when_progress_is_saved() {
         for attempt in 0..4 {
             let mut stream = accept(&listener);
             attempts.push(Instant::now());
-            handshake(&mut stream, 42 + attempt);
+            handshake(&mut stream, CHECKPOINT_HEIGHT + attempt);
             request(&mut stream, previous);
-            let next = header(previous, 7 + attempt);
+            let next = header(attempt as usize);
             headers.push(next);
             send_headers(&mut stream, &[next]);
             previous = digest(&next);
@@ -481,5 +485,5 @@ fn retry_budget_is_bounded_and_does_not_reset_when_progress_is_saved() {
         "{stderr}"
     );
     assert_snapshot(&path, &headers);
-    assert!(text(&output.stdout).contains("Stored 4 headers; height 46 hash"));
+    assert!(text(&output.stdout).contains("Stored 4 headers; height 970896 hash"));
 }

@@ -12,11 +12,8 @@ use std::{
 use bitcoin_hashes::{Hash, sha256d};
 
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
-const CHECKPOINT: [u8; 32] = [
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
-    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
-];
-const CHECKPOINT_TEXT: &str = "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100";
+mod common;
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header};
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct StoreDirectory(PathBuf);
@@ -121,17 +118,6 @@ fn send_headers(stream: &mut TcpStream, headers: &[[u8; 80]]) {
     stream.write_all(&frame("headers", &payload)).unwrap();
 }
 
-fn header(previous: [u8; 32], nonce: u32) -> [u8; 80] {
-    let mut bytes = [0; 80];
-    bytes[..4].copy_from_slice(&1_i32.to_le_bytes());
-    bytes[4..36].copy_from_slice(&previous);
-    bytes[36..68].copy_from_slice(&[0x22; 32]);
-    bytes[68..72].copy_from_slice(&1_700_000_000_u32.to_le_bytes());
-    bytes[72..76].copy_from_slice(&0x1d00ffff_u32.to_le_bytes());
-    bytes[76..80].copy_from_slice(&nonce.to_le_bytes());
-    bytes
-}
-
 fn digest(header: &[u8; 80]) -> [u8; 32] {
     sha256d::Hash::hash(header).to_byte_array()
 }
@@ -185,7 +171,7 @@ fn run_peer(path: &Path, script: impl FnOnce(&mut TcpStream) + Send + 'static) -
             .unwrap();
         script(&mut stream);
     });
-    let output = command(address, path, 42).output().unwrap();
+    let output = command(address, path, CHECKPOINT_HEIGHT).output().unwrap();
     server.join().unwrap();
     output
 }
@@ -199,7 +185,7 @@ fn assert_stored(path: &Path, headers: &[[u8; 80]]) {
     assert_eq!(bytes.len(), 56 + 80 * headers.len() + 32);
     assert_eq!(&bytes[..8], b"OLIVHDR1");
     assert_eq!(bytes[8..12], MAGIC);
-    assert_eq!(bytes[12..16], 42_u32.to_le_bytes());
+    assert_eq!(bytes[12..16], CHECKPOINT_HEIGHT.to_le_bytes());
     assert_eq!(bytes[16..48], CHECKPOINT);
     assert_eq!(bytes[48..56], (headers.len() as u64).to_le_bytes());
     for (stored, expected) in bytes[56..bytes.len() - 32]
@@ -217,9 +203,9 @@ fn assert_stored(path: &Path, headers: &[[u8; 80]]) {
 }
 
 fn seed_one(path: &Path) -> [u8; 80] {
-    let first = header(CHECKPOINT, 7);
+    let first = header(0);
     let output = run_peer(path, move |stream| {
-        handshake_and_request(stream, 42, CHECKPOINT);
+        handshake_and_request(stream, CHECKPOINT_HEIGHT, CHECKPOINT);
         send_headers(stream, &[first]);
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -231,38 +217,38 @@ fn seed_one(path: &Path) -> [u8; 80] {
 fn separate_runs_resume_without_lost_or_duplicate_headers() {
     let directory = StoreDirectory::new();
     let path = directory.file();
-    let first = header(CHECKPOINT, 7);
-    let second = header(digest(&first), 8);
-    let third = header(digest(&second), 9);
+    let first = header(0);
+    let second = header(1);
+    let third = header(2);
     let output = run_peer(&path, move |stream| {
-        handshake_and_request(stream, 42, CHECKPOINT);
+        handshake_and_request(stream, CHECKPOINT_HEIGHT, CHECKPOINT);
         send_headers(stream, &[first, second]);
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(text(&output.stdout).contains(&format!(
-        "Stored 2 headers; height 44 hash {}",
+        "Stored 2 headers; height 970894 hash {}",
         hash_text(&digest(&second))
     )));
     assert_stored(&path, &[first, second]);
 
     let output = run_peer(&path, move |stream| {
-        handshake_and_request(stream, 44, digest(&second));
+        handshake_and_request(stream, CHECKPOINT_HEIGHT + 2, digest(&second));
         send_headers(stream, &[third]);
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(text(&output.stdout).contains(&format!(
-        "Stored 3 headers; height 45 hash {}",
+        "Stored 3 headers; height 970895 hash {}",
         hash_text(&digest(&third))
     )));
     assert_stored(&path, &[first, second, third]);
 
     let before_empty = fs::read(&path).unwrap();
     let output = run_peer(&path, move |stream| {
-        handshake_and_request(stream, 45, digest(&third));
+        handshake_and_request(stream, CHECKPOINT_HEIGHT + 3, digest(&third));
         send_headers(stream, &[]);
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert!(text(&output.stdout).contains("Stored 3 headers; height 45 hash"));
+    assert!(text(&output.stdout).contains("Stored 3 headers; height 970895 hash"));
     assert_eq!(fs::read(&path).unwrap(), before_empty);
 }
 
@@ -273,8 +259,15 @@ fn divergence_preserves_the_previous_store() {
     let first = seed_one(&path);
     let before = fs::read(&path).unwrap();
     let output = run_peer(&path, move |stream| {
-        handshake_and_request(stream, 43, digest(&first));
-        send_headers(stream, &[header([0x55; 32], 8)]);
+        handshake_and_request(stream, CHECKPOINT_HEIGHT + 1, digest(&first));
+        send_headers(
+            stream,
+            &[{
+                let mut bytes = header(1);
+                bytes[4] ^= 1;
+                bytes
+            }],
+        );
     });
     assert!(!output.status.success());
     assert!(
@@ -287,13 +280,67 @@ fn divergence_preserves_the_previous_store() {
 }
 
 #[test]
+fn invalid_later_header_keeps_the_entire_batch_uncommitted() {
+    let directory = StoreDirectory::new();
+    let path = directory.file();
+    let first = seed_one(&path);
+    let before = fs::read(&path).unwrap();
+    let second = header(1);
+    let mut third = header(2);
+    third[76] ^= 1;
+    let output = run_peer(&path, move |stream| {
+        handshake_and_request(stream, CHECKPOINT_HEIGHT + 1, digest(&first));
+        send_headers(stream, &[second, third]);
+    });
+    assert!(!output.status.success());
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("proof of work"), "{stderr}");
+    assert!(!text(&output.stdout).contains("Stored 2 headers"));
+    assert!(!text(&output.stdout).contains("Stored 3 headers"));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn checksummed_store_with_invalid_work_is_rejected_before_connecting() {
+    let directory = StoreDirectory::new();
+    let path = directory.file();
+    seed_one(&path);
+    let mut legacy = fs::read(&path).unwrap();
+    legacy[56 + 76] ^= 1;
+    let checksum_start = legacy.len() - 32;
+    let checksum = sha256d::Hash::hash(&legacy[..checksum_start]).to_byte_array();
+    legacy[checksum_start..].copy_from_slice(&checksum);
+    // Linkage, count, format and checksum all still pass the old file checks.
+    assert_eq!(legacy[56 + 4..56 + 36], CHECKPOINT);
+    fs::write(&path, &legacy).unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let output = command(listener.local_addr().unwrap(), &path, CHECKPOINT_HEIGHT)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("proof of work"), "{stderr}");
+    assert!(!text(&output.stdout).contains("Handshake complete"));
+    match listener.accept() {
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+        Ok(_) => panic!("invalid saved proof of work reached the network"),
+        Err(error) => panic!("accept: {error}"),
+    }
+    assert_eq!(fs::read(&path).unwrap(), legacy);
+}
+
+#[test]
 fn invalid_existing_store_is_rejected_before_network_access() {
     let directory = StoreDirectory::new();
     let path = directory.file();
     seed_one(&path);
     let before = fs::read(&path).unwrap();
     let unreachable = "127.0.0.1:0".parse().unwrap();
-    let mismatch = command(unreachable, &path, 43).output().unwrap();
+    let mismatch = command(unreachable, &path, CHECKPOINT_HEIGHT + 1)
+        .output()
+        .unwrap();
     assert!(!mismatch.status.success());
     let stderr = text(&mismatch.stderr);
     assert!(stderr.contains("checkpoint"), "{stderr}");
@@ -304,9 +351,11 @@ fn invalid_existing_store_is_rejected_before_network_access() {
     assert_eq!(fs::read(&path).unwrap(), before);
 
     let mut corrupt = before;
-    corrupt[56 + 36] ^= 1;
+    *corrupt.last_mut().unwrap() ^= 1;
     fs::write(&path, &corrupt).unwrap();
-    let output = command(unreachable, &path, 42).output().unwrap();
+    let output = command(unreachable, &path, CHECKPOINT_HEIGHT)
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     let stderr = text(&output.stderr);
     assert!(stderr.contains("checksum"), "{stderr}");
@@ -324,8 +373,8 @@ fn interrupted_download_preserves_the_previous_store() {
     let first = seed_one(&path);
     let before = fs::read(&path).unwrap();
     let output = run_peer(&path, move |stream| {
-        handshake_and_request(stream, 43, digest(&first));
-        let next = header(digest(&first), 8);
+        handshake_and_request(stream, CHECKPOINT_HEIGHT + 1, digest(&first));
+        let next = header(1);
         let mut payload = vec![1];
         payload.extend_from_slice(&next);
         payload.push(0);

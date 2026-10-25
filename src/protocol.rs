@@ -208,7 +208,7 @@ pub fn parse_headers(payload: &[u8], checkpoint: &[u8; 32]) -> io::Result<Vec<[u
                 "header chain diverges from the checkpoint or preceding header",
             ));
         }
-        previous = sha256d(&header);
+        previous = crate::pow::validate_header(&header)?;
         headers.push(header);
     }
     if parser.remaining() != 0 {
@@ -373,19 +373,36 @@ mod tests {
 
     #[test]
     fn headers_check_subsequent_links_before_returning_any_batch() {
-        let mut second = [0_u8; 80];
-        // The independently known digest of the fixture is the next previous-hash field.
-        second[4..36].copy_from_slice(&hex(
-            "6fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000",
-        ));
-        let mut payload = vec![2];
-        payload.extend_from_slice(&genesis());
-        payload.push(0);
-        payload.extend_from_slice(&second);
-        payload.push(0);
-        assert_eq!(parse_headers(&payload, &[0; 32]).unwrap().len(), 2);
+        let (mut payload, checkpoint) = mined_batch();
+        assert_eq!(parse_headers(&payload, &checkpoint).unwrap().len(), 2);
         payload[86] ^= 1;
-        assert!(parse_headers(&payload, &[0; 32]).is_err());
+        let error = parse_headers(&payload, &checkpoint).unwrap_err();
+        assert!(error.to_string().contains("diverges"));
+    }
+
+    fn mined_batch() -> (Vec<u8>, [u8; 32]) {
+        let headers: Vec<[u8; 80]> = include_str!("../tests/fixtures/mainnet-970893-970900.hex")
+            .lines()
+            .take(2)
+            .map(|line| hex(line).try_into().unwrap())
+            .collect();
+        let checkpoint = headers[0][4..36].try_into().unwrap();
+        let mut payload = vec![2];
+        for header in headers {
+            payload.extend_from_slice(&header);
+            payload.push(0);
+        }
+        (payload, checkpoint)
+    }
+
+    #[test]
+    fn headers_reject_invalid_work_before_returning_any_batch() {
+        let (mut payload, checkpoint) = mined_batch();
+        // The second header still links to the first but no longer has valid work.
+        payload[82 + 76] ^= 1;
+        let error = parse_headers(&payload, &checkpoint).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("proof of work"));
     }
 
     #[test]

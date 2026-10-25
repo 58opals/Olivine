@@ -2,9 +2,11 @@
 
 Olivine is a Bitcoin Cash mainnet headers client written in Rust. It connects to one explicitly selected trusted peer, starting from an explicitly supplied trusted checkpoint.
 
-Olivine completes a `version`/`verack` handshake and downloads batches of up to 2,000 headers. It verifies BCH mainnet message magic, payload bounds, checksums, canonical length encodings, and header linkage through every batch. With `--headers-file`, it saves progress locally and resumes from the saved tip. `--sync` catches up automatically, while `--watch` continues polling for new headers. Without either mode, it downloads one batch and exits.
+Olivine completes a `version`/`verack` handshake and downloads batches of up to 2,000 headers. It verifies BCH mainnet message magic, payload bounds, checksums, canonical length encodings, header linkage and each header's proof of work against its declared target. With `--headers-file`, it saves progress locally and resumes from the saved tip. `--sync` catches up automatically, while `--watch` continues polling for new headers. Without either mode, it downloads one batch and exits.
 
-The peer supplies consensus and chain selection. Olivine does not independently validate proof of work, difficulty, timestamps, or accumulated chainwork. A response that does not extend the checkpoint or saved tip stops the download; there is no automatic fork selection or reorganisation recovery. Sync/watch modes retry recognized transient transport failures against the same configured endpoint. Protocol, checksum, local input and storage failures stop immediately; restart with the same file and original checkpoint to resume.
+The peer still supplies consensus and chain selection. Olivine checks proof of work against each header's declared target, but does not compute BCH's required difficulty or validate timestamps or accumulated chainwork. The supplied checkpoint remains a trust anchor. A response that does not extend the checkpoint or saved tip stops the download; there is no automatic fork selection or reorganisation recovery. Sync/watch modes retry recognized transient transport failures against the same configured endpoint. Protocol, checksum, proof-of-work, local input and storage failures stop immediately; restart with the same file and original checkpoint to resume.
+
+The proof-of-work check decodes the header's compact `nBits` target, rejects zero, negative, overflowing or above-mainnet-limit targets, and requires the header's double-SHA256 hash to be no greater than that target. It uses BCH mainnet's exact limit, `00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff`. Checking a declared target alone does not establish that it is the difficulty required at that height.
 
 ## Build and run
 
@@ -32,13 +34,13 @@ These are placeholders. Select and verify the peer and checkpoint before making 
 
 Add `--headers-file PATH` to save progress. The parent directory must already exist. Run the same command again with the same original checkpoint height/hash and file path; Olivine validates the saved file before connecting and requests headers from its saved tip. Without a mode flag, each invocation downloads only one batch. Without a file option, that one-batch download remains in memory.
 
-The file records the network, original checkpoint, and linked headers, with a checksum covering the complete snapshot. A mismatched checkpoint, malformed file, failed checksum, or broken link stops before any network connection or replacement of existing progress. A divergent response or interrupted download leaves saved progress unchanged.
+The file records the network, original checkpoint, and linked headers, with a checksum covering the complete snapshot. Every stored header is also checked for proof of work when the file is opened and before existing progress is copied into a replacement snapshot. A mismatched checkpoint, malformed file, failed checksum, broken link or invalid proof of work stops before any network connection or replacement of existing progress. A divergent response, invalid-work batch or interrupted download leaves saved progress unchanged; a valid prefix of a rejected batch is not saved.
 
 Updates write a complete sibling temporary snapshot, sync it, rename it over the data file, and sync the parent directory before reporting stored progress. An empty response does not rewrite the file. After an interrupted write, the previous or newly committed snapshot is the source of truth; unrelated temporary files are ignored. If the final directory sync fails after replacement, Olivine reports uncertain durability and stops; restart to validate the file on disk.
 
 A companion `PATH.lock` file prevents concurrent writers. It remains on disk; its operating-system lock is released when the process exits. Do not delete it while a client may be using the store. The data path must be a regular file rather than a symbolic link.
 
-The initial storage format is `OLIVHDR1` (8 bytes), BCH mainnet magic (4), original checkpoint height (little-endian u32), checkpoint hash (32 wire-order bytes), header count (little-endian u64), raw 80-byte headers, then a 32-byte double-SHA256 checksum of all preceding bytes. Current height and hash are derived from the validated headers. Snapshot replacement favors simple recovery; its write cost will need reassessment for large multi-batch historical downloads.
+The initial storage format is `OLIVHDR1` (8 bytes), BCH mainnet magic (4), original checkpoint height (little-endian u32), checkpoint hash (32 wire-order bytes), header count (little-endian u64), raw 80-byte headers, then a 32-byte double-SHA256 checksum of all preceding bytes. Current height and hash are derived from the validated headers. The format is unchanged: existing valid files remain readable, while an older file containing headers with invalid proof of work is rejected unchanged. Snapshot replacement favors simple recovery; its write cost will need reassessment for large multi-batch historical downloads.
 
 ## Catch up and watch
 
@@ -65,7 +67,7 @@ Each headers request receives a fresh response deadline. While waiting to poll, 
 
 Retries use the same configured endpoint, perform a new handshake and resume from the last durably saved height/hash. The file remains locked during backoff and reconnect. A partially received batch is discarded with the failed connection, and the next request starts from committed progress. Hostnames are resolved normally on each connection attempt; there is no seed discovery or automatic endpoint substitution.
 
-Recognized connection refusals, disconnects, timeouts and other transport failures are retryable. A completely received malformed message, wrong network, checksum failure, divergent chain, local setup failure or storage failure is not. Unknown errors also stop rather than being retried blindly. After the retry budget is exhausted, the client exits with an error and leaves committed progress available for a later run.
+Recognized connection refusals, disconnects, timeouts and other transport failures are retryable. A completely received malformed message, wrong network, checksum failure, invalid proof of work, divergent chain, local setup failure or storage failure is not. Unknown errors also stop rather than being retried blindly. After the retry budget is exhausted, the client exits with an error and leaves committed progress available for a later run.
 
 ## Verify
 
@@ -75,7 +77,7 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Tests use fixed protocol/storage fixtures and local scripted TCP peers. They do not contact a public peer. They cover framing, linkage, file integrity, restart/resume, automatic catch-up, idle ping handling, new-header polling, bounded reconnection, and preservation of saved progress on failed downloads. They do not establish independent BCH consensus validation or prove physical power-loss durability.
+Tests use fixed protocol/storage fixtures, real mined BCH header sequences and local scripted TCP peers. They do not contact a public peer. They cover compact-target and proof-of-work boundaries, framing, linkage, file integrity, restart/resume, automatic catch-up, idle ping handling, new-header polling, bounded reconnection, and preservation of saved progress on failed downloads. They do not establish independent BCH consensus validation or prove physical power-loss durability.
 
 ## Protocol references and dependencies
 

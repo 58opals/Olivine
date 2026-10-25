@@ -1,4 +1,5 @@
 mod client;
+mod pow;
 mod protocol;
 mod store;
 
@@ -38,9 +39,10 @@ Sync/watch retry transient connection failures up to three times per run,
 after delays of 1, 2, and 4 seconds, using the same configured peer and saved
 tip. Progress does not reset the retry budget. One-batch mode is fail-fast.
 
-This command checks message integrity and header linkage. It trusts the peer
-for consensus and chain selection. Invalid data and storage errors stop
-immediately without discarding saved progress.
+This command checks message integrity, header linkage and proof of work
+against each header's declared target and the BCH mainnet limit. It trusts
+the peer for required difficulty, timestamps and chain selection. Invalid
+data and storage errors stop immediately without discarding saved progress.
 
 Options:
   --help, -h    Show this help
