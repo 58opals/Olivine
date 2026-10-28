@@ -8,6 +8,12 @@ The peer still supplies consensus and chain selection. Olivine checks proof of w
 
 The proof-of-work check decodes the header's compact `nBits` target, rejects zero, negative, overflowing or above-mainnet-limit targets, and requires the header's double-SHA256 hash to be no greater than that target. It uses BCH mainnet's exact limit, `00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff`. Checking a declared target alone does not establish that it is the difficulty required at that height.
 
+## Implementation principles
+
+Olivine implements its functionality in pure Rust with **no third-party dependencies**, including build and test dependencies. Cryptographic primitives, protocol handling and storage logic belong to Olivine's own implementation. Rust's standard library, toolchain and operating-system services remain the platform foundation; C/C++ libraries and FFI wrappers are excluded.
+
+Published specifications, independent test vectors and reference implementations may guide compatibility and verification without becoming code dependencies. SHA-256 and double SHA-256 are implemented within Olivine, including incremental hashing for bounded-memory storage checksums.
+
 ## Build and run
 
 Use a stable Rust toolchain with Cargo. The executable currently targets Unix systems, using `/dev/urandom` for its connection nonce:
@@ -77,10 +83,10 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Tests use fixed protocol/storage fixtures, real mined BCH header sequences and local scripted TCP peers. They do not contact a public peer. They cover compact-target and proof-of-work boundaries, framing, linkage, file integrity, restart/resume, automatic catch-up, idle ping handling, new-header polling, bounded reconnection, and preservation of saved progress on failed downloads. They do not establish independent BCH consensus validation or prove physical power-loss durability.
+Tests use fixed protocol/storage fixtures, real mined BCH header sequences and local scripted TCP peers. They do not contact a public peer. Hashing checks use published SHA-256 vectors and independent expected digests, including padding boundaries and incremental input. They cover compact-target and proof-of-work boundaries, framing, linkage, file integrity, restart/resume, automatic catch-up, idle ping handling, new-header polling, bounded reconnection, and preservation of saved progress on failed downloads. They do not establish independent BCH consensus validation or prove physical power-loss durability.
 
 ## Protocol references and dependencies
 
 The wire implementation follows the [BCH network message reference](https://documentation.cash/protocol/network/messages.html) and [Bitcoin Cash Node](https://github.com/bitcoin-cash-node/bitcoin-cash-node), including its mainnet message magic and protocol version. The deprecated transaction-count field in each `headers` entry is decoded and ignored, as in BCHN.
 
-Olivine is provided under the [MIT license](LICENSE), copyright 2026 Coda Beatrix. Double SHA-256 uses [`bitcoin_hashes`](https://github.com/rust-bitcoin/rust-bitcoin/tree/bitcoin_hashes-0.14.0/hashes), licensed under CC0-1.0, with default features disabled. The dependency graph contains Rust crates and needs no C/C++ library or FFI wrapper. [Third-party notices](THIRD_PARTY_NOTICES.md) identify the locked dependencies and their license texts. Cargo registry publication is disabled.
+Olivine is provided under the [MIT license](LICENSE), copyright 2026 Coda Beatrix. Its SHA-256 implementation follows [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4). There are no third-party Cargo dependencies; see [third-party notices](THIRD_PARTY_NOTICES.md). Cargo registry publication is disabled.

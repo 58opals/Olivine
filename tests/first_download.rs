@@ -6,11 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bitcoin_hashes::{Hash, sha256d};
-
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 mod common;
-use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header};
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, fixture_bytes, header, sha256d};
 
 // These peers build and inspect the wire bytes independently of the executable.
 fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
@@ -19,7 +17,7 @@ fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
     field[..command.len()].copy_from_slice(command.as_bytes());
     bytes.extend_from_slice(&field);
     bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&sha256d::Hash::hash(payload).to_byte_array()[..4]);
+    bytes.extend_from_slice(&sha256d(payload)[..4]);
     bytes.extend_from_slice(payload);
     bytes
 }
@@ -35,10 +33,7 @@ fn receive(stream: &mut TcpStream, expected_command: &str) -> Vec<u8> {
     assert!(length <= 1024, "unexpectedly large client message");
     let mut payload = vec![0; length];
     stream.read_exact(&mut payload).unwrap();
-    assert_eq!(
-        header[20..24],
-        sha256d::Hash::hash(&payload).to_byte_array()[..4]
-    );
+    assert_eq!(header[20..24], sha256d(&payload)[..4]);
     payload
 }
 
@@ -147,7 +142,7 @@ fn text(bytes: &[u8]) -> String {
 fn handshake_ping_and_first_linked_batch() {
     let first = header(0);
     let second = header(1);
-    let expected_hash = hash_text(&sha256d::Hash::hash(&second).to_byte_array());
+    let expected_hash = hash_text(&sha256d(&second));
     let output = run_peer(move |stream| {
         handshake_and_request(stream);
         let mut payload = vec![2];
@@ -155,7 +150,11 @@ fn handshake_ping_and_first_linked_batch() {
         payload.push(0);
         payload.extend_from_slice(&second);
         payload.push(0);
-        stream.write_all(&frame("headers", &payload)).unwrap();
+        // Fixed checksum and complete frame bytes were generated independently
+        // of both client and mock-peer hashing code.
+        let expected = fixture_bytes(include_str!("fixtures/headers-970893-970894.hex"));
+        assert_eq!(frame("headers", &payload), expected);
+        stream.write_all(&expected).unwrap();
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
     let stdout = text(&output.stdout);

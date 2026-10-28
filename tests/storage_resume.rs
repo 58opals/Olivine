@@ -9,11 +9,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use bitcoin_hashes::{Hash, sha256d};
-
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 mod common;
-use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header};
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, fixture_bytes, header, sha256d};
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct StoreDirectory(PathBuf);
@@ -44,15 +42,15 @@ impl Drop for StoreDirectory {
     }
 }
 
-// Scripted peers and file inspection use their own wire/storage encoding and
-// never import the executable's implementation.
+// Scripted peers and file inspection use their own wire/storage encoding.
+// Generic checksums use the local hash; fixed fixtures verify independent bytes.
 fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
     let mut bytes = MAGIC.to_vec();
     let mut field = [0; 12];
     field[..command.len()].copy_from_slice(command.as_bytes());
     bytes.extend_from_slice(&field);
     bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&sha256d::Hash::hash(payload).to_byte_array()[..4]);
+    bytes.extend_from_slice(&sha256d(payload)[..4]);
     bytes.extend_from_slice(payload);
     bytes
 }
@@ -68,10 +66,7 @@ fn receive(stream: &mut TcpStream, expected: &str) -> Vec<u8> {
     assert!(length <= 1024, "unexpectedly large client message");
     let mut payload = vec![0; length];
     stream.read_exact(&mut payload).unwrap();
-    assert_eq!(
-        header[20..24],
-        sha256d::Hash::hash(&payload).to_byte_array()[..4]
-    );
+    assert_eq!(header[20..24], sha256d(&payload)[..4]);
     payload
 }
 
@@ -119,7 +114,7 @@ fn send_headers(stream: &mut TcpStream, headers: &[[u8; 80]]) {
 }
 
 fn digest(header: &[u8; 80]) -> [u8; 32] {
-    sha256d::Hash::hash(header).to_byte_array()
+    sha256d(header)
 }
 
 fn hash_text(hash: &[u8; 32]) -> String {
@@ -198,7 +193,7 @@ fn assert_stored(path: &Path, headers: &[[u8; 80]]) {
     }
     assert_eq!(
         bytes[bytes.len() - 32..],
-        sha256d::Hash::hash(&bytes[..bytes.len() - 32]).to_byte_array(),
+        sha256d(&bytes[..bytes.len() - 32]),
     );
 }
 
@@ -230,6 +225,12 @@ fn separate_runs_resume_without_lost_or_duplicate_headers() {
         hash_text(&digest(&second))
     )));
     assert_stored(&path, &[first, second]);
+    // Match the complete pre-existing OLIVHDR1 contract, including its fixed
+    // independently generated checksum. The next run resumes these exact bytes.
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        fixture_bytes(include_str!("fixtures/olivhdr1-970893-970894.hex"))
+    );
 
     let output = run_peer(&path, move |stream| {
         handshake_and_request(stream, CHECKPOINT_HEIGHT + 2, digest(&second));
@@ -308,7 +309,7 @@ fn checksummed_store_with_invalid_work_is_rejected_before_connecting() {
     let mut legacy = fs::read(&path).unwrap();
     legacy[56 + 76] ^= 1;
     let checksum_start = legacy.len() - 32;
-    let checksum = sha256d::Hash::hash(&legacy[..checksum_start]).to_byte_array();
+    let checksum = sha256d(&legacy[..checksum_start]);
     legacy[checksum_start..].copy_from_slice(&checksum);
     // Linkage, count, format and checksum all still pass the old file checks.
     assert_eq!(legacy[56 + 4..56 + 36], CHECKPOINT);

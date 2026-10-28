@@ -1,12 +1,13 @@
-use bitcoin_hashes::{Hash, sha256d};
 use std::io;
+
+use crate::hash::sha256d;
 
 /// Check a header against its declared target and the BCH mainnet proof-of-work limit.
 /// Required difficulty, timestamps and chain selection need separate contextual checks.
 pub fn validate_header(header: &[u8; 80]) -> io::Result<[u8; 32]> {
     let bits = u32::from_le_bytes(header[72..76].try_into().unwrap());
     let target = decode_target(bits)?;
-    let hash = sha256d::Hash::hash(header).to_byte_array();
+    let hash = sha256d(header);
     if !hash_at_or_below_target(&hash, &target) {
         return Err(invalid(
             "header proof of work does not satisfy its declared target",
@@ -154,7 +155,7 @@ mod tests {
         assert_eq!(validate_header(&header).unwrap(), expected);
         header[76..].fill(0);
         assert_eq!(
-            sha256d::Hash::hash(&header).to_byte_array(),
+            sha256d(&header),
             hex::<32>("bf483998a9b44cbf5a113973e34da96b5cf3c7757d75ac3bd7c6b30af5a7c12b")
         );
         let error = validate_header(&header).unwrap_err();

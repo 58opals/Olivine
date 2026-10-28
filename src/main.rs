@@ -1,4 +1,5 @@
 mod client;
+mod hash;
 mod pow;
 mod protocol;
 mod store;

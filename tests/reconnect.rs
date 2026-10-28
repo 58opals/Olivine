@@ -12,11 +12,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use bitcoin_hashes::{Hash, sha256d};
-
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 mod common;
-use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header};
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header, sha256d};
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct TestDirectory(PathBuf);
@@ -101,7 +99,7 @@ fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
     field[..command.len()].copy_from_slice(command.as_bytes());
     bytes.extend_from_slice(&field);
     bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&sha256d::Hash::hash(payload).to_byte_array()[..4]);
+    bytes.extend_from_slice(&sha256d(payload)[..4]);
     bytes.extend_from_slice(payload);
     bytes
 }
@@ -117,10 +115,7 @@ fn receive(stream: &mut TcpStream, expected: &str) -> Vec<u8> {
     assert!(length <= 1024, "unexpectedly large client message");
     let mut payload = vec![0; length];
     stream.read_exact(&mut payload).unwrap();
-    assert_eq!(
-        header[20..24],
-        sha256d::Hash::hash(&payload).to_byte_array()[..4]
-    );
+    assert_eq!(header[20..24], sha256d(&payload)[..4]);
     payload
 }
 
@@ -170,7 +165,7 @@ fn send_headers(stream: &mut TcpStream, headers: &[[u8; 80]]) {
 }
 
 fn digest(header: &[u8; 80]) -> [u8; 32] {
-    sha256d::Hash::hash(header).to_byte_array()
+    sha256d(header)
 }
 
 fn assert_snapshot(path: &Path, headers: &[[u8; 80]]) {
@@ -184,7 +179,7 @@ fn assert_snapshot(path: &Path, headers: &[[u8; 80]]) {
     assert_eq!(bytes[56..bytes.len() - 32].as_chunks::<80>().0, headers);
     assert_eq!(
         bytes[bytes.len() - 32..],
-        sha256d::Hash::hash(&bytes[..bytes.len() - 32]).to_byte_array()
+        sha256d(&bytes[..bytes.len() - 32])
     );
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Establish pure Rust with no third-party dependencies, including build and test dependencies, as an implementation principle.
+- Replace `bitcoin_hashes` and its transitive `hex-conservative` and `arrayvec` dependencies with Olivine-owned SHA-256 and double SHA-256, preserving incremental checksums and the existing wire and storage formats.
 - Validate each downloaded or stored header's proof of work against its declared compact target and BCH mainnet's proof-of-work limit. Reject zero, negative, overflowing or excessive targets and hashes above the target.
 - Recheck existing snapshots on open and before replacement without changing the file format. Stop on invalid work without retrying or saving any part of the rejected batch.
 - Use real mined BCH header fixtures for successful download, storage, sync, watch and reconnect tests.

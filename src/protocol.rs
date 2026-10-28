@@ -1,6 +1,7 @@
-use bitcoin_hashes::{Hash, sha256d};
 use std::io::{self, Read, Write};
 use std::net::SocketAddr;
+
+pub use crate::hash::sha256d;
 
 pub const PROTOCOL_VERSION: i32 = 70016;
 pub const MIN_PEER_VERSION: i32 = 31800;
@@ -25,10 +26,6 @@ pub struct PeerVersion {
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-pub fn sha256d(bytes: &[u8]) -> [u8; 32] {
-    sha256d::Hash::hash(bytes).to_byte_array()
 }
 
 pub fn read_message(reader: &mut impl Read) -> io::Result<Message> {

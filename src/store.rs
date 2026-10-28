@@ -5,9 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use bitcoin_hashes::{Hash, HashEngine, sha256d};
-
-use crate::{client::Checkpoint, pow::validate_header};
+use crate::{
+    client::Checkpoint,
+    hash::{Sha256, sha256},
+    pow::validate_header,
+};
 
 const FORMAT_MAGIC: &[u8; 8] = b"OLIVHDR1";
 const NETWORK_MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
@@ -118,7 +120,7 @@ impl HeaderStore {
         }
 
         let mut temporary = TemporaryFile::create(&self.path)?;
-        let mut engine = sha256d::Hash::engine();
+        let mut engine = Sha256::new();
         {
             let mut writer = BufWriter::new(temporary.file.as_mut().unwrap());
             write_hashed(&mut writer, &mut engine, &prefix(self.checkpoint, count))?;
@@ -134,7 +136,7 @@ impl HeaderStore {
             for header in headers {
                 write_hashed(&mut writer, &mut engine, header)?;
             }
-            writer.write_all(&sha256d::Hash::from_engine(engine).to_byte_array())?;
+            writer.write_all(&sha256(&engine.finalize()))?;
             writer.flush()?;
             writer.get_ref().sync_all()?;
         }
@@ -220,13 +222,13 @@ fn validate(file: &mut File, checkpoint: Checkpoint) -> io::Result<Snapshot> {
             "headers snapshot length does not match its header count",
         ));
     }
-    let mut engine = sha256d::Hash::engine();
-    engine.input(&prefix);
+    let mut engine = Sha256::new();
+    engine.update(&prefix);
     let mut hash = checkpoint.hash;
     let mut header = [0_u8; HEADER_LEN];
     for _ in 0..count {
         reader.read_exact(&mut header)?;
-        engine.input(&header);
+        engine.update(&header);
         if header[4..36] != hash {
             return Err(invalid(
                 "stored header linkage diverges from its checkpoint or preceding header",
@@ -236,7 +238,7 @@ fn validate(file: &mut File, checkpoint: Checkpoint) -> io::Result<Snapshot> {
     }
     let mut checksum = [0_u8; CHECKSUM_LEN];
     reader.read_exact(&mut checksum)?;
-    if checksum != sha256d::Hash::from_engine(engine).to_byte_array() {
+    if checksum != sha256(&engine.finalize()) {
         return Err(invalid("stored headers checksum mismatch"));
     }
     let mut extra = [0_u8; 1];
@@ -273,13 +275,9 @@ fn same_checkpoint(left: Checkpoint, right: Checkpoint) -> bool {
     left.height == right.height && left.hash == right.hash
 }
 
-fn write_hashed(
-    writer: &mut impl Write,
-    engine: &mut impl HashEngine,
-    bytes: &[u8],
-) -> io::Result<()> {
+fn write_hashed(writer: &mut impl Write, engine: &mut Sha256, bytes: &[u8]) -> io::Result<()> {
     writer.write_all(bytes)?;
-    engine.input(bytes);
+    engine.update(bytes);
     Ok(())
 }
 
@@ -425,10 +423,7 @@ mod tests {
         assert_eq!(&bytes[16..48], &checkpoint().hash);
         assert_eq!(&bytes[48..56], &1_u64.to_le_bytes());
         assert_eq!(&bytes[56..136], &first);
-        assert_eq!(
-            &bytes[136..],
-            &sha256d::Hash::hash(&bytes[..136]).to_byte_array()
-        );
+        assert_eq!(&bytes[136..], &header_hash(&bytes[..136]));
         let store = HeaderStore::open(&path, checkpoint()).unwrap();
         assert_eq!(store.header_count(), 1);
         assert_eq!(store.tip().height, CHECKPOINT_HEIGHT + 1);
@@ -471,7 +466,7 @@ mod tests {
                 "checksummed-link" => {
                     bytes[56 + 4] ^= 1;
                     let checksum_start = bytes.len() - 32;
-                    let checksum = sha256d::Hash::hash(&bytes[..checksum_start]).to_byte_array();
+                    let checksum = header_hash(&bytes[..checksum_start]);
                     bytes[checksum_start..].copy_from_slice(&checksum);
                 }
                 _ => unreachable!(),
@@ -555,7 +550,7 @@ mod tests {
         // Alter only the nonce, retaining the checkpoint link and valid target.
         bytes[PREFIX_LEN + 76] ^= 1;
         let checksum_start = bytes.len() - CHECKSUM_LEN;
-        let checksum = sha256d::Hash::hash(&bytes[..checksum_start]).to_byte_array();
+        let checksum = header_hash(&bytes[..checksum_start]);
         bytes[checksum_start..].copy_from_slice(&checksum);
         fs::write(&path, &bytes).unwrap();
         let error = HeaderStore::open(&path, checkpoint()).err().unwrap();
