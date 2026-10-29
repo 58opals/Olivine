@@ -16,7 +16,7 @@ pub fn validate_header(header: &[u8; 80]) -> io::Result<[u8; 32]> {
     Ok(hash)
 }
 
-fn decode_target(bits: u32) -> io::Result<[u8; 32]> {
+pub(crate) fn decode_target(bits: u32) -> io::Result<[u8; 32]> {
     let size = (bits >> 24) as usize;
     let mut word = bits & 0x007f_ffff;
     // Small exponents discard low mantissa bytes, including for the sign test.

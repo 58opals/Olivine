@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "profile": "bch-non-token-p2pkh-sighash-0x41-v1",
+  "provenance": {
+    "prepared_on": "2026-10-29",
+    "method": "Independent Python standard-library serialization (struct) and double SHA-256 (hashlib), following the pinned replay-protected signature-digest specification. No Olivine hashing/serialization implementation was called.",
+    "algorithm_specification_source_id": "replay-protected-sighash",
+    "reference_implementation_source_id": "bchn07576013-interpreter",
+    "claim_limit": "These are independently generated serialization/digest oracles, not BCHN execution receipts or upstream published known-answer signatures. No key, signature, funded outpoint or network execution is present."
+  },
+  "encoding": {
+    "transaction_hex": "Canonical serialized unsigned version-2 transaction; all input scriptSigs are empty. Signing preimages ignore those empty scripts and use the selected script_code.",
+    "txid_in_outpoint": "32 bytes in internal/wire order, without display reversal.",
+    "script_code": "CompactSize-prefixed raw locking bytecode in the preimage.",
+    "digest_hex": "Raw standard double-SHA256 output bytes; these are the 32-byte message supplied to BCH Schnorr.",
+    "digest_display_hex": "The same digest reversed for uint256/GetHex-style display.",
+    "hash_type": "Exact full u32 value 0x00000041, fork ID zero; not a low-byte-only match.",
+    "token_scope": "No token prefixes or SIGHASH_UTXOS flag; ordinary non-token replay-protected ALL serialization."
+  },
+  "baseline": {
+    "input_amounts_sat": [
+      "70000",
+      "50000"
+    ],
+    "recipient_amount_sat": "100000",
+    "change_amount_sat": "19640",
+    "fee_sat": "360",
+    "input_count": 2,
+    "output_count": 2,
+    "unsigned_size_bytes": 160,
+    "assumed_signed_size_bytes": 360,
+    "signed_size_assumption": "Two P2PKH inputs with 100-byte unlocking scripts: one pushed 65-byte Schnorr-signature-plus-sighash and one pushed 33-byte compressed public key each. No actual signatures or keys were generated.",
+    "scope": "The baseline models the selected one-satoshi-per-byte two-input/two-output shape. Mutation rows protect digest commitments and do not assert builder/ownership/policy acceptance."
+  },
+  "vectors": [
+    {
+      "id": "two-input-0x41-input-0",
+      "purpose": "exact non-token SIGHASH_ALL|SIGHASH_FORKID baseline",
+      "unsigned_transaction_hex": "0200000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000ffffffff202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0100000000ffffffff02a0860100000000001976a914404142434445464748494a4b4c4d4e4f5051525388acb84c0000000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac00000000",
+      "input_index": 0,
+      "input_amount_sat": "70000",
+      "script_code_hex": "76a914000102030405060708090a0b0c0d0e0f1011121388ac",
+      "hash_type_u32": "65",
+      "hash_prevouts_hex": "3315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c",
+      "hash_sequence_hex": "752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad",
+      "hash_outputs_hex": "45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca56",
+      "preimage_length": 182,
+      "preimage_hex": "020000003315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac7011010000000000ffffffff45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca560000000041000000",
+      "digest_hex": "9a5289ad3b1c7c5f101616137e9a4d9023d5c7171ba7f820fabf4153bd64149a",
+      "digest_display_hex": "9a1464bd5341bffa20f8a71b17c7d523904d9a7e131616105f7c1c3bad89529a"
+    },
+    {
+      "id": "two-input-0x41-input-1",
+      "purpose": "exact non-token SIGHASH_ALL|SIGHASH_FORKID baseline",
+      "unsigned_transaction_hex": "0200000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000ffffffff202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0100000000ffffffff02a0860100000000001976a914404142434445464748494a4b4c4d4e4f5051525388acb84c0000000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac00000000",
+      "input_index": 1,
+      "input_amount_sat": "50000",
+      "script_code_hex": "76a9141415161718191a1b1c1d1e1f202122232425262788ac",
+      "hash_type_u32": "65",
+      "hash_prevouts_hex": "3315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c",
+      "hash_sequence_hex": "752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad",
+      "hash_outputs_hex": "45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca56",
+      "preimage_length": 182,
+      "preimage_hex": "020000003315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f010000001976a9141415161718191a1b1c1d1e1f202122232425262788ac50c3000000000000ffffffff45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca560000000041000000",
+      "digest_hex": "0fd425df63641d19234cd372fa99a7596ddd36a50a4de4951039b0f2c64824e2",
+      "digest_display_hex": "e22448c6f2b0391095e44d0aa536dd6d59a799fa72d34c23191d6463df25d40f"
+    },
+    {
+      "id": "input-0-amount-plus-one",
+      "purpose": "selected-input commitment mutation",
+      "unsigned_transaction_hex": "0200000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000ffffffff202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0100000000ffffffff02a0860100000000001976a914404142434445464748494a4b4c4d4e4f5051525388acb84c0000000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac00000000",
+      "input_index": 0,
+      "input_amount_sat": "70001",
+      "script_code_hex": "76a914000102030405060708090a0b0c0d0e0f1011121388ac",
+      "hash_type_u32": "65",
+      "hash_prevouts_hex": "3315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c",
+      "hash_sequence_hex": "752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad",
+      "hash_outputs_hex": "45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca56",
+      "preimage_length": 182,
+      "preimage_hex": "020000003315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac7111010000000000ffffffff45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca560000000041000000",
+      "digest_hex": "61a03eaebc04e943e1276eb28ff99af75a6d748f938120f579a0ec630068cbe9",
+      "digest_display_hex": "e9cb680063eca079f52081938f746d5af79af98fb26e27e143e904bcae3ea061"
+    },
+    {
+      "id": "input-0-script-hash-byte-mutated",
+      "purpose": "selected-input commitment mutation",
+      "unsigned_transaction_hex": "0200000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000ffffffff202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0100000000ffffffff02a0860100000000001976a914404142434445464748494a4b4c4d4e4f5051525388acb84c0000000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac00000000",
+      "input_index": 0,
+      "input_amount_sat": "70000",
+      "script_code_hex": "76a914010102030405060708090a0b0c0d0e0f1011121388ac",
+      "hash_type_u32": "65",
+      "hash_prevouts_hex": "3315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c",
+      "hash_sequence_hex": "752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad",
+      "hash_outputs_hex": "45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca56",
+      "preimage_length": 182,
+      "preimage_hex": "020000003315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000001976a914010102030405060708090a0b0c0d0e0f1011121388ac7011010000000000ffffffff45b76b4942d7546f3ae495532ba582058d8372301d639ba9e4baf94257aeca560000000041000000",
+      "digest_hex": "d982cee262c8491603aaae39c802ace8470040bd4cea12c713ed97e68a90ba0c",
+      "digest_display_hex": "0cba908ae697ed13c712ea4cbd400047e8ac02c839aeaa031649c862e2ce82d9"
+    },
+    {
+      "id": "recipient-plus-one-change-minus-one",
+      "purpose": "output commitment mutation",
+      "unsigned_transaction_hex": "0200000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000ffffffff202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0100000000ffffffff02a1860100000000001976a914404142434445464748494a4b4c4d4e4f5051525388acb74c0000000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac00000000",
+      "input_index": 0,
+      "input_amount_sat": "70000",
+      "script_code_hex": "76a914000102030405060708090a0b0c0d0e0f1011121388ac",
+      "hash_type_u32": "65",
+      "hash_prevouts_hex": "3315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c",
+      "hash_sequence_hex": "752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad",
+      "hash_outputs_hex": "f0ac8087fa86e56a9773700c59ffe3bf56ffefd712b3ef5b41e5d370c9e2e073",
+      "preimage_length": 182,
+      "preimage_hex": "020000003315efa6394399aa8b92fb95bfc1673d350898da4c36fa07d04b9289cbafb17c752adad0a7b9ceca853768aebb6965eca126a62965f698a0c1bc43d83db632ad000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac7011010000000000fffffffff0ac8087fa86e56a9773700c59ffe3bf56ffefd712b3ef5b41e5d370c9e2e0730000000041000000",
+      "digest_hex": "42e1dc9688b69900954237ac5f603cd1e89b402661e0781e8e6425a387a98d48",
+      "digest_display_hex": "488da987a325648e1e78e06126409be8d13c605fac3742950099b68896dce142"
+    }
+  ],
+  "required_relations": [
+    {
+      "left": "two-input-0x41-input-0",
+      "right": "two-input-0x41-input-1",
+      "relation": "digest differs"
+    },
+    {
+      "left": "two-input-0x41-input-0",
+      "right": "input-0-amount-plus-one",
+      "relation": "digest differs"
+    },
+    {
+      "left": "two-input-0x41-input-0",
+      "right": "input-0-script-hash-byte-mutated",
+      "relation": "digest differs"
+    },
+    {
+      "left": "two-input-0x41-input-0",
+      "right": "recipient-plus-one-change-minus-one",
+      "relation": "digest differs"
+    }
+  ],
+  "coverage_limits": [
+    "No signature, secp256k1 arithmetic, UTXO authenticity, funding, standardness, relay or chain-consensus qualification.",
+    "Mutating the selected amount or script changes the signing context even when unsigned transaction bytes stay identical.",
+    "Token-aware, SIGHASH_UTXOS, ANYONECANPAY, NONE, SINGLE, nonzero fork IDs and legacy serialization are not the version-1 generated payment profile."
+  ]
+}

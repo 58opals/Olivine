@@ -1,0 +1,961 @@
+{
+  "schema_version": 1,
+  "status": "specified_unimplemented",
+  "profile": "olivine-local-v1-mcp-2025-11-25",
+  "protocol_commit": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+  "source_provenance": "Primary raw bytes were read and hashed on 2026-10-29. Commit-addressed MCP sources are pinned to the official 2025-11-25 tag. The unversioned JSON-RPC URL is bound only to its retrieved bytes, not claimed immutable. No source is a build/test/runtime dependency.",
+  "sources": [
+    {
+      "id": "mcp-schema",
+      "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/schema/2025-11-25/schema.ts",
+      "revision": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+      "bytes": 66523,
+      "sha256": "0845473b20273dae35df6651b831540be3d5866a42d0ad324e4a06caaa398a07",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "mcp-base",
+      "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/docs/specification/2025-11-25/basic/index.mdx",
+      "revision": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+      "bytes": 10917,
+      "sha256": "5f3285c45534556b7e9ae14922deb49ff68fc130ebbef929fceac0810e62256c",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "mcp-lifecycle",
+      "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/docs/specification/2025-11-25/basic/lifecycle.mdx",
+      "revision": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+      "bytes": 9490,
+      "sha256": "3f7e73f428298cb3bbb12d5c0b7d7694b141ed12a124ef882305449095de8e50",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "mcp-transports",
+      "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/docs/specification/2025-11-25/basic/transports.mdx",
+      "revision": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+      "bytes": 16034,
+      "sha256": "85fa3959d672d7892c1e010bee8a1391f2e0853ca8c6b96f83bda73c5ea8e6c5",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "mcp-authorization",
+      "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/docs/specification/2025-11-25/basic/authorization.mdx",
+      "revision": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+      "bytes": 41415,
+      "sha256": "8182f6a204013b497369c2ad690ff313f8bd1d2ce9ebb68e8f5d0392aa348cb9",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "mcp-tools",
+      "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/docs/specification/2025-11-25/server/tools.mdx",
+      "revision": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+      "bytes": 13097,
+      "sha256": "d4b51b2ee107f4b6b28f14479defb7904f373fff7b122aec55f1ef71f4244b73",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "json-rfc8259",
+      "url": "https://www.rfc-editor.org/rfc/rfc8259.txt",
+      "version": "RFC 8259, December 2017",
+      "bytes": 28360,
+      "sha256": "61a5378f4255c720beb2a4b4a63b29540147c140f36988bf086291989b4cd2d7",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "hmac-rfc2104",
+      "url": "https://www.rfc-editor.org/rfc/rfc2104.txt",
+      "version": "RFC 2104, February 1997",
+      "bytes": 22297,
+      "sha256": "64d5245a9101929025336e470e3737f118704001249d503c85a86e19fe9fbb01",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "hmac-sha2-vectors-rfc4231",
+      "url": "https://www.rfc-editor.org/rfc/rfc4231.txt",
+      "version": "RFC 4231, December 2005",
+      "bytes": 17725,
+      "sha256": "72178527ce93500e730bc8eb182b857e583096d652b64ece0879c52ba1df973b",
+      "observed_date": "2026-10-29"
+    },
+    {
+      "id": "jsonrpc-2.0",
+      "url": "https://www.jsonrpc.org/specification",
+      "version": "JSON-RPC 2.0, updated 2013-01-04",
+      "bytes": 24512,
+      "sha256": "8fe1edfdca511d309e712e47447457ea5159b728ec02071a84593aed692aefeb",
+      "observed_date": "2026-10-29"
+    }
+  ],
+  "public_fixture_provenance": "All local-protocol vectors use openly specified synthetic byte sequences, not generated wallet keys or secrets. Python standard-library hashlib/hmac/struct independently calculated the recorded expected bytes during specification preparation; running repository builds/tests must not require Python.",
+  "hmac_sha256_known_answers": [
+    {
+      "id": "rfc4231-test-case-1",
+      "source_id": "hmac-sha2-vectors-rfc4231",
+      "key_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "data_hex": "4869205468657265",
+      "expected_hex": "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    }
+  ],
+  "local_auth_vectors": [
+    {
+      "id": "local-auth-v1-integration",
+      "fixture_only": true,
+      "credential_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "role": "integration",
+      "role_byte": 1,
+      "network": 1,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "credential_generation": "7",
+      "runtime_epoch": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "client_nonce": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "server_nonce": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "transcript_hex": "4f4c4956494e452d4c4f43414c2d415554482d5631000101000000000102030405060708090a0b0c0d0e0f303132333435363738393a3b3c3d3e3f202122232425262728292a2b2c2d2e2f0700000000000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "server_proof": "038c7c9c0e4a26962718050df555f0604cd1efe7c70b80110742fad9c861e576",
+      "client_proof": "cfc47436b27758873ec064618f05c25d95a7d2a986c993ecfa5a313180d15263"
+    }
+  ],
+  "request_binding_vectors": [
+    {
+      "id": "binding-v1-synchronize_account",
+      "method": "synchronize_account",
+      "effect_tag": 1,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f01000000",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f202122232425262728292a2b2c2d2e2f0100a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010014000000101112131415161718191a1b1c1d1e1f01000000",
+      "binding_digest": "ee6535cf0acc05347d5ab15c1b4fd1de8c65a57edc68a35a1816127c61748084",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "account_id": "101112131415161718191a1b1c1d1e1f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "202122232425262728292a2b2c2d2e2f",
+        "request_format": 1,
+        "resolved_account_id": "101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "id": "binding-v1-create_receive_request",
+      "method": "create_receive_request",
+      "effect_tag": 2,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f01000000",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f202122232425262728292a2b2c2d2e2f0200a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010014000000101112131415161718191a1b1c1d1e1f01000000",
+      "binding_digest": "1313cbc2f84ab24bfca4986d7231ef7e31222e1fcbdb41d9dc1872ea427945e4",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "account_id": "101112131415161718191a1b1c1d1e1f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "202122232425262728292a2b2c2d2e2f",
+        "request_format": 1,
+        "resolved_account_id": "101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "id": "binding-v1-prepare_payment",
+      "method": "prepare_payment",
+      "effect_tag": 3,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f010000001900000076a91476a04053bda0a88bda5177b86a15c3b29f55987388ace80300000000000001000000000000002c010000",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f202122232425262728292a2b2c2d2e2f0300a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010045000000101112131415161718191a1b1c1d1e1f010000001900000076a91476a04053bda0a88bda5177b86a15c3b29f55987388ace80300000000000001000000000000002c010000",
+      "binding_digest": "8d320837da953a217705cb028d967c674a1ef9cbe7ea0f5593a50c3ad80604ba",
+      "equivalent_params": [
+        {
+          "amount_sat": "1000",
+          "recipient": "BITCOINCASH:QPM2QSZNHKS23Z7629MMS6S4CWEF74VCWVY22GDX6A",
+          "account_id": "101112131415161718191a1b1c1d1e1f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      ],
+      "rejected_params": [
+        {
+          "params": {
+            "wallet_id": "000102030405060708090a0b0c0d0e0f",
+            "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+            "account_id": "101112131415161718191a1b1c1d1e1f",
+            "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+            "amount_sat": "01000"
+          },
+          "expected_local_error": "invalidArguments",
+          "expected_mcp_protocol_error": -32602,
+          "effect": "none"
+        }
+      ],
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "account_id": "101112131415161718191a1b1c1d1e1f",
+        "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+        "amount_sat": "1000"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "202122232425262728292a2b2c2d2e2f",
+        "request_format": 1,
+        "resolved_account_id": "101112131415161718191a1b1c1d1e1f",
+        "decoded_recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+        "fixed_fee_rate_sat_per_byte": "1",
+        "fixed_preparation_lifetime_seconds": "300",
+        "recipient_reference": "cryptography.json#cashaddr",
+        "independently_decoded_legacy_public_key_hash_hex": "76a04053bda0a88bda5177b86a15c3b29f559873"
+      }
+    },
+    {
+      "id": "binding-v1-submit_payment",
+      "method": "submit_payment",
+      "effect_tag": 4,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f202122232425262728292a2b2c2d2e2f0400a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010010000000404142434445464748494a4b4c4d4e4f",
+      "binding_digest": "14f60961b21f35b401d6773dd386240c56c3b14435e5849ab30a64f7eac7f599",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "operation_id": "404142434445464748494a4b4c4d4e4f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "202122232425262728292a2b2c2d2e2f",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-cancel_operation",
+      "method": "cancel_operation",
+      "effect_tag": 5,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f202122232425262728292a2b2c2d2e2f0500a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010010000000404142434445464748494a4b4c4d4e4f",
+      "binding_digest": "3e1cdc563652db3fecd2f35ebd1494ef854279e867b95297f79a21e0e373b9c1",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "operation_id": "404142434445464748494a4b4c4d4e4f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "202122232425262728292a2b2c2d2e2f",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-enroll_integration",
+      "method": "enroll_integration",
+      "effect_tag": 32769,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f010000003f000000000000000000000000",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000180a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010021000000101112131415161718191a1b1c1d1e1f010000003f000000000000000000000000",
+      "binding_digest": "b345b826786e54eb349a7c245c44538cfd8e7782be0a1d0061d12edb62ff843c",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "account_id": "101112131415161718191a1b1c1d1e1f",
+        "network": 1,
+        "capabilities": [
+          "read",
+          "synchronize",
+          "receive",
+          "prepare",
+          "submit",
+          "cancel"
+        ],
+        "expires_at": null
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1,
+        "resolved_account_id": "101112131415161718191a1b1c1d1e1f",
+        "capability_mask": "63"
+      }
+    },
+    {
+      "id": "binding-v1-rotate_integration",
+      "method": "rotate_integration",
+      "effect_tag": 32770,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f0700000000000000",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000280a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010018000000202122232425262728292a2b2c2d2e2f0700000000000000",
+      "binding_digest": "9801cf6d5705d398ee027433426877b491098d7a4e781a8407a2ec5b6a2bfda2",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "expected_credential_generation": "7"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-revoke_integration",
+      "method": "revoke_integration",
+      "effect_tag": 32771,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000380a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010010000000202122232425262728292a2b2c2d2e2f",
+      "binding_digest": "14fc2b0f4052e347d0360c343fed07a7731f3ffb4b0ca0b3dcaeef318c3cf47d",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "integration_id": "202122232425262728292a2b2c2d2e2f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-set_payment_policy",
+      "method": "set_payment_policy",
+      "effect_tag": 32772,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "090000000000000001",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000480a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010009000000090000000000000001",
+      "binding_digest": "6a344ceafd097daf970259ab2cad73bd7a13686406994dc1a89bae3aa679c6f3",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "expected_policy_revision": "9",
+        "policy": "approvalRequired"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-approve_payment",
+      "method": "approve_payment",
+      "effect_tag": 32773,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000580a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010048000000404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_digest": "fcb3436568e8d80cdbe3e50135b3f50880cfa8cf035e9ef5cfbac7a68019b703",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "operation_id": "404142434445464748494a4b4c4d4e4f",
+        "preview_digest": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "expected_policy_revision": "9",
+        "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-reject_payment",
+      "method": "reject_payment",
+      "effect_tag": 32774,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000680a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010048000000404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_digest": "4a4bb6fc1802b3cd15681b3b146f49a648bb3b8b19363b72aa454e378546749a",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "operation_id": "404142434445464748494a4b4c4d4e4f",
+        "preview_digest": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "expected_policy_revision": "9",
+        "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-enable_wallet",
+      "method": "enable_wallet",
+      "effect_tag": 32775,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "303132333435363738393a3b3c3d3e3fe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000780a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010030000000303132333435363738393a3b3c3d3e3fe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "binding_digest": "ed0dacdb226d2009480731ebfe59b3b0a59ef9baae0639bf9c8d28e9014ed3b4",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "expected_state_commitment": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    },
+    {
+      "id": "binding-v1-authorize_payment_relay",
+      "method": "authorize_payment_relay",
+      "effect_tag": 32776,
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "principal_id": "00000000000000000000000000000000",
+      "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "request_format": 1,
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+      "binding_preimage_hex": "4f4c4956494e452d524551554553542d563100000102030405060708090a0b0c0d0e0f000000000000000000000000000000000880a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf010050000000404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+      "binding_digest": "a36fb4a5220c82c4c8d9d997fb15903be25d723742f77cd63a49ea83ea0e23a7",
+      "caller_params": {
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "operation_id": "404142434445464748494a4b4c4d4e4f",
+        "transaction_digest": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+        "expected_policy_revision": "9",
+        "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "expected_account_restriction_revision": "11"
+      },
+      "normalization_context": {
+        "wallet_network": 1,
+        "authenticated_principal_id": "00000000000000000000000000000000",
+        "request_format": 1
+      }
+    }
+  ],
+  "cursor_vectors": [
+    {
+      "id": "transactions-next-page-v1",
+      "wallet_id": "000102030405060708090a0b0c0d0e0f",
+      "account_id": "101112131415161718191a1b1c1d1e1f",
+      "collection": 1,
+      "view_revision": "42",
+      "next_offset": "40",
+      "cursor_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f012a0000000000000028000000"
+    }
+  ],
+  "tool_catalogue": [
+    {
+      "name": "list_wallets",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "list_accounts",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "wallet_id"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "get_balance",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "list_transactions",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{90}$",
+            "minLength": 90,
+            "maxLength": 90
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "list_utxos",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{90}$",
+            "minLength": 90,
+            "maxLength": 90
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "get_sync_status",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "synchronize_account",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id",
+          "request_key"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "create_receive_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id",
+          "request_key"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "prepare_payment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "recipient": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "amount_sat": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,15}$",
+            "minLength": 1,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id",
+          "request_key",
+          "recipient",
+          "amount_sat"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "submit_payment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "wallet_id",
+          "operation_id",
+          "request_key"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "get_operation",
+      "inputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "wallet_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$",
+                "minLength": 32,
+                "maxLength": 32
+              },
+              "operation_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$",
+                "minLength": 32,
+                "maxLength": 32
+              }
+            },
+            "required": [
+              "wallet_id",
+              "operation_id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "wallet_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$",
+                "minLength": 32,
+                "maxLength": 32
+              },
+              "effect_kind": {
+                "type": "string",
+                "enum": [
+                  "synchronize_account",
+                  "create_receive_request",
+                  "prepare_payment",
+                  "submit_payment",
+                  "cancel_operation"
+                ]
+              },
+              "request_key": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "minLength": 64,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "wallet_id",
+              "effect_kind",
+              "request_key"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "cancel_operation",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "wallet_id",
+          "operation_id",
+          "request_key"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    }
+  ],
+  "mcp_golden_frames": [
+    {
+      "id": "initialized-ping",
+      "state": "initialized",
+      "input": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{}}\n",
+      "output": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n"
+    },
+    {
+      "id": "initialized-unknown-method",
+      "state": "initialized",
+      "input": "{\"jsonrpc\":\"2.0\",\"id\":\"unknown-method\",\"method\":\"example/unsupported\",\"params\":{}}\n",
+      "output": "{\"jsonrpc\":\"2.0\",\"id\":\"unknown-method\",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n"
+    },
+    {
+      "id": "parse-error-unknown-id",
+      "state": "initialized",
+      "input": "{invalid}\n",
+      "output": "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}\n"
+    }
+  ],
+  "required_future_fixture_groups": [
+    {
+      "id": "json-frame-bounds",
+      "cases": [
+        "fragmented-length-and-payload",
+        "maximum-and-one-over-frame-and-depth",
+        "invalid-utf8-and-unpaired-surrogate",
+        "duplicate-decoded-key-including-escaped-alias",
+        "numeric-grammar-and-safe-id-boundaries",
+        "truncated-frame-and-unterminated-final-stdio-object-no-effect"
+      ]
+    },
+    {
+      "id": "authentication-negatives",
+      "cases": [
+        "wrong-key",
+        "server-client-label-reflection",
+        "changed-role-network-wallet-recovery-generation-credential-generation",
+        "replayed-client-proof-new-server-nonce",
+        "new-runtime-epoch",
+        "single-use-challenge-and-deadline",
+        "revocation-during-handshake",
+        "locked-owner-zero-context-reauth-after-unlock",
+        "bootstrap-key-commitment-mismatch"
+      ]
+    },
+    {
+      "id": "request-normalization",
+      "cases": [
+        "every-frozen-owner-and-agent-effect-tag",
+        "equivalent-supported-cashaddr-case-and-json-key-order",
+        "different-account-script-amount-network-conflicts",
+        "concurrent-equal-retained-key",
+        "rotation-preserves-namespace",
+        "new-enrollment-cannot-inherit-old-result",
+        "credential-delivery-lost-reply-no-secret-redisclosure"
+      ]
+    },
+    {
+      "id": "mcp-lifecycle-and-catalogue",
+      "cases": [
+        "initialize-initialized-and-sole-version-negotiation",
+        "exact-twelve-tool-one-page-catalogue",
+        "closed-static-input-schemas",
+        "tool-domain-error-versus-protocol-error",
+        "unsupported-notification-no-response",
+        "cancel-waiting-not-durable-payment",
+        "independent-host-and-pipe-closure"
+      ]
+    },
+    {
+      "id": "authoritative-state-and-relay",
+      "cases": [
+        "all-durable-record-variants-and-cross-references",
+        "one-gate-across-adapters",
+        "pre-and-post-snapshot-and-handoff-crash",
+        "grant-rotation-revocation-policy-and-exact-approval",
+        "three-shared-ordinary-admissions-across-restart",
+        "one-owner-key-one-additional-attempt",
+        "counter-spacing-and-no-missed-retry-burst",
+        "clock-rollback-blocks-new-authority-but-allows-revoke-lock-shutdown",
+        "confirmation-and-conflict-invalidation-retain-all-liabilities",
+        "chain-undo-never-rewinds-authority-frontiers-requests-or-admissions",
+        "recognized-incomplete-restore-remains-restricted"
+      ]
+    }
+  ],
+  "fixture_execution_status": "not_executed_against_an_implementation",
+  "cross_inventory_references": [
+    {
+      "id": "cashaddr",
+      "manifest": "cryptography.json",
+      "source_id": "cashaddr",
+      "selection": "Published legacy-to-CashAddr example1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu independently decoded to its version0 HASH160 and checked against its double-SHA256 checksum; no legacy address support is added to the runtime."
+    }
+  ]
+}

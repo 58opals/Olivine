@@ -2,9 +2,7 @@
 // production validation bypass. Wire and snapshot encoders remain independent;
 // dynamic peer checksums share only the hashing implementation. Fixed hashes,
 // wire messages and snapshots provide independent byte-for-byte oracles.
-#[path = "../../src/hash.rs"]
-mod hash;
-pub use hash::sha256d;
+pub use olivine::hash::sha256d;
 
 pub const CHECKPOINT_HEIGHT: u32 = 970892;
 pub const CHECKPOINT_TEXT: &str =

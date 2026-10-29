@@ -1,0 +1,671 @@
+{
+  "schema_version": 1,
+  "profile": "olivine-bch-agent-chain-v1",
+  "status": "specified_unimplemented",
+  "prepared_on": "2026-10-29",
+  "reference_release": {
+    "project": "Bitcoin Cash Node",
+    "version": "v29.2.0",
+    "commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+    "release_url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/releases/tag/v29.2.0",
+    "tag_api_url": "https://api.github.com/repos/bitcoin-cash-node/bitcoin-cash-node/git/ref/tags/v29.2.0",
+    "upgrade_specifications_commit": "f1fc6e2559a7d268a7a9d4c47a329debb0c2bcca",
+    "qa_assets_commit": "e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0"
+  },
+  "networks": [
+    {
+      "name": "mainnet",
+      "bchn_chain_id": "main",
+      "wallet_network_tag": 1,
+      "p2p_magic_hex": "e3e1f3e8",
+      "default_p2p_port": 8333,
+      "reference_rpc_port": 8332,
+      "genesis_hash_display": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+      "cashaddr_prefix": "bitcoincash",
+      "pow_limit_hex": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "target_spacing_seconds": 600,
+      "allow_min_difficulty": false,
+      "min_difficulty_candidate_delay_strictly_greater_than_seconds": null,
+      "asert": {
+        "anchor_height": 661647,
+        "anchor_bits_hex": "1804dafe",
+        "anchor_parent_timestamp": 1605447844,
+        "half_life_seconds": 172800,
+        "anchor_source": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp",
+        "rounding": "BCH aserti3-2d integer/fixed-point algorithm, including negative exponent arithmetic shift and compact encoding; no floating point"
+      },
+      "checkpoint": {
+        "height": 970892,
+        "hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+        "header_hex": "0000003e58a5c98076ad886412fe95d341e3bfb706b93d78d4a2150200000000000000002242db1fb7a742e2eda70b2b0ab0a290ca59dae31bda9f4cb938a4f8c5452ce8dc51bd6afc2602180d6502c6",
+        "header_timestamp": 1790792156,
+        "header_bits_hex": "180226fc",
+        "context_first_height": 970882,
+        "context_count": 11,
+        "median_for_first_descendant": 1790790309,
+        "relative_chainwork_at_checkpoint": "0",
+        "absolute_chainwork_imported": false,
+        "source": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp"
+      },
+      "supported_interval": {
+        "status": "specified_unimplemented",
+        "first_new_header_height": 970893,
+        "checkpoint_is_fixed_trust_root": true,
+        "fork_at_or_below_checkpoint": "unsupported; pause for explicit recovery/profile decision",
+        "upgrade12_first_block_height": 951145,
+        "exclude_candidate_when_parent_mtp_greater_than_or_equal": 1810382400,
+        "upper_bound_utc": "2027-05-15T12:00:00Z",
+        "upper_bound_reason": "next tentative activation boundary in pinned release; no implementation or acceptance of future upgrade rules",
+        "older_history": "context fixtures only; no pre-checkpoint validation or restored-wallet discovery claim"
+      }
+    },
+    {
+      "name": "chipnet",
+      "bchn_chain_id": "chip",
+      "wallet_network_tag": 2,
+      "p2p_magic_hex": "e2b7daaf",
+      "default_p2p_port": 48333,
+      "reference_rpc_port": 48332,
+      "genesis_hash_display": "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b",
+      "cashaddr_prefix": "bchtest",
+      "pow_limit_hex": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "target_spacing_seconds": 600,
+      "allow_min_difficulty": true,
+      "min_difficulty_candidate_delay_strictly_greater_than_seconds": 1200,
+      "asert": {
+        "anchor_height": 16844,
+        "anchor_bits_hex": "1d00ffff",
+        "anchor_parent_timestamp": 1605451779,
+        "half_life_seconds": 3600,
+        "anchor_source": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp",
+        "rounding": "BCH aserti3-2d integer/fixed-point algorithm, including negative exponent arithmetic shift and compact encoding; no floating point"
+      },
+      "checkpoint": {
+        "height": 325627,
+        "hash_display": "000000002bb8a32bd6b1022e5370b10e7dc139770d626e1a0911e6b596cf3069",
+        "header_hex": "00000020ad67106c32c0eaec4141fce3e9d22fda997ff3d26b4f82cf661dee020000000025463664b5ac2f711b98fec1e3b409554bf3f1e7045e7e04d955f869e3e245efc022bc6aa6f9391c2c7f62db",
+        "header_timestamp": 1790714560,
+        "header_bits_hex": "1c39f9a6",
+        "context_first_height": 325617,
+        "context_count": 11,
+        "median_for_first_descendant": 1790712360,
+        "relative_chainwork_at_checkpoint": "0",
+        "absolute_chainwork_imported": false,
+        "source": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp"
+      },
+      "supported_interval": {
+        "status": "specified_unimplemented",
+        "first_new_header_height": 325628,
+        "checkpoint_is_fixed_trust_root": true,
+        "fork_at_or_below_checkpoint": "unsupported; pause for explicit recovery/profile decision",
+        "upgrade12_first_block_height": 279792,
+        "exclude_candidate_when_parent_mtp_greater_than_or_equal": 1794744000,
+        "upper_bound_utc": "2026-11-15T12:00:00Z",
+        "upper_bound_reason": "next tentative activation boundary in pinned release; no implementation or acceptance of future upgrade rules",
+        "older_history": "context fixtures only; no pre-checkpoint validation or restored-wallet discovery claim"
+      },
+      "network_separation": {
+        "shares_genesis_and_cashaddr_with": "testnet4",
+        "shares_p2p_magic_with": "testnet4",
+        "fork_checkpoint_height": 115252,
+        "fork_checkpoint_hash_display": "00000000040ba9641ba98a37b2e5ceead38e4e2930ac8f145c8094f94c708727",
+        "must_bind": "explicit chipnet profile, wallet network tag 2, genesis, post-fork checkpoint, dedicated stores/credentials and exact selected endpoints; address prefix or genesis alone is insufficient",
+        "coin_value": "non-value validation coins; no mainnet funds"
+      }
+    }
+  ],
+  "header_contract": {
+    "header_bytes": 80,
+    "mtp_predecessors": 11,
+    "timestamp_minimum": "candidate timestamp strictly greater than median of previous 11 timestamps",
+    "future_timestamp_limit_seconds": 7200,
+    "future_time_input": "supported OS Unix UTC clock; source and health exposed as a local admission prerequisite",
+    "future_timestamp_failure": "defer new admission and dependent effects temporarily without poisoning the header/branch; invalid or regressed clocks do not permanently invalidate previously admitted stored headers",
+    "minimum_signed_header_version": 4,
+    "chainwork": "sum floor(2^256/(target+1)), starting at common fixed checkpoint with zero offset",
+    "selection": "greater cumulative validated work among supported descendants; equal-work incumbent retained; no claim of network-wide best chain",
+    "context_authentication": "exact checkpoint header hash and backward previous-hash linkage, not provider-reported height/time alone",
+    "unsupported_rule_boundary": "pause wallet scan and all dependent spend admission; no fallback profile",
+    "reorganisation_undo_scope": "chain-derived UTXO and confirmation views only; never grants/revocations, request bindings, revealed receive/change frontiers, signing history, immutable payment bytes or relay-attempt counters",
+    "post_cutoff_qualification": "requires reviewed profile update and fresh acceptance; no old-rules or network-substitution fallback",
+    "future_timestamp_check_scope": "new admission only; do not reapply today's wall clock during deterministic storage replay",
+    "deterministic_storage_replay": "revalidate exact stored profile, linkage, required targets, MTP, PoW and other time-independent rules without today's wall clock"
+  },
+  "p2p_and_block_bounds": {
+    "message_header_bytes": 24,
+    "non_block_payload_limit_bytes": 2097152,
+    "maximum_headers_per_response": 2000,
+    "selected_full_block_message": "block, requested by exact accepted header hash",
+    "block_payload_hard_ceiling_bytes": 2000000000,
+    "block_ceiling_basis": "pinned BCHN MAX_CONSENSUS_BLOCK_SIZE; this is not independent ABLA validation",
+    "mainnet_abla_base_bytes": 32000000,
+    "chipnet_abla_base_bytes": 2000000,
+    "abla_state_at_checkpoint": "not authenticated/imported from HTTPS provider; full ABLA validation remains outside first scanner claim",
+    "local_resource_limit": "resource-unavailable, never a consensus-invalidity verdict; no whole-frame allocation; bounded streaming/spooling required",
+    "block_transactions_min_bytes": 65,
+    "block_transactions_max_bytes": 1000000,
+    "coinbase_maturity_blocks": 100
+  },
+  "transaction_policy_reference": {
+    "transaction_version": 2,
+    "lock_time": 0,
+    "input_sequence_hex": "ffffffff",
+    "signer": "BCH Schnorr",
+    "signature_hash_hex": "41",
+    "script_profile": "one non-token P2PKH recipient and optional own non-token P2PKH change",
+    "fee_rate_satoshis_per_byte": 1,
+    "caller_fee_override": false,
+    "ordinary_p2pkh_dust_threshold_satoshis": 546,
+    "dust_comparison": "output value < 546 is dust; exactly 546 is allowed by this default",
+    "bchn_dust_relay_fee_satoshis_per_kilobyte": 1000,
+    "bchn_default_minimum_relay_fee_satoshis_per_kilobyte": 1000,
+    "dust_calculation": "3 * floor((34-byte P2PKH output + 148-byte estimated spending input) * 1000 / 1000) = 546",
+    "classification": "dust and relay fees are node policy, not consensus; chosen rate does not guarantee network relay, miner acceptance or confirmation",
+    "fee_amount_contract": "use actual serialized bytes and report actual fee; payment construction specifies sub-dust change treatment and exact approval"
+  },
+  "static_fixtures": [
+    {
+      "path": "tests/fixtures/mainnet-970882-970892.headers.hex",
+      "text_sha256": "fdeb6873a3f62704c234a752735800a2a62ec521e825efa9defa53f00a08220d",
+      "decoded_sha256": "a38934caa9673863e02b904889244f435bc7f13b95135dfa3ea82c79cd79fd33",
+      "text_bytes": 1771,
+      "decoded_bytes": 880,
+      "encoding": "lowercase hexadecimal, ASCII, LF line endings, final LF; whitespace excluded when decoding",
+      "first_height": 970882,
+      "last_height": 970892,
+      "purpose": "authenticated 11-header MTP context ending at mainnet checkpoint",
+      "source_urls": [
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970882",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970883",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970884",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970885",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970886",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970887",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970888",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970889",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970890",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970891",
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970892"
+      ],
+      "source_type": "third-party historical blockchain HTTPS data; bytes bound to primary BCHN checkpoint by hashes/linkage",
+      "integrity_checks": "decoded length; independent Python hashlib SHA-256d; previous-hash linkage to exact published checkpoint; declared-target PoW; complete block additionally parsed and Merkle-checked where applicable",
+      "not_claimed": "live peer qualification, current network freshness, full consensus validation or funded acceptance"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970893-970900.hex",
+      "text_sha256": "e0156dde52a555718a66e42b5e6a647e23db80a14a019930b7ec679d5c5f4c7d",
+      "decoded_sha256": "73e7271803b7b8b102c9373b9eb1b85328a0accf8003cc633d7ed40f63a08a49",
+      "text_bytes": 1288,
+      "decoded_bytes": 640,
+      "encoding": "lowercase hexadecimal, ASCII, LF line endings, final LF; whitespace excluded when decoding",
+      "first_height": 970893,
+      "last_height": 970900,
+      "purpose": "existing mined descendants; provenance retained in tests/fixtures/README.md",
+      "source_urls": [],
+      "source_type": "existing repository fixture",
+      "integrity_checks": "decoded length; independent Python hashlib SHA-256d; previous-hash linkage to exact published checkpoint; declared-target PoW; complete block additionally parsed and Merkle-checked where applicable",
+      "not_claimed": "live peer qualification, current network freshness, full consensus validation or funded acceptance"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325617-325627.headers.hex",
+      "text_sha256": "c7ae9ac894b45df9416a2853295221a43e05ee5ec4a3b3be97f33c7d763905dd",
+      "decoded_sha256": "acba5a5b9f2d9266247c4df811d3699c5d1791da7b4c932155cb61a29a5930dd",
+      "text_bytes": 1771,
+      "decoded_bytes": 880,
+      "encoding": "lowercase hexadecimal, ASCII, LF line endings, final LF; whitespace excluded when decoding",
+      "first_height": 325617,
+      "last_height": 325627,
+      "purpose": "authenticated 11-header MTP context ending at chipnet checkpoint",
+      "source_urls": [
+        "https://chipnet.imaginary.cash/api/block-headers-by-height/325617,325618,325619,325620,325621,325622,325623,325624,325625,325626,325627,325628,325629,325630,325631,325632,325633,325634,325635"
+      ],
+      "source_type": "third-party historical blockchain HTTPS data; bytes bound to primary BCHN checkpoint by hashes/linkage",
+      "integrity_checks": "decoded length; independent Python hashlib SHA-256d; previous-hash linkage to exact published checkpoint; declared-target PoW; complete block additionally parsed and Merkle-checked where applicable",
+      "not_claimed": "live peer qualification, current network freshness, full consensus validation or funded acceptance"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325628-325635.headers.hex",
+      "text_sha256": "757af0c386e5403c68f7ea9d2769ede74580219e31dbea6a45d154e82218bb92",
+      "decoded_sha256": "5b879331d39eb9423726615ae05e3b31309f4a69a26084d237e1a3e2f661b33e",
+      "text_bytes": 1288,
+      "decoded_bytes": 640,
+      "encoding": "lowercase hexadecimal, ASCII, LF line endings, final LF; whitespace excluded when decoding",
+      "first_height": 325628,
+      "last_height": 325635,
+      "purpose": "linked mined chipnet descendants including a minimum-difficulty reset",
+      "source_urls": [
+        "https://chipnet.imaginary.cash/api/block-headers-by-height/325617,325618,325619,325620,325621,325622,325623,325624,325625,325626,325627,325628,325629,325630,325631,325632,325633,325634,325635"
+      ],
+      "source_type": "third-party historical blockchain HTTPS data; bytes bound to primary BCHN checkpoint by hashes/linkage",
+      "integrity_checks": "decoded length; independent Python hashlib SHA-256d; previous-hash linkage to exact published checkpoint; declared-target PoW; complete block additionally parsed and Merkle-checked where applicable",
+      "not_claimed": "live peer qualification, current network freshness, full consensus validation or funded acceptance"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970892.block.hex",
+      "text_sha256": "fda3a7f3d3d02da69e242c8939eadba9e9c8b0b838c49159049ddf17d8b322e8",
+      "decoded_sha256": "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f",
+      "text_bytes": 37511,
+      "decoded_bytes": 18755,
+      "encoding": "lowercase hexadecimal, ASCII, LF line endings, final LF; whitespace excluded when decoding",
+      "first_height": 970892,
+      "last_height": 970892,
+      "purpose": "complete public block committed by pinned checkpoint header; CTOR, CashTokens exclusion and Merkle fixture",
+      "source_urls": [
+        "https://api.blockchair.com/bitcoin-cash/raw/block/970892"
+      ],
+      "source_type": "third-party historical blockchain HTTPS data; bytes bound to primary BCHN checkpoint by hashes/linkage",
+      "integrity_checks": "decoded length; independent Python hashlib SHA-256d; previous-hash linkage to exact published checkpoint; declared-target PoW; complete block additionally parsed and Merkle-checked where applicable",
+      "not_claimed": "live peer qualification, current network freshness, full consensus validation or funded acceptance"
+    }
+  ],
+  "full_block_expected_facts": {
+    "block_height": 970892,
+    "block_hash": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+    "bytes": 18755,
+    "transaction_count": 29,
+    "merkle_root_display": "e82c45c5f8a438b94c9fda1be3da59ca90a2b00a2b0ba7ede242a7b71fdb4222",
+    "merkle_mutated": false,
+    "non_coinbase_ctor_display_hashes_sorted": true,
+    "token_output_count": 47,
+    "same_block_dependencies": [
+      {
+        "child_index": 5,
+        "parent_index": 1
+      },
+      {
+        "child_index": 5,
+        "parent_index": 1
+      },
+      {
+        "child_index": 17,
+        "parent_index": 27
+      },
+      {
+        "child_index": 23,
+        "parent_index": 24
+      },
+      {
+        "child_index": 27,
+        "parent_index": 23
+      },
+      {
+        "child_index": 28,
+        "parent_index": 17
+      }
+    ],
+    "minimum_transaction_bytes": 108,
+    "maximum_transaction_bytes": 6820
+  },
+  "source_inventory": [
+    {
+      "path": "src/chainparams.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp",
+      "sha256": "160f0b25c449655096baba350595336c6cdbffd6e4c21a6d875cad6f0c372dfa",
+      "bytes": 65002,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/chainparamsbase.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparamsbase.cpp",
+      "sha256": "f66e0f5e442b2a324f56a629fab6c664d56536f5e2e273e570873eb4cbf0aa55",
+      "bytes": 3048,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/activation.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/activation.cpp",
+      "sha256": "9a9782045256daface4c942fbf3a06c264baf80f56258869a9c3a795fdfc010c",
+      "bytes": 5566,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/params.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/params.h",
+      "sha256": "f956b3d0dffe97bf872cc69bf3e22026f64187099cec58bc1a225999e02a8dc6",
+      "bytes": 4239,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/pow.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/pow.cpp",
+      "sha256": "19983363115266cec784519a6a18c4bc2b7885215bc5965e7da6c9502350e713",
+      "bytes": 21415,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/chain.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chain.cpp",
+      "sha256": "2ba120fa21462533b7fb7ad5efa9777d4e1ac828d6784ca53a59ff909e7429a5",
+      "bytes": 6451,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/chain.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chain.h",
+      "sha256": "7e4af42a2e2d303d15d43790792b4f8fa670ef5ead0b13cb71521ac23bb6f7b4",
+      "bytes": 20778,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/protocol.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/protocol.h",
+      "sha256": "47d9053284c9af72043ad1fcf3799989d9dae1f86a0cf0dd12838c52a0063b44",
+      "bytes": 18781,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/validation.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/validation.cpp",
+      "sha256": "a86169204c1ffa26ffcb7b54ee307b1f1e95f632d29977d89abd5f46c843ba46",
+      "bytes": 249010,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/merkle.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/merkle.cpp",
+      "sha256": "168274f8c50d99cfee5c8009645e861c0f56449c0f98f1be361bf7d2167a8b8a",
+      "bytes": 3239,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/tx_verify.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/tx_verify.cpp",
+      "sha256": "c7b0d28d1713d1ecf7e1f934953866ba51305da99073ea5592b2a867e2f7a338",
+      "bytes": 9525,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/consensus.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/consensus.h",
+      "sha256": "c5e807c612ec53d88cd76fdf401c548cfbbb198b179d0d44ebb5c3565bd662ca",
+      "bytes": 3455,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/abla.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/abla.cpp",
+      "sha256": "fcb015bc78b9c4bf9fb4090c5434bf488d6a966adf5e78bb3b69bcaeaf6e95de",
+      "bytes": 10638,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/abla.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/abla.h",
+      "sha256": "8a3c4871d7424d7030a69e97c7f30f37585f85367a6305d6d7f7fed1ba4fb117",
+      "bytes": 7652,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/policy/policy.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/policy/policy.cpp",
+      "sha256": "771db33c22000bc5554ed799722743cf0b3ede03469b33372c64d2ee6b49a339",
+      "bytes": 7593,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/policy/policy.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/policy/policy.h",
+      "sha256": "caf2e2910c6d2cc689cc70fe02685264fa8a49a92b31e9119fe1d2f29d42948a",
+      "bytes": 7401,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/validation.h",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/validation.h",
+      "sha256": "1296f524058e99d849beffd7d91858b532f7c2ae6c14900be5689a761d68a070",
+      "bytes": 33258,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/test/pow_tests.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/pow_tests.cpp",
+      "sha256": "54f25cc8fdc1bae210a445e829c025f000e04516b8a891813d060cf0cfd51987",
+      "bytes": 44375,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/test/merkle_tests.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/merkle_tests.cpp",
+      "sha256": "c9ade76f3d2f8e62334117ba7437f522ac6d76e48cf8fb476c6c84570a8b9b90",
+      "bytes": 11321,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/test/merkleblock_tests.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/merkleblock_tests.cpp",
+      "sha256": "9ccdfe5c548c82b075babeabbcb16d293eea15c2d5cac9632bd997b83af073d3",
+      "bytes": 2647,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/test/data/tx_valid.json",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/data/tx_valid.json",
+      "sha256": "cd1123672b3b5707e937090a67379fa196c2ec5fd4758c4413c2934860e25787",
+      "bytes": 51709,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/test/data/tx_invalid.json",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/data/tx_invalid.json",
+      "sha256": "b3dd64bf965942262488044b04da63d486f294b53ad4a324e29b42209db46c67",
+      "bytes": 30582,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/test/data/abla_test_vectors/config1-test2-activation-random32.json",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/data/abla_test_vectors/config1-test2-activation-random32.json",
+      "sha256": "059b1d31d9908a0a89afd2f07ab83b57ec619e7695174943b156181e7ee995c4",
+      "bytes": 21500,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "contrib/testgen/validate_nbits_aserti3_2d.py",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/contrib/testgen/validate_nbits_aserti3_2d.py",
+      "sha256": "e8dff4581d1345148e3428c9aec6a7d0b9a1b97bd76ed27e2a76577a6093229d",
+      "bytes": 8237,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "contrib/testgen/gen_asert_test_vectors.cpp",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/contrib/testgen/gen_asert_test_vectors.cpp",
+      "sha256": "a52c62bb08bad7b756896aa446a6261e4c3d31ca1094fd746c91de05a66e7fd7",
+      "bytes": 11226,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "test/functional/test_framework/blocktools.py",
+      "url": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/test/functional/test_framework/blocktools.py",
+      "sha256": "d6516a78caed8b346f99445b2ee3a154ae8d7188c611afc49109b92bb6b23b72",
+      "bytes": 10977,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "spec/2020-11-15-asert.md",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/bitcoincash-upgrade-specifications/-/blob/f1fc6e2559a7d268a7a9d4c47a329debb0c2bcca/spec/2020-11-15-asert.md",
+      "sha256": "9cf34fd2632efa65fc27d08b3841540851672411adc96d1c706d30900da5b52c",
+      "bytes": 22416,
+      "role": "specification_reference"
+    },
+    {
+      "path": "spec/2026-05-15-upgrade.md",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/bitcoincash-upgrade-specifications/-/blob/f1fc6e2559a7d268a7a9d4c47a329debb0c2bcca/spec/2026-05-15-upgrade.md",
+      "sha256": "7059164c2b8e62268ae22e8201efa86723183e2137d1d4b2ee99ae23ffba8f19",
+      "bytes": 2393,
+      "role": "specification_reference"
+    },
+    {
+      "path": "spec/block.md",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/bitcoincash-upgrade-specifications/-/blob/f1fc6e2559a7d268a7a9d4c47a329debb0c2bcca/spec/block.md",
+      "sha256": "99214a7cfa38d652693ba707c86ebc43add47eb056b22e9fe859e650a0398f37",
+      "bytes": 16712,
+      "role": "specification_reference"
+    }
+  ],
+  "asert_vector_inventory": [
+    {
+      "id": "asert-run01",
+      "path": "test_vectors/aserti3-2d/run01",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run01",
+      "sha256": "fd49ffbfda52ca07acac56b19ea4458248f31c075e12b63dd4bf71d61c690afd",
+      "bytes": 439,
+      "cases": 10,
+      "description": "run1 - steady 600s blocks at POW limit target",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run02",
+      "path": "test_vectors/aserti3-2d/run02",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run02",
+      "sha256": "e8b772c407a7f6613daf6e49498e73c8b3b18b1c20aba5b3c08dd6b37aa2aef0",
+      "bytes": 460,
+      "cases": 10,
+      "description": "run2 - steady 600s blocks at arbitrary non-limit target 0x1a2b3c4d",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run03",
+      "path": "test_vectors/aserti3-2d/run03",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run03",
+      "sha256": "512080a24491df4f15bb874c20d77ae244d854de6a50a5a9a6ec501996808a8f",
+      "bytes": 454,
+      "cases": 10,
+      "description": "run3 - steady 600s blocks at minimum limit target 0x01010000",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run04",
+      "path": "test_vectors/aserti3-2d/run04",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run04",
+      "sha256": "19c577bf7e4256d8db559cb485b976347d4a581db24caee1bd95857b0a68df10",
+      "bytes": 6312,
+      "cases": 225,
+      "description": "run4 - from minimum target, a series of halflife schedule jumps, doubling target at each block",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run05",
+      "path": "test_vectors/aserti3-2d/run05",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run05",
+      "sha256": "4cfd246bdcfa42770d65e7b92edce36b75e882240b448a0207c0a1569df9107e",
+      "bytes": 5326,
+      "cases": 225,
+      "description": "run5 - from POW limit, a series of halflife block height jumps w/o time increment, halving target at each block",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run06",
+      "path": "test_vectors/aserti3-2d/run06",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run06",
+      "sha256": "792e14651c25f83afe290817497fd7252ddde1d4574dd2f1f1b5d558e401addc",
+      "bytes": 25893,
+      "cases": 1000,
+      "description": "run6 - deterministically random solvetimes for stable hashrate around a recent real life nBits",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run07",
+      "path": "test_vectors/aserti3-2d/run07",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run07",
+      "sha256": "4488cbb6703526d7d53f18b69a4cc97ed124942d35a2f2f3c15c82da68f5c9b0",
+      "bytes": 25064,
+      "cases": 1000,
+      "description": "run7 - deterministically random solvetimes for up-ramping hashrate around a recent real life nBits",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run08",
+      "path": "test_vectors/aserti3-2d/run08",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run08",
+      "sha256": "ff5287a5d2f8f877f251e9f0e485cf4c45e277b0bf13056165e69804ffead209",
+      "bytes": 13334,
+      "cases": 500,
+      "description": "run8 - deterministically random solvetimes for down-ramping hashrate around a recent real life nBits",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run09",
+      "path": "test_vectors/aserti3-2d/run09",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run09",
+      "sha256": "c5268d37b11114b705361c631493905b8ddf5751b1fbe87daab87037bba019b5",
+      "bytes": 647,
+      "cases": 10,
+      "description": "run9 - a sequence of 300s blocks across signed 32-bit max integer height",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run10",
+      "path": "test_vectors/aserti3-2d/run10",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run10",
+      "sha256": "f75f9885ae32d2261d77afadfe281b7440074a7e59158e0fbf61cb03057c9659",
+      "bytes": 792,
+      "cases": 10,
+      "description": "run10 - a sequence of 900s blocks across signed 64-bit max integer height and signed 32-bit max integer time ",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run11",
+      "path": "test_vectors/aserti3-2d/run11",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run11",
+      "sha256": "f912d4fb2edcf65037fa7e8c279c49a291e8e74ce507b15b3478146fe653ad88",
+      "bytes": 25679,
+      "cases": 1000,
+      "description": "run11 - deterministically uniform random solvetimes with negative time",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    },
+    {
+      "id": "asert-run12",
+      "path": "test_vectors/aserti3-2d/run12",
+      "url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run12",
+      "sha256": "897418f85dcb17814ea7b7556547565271c524723ece8af8d47fab4bdc0ab179",
+      "bytes": 259243,
+      "cases": 10000,
+      "description": "run12 - each block 1 second before the previous one",
+      "coverage": "ASERT arithmetic with 172800-second half-life; algorithm inputs may exceed the supported wire-height or valid timestamp interval; not chipnet wrapper proof",
+      "role": "external_static_vector_reference_not_runtime_dependency"
+    }
+  ],
+  "m2_acceptance_inventory": [
+    "decode/check checkpoint and 11-header predecessor context; reject length/hash/linkage corruption",
+    "mainnet required bits, MTP equality boundary, future-time temporary deferral and signed version floor",
+    "chipnet one-hour ASERT plus strict >1200-second minimum-difficulty reset and return to ASERT",
+    "chainwork/compact arithmetic; strictly greater-work branch switch, equal-work incumbent and atomic wallet undo/reapply",
+    "explicit checkpoint and parent-MTP rule-interval stops; mainnet/chipnet/testnet4 profile mismatch",
+    "full block exact consumption, canonical CompactSize/count/transaction parsing, transaction bounds, Merkle root and mutation rejection",
+    "CTOR block-wide create/spend net effects, including child before parent; reject duplicate transaction/outpoint inconsistencies",
+    "CashToken identification with excluded-token projection; never select token-bearing outputs as BCH-only inputs",
+    "confirmed/mature/scanned/unreserved wallet view, receive/change frontiers, birthday coverage and reorg demotion",
+    "truncation/checksum/resource failures preserve header and authoritative scan state; invalid body is not permanent evidence that the committed header is invalid",
+    "admission-only future-time check, bad/regressed-clock pause and deterministic stored replay without today's clock",
+    "OLIVHDR1 contextual import rejects absent/mismatching context/profile or invalid descendants, publishes separate versioned state and preserves original file on failure",
+    "new-wallet birthday equals selected checkpoint height/hash; inclusive checkpoint-body scan, preserved birthday across supported reorgs and no pre-checkpoint discovery"
+  ],
+  "evidence_scope": "Historical public-data integrity checks and primary-source pinning only. The specified runtime is unimplemented; these references and fixtures do not qualify live networking, wallet custody, signing, relay, funding or production operation.",
+  "existing_store_compatibility": {
+    "format": "OLIVHDR1",
+    "unchanged_contract": "linear checkpoint-relative store; linkage and declared-target PoW only",
+    "missing_authenticated_context": "no silent guarantee upgrade, checkpoint reinterpretation or file mutation",
+    "contextual_import": "exact matching checkpoint/network/profile and authenticated predecessor context; validate every stored descendant; publish separate versioned contextual state",
+    "failure": "preserve original OLIVHDR1 file and supply no contextual-readiness claim",
+    "implicit_migration_or_cache_framework": false
+  },
+  "wallet_birthday": {
+    "new_wallet_selection": "exact selected-profile fixed checkpoint height and hash",
+    "scan_start": "inclusive checkpoint block, authenticated by fixed header and complete transaction-list Merkle commitment",
+    "supported_reorganisation_behavior": "unchanged birthday height/hash; every supported fork descends the fixed checkpoint",
+    "pre_checkpoint_discovery": false,
+    "initial_cost": "download and scan every complete block from checkpoint through selected tip, including blocks before key creation; bandwidth/processing grows as checkpoint ages",
+    "ordinary_restart": "resume retained coherent scan; never advance birthday to skip missing coverage",
+    "header_interval_boundary": "checkpoint body is authenticated by fixed trust root; scanning it does not admit a pre-checkpoint header or expand the supported descendant interval"
+  }
+}

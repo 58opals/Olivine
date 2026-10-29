@@ -1,0 +1,95 @@
+{
+  "format_version": 1,
+  "algorithm": "BCH aserti3-2d",
+  "reference_revision": "e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0",
+  "half_life_seconds": 172800,
+  "target_spacing_seconds": 600,
+  "files": [
+    {
+      "file": "run01",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run01",
+      "sha256": "fd49ffbfda52ca07acac56b19ea4458248f31c075e12b63dd4bf71d61c690afd",
+      "bytes": 439,
+      "cases": 10
+    },
+    {
+      "file": "run02",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run02",
+      "sha256": "e8b772c407a7f6613daf6e49498e73c8b3b18b1c20aba5b3c08dd6b37aa2aef0",
+      "bytes": 460,
+      "cases": 10
+    },
+    {
+      "file": "run03",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run03",
+      "sha256": "512080a24491df4f15bb874c20d77ae244d854de6a50a5a9a6ec501996808a8f",
+      "bytes": 454,
+      "cases": 10
+    },
+    {
+      "file": "run04",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run04",
+      "sha256": "19c577bf7e4256d8db559cb485b976347d4a581db24caee1bd95857b0a68df10",
+      "bytes": 6312,
+      "cases": 225
+    },
+    {
+      "file": "run05",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run05",
+      "sha256": "4cfd246bdcfa42770d65e7b92edce36b75e882240b448a0207c0a1569df9107e",
+      "bytes": 5326,
+      "cases": 225
+    },
+    {
+      "file": "run06",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run06",
+      "sha256": "792e14651c25f83afe290817497fd7252ddde1d4574dd2f1f1b5d558e401addc",
+      "bytes": 25893,
+      "cases": 1000
+    },
+    {
+      "file": "run07",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run07",
+      "sha256": "4488cbb6703526d7d53f18b69a4cc97ed124942d35a2f2f3c15c82da68f5c9b0",
+      "bytes": 25064,
+      "cases": 1000
+    },
+    {
+      "file": "run08",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run08",
+      "sha256": "ff5287a5d2f8f877f251e9f0e485cf4c45e277b0bf13056165e69804ffead209",
+      "bytes": 13334,
+      "cases": 500
+    },
+    {
+      "file": "run09",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run09",
+      "sha256": "c5268d37b11114b705361c631493905b8ddf5751b1fbe87daab87037bba019b5",
+      "bytes": 647,
+      "cases": 10
+    },
+    {
+      "file": "run10",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run10",
+      "sha256": "f75f9885ae32d2261d77afadfe281b7440074a7e59158e0fbf61cb03057c9659",
+      "bytes": 792,
+      "cases": 10
+    },
+    {
+      "file": "run11",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run11",
+      "sha256": "f912d4fb2edcf65037fa7e8c279c49a291e8e74ce507b15b3478146fe653ad88",
+      "bytes": 25679,
+      "cases": 1000
+    },
+    {
+      "file": "run12",
+      "source_url": "https://gitlab.com/bitcoin-cash-node/bchn-sw/qa-assets/-/blob/e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0/test_vectors/aserti3-2d/run12",
+      "sha256": "897418f85dcb17814ea7b7556547565271c524723ece8af8d47fab4bdc0ab179",
+      "bytes": 259243,
+      "cases": 10000
+    }
+  ],
+  "total_cases": 14000,
+  "scope": "Unmodified static arithmetic vectors. Some values intentionally exceed admissible wire/header ranges; these are not full contextual-header or chipnet-wrapper vectors."
+}

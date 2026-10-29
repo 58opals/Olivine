@@ -1,0 +1,127 @@
+# BCH chain and wallet scanning profile
+
+Status: linear contextual-header validation and ASERT arithmetic implemented; branch/chainwork state, block scanning and wallet runtime remain specified and unimplemented. The Rust library and [read-only replay command](../README.md#read-only-contextual-header-replay) implement the bounded header contract below. The network downloader retains its declared-target-only contract. These components establish no wallet, full node, live network qualification or payment readiness.
+
+The machine-readable constants, source hashes, fixture provenance and reference-vector inventory are in [References/chain.json](References/chain.json). Bitcoin Cash Node **v29.2.0**, commit [`07576013c91ff4a3a74acd85f189c69121cdad1b`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/tree/07576013c91ff4a3a74acd85f189c69121cdad1b), is the pinned implementation reference. Its code is a reference, not a linked, vendored or runtime dependency.
+
+## Two explicit network identities
+
+| Field | Mainnet | Chipnet validation profile |
+| --- | --- | --- |
+| Product network name | `mainnet` | `chipnet` |
+| Wallet-format network tag | `1` | `2` |
+| BCHN chain identifier | `main` | `chip` |
+| P2P message magic, wire bytes | `e3e1f3e8` | `e2b7daaf` |
+| Default P2P port | `8333` | `48333` |
+| Reference node RPC port | `8332` | `48332` |
+| CashAddr prefix | `bitcoincash` | `bchtest` |
+| Genesis displayed hash | `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` | `000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b` |
+| Fixed trusted checkpoint height | `970892` | `325627` |
+| Checkpoint displayed hash | `000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8` | `000000002bb8a32bd6b1022e5370b10e7dc139770d626e1a0911e6b596cf3069` |
+| First new header height | `970893` | `325628` |
+| First new header's preceding MTP | `1790790309` | `1790712360` |
+
+These constants come from the pinned [`chainparams.cpp`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp) and [`chainparamsbase.cpp`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparamsbase.cpp). RPC ports identify the reference deployment; the Olivine profile uses direct P2P and does not require that RPC service.
+
+Chipnet is the selected non-value validation network. It shares its genesis, P2P magic and CashAddr prefix with testnet4, so those facts alone cannot identify it. Bind the selected profile, wallet-format network tag, post-fork checkpoint, credentials, stores and exact endpoints. The published chipnet fork checkpoint is height `115252`, displayed hash `00000000040ba9641ba98a37b2e5ceead38e4e2930ac8f145c8094f94c708727`; the later checkpoint above fixes the intended history. Do not infer network identity from `bchtest:` or a node's claimed name, or substitute testnet4 for chipnet.
+
+## Bounded rule interval
+
+Both profiles begin after their fixed checkpoints in the post-upgrade-12 rule interval. The first mainnet upgrade-12 block is `951145`, following the height-`951144` predecessor whose MTP reaches `1778846400`. Chipnet's corresponding first block is `279792`, following predecessor `279791` at MTP `1763208000`.
+
+This profile stops **before** the next activation boundary declared in the pinned release:
+
+| Network | Exclude a candidate when its parent's 11-header MTP is at least | UTC boundary |
+| --- | --- | --- |
+| Mainnet | `1810382400` | 2027-05-15 12:00:00 UTC |
+| Chipnet | `1794744000` | 2026-11-15 12:00:00 UTC |
+
+These are selected support boundaries, not a claim that the tentative future upgrade's rules have been implemented or accepted. Reaching a boundary pauses new header admission, wallet scanning and dependent spending. Live qualification after the boundary requires a reviewed profile update against the then-selected reference and new receipts; it must not continue using old rules or silently switch networks. A fork at or below a fixed checkpoint is likewise unsupported and requires an explicit recovery/profile decision. Historical fixtures preceding the checkpoint supply authenticated context only; they do not expand the supported discovery or consensus interval.
+
+## Header and chain contract
+
+Authenticate the complete 80-byte checkpoint header against its fixed displayed hash. Each context fixture contains that header and its ten immediate predecessors, oldest first. Verify their lengths, hashes, previous-hash linkage and declared-target proof of work; the trusted checkpoint binds the preceding chain of hashes. Do not treat an HTTPS provider's reported heights, difficulty or chainwork as independent authority. The predecessor context supplies the median of the previous eleven timestamps for the first new header; it does not prove every earlier contextual consensus rule.
+
+For each new supported descendant, require:
+
+1. Its previous hash names the correct branch parent and its signed header version is at least `4`.
+2. Its compact target is nonzero, nonnegative, nonoverflowing and no greater than `00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff`; its double-SHA256 hash is no greater than that target.
+3. Its `nBits` equals the required compact target computed with the network's ASERT parameters and applicable minimum-difficulty rule, rather than trusting the declared value.
+4. Its timestamp is strictly greater than the median timestamp of its eleven predecessors.
+5. At new admission, its timestamp is no more than `7200` seconds ahead of the supplied healthy OS Unix UTC clock. An invalid/unavailable clock pauses new admission and dependent effects; a future-dated header is temporarily deferred and must not permanently poison its branch.
+6. Its parent MTP remains below the profile's upper rule boundary.
+
+The future-time input is a disclosed local admission dependency. BCHN supplies an adjusted-time input to the corresponding check; Olivine's first profile uses its supported OS clock and must qualify that admission behavior without claiming a network-wide trusted clock. Deterministic storage replay revalidates the stored profile, linkage, required targets, MTP, proof of work and other time-independent rules without reapplying today's wall clock to previously admitted headers. A bad or regressed clock pauses new admission and dependent effects; it does not permanently invalidate stored headers that were already admitted.
+
+| ASERT input | Mainnet | Chipnet |
+| --- | --- | --- |
+| Anchor height | `661647` | `16844` |
+| Anchor `nBits` | `0x1804dafe` | `0x1d00ffff` |
+| Anchor **parent** timestamp | `1605447844` | `1605451779` |
+| Ideal block spacing | `600` seconds | `600` seconds |
+| Half-life | `172800` seconds | `3600` seconds |
+| Minimum-difficulty exception | Disabled | Candidate timestamp **strictly greater than** parent timestamp plus `1200` seconds uses `0x1d00ffff` |
+
+Otherwise chipnet computes ASERT normally; do not apply a different network's difficulty wrapper. Follow the pinned integer/fixed-point ASERT algorithm, including compact conversion and negative-exponent rounding; do not replace it with floating-point exponentiation. The [ASERT specification](https://gitlab.com/bitcoin-cash-node/bchn-sw/bitcoincash-upgrade-specifications/-/blob/f1fc6e2559a7d268a7a9d4c47a329debb0c2bcca/spec/2020-11-15-asert.md), [`pow.cpp`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/pow.cpp) and fixed reference vectors are pinned by content hashes in the manifest.
+
+### Implemented linear validator API
+
+`asert::calculate_asert(reference_bits, spacing, time_diff, height_diff, half_life)` returns the exact compact target or a typed parameter/reference-target/arithmetic error. It uses checked integer arithmetic, including negative fixed-point rounding and the minimum/maximum target clamps. It does not select a network or authenticate its caller's inputs.
+
+`contextual::Validator::new(Profile::Mainnet | Profile::Chipnet, context)` authenticates exactly eleven 80-byte headers, oldest first, to that profile's fixed checkpoint. It validates predecessor hash linkage and declared PoW; it does not independently revalidate pre-checkpoint consensus or derive the old ASERT anchor from this short window. `replay_batch(&headers)` applies deterministic descendant checks. `admit_batch(&headers, Clock::Healthy(unix_seconds))` adds the future-time admission boundary; `Clock::Unavailable` fails explicitly. The caller is responsible for supplying a trustworthy healthy clock. Both methods stage bounded validator state and advance it only if the complete supplied batch passes. `tip_height()`, `tip_hash()` and `profile()` expose the accepted tip; hashes use 32 wire-order bytes.
+
+There is no persistence, branch graph, cumulative work, peer discovery or live network execution in this API. The read-only command accepts only the pinned profiles and explicit context, streams descendant files in bounded batches and reports success only after the entire source has passed, including any legacy snapshot checksum. It does not publish a contextual store. Header tests execute all twelve packaged ASERT datasets (14,000 arithmetic cases) and the full mainnet/chipnet fixture sequences, including chipnet's reset/return wrapper; additional rejection/admission tests cover batch atomicity and the profile boundaries.
+
+### Pending work and branch selection
+
+Work per header is `floor(2^256 / (target + 1))`. Start a relative work sum at zero at the common trusted checkpoint; an unauthenticated absolute work value from a provider is unnecessary. Prefer a supported branch with strictly greater validated accumulated work; retain the incumbent on equal work. Comparisons across different checkpoints are outside this profile. Reconcile and atomically publish the selected branch and wallet scan state before exposing new spend readiness. An observed peer tip or an empty `headers` response proves neither network-wide best-chain selection nor freshness.
+
+### Existing linear store compatibility
+
+The existing `OLIVHDR1` format remains a linear checkpoint-relative store with linkage and declared-target proof-of-work checks. Its bytes and validation guarantees are unchanged by this profile. Missing authenticated predecessor context must not silently upgrade its guarantees, reinterpret its checkpoint or modify its file. A future contextual import must use the exact matching checkpoint and network/profile, validate every stored descendant under that profile and its authenticated context, and publish separate versioned contextual state. Failure leaves the original file intact and supplies no contextual-readiness claim. Do not add a cache framework or an implicit in-place migration for this transition.
+
+## Complete-block acquisition and scanner
+
+Request raw complete `block` messages by the exact hashes of accepted headers. A newly created wallet's durable birthday is exactly its selected profile's fixed checkpoint height and hash: mainnet `970892` or chipnet `325627`, with the corresponding hash in the network table. Scan **inclusively**, beginning with that complete checkpoint block and continuing through every selected-chain block. Authenticate the checkpoint body against its fixed header and Merkle commitment; this does not admit a new pre-checkpoint header or expand the supported header interval. All supported forks descend from the fixed checkpoint, so the stored birthday height/hash remains unchanged during every supported reorganisation. There is no pre-checkpoint discovery claim.
+
+Initial catch-up therefore downloads and scans the full blocks from the checkpoint through the selected tip, including blocks predating new-key creation. This is a deliberate bandwidth and processing cost that grows as the checkpoint ages; a fresh wallet is not permission to skip those blocks or advance its birthday. Ordinary intact-state restart resumes the retained coherent scan position rather than silently choosing a newer start. Retain the birthday and receive/change derivation frontiers. A restored wallet without sufficient coverage cannot adopt the current tip as its birthday or claim a complete balance.
+
+The 24-byte P2P envelope commits a payload length and four-byte SHA256d checksum. Retain the `2097152`-byte limit for ordinary non-block payloads and `2000`-header response limit. Raw full-block payloads instead have the pinned absolute hard ceiling of **2,000,000,000 bytes**. Validate framing and length before allocation; use bounded streaming/spooling, not an allocation of the advertised frame size. Disk/memory/time limits can make scanning unavailable; a smaller local resource budget must not label a potentially valid block consensus-invalid.
+
+Mainnet's ABLA base is `32,000,000` bytes; chipnet's is `2,000,000` bytes. Their adaptive limit can grow, subject to the pinned `2,000,000,000`-byte cap. The hard ceiling is not a substitute for ABLA validation. This first wallet scanner does not import an HTTPS provider's claimed checkpoint ABLA state or claim independently reconstructed ABLA history; full consensus block-size qualification remains outside its assumed-valid-chain claim. The manifest retains ABLA source/vector references for that distinction and future work.
+
+For a complete body, require exact payload consumption, canonical CompactSize encodings, bounded transaction/input/output/script counts and lengths, the supported transaction syntax and checked amounts. The selected post-upgrade-9 interval has a `65`-byte transaction minimum and `1,000,000`-byte maximum. Verify the transaction IDs, complete Merkle root and mutation/duplicate checks; a matching root alone is insufficient. A corrupt or rejected body must not permanently invalidate the independently authenticated header, because another peer may supply the correct body.
+
+CTOR does not order parent transactions before children. Compute block-wide creations and spends, including spends of outputs created later in the serialized block; a same-block spent output must never appear spendable. Identify CashToken prefixes and exclude token-bearing outputs from the BCH-only selectable set while retaining an explicit unsupported-token projection. Do not reinterpret the prefix as ordinary P2PKH bytecode or burn tokens through BCH coin selection. Unknown script families are outside the wallet's selectable profile, not proof that their containing block is invalid.
+
+Persist the selected block hash and height, wallet-relevant records and reversible chain deltas as one authoritative transition. Reorganisation undo reverses **only chain-derived UTXO and confirmation views**. It must never rewind grants, revocation generations, request bindings, revealed receive/change allocation frontiers, signing history, immutable payment bytes or relay-attempt counters. Removed confirmations reopen the existing payment's uncertainty and restrictions; they do not create a new payment or replenish retry authority.
+
+Spend readiness requires the selected chain and complete scan to be coherent and current, with a candidate UTXO confirmed, mature, non-token, controlled by the supported wallet script and unreserved. Coinbase maturity is the consensus value `100` blocks. Report height/hash, confirmation count, scan/freshness state and unavailable evidence separately; missing data is not a zero balance. Peer-local mempool observations are unconfirmed and do not establish universal acceptance, absence of a transaction or absence of a liability.
+
+## Transaction policy reference
+
+The initial constructed transaction uses version `2`, lock time `0`, final input sequence `0xffffffff`, non-token P2PKH inputs, one non-token P2PKH recipient and optional own change. It signs with BCH Schnorr and `SIGHASH_ALL | SIGHASH_FORKID` (`0x41`). This narrows the generated wallet transaction; it does not narrow all transactions the block parser must understand.
+
+The initial fee-rate policy is `1` satoshi per byte with no caller override. BCHN's pinned default minimum relay fee is `1000` satoshis per kilobyte. Its dust policy uses the same `1000` satoshis per kilobyte reference rate and a `148`-byte estimated input even when the generated transaction uses Schnorr: a `34`-byte ordinary P2PKH output yields `3 * (34 + 148) = 546` satoshis. Values **below** `546` are dust under this default; exactly `546` is allowed. Dust and relay fees are **policy**, not consensus, and the selected rate guarantees neither acceptance by every peer nor confirmation. Use the actual serialized transaction length and report the actual resulting fee; any sub-dust change treatment belongs to the payment construction contract and exact approval.
+
+See pinned [`policy.cpp`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/policy/policy.cpp), [`policy.h`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/policy/policy.h), [`validation.h`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/validation.h) and [`consensus.h`](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/consensus.h).
+
+## Static fixtures and implementation acceptance
+
+The manifest records both exact hexadecimal-file SHA-256 and decoded-byte SHA-256. New public blockchain fixtures were obtained as historical HTTPS data, not through an Olivine P2P session. Provider claims are not bootstrap authority: each serialized context was independently hashed and linked to a checkpoint fixed by the primary reference. These preparation checks are static data-integrity evidence only.
+
+| Fixture | Fixed content and distinct purpose |
+| --- | --- |
+| [`mainnet-970882-970892.headers.hex`](../tests/fixtures/mainnet-970882-970892.headers.hex) | Eleven headers ending at the fixed mainnet checkpoint; supplies first-descendant MTP context. |
+| [`mainnet-970893-970900.hex`](../tests/fixtures/mainnet-970893-970900.hex) | Existing eight mined mainnet descendants; preserve their earlier provenance and hashing evidence. |
+| [`chipnet-325617-325627.headers.hex`](../tests/fixtures/chipnet-325617-325627.headers.hex) | Eleven headers ending at the independently fixed chipnet checkpoint. |
+| [`chipnet-325628-325635.headers.hex`](../tests/fixtures/chipnet-325628-325635.headers.hex) | Eight linked chipnet descendants, including the minimum-difficulty reset at `325630` and return to ASERT at `325631`. |
+| [`mainnet-970892.block.hex`](../tests/fixtures/mainnet-970892.block.hex) | Exact `18755`-byte complete checkpoint block: `29` transactions, `47` token-bearing outputs and real CTOR child-before-parent references. |
+
+The complete block's non-coinbase displayed transaction IDs are sorted by CTOR. Its Merkle root is `e82c45c5f8a438b94c9fda1be3da59ca90a2b00a2b0ba7ede242a7b71fdb4222`, with no detected Merkle mutation. Zero-based transaction index `17` spends a parent at `27`, and `23` spends a parent at `24`; scanning in serialized topological order would be incorrect. The original serialized header, body and Merkle commitment remain unchanged. This public block is a parser/scanner fixture, not a wallet-funded or signing fixture.
+
+The twelve ASERT vector files are pinned to QA-assets commit `e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0`. They cover arithmetic under a `172800`-second half-life; some intentionally use algorithm inputs beyond the supported wire-height or valid timestamp interval. Keep algorithm vectors distinct from admissible full-header sequences. They do not by themselves qualify chipnet's one-hour half-life and strict minimum-difficulty wrapper.
+
+Before the chain/scanner implementation is accepted, require independent expected results for checkpoint/context corruption, compact-target and accumulated-work boundaries, MTP equality, admission-only future-time deferral, clock-independent deterministic replay, signed version checks, chipnet reset/return, greater-work and equal-work branches, checkpoint and rule-interval stops, frame corruption, Merkle mutation, transaction length/count failures, CTOR net effects, token exclusion, atomic scan/undo, restart, and interrupted resource-limited downloads. Contextual-import cases must reject missing/mismatching context or profile and invalid descendants while preserving the original `OLIVHDR1` file. Preserve immutable non-chain authority during every reorg case. The manifest links source unit cases and generators as references; no external implementation is required by repository builds, tests or shipped operation.
+
+This is a wallet-oriented scanner over an explicitly assumed-valid selected chain. It removes indexer omission within a completely scanned interval, subject to its parsing/commitment checks and cryptographic assumptions. It does not independently validate every script, all consensus rules or earlier history, prove absence of peer eclipse/withholding, or establish the complete global mempool. Full historical consensus validation and stronger deployment claims require their own implementation and acceptance.

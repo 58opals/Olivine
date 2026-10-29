@@ -1,10 +1,10 @@
 # Olivine
 
-Olivine is a Bitcoin Cash mainnet headers client written in Rust. It connects to one explicitly selected trusted peer, starting from an explicitly supplied trusted checkpoint.
+Olivine is independently implemented Bitcoin Cash software written in Rust. Its mainnet headers client connects to one explicitly selected trusted peer, starting from an explicitly supplied trusted checkpoint.
 
 Olivine completes a `version`/`verack` handshake and downloads batches of up to 2,000 headers. It verifies BCH mainnet message magic, payload bounds, checksums, canonical length encodings, header linkage and each header's proof of work against its declared target. With `--headers-file`, it saves progress locally and resumes from the saved tip. `--sync` catches up automatically, while `--watch` continues polling for new headers. Without either mode, it downloads one batch and exits.
 
-The peer still supplies consensus and chain selection. Olivine checks proof of work against each header's declared target, but does not compute BCH's required difficulty or validate timestamps or accumulated chainwork. The supplied checkpoint remains a trust anchor. A response that does not extend the checkpoint or saved tip stops the download; there is no automatic fork selection or reorganisation recovery. Sync/watch modes retry recognized transient transport failures against the same configured endpoint. Protocol, checksum, proof-of-work, local input and storage failures stop immediately; restart with the same file and original checkpoint to resume.
+The peer still supplies consensus and chain selection for the network downloader. That path checks proof of work against each header's declared target, but does not compute BCH's required difficulty or validate timestamps or accumulated chainwork. The supplied checkpoint remains a trust anchor. A response that does not extend the checkpoint or saved tip stops the download; there is no automatic fork selection or reorganisation recovery. Sync/watch modes retry recognized transient transport failures against the same configured endpoint. Protocol, checksum, proof-of-work, local input and storage failures stop immediately; restart with the same file and original checkpoint to resume.
 
 The proof-of-work check decodes the header's compact `nBits` target, rejects zero, negative, overflowing or above-mainnet-limit targets, and requires the header's double-SHA256 hash to be no greater than that target. It uses BCH mainnet's exact limit, `00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff`. Checking a declared target alone does not establish that it is the difficulty required at that height.
 
@@ -12,7 +12,28 @@ The proof-of-work check decodes the header's compact `nBits` target, rejects zer
 
 Olivine implements its functionality in pure Rust with **no third-party dependencies**, including build and test dependencies. Cryptographic primitives, protocol handling and storage logic belong to Olivine's own implementation. Rust's standard library, toolchain and operating-system services remain the platform foundation; C/C++ libraries and FFI wrappers are excluded.
 
-Published specifications, independent test vectors and reference implementations may guide compatibility and verification without becoming code dependencies. SHA-256 and double SHA-256 are implemented within Olivine, including incremental hashing for bounded-memory storage checksums.
+Published specifications, independent test vectors and reference implementations may guide compatibility and verification without becoming code dependencies. Olivine implements [SHA-256/double SHA-256, SHA-512, RIPEMD-160, HMAC, HKDF and BLAKE2b](Documentation/Primitives.md), including streaming hashing. The library also provides bounded ASERT and contextual-header validation.
+
+## Agent runtime specification
+
+The [independent agent runtime specification](Documentation/AgentRuntime.md) defines a new-wallet BCH receive/pay profile, with [chain inputs](Documentation/ChainProfile.md), [encrypted custody and recovery](Documentation/WalletFormat.md), [local CLI/MCP contracts](Documentation/LocalProtocol.md) and a [pinned reference inventory](Documentation/References/README.md). Primitive and linear contextual-header foundations are implemented; the wallet runtime, custody, payments, fork selection and block scanner remain unimplemented. The executable provides the network headers client below and read-only contextual replay.
+
+## Read-only contextual header replay
+
+Validate an authenticated checkpoint context and its descendants without a peer connection or changing source files:
+
+```sh
+cargo run --locked --offline -- verify-headers \
+  --profile mainnet \
+  --context tests/fixtures/mainnet-970882-970892.headers.hex \
+  --headers tests/fixtures/mainnet-970893-970900.hex
+```
+
+Use `--profile chipnet` with its corresponding context/descendant fixtures. `--context` requires exactly eleven hexadecimal headers, oldest first. `--headers` accepts one hexadecimal header per line by default; `--format raw` selects consecutive 80-byte headers. `--format olivhdr1` verifies an existing mainnet OLIVHDR1 snapshot's network, original checkpoint, complete length and checksum before reporting contextual replay success. It creates no companion lock, rewrites no data and does not convert or mark the file as a new contextual store. Wrong/missing context, invalid headers and malformed inputs fail without reporting a valid prefix as success.
+
+Replay checks the pinned profile's required difficulty, PoW, signed version, linkage, preceding median time and supported rule interval. It is deterministic and does not reapply today's wall clock to historical headers. The library's separate `Validator::admit_batch` requires an explicit healthy clock for the two-hour future-time admission limit; unavailable clocks and temporarily future headers have distinct typed errors. Both library batch modes leave state unchanged when any header fails. See [ChainProfile](Documentation/ChainProfile.md) for exact checkpoints, ASERT inputs and upper activation cutoffs.
+
+This is a linear validator, not chainwork/fork selection or full-block consensus validation. The network downloader below continues its declared-target-only contract; it does not silently adopt contextual validation or the chipnet network profile from this separate read-only command.
 
 ## Build and run
 
@@ -83,7 +104,7 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Tests use fixed protocol/storage fixtures, real mined BCH header sequences and local scripted TCP peers. They do not contact a public peer. Hashing checks use published SHA-256 vectors and independent expected digests, including padding boundaries and incremental input. They cover compact-target and proof-of-work boundaries, framing, linkage, file integrity, restart/resume, automatic catch-up, idle ping handling, new-header polling, bounded reconnection, and preservation of saved progress on failed downloads. They do not establish independent BCH consensus validation or prove physical power-loss durability.
+Tests use fixed protocol/storage fixtures, real mined BCH header sequences and local scripted TCP peers. They do not contact a public peer. [Primitive checks](Documentation/Primitives.md#independent-conformance-data) use published and independent expected answers with streaming/padding/parameter boundaries. [Contextual tests](Documentation/ChainProfile.md#implemented-linear-validator-api) exercise exact ASERT targets, both pinned profiles, rejection/admission boundaries and read-only replay. Existing client tests cover framing, linkage, PoW, file integrity, restart/resume, automatic catch-up, idle ping handling, polling, bounded reconnection and preservation of saved progress on failed downloads. They do not establish complete independent BCH consensus validation or prove physical power-loss durability.
 
 ## Protocol references and dependencies
 

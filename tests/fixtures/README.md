@@ -1,8 +1,8 @@
-# BCH mainnet header fixtures
+# Cryptographic and BCH fixtures
 
 `mainnet-970893-970900.hex` contains eight consecutive mined BCH mainnet headers, in wire order, one 160-character hexadecimal record per line. They were captured from a BCH mainnet peer and independently checked for double-SHA256 hashes, linkage and proof of work using Python integer arithmetic. No runtime network access or mining is needed by the tests.
 
-The preceding trusted checkpoint is height **970892**, displayed hash `000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8`, also listed in [BCHN mainnet chain parameters](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/master/src/chainparams.cpp). The checkpoint itself is not a fixture record.
+The preceding trusted checkpoint is height **970892**, displayed hash `000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8`, also listed in [BCHN mainnet chain parameters](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp). The checkpoint itself is not one of those eight descendant records; its separate context fixture is described below.
 
 | Height | Displayed block hash | nBits |
 | --- | --- | --- |
@@ -29,3 +29,35 @@ These fixtures were assembled independently from the documented protocol and sto
 | `olivhdr1-970893-970894.hex` | 248 bytes | `68ea65413092f8804bf2c829b33f5b2e98beca8f473f2f8ce97107a2c85bd0a2` |
 
 Scripted peers retain independent framing and storage encoders. They share Olivine's hashing module for dynamic payloads such as nonce-bearing handshakes; fixed known header hashes, the complete wire message and the complete snapshot guard against client and peer code accepting the same hashing regression. The fixed displayed hashes above are also asserted whenever a mined header fixture is loaded.
+
+## Contextual chain and scanner reference data
+
+The [chain profile](../../Documentation/ChainProfile.md) and [chain manifest](../../Documentation/References/chain.json) bind the following static public data to exact network/checkpoint identities and record text/decoded-byte SHA-256 digests:
+
+| Fixture | Content and intended proof |
+| --- | --- |
+| `mainnet-970882-970892.headers.hex` | Eleven consecutive mainnet headers ending at the fixed checkpoint, supplying the first descendant's authenticated timestamp context |
+| `chipnet-325617-325627.headers.hex` | Eleven consecutive chipnet headers ending at its separately fixed checkpoint |
+| `chipnet-325628-325635.headers.hex` | Eight chipnet descendants, including its minimum-difficulty exception and return to ASERT |
+| `mainnet-970892.block.hex` | Complete 18,755-byte public checkpoint block: 29 transactions, 47 token-bearing outputs, and CTOR cases where children at zero-based indices 17 and 23 precede parents at 27 and 24 |
+
+Historical HTTPS services supplied the blockchain bytes. Independent hash/linkage checks bind each context to the checkpoint fixed by the pinned BCH reference; provider-reported heights, work and difficulty are not independent authority. The full block's transaction hashes reconstruct its header's Merkle commitment. These are reference-data integrity checks, not an Olivine live-network, contextual-validation or wallet-runtime pass. Existing successful-header tests retain their original input file and evidence.
+
+The implemented contextual-header tests now replay both descendant sequences with independent expected per-header targets and validate the read-only CLI's source-file preservation. This additional execution does not qualify the still-unimplemented full-block parser/scanner or any live network. [`asert/manifest.json`](asert/manifest.json) binds twelve unmodified QA-assets files to revision `e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0`, exact byte lengths/SHA-256 and 14,000 executed arithmetic cases. Their original whitespace, including trailing blank lines and a trailing comment space, is retained to preserve the source hashes. Some cases exceed admissible wire ranges; full-header profile tests remain distinct.
+
+## Cryptographic primitive known answers
+
+These are literal independent answers for the [implemented primitive APIs](../../Documentation/Primitives.md), not implementation dependencies. Published source responses are pinned in the [cryptographic inventory](../../Documentation/References/cryptography.json); fixture comments retain selection/generation details. No reference executable or Python runtime is needed by Cargo tests.
+
+| Fixture | Coverage | SHA-256 of exact file bytes |
+| --- | --- | --- |
+| [`hash-primitives-v1.tsv`](hash-primitives-v1.tsv) | 50 published/independent SHA-512 and RIPEMD-160 cases, including million-byte and padding boundaries | `7e8e977c0a7b9f1f4af93b81a9012f62449c4a3f59a1dd707e0e5f73ef896359` |
+| [`hkdf-sha256-8160.hex`](hkdf-sha256-8160.hex) | Independent complete maximum-length output; decoded 8,160-byte SHA-256 `fca3a6433a982a969576a93aace4e77f303e36f5eceda584d91ee904556838c5` | `29896fd82bb736c553192321e6fc86f3166410b763fe894be06ace5bf93576d7` |
+| [`blake2b-kat.txt`](blake2b-kat.txt) | 512 selected official keyed/unkeyed BLAKE2b cases, message lengths 0–255 | `e19e61d379bc161586558264045318a7372790b1649a22192e132f4ea3708535` |
+| [`blake2b-boundaries.txt`](blake2b-boundaries.txt) | 28 independent variable digest/key and final-block cases | `78b172526cfbe330d2116190c7806f979b0d143f9a7397e1053aab8a93e5eea6` |
+
+The selected BLAKE2b KAT records come from BLAKE2 revision `5cbb39c9ef8007f0b63723e3aea06cd0887e36ad`, after verifying complete upstream `blake2-kat.json` SHA-256 `5031ac14800798ae15cee79c04d65e326a575f2c968c7e2846a79bd07a1c0e61`. Only literal BLAKE2b input/output records are packaged. RFC 4231 HMAC cases 1–7 and RFC 5869 SHA-256 A1–A3 are embedded directly in `tests/hmac_hkdf.rs`; the truncated HMAC case compares its explicitly published prefix, while the APIs return complete tags.
+
+## Non-token BCH signing-digest reference data
+
+[`bch-sighash-v1.json`](bch-sighash-v1.json) records synthetic public transaction fields, complete signature preimages and independently calculated double-SHA256 digests for the selected exact `0x00000041` signing type, including nonzero input amounts and field-mutation cases. No private key or signature is generated. The [cryptographic inventory](../../Documentation/References/cryptography.json) records its provenance/hash and distinguishes it from upstream cases with different full 32-bit hash types. The fixture supplies expected digest inputs/results for future implementation; it is not an executed signing test or a funded transaction.

@@ -1,8 +1,9 @@
 mod client;
-mod hash;
-mod pow;
 mod protocol;
 mod store;
+mod verify;
+
+use olivine::{hash, pow};
 
 use std::{
     env,
@@ -22,6 +23,8 @@ Usage:
   olivine --peer HOST:PORT --checkpoint-height HEIGHT --checkpoint-hash HASH
           [--headers-file PATH] [--sync | --watch [--poll-seconds SECONDS]]
           [--timeout-seconds SECONDS]
+  olivine verify-headers --profile mainnet|chipnet --context PATH --headers PATH
+          [--format hex|raw|olivhdr1]
 
 Connect to one trusted peer, complete version/verack, and request one batch
 of up to 2,000 headers extending the checkpoint. HASH is the 64-character
@@ -194,12 +197,17 @@ fn input_error(message: impl Into<String>) -> io::Error {
 }
 
 fn run() -> io::Result<()> {
+    let mut args = env::args().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "verify-headers") {
+        args.next();
+        return verify::run(args);
+    }
     let Some(Arguments {
         mut config,
         headers_file,
         mode,
         poll_interval,
-    }) = parse_args(env::args().skip(1))?
+    }) = parse_args(args)?
     else {
         print!("{HELP}");
         return Ok(());

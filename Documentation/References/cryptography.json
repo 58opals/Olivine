@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "status": "specified_unimplemented",
+  "captured_on": "2026-10-29",
+  "digest_algorithm": "SHA-256",
+  "digest_scope": "Exact fetched source bytes, not rendered HTML or normalized vector records.",
+  "policy": "Specifications, constants and static independent vectors are references only; no source implementation is vendored or linked. Build/test execution must not fetch or require these sources.",
+  "sources": [
+    {
+      "id": "ripemd160-vectors",
+      "algorithms": [
+        "RIPEMD-160"
+      ],
+      "role": "vector-source",
+      "url": "https://homes.esat.kuleuven.be/~bosselae/ripemd160.html",
+      "size_bytes": 38189,
+      "sha256": "2c93056656682146eedb9cc4848f22b100f5b078226c990c02081db9b972f2d7",
+      "pin_basis": "Author-maintained page; exact content pinned by SHA-256, not an immutable URL.",
+      "selection": "RIPEMD-160 known-answer table, including empty, abc, multi-block and million-a messages."
+    },
+    {
+      "id": "ripemd160-paper",
+      "algorithms": [
+        "RIPEMD-160"
+      ],
+      "role": "algorithm-specification",
+      "url": "https://homes.esat.kuleuven.be/~bosselae/ripemd160/pdf/AB-9601/AB-9601.pdf",
+      "size_bytes": 193329,
+      "sha256": "1e235c15d30b57a868b41d870dbebd86df4c0a54e3a709868192f777464ffb87",
+      "pin_basis": "Dated original author paper AB-9601; exact PDF bytes pinned by SHA-256.",
+      "selection": "Algorithm and constants; do not copy its reference implementation into Olivine."
+    },
+    {
+      "id": "sec2-v2",
+      "algorithms": [
+        "secp256k1"
+      ],
+      "role": "domain-parameters",
+      "url": "https://www.secg.org/sec2-v2.pdf",
+      "size_bytes": 306784,
+      "sha256": "87b8f3703364ed5b21ba8582e411cc0cbf477bcaa3f4f45e0d6580d1c00d9952",
+      "pin_basis": "SEC 2 version 2.0, 2010-01-27; exact PDF bytes pinned by SHA-256.",
+      "selection": "Section 2.4.1 secp256k1 parameters. Parameters are reference data, not a full arithmetic test suite."
+    },
+    {
+      "id": "rfc6234",
+      "algorithms": [
+        "SHA-512"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://www.rfc-editor.org/rfc/rfc6234.txt",
+      "size_bytes": 236573,
+      "sha256": "8f39f02a57bfd1da15634706724a585766e6223f77ecdaf243cad16cd3a1aa1b",
+      "pin_basis": "Numbered published RFC; exact plain-text bytes pinned by SHA-256.",
+      "selection": "Sections 6.4 and 8.5. Select byte-aligned SHA-512 vectors; partial-bit APIs are outside the first profile."
+    },
+    {
+      "id": "rfc4231",
+      "algorithms": [
+        "HMAC-SHA-256",
+        "HMAC-SHA-512"
+      ],
+      "role": "vector-source",
+      "url": "https://www.rfc-editor.org/rfc/rfc4231.txt",
+      "size_bytes": 17725,
+      "sha256": "72178527ce93500e730bc8eb182b857e583096d652b64ece0879c52ba1df973b",
+      "pin_basis": "Numbered published RFC; exact plain-text bytes pinned by SHA-256.",
+      "selection": "Section 4 test cases 1 through 7; include oversized keys and data. Retain complete output for non-truncation cases."
+    },
+    {
+      "id": "rfc5869",
+      "algorithms": [
+        "HKDF-SHA-256"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://www.rfc-editor.org/rfc/rfc5869.txt",
+      "size_bytes": 25854,
+      "sha256": "7a40eb3835b35fc947eb12a2ed614db079d43b26e50dbc537c31fba16397089c",
+      "pin_basis": "Numbered published RFC; exact plain-text bytes pinned by SHA-256.",
+      "selection": "Sections 2 and 3, Appendix A.1 through A.3 SHA-256 vectors. HKDF is not a password KDF."
+    },
+    {
+      "id": "bip32",
+      "algorithms": [
+        "BIP32"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://raw.githubusercontent.com/bitcoin/bips/c0644a054fd1568ecbfc9c2b656ad5200b16ff74/bip-0032.mediawiki",
+      "size_bytes": 28032,
+      "sha256": "e5e00a8289db2f681052cf24a745320afc225e66b25d1e489a7c884d2fc7f11f",
+      "pin_basis": "Git commit and path.",
+      "selection": "Test vectors 1 through 5, including leading-zero and rejection cases. Encoded xpub/xprv values may be independently normalized to raw fixed fixtures; no exported legacy-key API is implied.",
+      "git_commit": "c0644a054fd1568ecbfc9c2b656ad5200b16ff74"
+    },
+    {
+      "id": "bip44",
+      "algorithms": [
+        "BIP44"
+      ],
+      "role": "wallet-structure",
+      "url": "https://raw.githubusercontent.com/bitcoin/bips/53dac1ba297a2e452f38f677f1041858eeaa90fb/bip-0044.mediawiki",
+      "size_bytes": 6710,
+      "sha256": "6a541c79f94077ac529941a8cbd373ce077a5d6e97b6dd8209b45ac10f737eaf",
+      "pin_basis": "Git commit and path.",
+      "selection": "Purpose/account/change/index structure; not evidence that a finite gap proves complete discovery after allocation history is lost.",
+      "git_commit": "53dac1ba297a2e452f38f677f1041858eeaa90fb"
+    },
+    {
+      "id": "slip44",
+      "algorithms": [
+        "BIP44-BCH-coin-type"
+      ],
+      "role": "registered-parameter",
+      "url": "https://raw.githubusercontent.com/satoshilabs/slips/570ed55b7fde158f1116be34fc2faa35dada5912/slip-0044.md",
+      "size_bytes": 91598,
+      "sha256": "54f602c02277494e65dec2812f01fa94bf124ea209d43bc8a203fed37a5770e1",
+      "pin_basis": "Git commit and path.",
+      "selection": "BCH coin type 145; testnet coin type 1 is used by the separately named chipnet profile.",
+      "git_commit": "570ed55b7fde158f1116be34fc2faa35dada5912"
+    },
+    {
+      "id": "cashaddr",
+      "algorithms": [
+        "CashAddr"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://raw.githubusercontent.com/bitcoincashorg/bitcoincash.org/a86ce75cbdce8b14fa90b2315ebc7f0d78e6c9cb/spec/cashaddr.md",
+      "size_bytes": 12392,
+      "sha256": "b387418272964feba102596c87272df2641a2a012f045d6b52fd4ec5ec671e11",
+      "pin_basis": "Git commit and path.",
+      "selection": "Checksum, payload and address conversion vectors. First profile generates/accepts plain 160-bit P2PKH destinations only; checksum-only examples with invalid payload are not accepted addresses.",
+      "git_commit": "a86ce75cbdce8b14fa90b2315ebc7f0d78e6c9cb"
+    },
+    {
+      "id": "bch-schnorr-spec",
+      "algorithms": [
+        "BCH-Schnorr"
+      ],
+      "role": "algorithm-specification",
+      "url": "https://raw.githubusercontent.com/bitcoincashorg/bitcoincash.org/45125e49e835046f4cbe4b9595c2d58ff19638b6/spec/2019-05-15-schnorr.md",
+      "size_bytes": 18316,
+      "sha256": "86cecdbf7e08876c53479d2d3eca85568a49783c5dcd9c77605912b8443b5dbd",
+      "pin_basis": "Git commit and path.",
+      "selection": "BCH verification and recommended deterministic nonce domain Schnorr+SHA256 followed by two ASCII spaces. This is not BIP340.",
+      "git_commit": "45125e49e835046f4cbe4b9595c2d58ff19638b6"
+    },
+    {
+      "id": "bchn-schnorr-verification-vectors",
+      "algorithms": [
+        "BCH-Schnorr"
+      ],
+      "role": "vector-source",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/2564826f8528d49a381a39faea84fc7beb7f405f/src/secp256k1/src/modules/schnorr/tests_impl.h",
+      "size_bytes": 21082,
+      "sha256": "b8a14d1778d0417e58fce2ca8092f9b289a4ccef93ce2b256c92ad5f17540f57",
+      "pin_basis": "Git commit and path.",
+      "selection": "run_schnorr_compact_test fixed positive/rejection vectors; extract literal data and expected outcomes only, not C implementation code or its randomized test machinery.",
+      "git_commit": "2564826f8528d49a381a39faea84fc7beb7f405f"
+    },
+    {
+      "id": "bchn-schnorr-signing-vectors",
+      "algorithms": [
+        "BCH-Schnorr"
+      ],
+      "role": "vector-source",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/0a5fa6246387c3a9498898ee5257ee6950c1b635/src/test/key_tests.cpp",
+      "size_bytes": 14166,
+      "sha256": "c2621753874b793b47aa7dda8929a730c2332aa3d59f9baa968b2832c8dcfb42",
+      "pin_basis": "Git commit and path.",
+      "selection": "key_test1 deterministic Schnorr signatures and their public synthetic keys/message. Extract complete input/output records; do not substitute BIP340 or removed sipa-draft CSV vectors.",
+      "git_commit": "0a5fa6246387c3a9498898ee5257ee6950c1b635"
+    },
+    {
+      "id": "rfc7693",
+      "algorithms": [
+        "BLAKE2b"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://www.rfc-editor.org/rfc/rfc7693.txt",
+      "size_bytes": 55532,
+      "sha256": "c943754888364fe29bbd0bb3c71c6658ef392371497eaa4a9d9dde015b0721e5",
+      "pin_basis": "Numbered published RFC; exact plain-text bytes pinned by SHA-256.",
+      "selection": "BLAKE2b algorithm, Appendix A example and Appendix E self-test expected result. Reference C is not an implementation dependency."
+    },
+    {
+      "id": "blake2-kat",
+      "algorithms": [
+        "BLAKE2b"
+      ],
+      "role": "vector-source",
+      "url": "https://raw.githubusercontent.com/BLAKE2/BLAKE2/5cbb39c9ef8007f0b63723e3aea06cd0887e36ad/testvectors/blake2-kat.json",
+      "size_bytes": 1873923,
+      "sha256": "5031ac14800798ae15cee79c04d65e326a575f2c968c7e2846a79bd07a1c0e61",
+      "pin_basis": "Git commit and path.",
+      "selection": "Select records whose hash field is blake2b, including keyed/unkeyed and block boundaries. Other algorithms in this upstream collection are outside the profile.",
+      "git_commit": "5cbb39c9ef8007f0b63723e3aea06cd0887e36ad"
+    },
+    {
+      "id": "rfc9106",
+      "algorithms": [
+        "Argon2id",
+        "Argon2-H-prime"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://www.rfc-editor.org/rfc/rfc9106.txt",
+      "size_bytes": 37228,
+      "sha256": "855c06f060379e34285e83a217e9069b5c72e161a1e54df9af5cd88dbb231f31",
+      "pin_basis": "Numbered published RFC; exact plain-text bytes pinned by SHA-256.",
+      "selection": "Section 5.3 Argon2id vector uses 32 KiB, not the production 64 MiB profile; retain its secret/associated-data inputs. Sections 4 and 7.4 support the selected SECOND RECOMMENDED profile. Production-envelope fixed vectors still require independent preparation."
+    },
+    {
+      "id": "rfc8439",
+      "algorithms": [
+        "ChaCha20",
+        "Poly1305",
+        "ChaCha20-Poly1305"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://www.rfc-editor.org/rfc/rfc8439.txt",
+      "size_bytes": 88847,
+      "sha256": "25bef70fbf7a07ff45c2fe4cb7c6ce954eac687413d8610603268b4e4415324c",
+      "pin_basis": "Numbered published RFC; exact plain-text bytes pinned by SHA-256.",
+      "selection": "Section 2 and Appendix A primitive/AEAD vectors; complete 16-byte tags, counter bounds and authenticate-before-release behavior."
+    },
+    {
+      "id": "xchacha03",
+      "algorithms": [
+        "HChaCha20",
+        "XChaCha20-Poly1305"
+      ],
+      "role": "algorithm-and-vectors",
+      "url": "https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt",
+      "size_bytes": 36930,
+      "sha256": "fa796b50265eeee383d40e82fed880267c7835e1b3d64c50c4f06162adaa1cfd",
+      "pin_basis": "Archived named Internet-Draft revision 03; expired, not an RFC or IETF-endorsed standard. Exact plain-text bytes pinned by SHA-256.",
+      "selection": "Section 2.2.1 HChaCha20 and Appendix A.3.1 AEAD_XCHACHA20_POLY1305 input/output vectors; use 24-byte nonce and 16-byte tag."
+    },
+    {
+      "id": "bchn07576013-interpreter",
+      "algorithms": [
+        "BCH-replay-protected-sighash"
+      ],
+      "role": "algorithm-implementation-reference",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/script/interpreter.cpp",
+      "size_bytes": 146627,
+      "sha256": "bee53a4f2d7a02010dacc3bdfc3341eee65e221b2e282f00fa46bf07cab454a2",
+      "git_commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+      "pin_basis": "BCHN v29.2.0 Git commit and path.",
+      "selection": "SignatureHash non-token SIGHASH_FORKID branch with full hash type0x00000041 and script/value commitment. Token and SIGHASH_UTXOS branches are out of the generated first payment profile; C++ implementation is not imported."
+    },
+    {
+      "id": "bchn07576013-sighash-tests",
+      "algorithms": [
+        "BCH-replay-protected-sighash"
+      ],
+      "role": "vector-context-reference",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/sighash_tests.cpp",
+      "size_bytes": 8578,
+      "sha256": "033571bdf7b6a37eef7b81d5fc1d24627cbc952e77e3d6d061417538768b614f",
+      "git_commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+      "pin_basis": "BCHN v29.2.0 Git commit and path.",
+      "selection": "sighash_from_data constructs a limited context with Amount::zero() and compares FORKID-enabled vs legacy hashes. Preserve signed-int-to-u32 conversion and complete hash-type values when extracting data."
+    },
+    {
+      "id": "bchn07576013-sighash-data",
+      "algorithms": [
+        "BCH-replay-protected-sighash"
+      ],
+      "role": "vector-source",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/test/data/sighash.json",
+      "size_bytes": 486149,
+      "sha256": "f48615ba2c609fbd8a291c2ba9d781e3a60a672712bec56cd3fcb1bea9381510",
+      "git_commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+      "pin_basis": "BCHN v29.2.0 Git commit and path.",
+      "selection": "1000 randomized six-field cases plus comment row. There are zero exact full-u32 hashType0x41 rows. Low-byte0x41 rows have nonzero upper fork-ID bits and must not be represented as first-profile0x00000041 goldens. These use zero input amount in the owning tests.",
+      "low_byte_0x41_rows": [
+        {
+          "json_array_index": 420,
+          "full_u32_hex": "1be50b41"
+        },
+        {
+          "json_array_index": 499,
+          "full_u32_hex": "8e0b8841"
+        },
+        {
+          "json_array_index": 591,
+          "full_u32_hex": "9f20f041"
+        },
+        {
+          "json_array_index": 892,
+          "full_u32_hex": "eaa2a141"
+        }
+      ]
+    },
+    {
+      "id": "replay-protected-sighash",
+      "algorithms": [
+        "BCH-replay-protected-sighash"
+      ],
+      "role": "algorithm-specification",
+      "url": "https://raw.githubusercontent.com/bitcoincashorg/bitcoincash.org/fd304d1612a8495631cc1cfc118119c4e19a4175/spec/replay-protected-sighash.md",
+      "size_bytes": 8164,
+      "sha256": "c7709c541efcda9d4475530ac7beb25488a1995793a19925a1db6ce0ca85c34f",
+      "git_commit": "fd304d1612a8495631cc1cfc118119c4e19a4175",
+      "pin_basis": "Git commit and path.",
+      "selection": "Digest algorithm and full-u32 sighash serialization; first profile selects ALL|FORKID0x00000041 with non-token inputs, fork ID zero and known nonzero selected input amount."
+    }
+  ],
+  "coverage_limits": [
+    "The inventory freezes source bytes, vector provenance and the listed generated no-key digest fixture; it does not claim implementation or execution of Olivine cryptographic code.",
+    "The first-party custody envelope, fixed BCH account-path records and production-parameter Argon2id/XChaCha envelope need frozen independently checked synthetic fixtures before their dependent implementation acceptance.",
+    "SEC 2, BIP44 and SLIP44 supply parameters/structure rather than complete implementation-vector suites.",
+    "RIPEMD author URLs are content-pinned by the listed hash; a mismatch requires review rather than silently accepting new bytes.",
+    "The existing SHA-256 suite remains separate evidence; no cryptographic correctness, side-channel or funded-custody qualification follows from this inventory."
+  ],
+  "local_fixtures": [
+    {
+      "id": "bch-sighash-v1",
+      "path": "tests/fixtures/bch-sighash-v1.json",
+      "size_bytes": 10962,
+      "sha256": "78b6591afa697b2566c93e0ddb4b931362eda36803bdc545d080ed43430dc6d4",
+      "source_ids": [
+        "replay-protected-sighash",
+        "bchn07576013-interpreter"
+      ],
+      "provenance": "Independently generated public synthetic no-key serialization and hashlib double-SHA256 expected results; not upstream BCHN execution.",
+      "selection": "Five exact full-u32 non-token0x00000041 vectors: both selected inputs, selected-amount mutation, selected-script mutation and output rebalancing; complete preimages and raw/display digests."
+    }
+  ]
+}

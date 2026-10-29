@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add streaming SHA-512, RIPEMD-160, HMAC-SHA-256/SHA-512, HKDF-SHA-256 and keyed/variable-digest BLAKE2b in an independently implemented, dependency-free Rust library.
+- Add bounded ASERT/contextual-header validation for the pinned mainnet/chipnet profiles, with atomic batch rejection and separate live-clock admission versus deterministic replay.
+- Add read-only `verify-headers` for hexadecimal/raw descendants and existing mainnet OLIVHDR1 snapshots, preserving source files and legacy downloader behavior.
 - Establish pure Rust with no third-party dependencies, including build and test dependencies, as an implementation principle.
 - Replace `bitcoin_hashes` and its transitive `hex-conservative` and `arrayvec` dependencies with Olivine-owned SHA-256 and double SHA-256, preserving incremental checksums and the existing wire and storage formats.
 - Validate each downloaded or stored header's proof of work against its declared compact target and BCH mainnet's proof-of-work limit. Reject zero, negative, overflowing or excessive targets and hashes above the target.

@@ -1,7 +1,4 @@
-#[path = "../src/hash.rs"]
-mod hash;
-
-use hash::{Sha256, sha256, sha256d};
+use olivine::hash::{Sha256, sha256, sha256d};
 
 fn digest(text: &str) -> [u8; 32] {
     assert_eq!(text.len(), 64);
