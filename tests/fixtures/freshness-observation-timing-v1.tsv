@@ -1,0 +1,5 @@
+# Independent terminal-empty/body-completion/publication timing literals; actual private owner transition must preserve observed sample.
+# id terminal_utc terminal_monotonic_ns body_end_utc body_end_monotonic_ns publication_utc publication_monotonic_ns expected_availability expected_spend_ready expected_blocker
+within60-at-publication	1000000	0	1000059	59000000000	1000060	60000000000	current	true	-
+delayed-body61	1000000	0	1000061	61000000000	1000061	61000000000	unavailable	false	staleState
+publication60-plus1ns	1000000	0	1000059	59000000000	1000060	60000000001	unavailable	false	staleState

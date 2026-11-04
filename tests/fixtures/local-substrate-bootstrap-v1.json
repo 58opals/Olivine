@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "fixed_basename": "owner.bootstrap",
+  "allowed_client_write": "Only the bounded create-only owned-empty UID probe. No lock/snapshot/credential creation or repair.",
+  "cases": [
+    {
+      "id": "valid-while-writer-held",
+      "event": "load-existing-fixed-basename",
+      "expected": "ok",
+      "bytes_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "writer_remains_held": true,
+      "snapshot_and_lock_untouched": true
+    },
+    {
+      "id": "no-snapshot-or-lock",
+      "event": "load-from-key-only-private-root",
+      "expected": "ok",
+      "bytes_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "no_wallet_file_opened": true,
+      "no_lock_file_opened_or_created": true
+    },
+    {
+      "id": "zero32-data",
+      "event": "load-exactly32-zero-bytes",
+      "expected": "ok",
+      "bytes_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "no_entropy_attestation": true
+    },
+    {
+      "id": "length-0",
+      "event": "load-wrong-length",
+      "expected": "refuse",
+      "length": 0,
+      "no_secret_returned": true
+    },
+    {
+      "id": "length-31",
+      "event": "load-wrong-length",
+      "expected": "refuse",
+      "length": 31,
+      "no_secret_returned": true
+    },
+    {
+      "id": "length-33",
+      "event": "load-wrong-length",
+      "expected": "refuse",
+      "length": 33,
+      "no_secret_returned": true
+    },
+    {
+      "id": "file-missing",
+      "event": "validate-before-open",
+      "expected": "refuse",
+      "kind": "missing",
+      "no_blocking_read": true,
+      "no_material_created": true
+    },
+    {
+      "id": "file-symlink",
+      "event": "validate-before-open",
+      "expected": "refuse",
+      "kind": "symlink",
+      "no_blocking_read": true,
+      "no_material_created": true
+    },
+    {
+      "id": "file-dangling_symlink",
+      "event": "validate-before-open",
+      "expected": "refuse",
+      "kind": "dangling_symlink",
+      "no_blocking_read": true,
+      "no_material_created": true
+    },
+    {
+      "id": "file-directory",
+      "event": "validate-before-open",
+      "expected": "refuse",
+      "kind": "directory",
+      "no_blocking_read": true,
+      "no_material_created": true
+    },
+    {
+      "id": "file-fifo",
+      "event": "validate-before-open",
+      "expected": "refuse",
+      "kind": "fifo",
+      "no_blocking_read": true,
+      "no_material_created": true
+    },
+    {
+      "id": "file-socket",
+      "event": "validate-before-open",
+      "expected": "refuse",
+      "kind": "socket",
+      "no_blocking_read": true,
+      "no_material_created": true
+    },
+    {
+      "id": "file-mode-0400",
+      "event": "wrong-file-mode",
+      "expected": "refuse",
+      "mode": "0400"
+    },
+    {
+      "id": "file-mode-0644",
+      "event": "wrong-file-mode",
+      "expected": "refuse",
+      "mode": "0644"
+    },
+    {
+      "id": "file-mode-0666",
+      "event": "wrong-file-mode",
+      "expected": "refuse",
+      "mode": "0666"
+    },
+    {
+      "id": "root-symlink",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "root-mode-0755",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "root-uid-mismatch",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "file-uid-mismatch",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "opened-file-inode-mismatch",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "root-replaced-after-open",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "key-replaced-after-read",
+      "event": "identity-or-ownership-change",
+      "expected": "refuse",
+      "preserve_replacements": true
+    },
+    {
+      "id": "probe-success",
+      "event": "owned-empty-probe-create-read-uid-remove",
+      "expected": "ok",
+      "probe_removed": true,
+      "no_authoritative_write": true
+    },
+    {
+      "id": "probe-leaf-replaced",
+      "event": "replace-probe-node-before-cleanup",
+      "expected": "refuse",
+      "preserve_replacement": true
+    },
+    {
+      "id": "probe-parent-replaced",
+      "event": "replace-probe-parent-before-cleanup",
+      "expected": "refuse",
+      "preserve_new_root": true
+    },
+    {
+      "id": "probe-nonempty",
+      "event": "write-unexpected-bytes-to-probe-before-remove",
+      "expected": "refuse",
+      "preserve_unexpected_content": true
+    },
+    {
+      "id": "generic-payload-temp-cleanup",
+      "event": "drop-own-nonempty-payload-temporary",
+      "expected": "ok",
+      "own_identity_removed": true,
+      "replacement_preserved": true
+    }
+  ]
+}

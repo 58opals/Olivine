@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "kind": "independent-exact-payment-approval-fixtures",
+  "status": "Static independent conditional reference data; execution qualification is separate.",
+  "exposed_material": "All inherited seeds, passphrases, bootstrap/MAC/derived keys and hypothetical amounts are public disposable synthetic material; never fund or reuse.",
+  "implementation_principle": "Olivine-owned safe Rust/std implementation with zero third-party normal/build/dev/target dependencies, FFI wrappers or vendored replacement code. Private independent preparation is not a runtime dependency.",
+  "files": [
+    {
+      "path": "tests/fixtures/approval-states-v1.json",
+      "bytes": 7720266,
+      "sha256": "baa8f029975fc4c861fa8eeeaa6f58d1dfe8aab5bef01abcfb2a7f57b363c2f0"
+    },
+    {
+      "path": "tests/fixtures/approval-transcripts-v1.json",
+      "bytes": 219802,
+      "sha256": "804c3eac9c154057c685876428bfae9dde96951d87de89f3e11bdd90dcab194b"
+    },
+    {
+      "path": "tests/fixtures/approval-contract-v1.json",
+      "bytes": 62630,
+      "sha256": "18cda9b607e76641e7bdb38ffe7f8a1dd451417dea209f7cab83da27ed82e180"
+    }
+  ],
+  "historical_input_provenance": [
+    {
+      "path": "tests/fixtures/policy-states-v1.json",
+      "bytes": 2704752,
+      "sha256": "70c3a90947ed6cf2b216225f21728273a301e630fd02d2791724e0851c9440c8"
+    },
+    {
+      "path": "tests/fixtures/submission-states-v1.json",
+      "bytes": 98211,
+      "sha256": "a074ee744e1ff84a30df4e848b1883aaa2053c13f67c1ec5edc141728c39e522"
+    },
+    {
+      "path": "tests/fixtures/submission-signing-v1.json",
+      "bytes": 326446,
+      "sha256": "f35b3fe9ffbbfa20cc7cb889956a9747f4b18665047c2519756597f301234f40"
+    },
+    {
+      "path": "tests/fixtures/policy-transcripts-v1.json",
+      "bytes": 38791,
+      "sha256": "950d650205c1b146a40eb750f8f0c2b4b7b5203e1d96e05bd71915da184a2c9a"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-unsigned-plaintext-v1.json",
+      "bytes": 82585,
+      "sha256": "b0f540dc60fc34ffba1d99dec3c4e55a29270ab8c136a9f4b08e70c16ff29731"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83427,
+      "sha256": "539e8eb0b69e97113413afe08fac20b4227a15c68535c812efbddd70a92b55c9"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-closed-signed-plaintext-v1.json",
+      "bytes": 83750,
+      "sha256": "03ef3d55a28db1f97723b1e654e0f3ab78181e813fa4e0968e07af03d540b861"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-ready-unsigned-plaintext-v1.json",
+      "bytes": 79991,
+      "sha256": "0687a8a9f2b366ac3cdf51b0a592981273b193eae17352a444d605d3d145ce34"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-ready-signed-plaintext-v1.json",
+      "bytes": 80765,
+      "sha256": "67c401f2fbfb35f50c6649b3a6c0cfb9e6c19b1c9d031fc9f6eb35208c360342"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-closed-signed-plaintext-v1.json",
+      "bytes": 81088,
+      "sha256": "2c949b2ceb1b214ae8d957abd44ca8fbc613ad5e3d469e485f322ecf8149c0e5"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-unsigned-plaintext-v1.json",
+      "bytes": 82581,
+      "sha256": "9d73af02935a30e6408589048a7e613742d357c9a89ead3a07c7df5a1daf2219"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83423,
+      "sha256": "10cefec8d6c757648c55d40cbe0a98c450485f548600c3bc4d290c48f0337cc5"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-closed-signed-plaintext-v1.json",
+      "bytes": 83746,
+      "sha256": "03cb2973c527f432ce5a08f432fd12e7a56deb71f3ce74bf9dbac61cc7989399"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-ready-unsigned-plaintext-v1.json",
+      "bytes": 79987,
+      "sha256": "9dd0c553a885d50ad373a89248794703db8449d807dcd51f914b29b4a8c39d38"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-ready-signed-plaintext-v1.json",
+      "bytes": 80761,
+      "sha256": "eb954bc41984202836d4715b1ce660111658e9cb11eb658eaf4f327812268d2a"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-closed-signed-plaintext-v1.json",
+      "bytes": 81084,
+      "sha256": "4dc3203a0105e40fb0a9808b1b92732ea556c4a55dcf9d3fbd25441894bf5050"
+    },
+    {
+      "path": "tests/fixtures/relay-passive-mainnet-higher-generation-plaintext-v1.json",
+      "bytes": 85078,
+      "sha256": "e0d047424867d648685ff45c125e009e2495a603364be167f7ca271edf7a9b65"
+    },
+    {
+      "path": "tests/fixtures/relay-passive-chipnet-higher-generation-plaintext-v1.json",
+      "bytes": 85074,
+      "sha256": "39789fa23a7b4aaf99fd7f50e58fed9e2e971400aade4734dccf9e1364af5752"
+    }
+  ],
+  "historical_input_role": "Pinned inputs used before implementation; immutable answer leaves remain separate from mutable current product/code metadata. Historical code/contract captures do not claim current-file identity.",
+  "counts": {
+    "core_and_due_states": 66,
+    "optional_state_effects": 34,
+    "canonical_bodies": 108,
+    "normalized_actions_controls": 50,
+    "replay_answers": 34,
+    "optional_families": 24,
+    "full_Source_cuts": 34,
+    "full_cuts_per_profile": 17,
+    "other_Source_effect_metadata": 66
+  },
+  "independent_verification": {
+    "numeric_checks": 10073,
+    "static_preparation_checks": 21319,
+    "frozen_static_comparison_checks": 7994,
+    "current_qualification_comparison_checks": 15560,
+    "interpretation": "Distinct runs, not additive test counts. Complete declared conditional reference coverage; zero unmatched/opaque identities. Seven explanatory strings changed in the final package; every canonical answer stayed unchanged."
+  },
+  "proof_limits": "No static timestamp/phase establishes actual healthy time, Current, elapsed wait, marker, ticket, source effect ordering, egress or encrypted envelope. Prior signatures/framing/envelope primitives are transitive. Actual typed-owner/writer/runtime/restart/rekey/export/recover proof is separate.",
+  "legacy_controls": "The four old current2 UnsupportedData intentions retain their exact keys/payloads/digests/answers as historical D2A retained-refusal/tombstone controls. Fresh exact current owner approve/reject is supported; old lookup never becomes permission.",
+  "current_implementation_evidence_status": "D2B exact owner approval/rejection is implemented with bounded local owning evidence: 25 focused checks and both accepted protected-approve/provenance checks pass, as do strict offline all-target Clippy/build and zero-dependency metadata. Full local regression, final reviews and actual-tree boundary are separate acceptance requirements. Exact selected platform/host/authorized-network/M6 qualification requires its own actual evidence.",
+  "current_reference_metadata_owner": "tests/fixtures/policy-fixtures-v1.json current_reference_metadata; no self pin or mutable checksum cycle.",
+  "scheduling_evidence_scope": "New parsed Reject-priority conformance checks classification and lane selection; retained actual owner scheduler tests supply the composed scheduling behavior. This does not claim a new measured end-to-end scheduling or selected-host test."
+}

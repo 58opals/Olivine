@@ -1,0 +1,26 @@
+# After-source/pre-first-execution independent extension: final accepted sample follows expensive source/render work; no old answer changes. Auth cases stay within original5s, read60s+1ns crosses monotonic age with same integer UTC second.
+id	network	kind	base_utc	before_ns	after_ns_or_none	expiry_offset_seconds	proof_age_before_ns	proof_age_after_ns	expected	consumed_receipt	expiry_maintenance
+mainnet-challenge-before-expiry	1	challenge	1790796510	1999999999	1999999999	2	-	-	allow	false	false
+mainnet-challenge-at-expiry	1	challenge	1790796510	1999999999	2000000000	2	-	-	deny	false	true
+mainnet-ready-before-expiry	1	ready	1790796510	1999999999	1999999999	2	-	-	allow	false	false
+mainnet-ready-at-expiry	1	ready	1790796510	1999999999	2000000000	2	-	-	deny	false	true
+mainnet-credential-before-expiry	1	credential	1790796510	1999999999	1999999999	2	-	-	allow	true	false
+mainnet-credential-at-expiry	1	credential	1790796510	1999999999	2000000000	2	-	-	deny	true	true
+mainnet-receive-before-expiry	1	receive	1790796510	1999999999	1999999999	2	-	-	allow	false	false
+mainnet-receive-at-expiry	1	receive	1790796510	1999999999	2000000000	2	-	-	deny	false	true
+mainnet-read-proof-60s	1	read	1790796510	60000000000	60000000000	-	60000000000	60000000000	allow	false	false
+mainnet-read-proof-60s-plus1ns	1	read	1790796510	60000000000	60000000001	-	60000000000	60000000001	deny	false	false
+chipnet-challenge-before-expiry	2	challenge	1790719796	1999999999	1999999999	2	-	-	allow	false	false
+chipnet-challenge-at-expiry	2	challenge	1790719796	1999999999	2000000000	2	-	-	deny	false	true
+chipnet-ready-before-expiry	2	ready	1790719796	1999999999	1999999999	2	-	-	allow	false	false
+chipnet-ready-at-expiry	2	ready	1790719796	1999999999	2000000000	2	-	-	deny	false	true
+chipnet-credential-before-expiry	2	credential	1790719796	1999999999	1999999999	2	-	-	allow	true	false
+chipnet-credential-at-expiry	2	credential	1790719796	1999999999	2000000000	2	-	-	deny	true	true
+chipnet-receive-before-expiry	2	receive	1790719796	1999999999	1999999999	2	-	-	allow	false	false
+chipnet-receive-at-expiry	2	receive	1790719796	1999999999	2000000000	2	-	-	deny	false	true
+chipnet-read-proof-60s	2	read	1790719796	60000000000	60000000000	-	60000000000	60000000000	allow	false	false
+chipnet-read-proof-60s-plus1ns	2	read	1790719796	60000000000	60000000001	-	60000000000	60000000001	deny	false	false
+post-work-clock-unavailable-integration	1	integration	1790797000	1000000000	none	-	-	-	deny	false	false
+post-work-clock-unavailable-credential	1	credential	1790797000	1000000000	none	-	-	-	deny	true	false
+post-work-clock-unavailable-owner-status	1	owner-status	1790797000	1000000000	none	-	-	-	allow	false	false
+post-work-clock-unavailable-owner-revoke-ack	1	owner-revoke-ack	1790797000	1000000000	none	-	-	-	allow	false	false

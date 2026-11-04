@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "kind": "immutable-payment-policy-reference-contract",
+  "implementation_principle": "Owned safe Rust/std implementation, zero third-party normal/build/dev/target dependencies, FFI wrappers or vendored replacement code. These are static independent exposed reference data.",
+  "exposed_material": "Every seed, passphrase, bootstrap/MAC/derived key and hypothetical amount is public disposable synthetic material; never fund or reuse.",
+  "policies": {
+    "initial": {
+      "mode": "autonomous",
+      "revision": "1"
+    },
+    "modes": [
+      "autonomous",
+      "approvalRequired"
+    ],
+    "mode_change": "increment current revision once without wrap",
+    "same_mode": "retained acknowledged no-op, no revision/material/operation change",
+    "parity": {
+      "odd": "autonomous",
+      "even": "approvalRequired"
+    },
+    "history": "Actual retained successful mode-change receipts establish unique complete adjacency/count; parity alone and request-key order do not."
+  },
+  "policy_request": {
+    "tag": 32772,
+    "format": 1,
+    "payload": "u64LE expected revision then policy byte0 autonomous/1 approvalRequired",
+    "acknowledgment": {
+      "target_id": null,
+      "resulting_revision": "retained actual revision"
+    },
+    "namespace": "wallet, stable owner principal, effect tag, request key",
+    "retained_lookup_first": true,
+    "old_refusals_permanent": true
+  },
+  "pending": {
+    "state": "pendingApproval",
+    "submission_requested": true,
+    "approval": null,
+    "unsigned": true,
+    "admissions": 0,
+    "attempts_and_resolutions": [],
+    "liability_held": false,
+    "blocker": "approvalNeeded",
+    "rule": "Complete immutable preview/digest, required current capture, sole unsubmitted gate and original300second marker/lifetime; independent account diagnostic cannot replace approvalNeeded; scan finish never clears it."
+  },
+  "policy_change": "Atomic policy/receipt/unsubmitted authorizationInvalidated closure, then existing separate sender End checkpoint before successful acknowledgment. Existing pending End is counted once.",
+  "postcommit_failure": "Already durable reduction/receipt survive later End failure; fatal/locked/no acknowledgment/no rollback; startup normalizes unknown before receipt replay.",
+  "immutable_history": "Old operation/preview/Attempts/signature/transaction/counters/liability remain; later ordinary Attempt captures actual current revision. Same-mode roundtrip never revives an old offer.",
+  "ordinary_retry": {
+    "lifetime_admissions": 3,
+    "second_delay_seconds": 30,
+    "third_delay_seconds": 120,
+    "proof": "New actual due-start successful bounded reconciliation and exact current authority/sole-hold input guard; stored Current data alone gives no permission."
+  },
+  "recovery3": {
+    "ordered_fields": [
+      "schema_version",
+      "account_id",
+      "seed",
+      "derivation_profile",
+      "birthday",
+      "receive_next",
+      "change_next",
+      "change_watch_next",
+      "default_policy",
+      "policy_revision",
+      "frontiers_complete",
+      "source_snapshot_sequence",
+      "source_snapshot_hash",
+      "authority_history_complete"
+    ],
+    "kind": 2,
+    "envelope_version": 1,
+    "header_bytes": 128,
+    "schema_offset": 120,
+    "schema": 3,
+    "watch": "required null or canonical u32 string; existing bounds",
+    "selector": "autonomous1 uses original None->1/Some->2; other supported policy/revision uses3; redundant3 autonomous1 rejected",
+    "restoration": "Fresh generation/restricted authorityfalse; discovery equals authenticated frontiers_complete; scan/proof/authority/request/payment history not restored."
+  },
+  "blob_format": {
+    "object_order": [
+      "hex_chunks",
+      "bytes",
+      "sha256"
+    ],
+    "chunk_max_hex_characters": 16384,
+    "chunk_grammar": "ordered lowercase even hex, nonempty chunks; empty blob uses[]",
+    "bytes": "decoded concatenated length",
+    "sha256": "decoded concatenated bytes; same wrapper for short/long expected byte payloads"
+  },
+  "qualifications": [
+    "Static/conditional answers, not runtime effects or currentness.",
+    "Known independently fixed Argon inputs reused with distinct source/recovery salt/passphrase; new unique declared nonces do not prove physical entropy freshness.",
+    "No exact approval/reject execution, owner extra relay, recovery enablement or adapter behavior is supplied by this data."
+  ]
+}

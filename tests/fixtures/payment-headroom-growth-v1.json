@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "basis": "Exact frozen compact M0 tag5 operation binding and maximum fixed closure strings; immutable preview/frontiers/counters are not deleted or enlarged.",
+  "cancel_binding": {
+    "principal_id": "11111111111111111111111111111111",
+    "effect_tag": "5",
+    "request_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "request_format": "1",
+    "canonical_payload_hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "payload_digest": "5555555555555555555555555555555555555555555555555555555555555555",
+    "result": {
+      "kind": "operation",
+      "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "cancel_binding_bytes": 393,
+  "array_separator_bytes": 1,
+  "state_growth_bytes": 9,
+  "closure_reason_max_growth_bytes": 22,
+  "blocker_max_growth_bytes": 22,
+  "restriction_decimal_growth_bytes": 19,
+  "effect_floor_decimal_growth_bytes": 19,
+  "conservative_growth_upper_bound_bytes": 485,
+  "gate_release_ignored_reduction_bytes": 30,
+  "reserved_bytes": 1024,
+  "rounding": "Use the next power-of-two KiB at least the fixed485-byte bound.1024 is a product constant, not caller configuration.",
+  "scope": "One mandatory active closure plus one cancel receipt. Preparing additionally retains2 sequence/restriction increments for finish then close; prepared retains1. Closed may use final capacity. This is not a reservation for arbitrary future grant/history expansion."
+}

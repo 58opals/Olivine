@@ -1,0 +1,453 @@
+//! Fixed local reply envelopes and typed owner data, without authority checks.
+use super::*;
+use crate::wallet::{
+    Acknowledged, CredentialIssue, CredentialKey, OwnerAcknowledged, ReadResponse,
+    RecoveryProjection, RecoveryReceipt,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessState {
+    Locked,
+    Unlocking,
+    Unlocked,
+    Locking,
+    Stopping,
+}
+impl ProcessState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Locked => "locked",
+            Self::Unlocking => "unlocking",
+            Self::Unlocked => "unlocked",
+            Self::Locking => "locking",
+            Self::Stopping => "stopping",
+        }
+    }
+    fn parse(value: Value) -> Result<Self> {
+        match text(value)?.as_str() {
+            "locked" => Ok(Self::Locked),
+            "unlocking" => Ok(Self::Unlocking),
+            "unlocked" => Ok(Self::Unlocked),
+            "locking" => Ok(Self::Locking),
+            "stopping" => Ok(Self::Stopping),
+            _ => Err(CodecError::InvalidArguments),
+        }
+    }
+}
+
+/// Syntactic process data only; constructing it establishes no live lifecycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnerStatus {
+    pub process_state: ProcessState,
+    pub profile: Profile,
+    pub wallet_id: Option<[u8; 16]>,
+    pub recovery_generation: Option<[u8; 16]>,
+}
+impl OwnerStatus {
+    fn valid(self) -> bool {
+        let absent = self.wallet_id.is_none() && self.recovery_generation.is_none();
+        let present = self.wallet_id.is_some_and(|id| id != [0; 16])
+            && self.recovery_generation.is_some_and(|id| id != [0; 16]);
+        match self.process_state {
+            ProcessState::Locked => absent,
+            ProcessState::Unlocked | ProcessState::Locking => present,
+            ProcessState::Unlocking | ProcessState::Stopping => absent || present,
+        }
+    }
+    fn value(self) -> Result<Value> {
+        if !self.valid() {
+            return Err(CodecError::InvalidArguments);
+        }
+        Ok(object([
+            ("process_state", string(self.process_state.as_str())),
+            ("network", profile_value(self.profile)),
+            ("wallet_id", optional_id(self.wallet_id)),
+            ("recovery_generation", optional_id(self.recovery_generation)),
+        ]))
+    }
+    fn decode(value: Value) -> Result<Self> {
+        let mut fields = Obj::new(value)?;
+        let status = Self {
+            process_state: ProcessState::parse(fields.take("process_state")?)?,
+            profile: network(fields.take("network")?)?,
+            wallet_id: nullable_id(fields.take("wallet_id")?)?,
+            recovery_generation: nullable_id(fields.take("recovery_generation")?)?,
+        };
+        fields.finish()?;
+        if !status.valid() {
+            return Err(CodecError::InvalidArguments);
+        }
+        Ok(status)
+    }
+}
+fn optional_id(id: Option<[u8; 16]>) -> Value {
+    id.map_or(Value::Null, |id| hex(&id))
+}
+fn nullable_id(value: Value) -> Result<Option<[u8; 16]>> {
+    if value == Value::Null {
+        Ok(None)
+    } else {
+        identifier(value).map(Some)
+    }
+}
+
+/// Only the authority may attach a currently disclosable operation identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SafeError {
+    pub code: RefusalCode,
+    pub operation_id: Option<[u8; 16]>,
+}
+impl SafeError {
+    pub fn message(self) -> &'static str {
+        safe_message(self.code)
+    }
+    fn value(self) -> Result<Value> {
+        if self.operation_id == Some([0; 16]) {
+            return Err(CodecError::InvalidArguments);
+        }
+        Ok(object([
+            ("code", string(self.code.as_str())),
+            ("message", string(self.message())),
+            ("operation_id", optional_id(self.operation_id)),
+        ]))
+    }
+    fn decode(value: Value) -> Result<Self> {
+        let mut fields = Obj::new(value)?;
+        let code = RefusalCode::try_from(text(fields.take("code")?)?.as_str())
+            .map_err(|_| CodecError::InvalidArguments)?;
+        if text(fields.take("message")?)? != safe_message(code) {
+            return Err(CodecError::InvalidArguments);
+        }
+        let operation_id = nullable_id(fields.take("operation_id")?)?;
+        fields.finish()?;
+        Ok(Self { code, operation_id })
+    }
+}
+
+pub fn safe_message(code: RefusalCode) -> &'static str {
+    match code {
+        RefusalCode::Unavailable => "Unavailable.",
+        RefusalCode::WalletLocked => "Wallet is locked.",
+        RefusalCode::ClockUncertain => "Clock is uncertain.",
+        RefusalCode::RecoveryRequired => "Recovery is required.",
+        RefusalCode::StaleState => "State has changed.",
+        RefusalCode::StaleCursor => "Cursor is stale.",
+        RefusalCode::RequestConflict => "Request key conflicts.",
+        RefusalCode::AccountRestricted => "Account is restricted.",
+        RefusalCode::AuthorizationInvalidated => "Authorization is no longer valid.",
+        RefusalCode::InvalidArguments => "Invalid arguments.",
+        RefusalCode::Busy => "Authority is busy.",
+        RefusalCode::IncompatibleVersion => "Incompatible version.",
+        RefusalCode::Internal => "Internal error.",
+        RefusalCode::NetworkUnavailable => "Network is unavailable.",
+        RefusalCode::KeyUnavailable => "Key is unavailable.",
+        RefusalCode::EntropyUnavailable => "Entropy is unavailable.",
+        RefusalCode::InsufficientFunds => "Insufficient funds.",
+        RefusalCode::FragmentedFunds => "Funds are too fragmented.",
+        RefusalCode::AllocationExhausted => "Address allocation is exhausted.",
+        RefusalCode::UnsupportedData => "Unsupported data.",
+        RefusalCode::ScanIncomplete => "Scan is incomplete.",
+    }
+}
+
+/// A received reply is data, never a transferable session or disclosure permit.
+pub struct Reply {
+    id: CorrelationId,
+    outcome: Outcome,
+}
+enum Outcome {
+    Success(Value),
+    Error(SafeError),
+}
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Reply(..)")
+    }
+}
+impl Reply {
+    pub fn id(&self) -> &CorrelationId {
+        &self.id
+    }
+    pub fn error(&self) -> Option<SafeError> {
+        match self.outcome {
+            Outcome::Error(error) => Some(error),
+            Outcome::Success(_) => None,
+        }
+    }
+    /// Returns the existing SDK/MCP public-result representation, not a frame.
+    pub fn into_public_json(self) -> Result<Vec<u8>> {
+        let value = match self.outcome {
+            Outcome::Success(data) => object([("ok", Value::Bool(true)), ("data", data)]),
+            Outcome::Error(error) => {
+                object([("ok", Value::Bool(false)), ("error", error.value()?)])
+            }
+        };
+        json::encode(&value, Limits::WIRE).map_err(|_| CodecError::UnsupportedData)
+    }
+    pub fn into_owner_status(self) -> Result<OwnerStatus> {
+        OwnerStatus::decode(self.into_data()?)
+    }
+    pub fn into_credential_issue(self) -> Result<CredentialIssue> {
+        credential_data(self.into_data()?)
+    }
+    /// Public export metadata only; this is neither package access nor a
+    /// guarantee that an exported artifact remains present or authoritative.
+    pub fn into_recovery_receipt(self) -> Result<RecoveryReceipt> {
+        export_receipt_data(self.into_data()?)
+    }
+    pub fn into_acknowledged(self) -> Result<Acknowledged> {
+        let acknowledgment = self.into_owner_acknowledged()?;
+        Ok(Acknowledged {
+            target_id: acknowledgment
+                .target_id
+                .ok_or(CodecError::InvalidArguments)?,
+            resulting_revision: acknowledgment.resulting_revision,
+        })
+    }
+    /// An owner receipt may describe wallet policy rather than a named grant.
+    /// Decoding this value does not authorize a transition or another replay.
+    pub fn into_owner_acknowledged(self) -> Result<OwnerAcknowledged> {
+        let mut fields = Obj::new(self.into_data()?)?;
+        let result = OwnerAcknowledged {
+            target_id: nullable_id(fields.take("target_id")?)?,
+            resulting_revision: positive(fields.take("resulting_revision")?)?,
+        };
+        fields.finish()?;
+        Ok(result)
+    }
+    /// Commits to canonical `get_recovery_status` DATA, excluding this reply's
+    /// envelope and correlation. The digest conveys no authorization or freshness.
+    pub fn into_recovery_state_commitment(self) -> Result<[u8; 32]> {
+        recovery_data(self.into_data()?)?
+            .commitment()
+            .map_err(|_| CodecError::UnsupportedData)
+    }
+    fn into_data(self) -> Result<Value> {
+        match self.outcome {
+            Outcome::Success(data) => Ok(data),
+            Outcome::Error(_) => Err(CodecError::InvalidArguments),
+        }
+    }
+}
+
+fn export_receipt_data(value: Value) -> Result<RecoveryReceipt> {
+    let mut fields = Obj::new(value)?;
+    let filename = text(fields.take("filename")?)?;
+    if !crate::wallet::valid_filename(&filename) {
+        return Err(CodecError::InvalidArguments);
+    }
+    let receipt = RecoveryReceipt {
+        filename,
+        source_sequence: positive(fields.take("source_sequence")?)?,
+        source_snapshot_hash: fixed_hex(fields.take("source_snapshot_hash")?)?,
+        package_hash: fixed_hex(fields.take("package_hash")?)?,
+        authority_history_complete: false,
+    };
+    if fields.take("authority_history_complete")? != Value::Bool(false) {
+        return Err(CodecError::InvalidArguments);
+    }
+    fields.finish()?;
+    Ok(receipt)
+}
+
+fn recovery_data(value: Value) -> Result<RecoveryProjection> {
+    fn boolean(value: Value) -> Result<bool> {
+        match value {
+            Value::Bool(value) => Ok(value),
+            _ => Err(CodecError::InvalidArguments),
+        }
+    }
+
+    let mut fields = Obj::new(value)?;
+    let wallet_id = identifier(fields.take("wallet_id")?)?;
+    let account_id = identifier(fields.take("account_id")?)?;
+    let profile = network(fields.take("network")?)?;
+    let restricted = match text(fields.take("recovery_state")?)?.as_str() {
+        "restricted" => true,
+        "enabled" => false,
+        _ => return Err(CodecError::InvalidArguments),
+    };
+    let authority_complete = boolean(fields.take("authority_history_complete")?)?;
+    let discovery_complete = boolean(fields.take("discovery_complete")?)?;
+    let generation = identifier(fields.take("recovery_generation")?)?;
+    let Value::Array(ids) = fields.take("liability_operation_ids")? else {
+        return Err(CodecError::InvalidArguments);
+    };
+    let mut liability_ids = ids
+        .into_iter()
+        .map(identifier)
+        .collect::<Result<Vec<_>>>()?;
+    liability_ids.sort_unstable();
+    if liability_ids.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(CodecError::InvalidArguments);
+    }
+    let projection = RecoveryProjection {
+        wallet_id,
+        account_id,
+        profile,
+        restricted,
+        authority_complete,
+        discovery_complete,
+        generation,
+        liability_ids,
+    };
+    if fields.take("blocker")? != projection.blocker().map_or(Value::Null, string) {
+        return Err(CodecError::InvalidArguments);
+    }
+    fields.finish()?;
+    Ok(projection)
+}
+
+pub fn decode_reply(payload: &[u8]) -> Result<Reply> {
+    let value = json::parse(payload, Limits::WIRE).map_err(|_| CodecError::InvalidArguments)?;
+    let mut fields = Obj::new(value)?;
+    if !version(fields.take("version")?)? {
+        return Err(CodecError::InvalidArguments);
+    }
+    let id = CorrelationId::new(text(fields.take("id")?)?)?;
+    let outcome = match (fields.optional("result"), fields.optional("error")) {
+        (Some(data @ Value::Object(_)), None) => Outcome::Success(data),
+        (None, Some(error)) => Outcome::Error(SafeError::decode(error)?),
+        _ => return Err(CodecError::InvalidArguments),
+    };
+    fields.finish()?;
+    Ok(Reply { id, outcome })
+}
+
+pub fn encode_read_reply(id: &CorrelationId, response: ReadResponse) -> Result<Frame> {
+    encode_data_reply(id, response.into_data())
+}
+pub fn encode_owner_status_reply(id: &CorrelationId, status: OwnerStatus) -> Result<Frame> {
+    encode_data_reply(id, status.value()?)
+}
+pub fn encode_export_recovery_reply(
+    id: &CorrelationId,
+    receipt: &RecoveryReceipt,
+) -> Result<Frame> {
+    if !crate::wallet::valid_filename(&receipt.filename)
+        || receipt.source_sequence == 0
+        || receipt.authority_history_complete
+    {
+        return Err(CodecError::InvalidArguments);
+    }
+    encode_data_reply(
+        id,
+        object([
+            ("filename", string(&receipt.filename)),
+            ("source_sequence", uint(receipt.source_sequence)),
+            ("source_snapshot_hash", hex(&receipt.source_snapshot_hash)),
+            ("package_hash", hex(&receipt.package_hash)),
+            ("authority_history_complete", Value::Bool(false)),
+        ]),
+    )
+}
+pub fn encode_credential_reply(id: &CorrelationId, issue: &CredentialIssue) -> Result<Frame> {
+    if issue.integration_id == [0; 16]
+        || issue.integration_id != issue.grant_id
+        || issue.credential_generation == 0
+    {
+        return Err(CodecError::InvalidArguments);
+    }
+    let mut fields = vec![
+        ("integration_id".into(), hex(&issue.integration_id)),
+        ("grant_id".into(), hex(&issue.grant_id)),
+        (
+            "credential_generation".into(),
+            uint(issue.credential_generation),
+        ),
+        (
+            "credential_delivery".into(),
+            string(if issue.credential_key.is_some() {
+                "delivered"
+            } else {
+                "consumed"
+            }),
+        ),
+    ];
+    if let Some(key) = issue.credential_key.as_ref() {
+        fields.push(("credential_key".into(), hex(key.as_bytes())));
+    }
+    encode_data_reply(id, Value::Object(fields))
+}
+pub fn encode_acknowledged_reply(
+    id: &CorrelationId,
+    acknowledgment: Acknowledged,
+) -> Result<Frame> {
+    encode_owner_acknowledged_reply(
+        id,
+        OwnerAcknowledged {
+            target_id: Some(acknowledgment.target_id),
+            resulting_revision: acknowledgment.resulting_revision,
+        },
+    )
+}
+pub fn encode_owner_acknowledged_reply(
+    id: &CorrelationId,
+    acknowledgment: OwnerAcknowledged,
+) -> Result<Frame> {
+    if acknowledgment.target_id == Some([0; 16]) || acknowledgment.resulting_revision == 0 {
+        return Err(CodecError::InvalidArguments);
+    }
+    encode_data_reply(
+        id,
+        object([
+            ("target_id", optional_id(acknowledgment.target_id)),
+            (
+                "resulting_revision",
+                uint(acknowledgment.resulting_revision),
+            ),
+        ]),
+    )
+}
+pub fn encode_error_reply(id: &CorrelationId, error: SafeError) -> Result<Frame> {
+    encode_value(
+        object([
+            ("version", Value::Number("1".into())),
+            ("id", string(id.as_str())),
+            ("error", error.value()?),
+        ]),
+        MAX_FRAME_BYTES,
+    )
+}
+fn encode_data_reply(id: &CorrelationId, data: Value) -> Result<Frame> {
+    if !matches!(data, Value::Object(_)) {
+        return Err(CodecError::InvalidArguments);
+    }
+    encode_value(
+        object([
+            ("version", Value::Number("1".into())),
+            ("id", string(id.as_str())),
+            ("result", data),
+        ]),
+        MAX_FRAME_BYTES,
+    )
+}
+fn credential_data(value: Value) -> Result<CredentialIssue> {
+    let mut fields = Obj::new(value)?;
+    let integration_id = identifier(fields.take("integration_id")?)?;
+    let grant_id = identifier(fields.take("grant_id")?)?;
+    let credential_generation = positive(fields.take("credential_generation")?)?;
+    if integration_id != grant_id {
+        return Err(CodecError::InvalidArguments);
+    }
+    let credential_key = match text(fields.take("credential_delivery")?)?.as_str() {
+        "delivered" => Some(CredentialKey::from_wire_bytes(fixed_hex(
+            fields.take("credential_key")?,
+        )?)),
+        "consumed" => None,
+        _ => return Err(CodecError::InvalidArguments),
+    };
+    fields.finish()?;
+    Ok(CredentialIssue {
+        integration_id,
+        grant_id,
+        credential_generation,
+        credential_key,
+    })
+}
+
+#[cfg(test)]
+mod conformance;
+
+#[cfg(test)]
+mod recovery_conformance;

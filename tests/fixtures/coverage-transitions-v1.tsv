@@ -1,0 +1,21 @@
+# id	start	event	end	evidence	bound
+legacy-begin-noactive	v2-none	begin_sync	v3-watch64	reset-derived-no-proof	same-publication
+legacy-unrelated-metadata	v2-none	metadata	v2-none	unchanged-legacy-bytes	no-auto-upgrade
+covered-prepare	allocated0-watch64-complete-current	prepare+change0	allocated1-watch64	scan-history-undo-original-proof-retained	45/46-rrev1/2
+covered-cancel	prepared46	cancel	closed47-allocated1-watch64	scan-history-undo-retained	rrev3
+age-exact60	original-observationT	nowT+60	current	no-observation-renewal	60-inclusive
+age-over60	original-observationT	nowT+60+1ns	unavailable-staleState	allocation-never-refreshes-proof	no-current
+lifetime-before300	original-preparationT+1	elapsed299999999999ns	active	original-UTC-and-monotonic-marker	unchanged
+lifetime-exact300	original-preparationT+1	elapsed300000000000ns	closedExpired	never-renewed-by-coverage-allocation	staleState
+last-child-consumption	allocated63-watch64	prepare+change63	allocated64-watch64	no-reset-under-gate	old-proof-original-age
+retained-while-exhausted	allocated64-watch64	samekey replay	original-operation	before-new-window-check	no-publication
+new-while-exhausted	complete-current-allocated64-watch64	newkey prepare	unretainedScanIncomplete	scan_complete=true availability=current spend_ready=false	no-binding-gate-lifetime-allocation
+active-sync	active-last-covered-child	explicit-sync	same-watch64	no-replenish-reset	fresh-real-evidence-only
+closed-replenish	closed-allocated64-watch64	begin_sync	watch128	clear-derived-retain-highwaters	actual-inclusive-replay-required
+bounded-partial-resume	watch128-partial	next-run	same-range-next-selected-body	no-new-birthday	no-current-until-full
+scope-growth-old-proof	watch64-live	grow128	proof-lost	old-observation-not-renewed	unavailable
+reopen	stored-current3	open+unlock	locked-then-no-live-proof	bounds-retained	active-preparation-restartInvalidated
+recovery2	allocated1-watch64	recover-newdirectory	restricted3-allocated1-watch64	empty-derived+authority+proof	no-enable
+whole-capacity-sync	receive3-watch65533-no-covered-next	begin_sync	same-watch65533	synchronize-established-scope-without-expansion-reset	current-still-possible
+whole-capacity-prepare	receive3-watch65533-no-covered-next	newprepare	ResourceUnavailable	no-binding-allocation-or-expansion	existing-keyUnavailable-map
+actual-nonhardened-end	allocated2147483648-watch2147483648	candidate-preflight	allocationExhausted	pure-boundary-classification-not-claimed-current-above-scan-cap	no-derivation-at-sentinel

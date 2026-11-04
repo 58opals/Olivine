@@ -1,0 +1,464 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_first_admission_reference",
+  "initial_capture": "Initial immutable expected-answer seal before B2 production consumers. No Olivine executable output supplies an answer. Distinct later passive/historical extensions are recorded separately without rewriting initial files.",
+  "preparation": "Python standard library HMAC/SHA/JSON/struct and independently qualified secp256k1 integer reference; no third-party module, Rust executable or network access.",
+  "exposed_material": "All retained seeds/keys/signatures/outpoints and hypothetical amounts are permanently exposed synthetic data. Never fund or reuse.",
+  "qualification": {
+    "request_preimages": 21,
+    "B1_receipts": 51,
+    "bip32_raw": 25,
+    "published_bch_signing": 2,
+    "B1_signing_cases": 6,
+    "B1_signed_inputs": 170,
+    "B1_canonical_states": 12,
+    "P2P_frame_controls": 22
+  },
+  "source_inputs": [
+    {
+      "path": "tests/fixtures/submission-signing-v1.json",
+      "bytes": 326446,
+      "sha256": "f35b3fe9ffbbfa20cc7cb889956a9747f4b18665047c2519756597f301234f40"
+    },
+    {
+      "path": "tests/fixtures/submission-states-v1.json",
+      "bytes": 98211,
+      "sha256": "a074ee744e1ff84a30df4e848b1883aaa2053c13f67c1ec5edc141728c39e522"
+    },
+    {
+      "path": "tests/fixtures/authority-request-digests-v1.tsv",
+      "bytes": 11489,
+      "sha256": "1e0929741e89d4065c553748bb65a818570c10c0e05ba67415ffe83bed971fe6"
+    },
+    {
+      "path": "tests/fixtures/transport-frames-v1.tsv",
+      "bytes": 7113,
+      "sha256": "bfa645c76fa34e403085e1d927538c85b8d4628f0ad84c9e25e4a20361e9517e"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83427,
+      "sha256": "539e8eb0b69e97113413afe08fac20b4227a15c68535c812efbddd70a92b55c9"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83423,
+      "sha256": "10cefec8d6c757648c55d40cbe0a98c450485f548600c3bc4d290c48f0337cc5"
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-admitted-plaintext-v1.json",
+      "bytes": 84001,
+      "sha256": "8c1b2b98296c429f83d2af6b8f5d3d69eded12b1f4f049b0762ea228392e6430"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-handedoff-plaintext-v1.json",
+      "bytes": 84002,
+      "sha256": "2afa201656fbc485aa65c5c2a729268e898c7fd5514b5f5bb2d89eaa71a52711"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-ended-no-handoff-plaintext-v1.json",
+      "bytes": 84005,
+      "sha256": "10a9a9f831b6969e8830bc87bf8e1223c463fa518f714f9d6b300d1399fdd6fa"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-ended-local-write-plaintext-v1.json",
+      "bytes": 84008,
+      "sha256": "c97b79baa15dbcb5efd45abd77bd981455bb2dcc63c9e156d59bcad1610226f3"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-ended-first-write-complete-plaintext-v1.json",
+      "bytes": 84008,
+      "sha256": "dcf52b94fb3d3dfc5bc532fbdeb5bc732f124c742241a3aa665acfc7b3fa52ba"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-ended-transport-error-plaintext-v1.json",
+      "bytes": 84004,
+      "sha256": "b24b47b0aca38ade7f64fb1761fc6401004a3410b4c83246585eeca7bd60f5b6"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-ended-unknown-plaintext-v1.json",
+      "bytes": 83997,
+      "sha256": "a9df96ad8f6b163784da00b5c0799ef759e12ce39ce6bd0c963f00e35289bc40"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-restart-admitted-unknown-plaintext-v1.json",
+      "bytes": 83997,
+      "sha256": "3de2aa22002be2ad9aa9aac1b603bd22297967a83a5016510592f264a9a32992"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-restart-handedoff-unknown-plaintext-v1.json",
+      "bytes": 83997,
+      "sha256": "9a39fb313b3871285d689de0f689de154e7162b1bcbc21ef1e18977a2bffb328"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-passive2-ended-plaintext-v1.json",
+      "bytes": 84556,
+      "sha256": "66f84fe490fad416badb89db65b8b8a4ac2324bcdd2a1c9efb0d12b20d90b628"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-passive2-admitted-plaintext-v1.json",
+      "bytes": 84549,
+      "sha256": "5b980cf5ba899aef005ed2583cbbfdc237cc086667c6de8a30d86310790986b5"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-passive3-ended-plaintext-v1.json",
+      "bytes": 85095,
+      "sha256": "5bdca5ebdefae7929e4ef75952095247842a62453309218dc461057a6aa3e2d4"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-passive3-admitted-plaintext-v1.json",
+      "bytes": 85089,
+      "sha256": "36c680ecc1e29b99f3b5bb6c48815c237e9162ca9a1a855ce69cbf90a955dff8"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-restart-before-admission-plaintext-v1.json",
+      "bytes": 83373,
+      "sha256": "5d76c35521cd3d80e98fd96a3a86f23831802b74485e97a9d2c213eb92ed4ee9"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-admitted-plaintext-v1.json",
+      "bytes": 83997,
+      "sha256": "217c1d83e8cdba9dc9f4e2b1ad9e94ff3ba4b30310f54497574d83bd59d8dcb1"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-handedoff-plaintext-v1.json",
+      "bytes": 83998,
+      "sha256": "eb4b72234a44ce6322bd5b83be5e85d808ca83771ea797748ea3e8dde5caf437"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-ended-no-handoff-plaintext-v1.json",
+      "bytes": 84001,
+      "sha256": "b004e3f4306b641cb42645858790e8cbdb2285eeb920687d23b7e0e5170dca8f"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-ended-local-write-plaintext-v1.json",
+      "bytes": 84004,
+      "sha256": "3b243379cadbe17b4076ac56f97c0f2cb1dca572eb6023b28813c0f1d22d32bd"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-ended-first-write-complete-plaintext-v1.json",
+      "bytes": 84004,
+      "sha256": "6be8cf795845398e77df8efa80a381c343b3c0c4e0244002bccf26807b6fdb3a"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-ended-transport-error-plaintext-v1.json",
+      "bytes": 84000,
+      "sha256": "6b9015ae7ba35773aa2bc3cfa08cc59aaa1c1f096b499c2cbdffddcd738f9948"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-ended-unknown-plaintext-v1.json",
+      "bytes": 83993,
+      "sha256": "ee2feae4c95fa1d84f597e9c259e9322f9a3996f09172fb29a43ca32a807e907"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-restart-admitted-unknown-plaintext-v1.json",
+      "bytes": 83993,
+      "sha256": "b7e75f7829367d38c406d96ae2f8e5177e0af25757519491b1dcde216b06227a"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-restart-handedoff-unknown-plaintext-v1.json",
+      "bytes": 83993,
+      "sha256": "236d093b51a660ed5ce89ee5b90db9420d8b5db68d930eb71049175ad847b491"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-passive2-ended-plaintext-v1.json",
+      "bytes": 84552,
+      "sha256": "4f84ad757dabfa5810159c732e850cc298b4c69431521055a5e284fc51770d40"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-passive2-admitted-plaintext-v1.json",
+      "bytes": 84545,
+      "sha256": "b2160c001ba3ba2f38277ef4907cac214111de7e7d76d3bb02e5010f4a98c6a4"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-passive3-ended-plaintext-v1.json",
+      "bytes": 85091,
+      "sha256": "8964ed79f0aaaf3d44f5198c414e4a769f31fae55092c2b398d69ce24ab80e31"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-passive3-admitted-plaintext-v1.json",
+      "bytes": 85085,
+      "sha256": "1854a795e22cab44618bec0955637fcb2b8a0d1c7f00a340d99024b9814999d0"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-restart-before-admission-plaintext-v1.json",
+      "bytes": 83369,
+      "sha256": "8f3d2ba275414957d6cbdd4db51006e73853cd5e1966611107e598af55301d86"
+    },
+    {
+      "path": "tests/fixtures/relay-tx-frames-v1.json",
+      "bytes": 101023,
+      "sha256": "56c14750b51bbe7bab83bf484bd8adfb225afdf4b7f6f1cd247c5cd94680e9ae"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-states-v1.json",
+      "bytes": 240928,
+      "sha256": "cf2aa69fad53a138160f25b51d7102b113d16d0fb9e0edea8aad91887f9ccc4e"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-restarts-v1.json",
+      "bytes": 3478,
+      "sha256": "53f557634ceba85869e3a1507a54a53fc81f5860180f1bef5e84de52d9b4532b"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-negatives-v1.json",
+      "bytes": 6880,
+      "sha256": "1a8b74e839e81667f32946ee43810ff400c529d69b351df99b52b1ccee44e500"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-headroom-v1.json",
+      "bytes": 11543,
+      "sha256": "fa3334a69b1a7f0df263cc160cae568c831230d39cc3f2fe3e0ce9d08bef60e0"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-outcomes-v1.json",
+      "bytes": 3364,
+      "sha256": "aa9e76aca92af4ddd9438fa698fb54a4c24dec8725fbcd1e436593ffbfa0b521"
+    }
+  ],
+  "counts": {
+    "canonical_snapshots": 28,
+    "tx_frames": 6,
+    "negative_mutations": 44,
+    "capacity_rows": 40,
+    "restart_cuts": 12,
+    "outcome_cases": 16
+  },
+  "proof_limits": "Logical record/frame/capacity answers do not establish producer reachability, live proof/marker, actual funded transactions, physical crashes, peer acceptance/confirmation, executed automatic retries, host custody/storage/timing or M6 qualification. B2 emits only first attempt; passive2/3 data never becomes retry execution evidence.",
+  "metadata_owner_note": "This manifest preserves immutable B2 admission/growth/passive answers and explicit original seal/source captures. Product/reference metadata ownership has moved to confirmation-fixtures-v1.json; its 23 B2-closeout rows are historical captures, not live equality claims. Historical B2 reserve/unsupported-resolution descriptions remain capture-phase evidence and are superseded for current writer policy by the separately sealed C1 derivation.",
+  "initial_manifest_capture": {
+    "captured_file_bytes": 8427,
+    "captured_file_sha256": "82ed03e752f569e43899e586c72b9e89c094fe2f2a20b3fc804da4c813f523c1"
+  },
+  "growth_derivation_extension": {
+    "basis": "Distinct post-consumer, pre-consumer-test derivation extension after initial B2 data seal. Every initial answer remains unchanged. These are grammar width/lower-bound recipes, not reachable current chain/time states and not implemented resolution support.",
+    "files": [
+      {
+        "path": "tests/fixtures/relay-admission-growth-v1.json",
+        "bytes": 6219,
+        "sha256": "6ec408c4bc5beee0398dfa8c5ccc6195129fea503bd100f1881936a48cd5261b"
+      }
+    ]
+  },
+  "passive_history_claim_extension": {
+    "basis": "Separate independently computed extension after initial B2 source consumers were released and before these cases execute. Initial34 data files remain unchanged. Multiple-claim cases are conditional graph inputs, not evidence of an actual resolved/reopened fork or reachable complete producer history; resolution handling remains required later.",
+    "files": [
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-higher-generation-plaintext-v1.json",
+        "bytes": 85078,
+        "sha256": "e0d047424867d648685ff45c125e009e2495a603364be167f7ca271edf7a9b65"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-restricted-incomplete-plaintext-v1.json",
+        "bytes": 84498,
+        "sha256": "94bf242e5b61ea5ed6aeb7a63ad60ca92bac83eaea4eaa431233dbb68a0ec7f5"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-two-liabilities-plaintext-v1.json",
+        "bytes": 89305,
+        "sha256": "aabedd5d7dfeffe9f6c855e9ffbef506381613679737cc05faeec8b0db280dfe"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-liability-plus-unsigned-ready-plaintext-v1.json",
+        "bytes": 87881,
+        "sha256": "d2c77ddfd0ded34940cd77631d9f11db55bbd1dc8e3c571d05cb122c3472faf7"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-liability-plus-signed-ready-plaintext-v1.json",
+        "bytes": 88723,
+        "sha256": "a431d316498dcbf29df1bd0bd3de91784e42a447ed6679e9ce8604cc254e4c2a"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-liability-plus-prepared-plaintext-v1.json",
+        "bytes": 87491,
+        "sha256": "870d6c464dd81c37c8966b013805588410a4190fa848f62874a6e968c81bc3fd"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-mainnet-legacy2-nochange-admitted-plaintext-v1.json",
+        "bytes": 81339,
+        "sha256": "a5541c046b3e749c1bd27f4f5a14e104c7747644c2ad9d51a6471b862125e0b7"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-higher-generation-plaintext-v1.json",
+        "bytes": 85074,
+        "sha256": "39789fa23a7b4aaf99fd7f50e58fed9e2e971400aade4734dccf9e1364af5752"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-restricted-incomplete-plaintext-v1.json",
+        "bytes": 84494,
+        "sha256": "d1aaaba3d41df7406cad768cad996c5ec82ed64c4bc6d3400c34608c0c78dac6"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-two-liabilities-plaintext-v1.json",
+        "bytes": 89297,
+        "sha256": "02011b7593df814f426d53759e1a2472e48d388b873e3a54f0294d2ce1f67ed4"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-liability-plus-unsigned-ready-plaintext-v1.json",
+        "bytes": 87873,
+        "sha256": "952585c8d4582ceca99a4415f9ad370ea1ac33e2d3556a1ee769cca44db6335d"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-liability-plus-signed-ready-plaintext-v1.json",
+        "bytes": 88715,
+        "sha256": "b84f9730ca51dfbe43e22c6a8a8708e0921f44bea1264173db3fa95b458aece0"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-liability-plus-prepared-plaintext-v1.json",
+        "bytes": 87483,
+        "sha256": "3b1587d7ba7c9a6569397f8385577ac59af5028f54a41a9fba0f7e9f986913ec"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-chipnet-legacy2-nochange-admitted-plaintext-v1.json",
+        "bytes": 81335,
+        "sha256": "70e888e81edc08212b43fb7d91b79810cba9f67a0fac0bdea469133f4310e5ec"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-states-v1.json",
+        "bytes": 51102,
+        "sha256": "0d6c243ec9894eb9488483a9fe306ab1dd743d4515ead95856c9ac5ca98cebb0"
+      },
+      {
+        "path": "tests/fixtures/relay-passive-negatives-v1.json",
+        "bytes": 1826,
+        "sha256": "63e95f37ebe8979d37cddc4a0ffc71354f58d210a169b60af58a686458bece94"
+      }
+    ],
+    "counts": {
+      "canonical_snapshots": 14,
+      "negatives": 10,
+      "both_profile_overlap_modes": 4,
+      "higher_generation_positives": 2,
+      "restricted_incomplete_positives": 2,
+      "legacy_schema2_admission_positives": 2
+    },
+    "scope": "All known liabilities remain restricted by their gate; no retry/settlement/reorg execution, missing-history repair or restored autonomous permission is claimed."
+  },
+  "initial_mutable_source_captures": [
+    {
+      "path": "tests/fixtures/submission-fixtures-v1.json",
+      "captured_file_bytes": 12160,
+      "captured_file_sha256": "1e27ae97a6f99a2d339dfbcfa1e246c7918bb75cbb7e1939d579afd14e19b044"
+    }
+  ],
+  "M4B2_closeout_reference_captures": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 43217,
+      "captured_file_sha256": "190c023a794b4a28907c0549ed8244a2ee7eaa35f5ad47e1be41dc82c8dff7fc"
+    },
+    {
+      "path": "Documentation/References/cryptography.json",
+      "captured_file_bytes": 25513,
+      "captured_file_sha256": "7b00c10da449d0ce641aa6ebb263dd2c8b17914fd8661908b76792cb591d4fa6"
+    },
+    {
+      "path": "Documentation/References/README.md",
+      "captured_file_bytes": 17276,
+      "captured_file_sha256": "25ebfb1ffde21dd28d8801bb25d741a74504c32239d30a80e73553bd56580077"
+    },
+    {
+      "path": "Documentation/WalletFormat.md",
+      "captured_file_bytes": 31862,
+      "captured_file_sha256": "fa6a2ae6f38e41ca7810abcc803d54b179ddf871634c72e77e9ea5e0428eee62"
+    },
+    {
+      "path": "Documentation/Payments.md",
+      "captured_file_bytes": 17469,
+      "captured_file_sha256": "2f842b3f11cc588acb5fa27fc8db16cf2efebb4d4124a981acc02c913140202a"
+    },
+    {
+      "path": "Documentation/Scanning.md",
+      "captured_file_bytes": 8161,
+      "captured_file_sha256": "c87281d238656e8e3bf7f9739cc3e61ed1e04023a13acffb992e71221732d8a2"
+    },
+    {
+      "path": "Documentation/Synchronization.md",
+      "captured_file_bytes": 10140,
+      "captured_file_sha256": "329f858a89ce2cd5d71ba87c8fc1ccc7162367def42f21b5bf071189840102dd"
+    },
+    {
+      "path": "Documentation/ChainProfile.md",
+      "captured_file_bytes": 26471,
+      "captured_file_sha256": "5168fc59fa389e6a25bf65353265f25d6443dc58034c1d0fb04eb85ca4f1e2dd"
+    },
+    {
+      "path": "Documentation/Wallet.md",
+      "captured_file_bytes": 11568,
+      "captured_file_sha256": "d0619bb66d8d065b52c314ded7504ec9539e9f4ed0bfcaff5a25130b27147fa6"
+    },
+    {
+      "path": "Documentation/ProtocolRecords.md",
+      "captured_file_bytes": 32157,
+      "captured_file_sha256": "f21778051ced7bbd678a22bd8e4de3d237c26754979afa4df3e7a7885daeb04e"
+    },
+    {
+      "path": "Documentation/Authority.md",
+      "captured_file_bytes": 8602,
+      "captured_file_sha256": "ec33e3149f7ec04be52cd74b900ba4cbe4780505b76441e665cfacb6b7a475df"
+    },
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 48148,
+      "captured_file_sha256": "23a837620ce94ceafabfbefc32082d87630463a20a2fd2fd154e85e591e83e69"
+    },
+    {
+      "path": "Documentation/ReadsAndSync.md",
+      "captured_file_bytes": 10193,
+      "captured_file_sha256": "5c36660bb729abee205d3bfcbda11db5f230a49ab61e3b09a411499ccfdea556"
+    },
+    {
+      "path": "Documentation/Runtime.md",
+      "captured_file_bytes": 14686,
+      "captured_file_sha256": "47e20d30d508605f9fc7e329e99c487a2d8188de9e8732390a29a908a9e5772f"
+    },
+    {
+      "path": "Documentation/AgentRuntime.md",
+      "captured_file_bytes": 15290,
+      "captured_file_sha256": "fb88a122d4b30bdb93f5924e3331b5dd2ff885b61f07c6f6f9bab3b4eb5664c8"
+    },
+    {
+      "path": "README.md",
+      "captured_file_bytes": 15266,
+      "captured_file_sha256": "349bcf56d8a061ed6a3a7ffe5ed96169fe5bec6c5b201e817ec3199fa72e9b4d"
+    },
+    {
+      "path": "tests/fixtures/README.md",
+      "captured_file_bytes": 63454,
+      "captured_file_sha256": "d808fb727f6f86893b3e3b56ee2c4c430fa92acf3952a912f47b8baa3cc48ef7"
+    },
+    {
+      "path": "tests/fixtures/payment-fixtures-v1.json",
+      "captured_file_bytes": 27077,
+      "captured_file_sha256": "7634a9e44f2989636c9679bd1e7d3aac8143c09430234c93b6c9e3b9c623bc49"
+    },
+    {
+      "path": "Documentation/Transactions.md",
+      "captured_file_bytes": 6783,
+      "captured_file_sha256": "5f20145be91f37f6b098be849e9c9e1d3dce3f11026aeec35b2ab2b904bec497"
+    },
+    {
+      "path": "Documentation/Primitives.md",
+      "captured_file_bytes": 6535,
+      "captured_file_sha256": "68809a3086c651644ab408b4a63896bc14f184a07b11e6b6770516365ddae474"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "captured_file_bytes": 7485,
+      "captured_file_sha256": "c4cdf413d175f1a96583631e534bce565816d6d436e1d1fb59777e3bd4e9c300"
+    },
+    {
+      "path": "tests/fixtures/coverage-fixtures-v1.json",
+      "captured_file_bytes": 22469,
+      "captured_file_sha256": "e0463a7790d7d16d5b2f49371a2423eaaf42dd5fdf07073e6db175947484e32e"
+    },
+    {
+      "path": "tests/fixtures/submission-fixtures-v1.json",
+      "captured_file_bytes": 12737,
+      "captured_file_sha256": "f87e915bcbba71aa3c382fcdbe75e044b58111032d5c362f6bb53cb25eaa48bb"
+    }
+  ],
+  "reference_metadata_note": "These 23 unchanged captured_file_* rows record the M4-B2 closeout identities. confirmation-fixtures-v1.json now owns current whole-file product/reference metadata, with the initial 16403-byte B2 source identity retained separately. Initial 8427-byte seal, initial 34 answers, named growth/passive extensions and every earlier captured identity remain unchanged. No self pin or hash cycle is introduced."
+}

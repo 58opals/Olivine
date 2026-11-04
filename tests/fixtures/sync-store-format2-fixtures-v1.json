@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_contextual_header_snapshot_format2_reference",
+  "method": "Independent Python stdlib struct/hashlib fullsnapshot construction from exact legacyfield specification and unchanged known historical contexts/descendants. Legacy1fullchecksums/context/insertions were verifiedfirst; new ChainStore writer/cursor code wasnotread orinvoked.",
+  "layout": "MAGIC OLIVCHN1;formatu32LE2;networku32LE1main2chip;checkpointheightu32LE;contextcountu32LE11;headercountu64LEat24;sequenceu64LEat32;selectedrawhash32at40;knownrawdownloadcursor32at72;11context80bytesat104;insertionheaders;SHA256d allprecedingbytes32.",
+  "files": [
+    {
+      "path": "tests/fixtures/sync-contextual-mainnet-create-v2.hex",
+      "decoded_bytes": 1016,
+      "decoded_sha256": "e7c0e57f17afef658b5692120f3332517716fb44a109c95a74880767d263a4c6",
+      "bytes": 2033,
+      "sha256": "e072063b4c138fa909dfcec45e224e00bdc8e895aee55d119ef4856d0f11d234",
+      "sequence": 1,
+      "cursor_raw": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000",
+      "selected_raw": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-mainnet-eight-v2.hex",
+      "decoded_bytes": 1656,
+      "decoded_sha256": "56ce1d306d880d9a7939cb10a80bf4a8f923d5374f33e4f555ae34803d63aa2a",
+      "bytes": 3313,
+      "sha256": "f81bd6e0bb2a34282811b8daed3a29e6a03359c7da15a5245e8b6aa8cc3bf5f4",
+      "sequence": 2,
+      "cursor_raw": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000",
+      "selected_raw": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-mainnet-known-cursor2-v2.hex",
+      "decoded_bytes": 1656,
+      "decoded_sha256": "b21208cc46d35bfff31cd8d50cabcf437cc0e13b9619771d924ed6d5e69da0bb",
+      "bytes": 3313,
+      "sha256": "ef70dd2df41c497c444779aad61fa4cf6a9f52dca8b2625ad4381c620aa731b2",
+      "sequence": 3,
+      "cursor_raw": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000",
+      "selected_raw": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-chipnet-create-v2.hex",
+      "decoded_bytes": 1016,
+      "decoded_sha256": "4888fc6ad970bbe57ea226d4607c2b93fe413b4f93f4803ed046f775840898cf",
+      "bytes": 2033,
+      "sha256": "315718343c3f626d54806c7b6b0de7a28d06e780cf83fa0c836c70c0c598c032",
+      "sequence": 1,
+      "cursor_raw": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000",
+      "selected_raw": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-chipnet-eight-v2.hex",
+      "decoded_bytes": 1656,
+      "decoded_sha256": "fd7c325f009d7be15a106f9d6b0ab9472deea8b8a3d35d75802a9176f4f15d71",
+      "bytes": 3313,
+      "sha256": "14f7ea8d125600e6108377a350d66e3fdcca8a6feb9602f9624fa4034e32a0c7",
+      "sequence": 2,
+      "cursor_raw": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000",
+      "selected_raw": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-chipnet-known-cursor2-v2.hex",
+      "decoded_bytes": 1656,
+      "decoded_sha256": "a10f21e531494507c30eab51ba9e15f022f215ded936d3583ecab2981e71952f",
+      "bytes": 3313,
+      "sha256": "98a7c7a8c86a9c032455b9145c1ec6bc94c1fa3313dd6c0423f4e68404e32089",
+      "sequence": 3,
+      "cursor_raw": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000",
+      "selected_raw": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-v2-refusals.tsv",
+      "rows": 8,
+      "bytes": 27470,
+      "sha256": "1987ac78627ff2170bb81a941759ba0958317a4ffdee71e79a6dbee945878a63"
+    }
+  ],
+  "semantics": [
+    "Seq1createcursorCP;seq2ordinaryeightheadergrowthcursorlatest8;seq3acquiredknownprefix2changescursoronlywhile selected8/insertionorderremainidentical.",
+    "Legacy1strictread derivescursorfromlastinsertion/CPwithoutrewriting; publicduplicate no-opdoesnotchangeversion/sequence/bytes.",
+    "Known-onlycursoradvancementrequiresdurableformat2publicationevenadded0. Reopenresumesexactstoredknowncursor, not latestinsertion. Unknowncursor isinvaliddespitevalidchecksum.",
+    "Allnewpositivegraphscontainonlygenuine packagedcontext+eightminedheaders; no syntheticPoW, publicClockMonitorfake or wallet/fundingstate isrequired."
+  ],
+  "legacy_sources": [
+    {
+      "path": "tests/fixtures/contextual-mainnet-eight-v1.hex",
+      "sha256": "a38ab0befb434b6d4201f1af54afe735ebef410fa67479ff8b134c1d3f0726b1"
+    },
+    {
+      "path": "tests/fixtures/contextual-chipnet-eight-v1.hex",
+      "sha256": "64baa611d17b91c3b46e783e42bb442f8a541445229c052a9eec82ff797f0bba"
+    }
+  ],
+  "oracle_correction": "Independent oldlegacy numeric fields proved headercount at24 andsequence at32. Initial neworacle incorrectlyswapped these two fields; only newformat2 data wascorrected beforewriter assertions, with explicit old/new offset checks. Existinglegacyfiles andexpectedgraph/cursor identities unchanged."
+}

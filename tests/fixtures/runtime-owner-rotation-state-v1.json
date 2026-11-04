@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "kind": "olivine-owner-rotation-state-fixtures-v1",
+  "scope": "Permanently exposed synthetic zero-value fixtures; never fund or reuse seed, bootstrap or phrase material.",
+  "selectors": {
+    "paths": "Repository-relative paths. Inherited file identities are listed below.",
+    "tsv": "Skip # comments; record selects column0; hex_column is zero-based.",
+    "json": "array selects a top-level array; record_id selects its unique id member."
+  },
+  "inherited_files": [
+    {
+      "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+      "bytes": 630029,
+      "sha256": "bfc6073462816d4ba9ed2449d037384783d08608a886e4df3504e5c90612e67e"
+    },
+    {
+      "path": "tests/fixtures/runtime-process-inputs-v1.json",
+      "bytes": 3578,
+      "sha256": "67d12b749750a47de8c8844f8d909832ace7894f33a84a14d5adb008a2773a0b"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-state-v1.json",
+      "bytes": 23826,
+      "sha256": "1407487ae0cb83a181ee7f2ecb7dc9f0af6adbb452a55de790a259a6897d4b96"
+    },
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "bytes": 19248,
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+    },
+    {
+      "path": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--envelope.bin",
+      "bytes": 1810,
+      "sha256": "2d4d0124231008c797df189f66a893f32c131325cef6a44a8757e2f215eea578"
+    },
+    {
+      "path": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--body.json",
+      "bytes": 1666,
+      "sha256": "adcd96fab93e90f141d548afcdc12f0c4129e81a3e8876f223c2731d422a784e"
+    }
+  ],
+  "worlds": [
+    {
+      "id": "rotate-mainnet-raw16",
+      "profile": "mainnet",
+      "network": 1,
+      "source_snapshot": {
+        "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "record": "mainnet-schema3-input",
+        "hex_column": 11,
+        "bytes": 78676,
+        "sha256": "680054f4885ff7d0079835a0b9bcf728a8b9665d88c8a3ce826a10b546bb1005"
+      },
+      "source_plaintext": {
+        "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "record": "mainnet-schema3-input",
+        "hex_column": 10,
+        "bytes": 78532,
+        "sha256": "efecfc7f3153dc4c1109d5b1a25d294af126eb677ec34d4c710b47fe9637bc00"
+      },
+      "source_credentials": {
+        "path": "tests/fixtures/runtime-process-inputs-v1.json",
+        "array": "fixtures",
+        "record_id": "mainnet",
+        "old_phrase_field": "passphrase_hex",
+        "bootstrap_field": "owner_bootstrap_key_hex",
+        "old_phrase_bytes": 28,
+        "old_phrase_sha256": "c4c0fad98beed125f5f95eddc7deaf81bf6290a5bc02c5154edffb189e2515ec",
+        "bootstrap_bytes": 32,
+        "bootstrap_sha256": "4d8d274ff7e176af977a95a0055c8c5f3478d38640343a060cee893e56f39957"
+      },
+      "new_phrase_hex": "000a80ff0102030405060708090b0c0d",
+      "new_phrase_bytes": 16,
+      "source_sequence": 43,
+      "source_floor_utc": "1790796411",
+      "unchanged_identity": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "unchanged_flags_and_policy": {
+        "recovery_state": "enabled",
+        "authority_history_complete": true,
+        "discovery_complete": true,
+        "default_policy": "autonomous",
+        "policy_revision": "1"
+      },
+      "expected_snapshot_schema": 3,
+      "equality_floor": {
+        "accepted_utc": "1790796411",
+        "result_sequence": 44,
+        "result_floor_utc": "1790796411",
+        "complete_plaintext": "source_plaintext"
+      },
+      "increment_floor": {
+        "accepted_utc": "1790796412",
+        "result_sequence": 44,
+        "result_floor_utc": "1790796412",
+        "complete_plaintext": {
+          "path": "tests/fixtures/runtime-owner-rotation-state-v1-data/rotate-mainnet-raw16.expected-rotated.body.json",
+          "bytes": 78532,
+          "sha256": "d01f6d860b84d413f100fb46b781654bbea27e8ca16bb6340cb4deb28fae5b7c"
+        }
+      }
+    },
+    {
+      "id": "rotate-chipnet-raw1024",
+      "profile": "chipnet",
+      "network": 2,
+      "source_snapshot": {
+        "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "record": "chipnet-schema3-input",
+        "hex_column": 11,
+        "bytes": 78676,
+        "sha256": "a21f88fd4b6179c71a7640c0d223fe3a95b65f872d91951a7024a3d2125b0820"
+      },
+      "source_plaintext": {
+        "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "record": "chipnet-schema3-input",
+        "hex_column": 10,
+        "bytes": 78532,
+        "sha256": "49b34361edfb9e6216495b90562750e99332b0ba3a110af3c17a528fb1284c98"
+      },
+      "source_credentials": {
+        "path": "tests/fixtures/runtime-process-inputs-v1.json",
+        "array": "fixtures",
+        "record_id": "chipnet",
+        "old_phrase_field": "passphrase_hex",
+        "bootstrap_field": "owner_bootstrap_key_hex",
+        "old_phrase_bytes": 28,
+        "old_phrase_sha256": "c4c0fad98beed125f5f95eddc7deaf81bf6290a5bc02c5154edffb189e2515ec",
+        "bootstrap_bytes": 32,
+        "bootstrap_sha256": "4d8d274ff7e176af977a95a0055c8c5f3478d38640343a060cee893e56f39957"
+      },
+      "new_phrase_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "new_phrase_bytes": 1024,
+      "source_sequence": 43,
+      "source_floor_utc": "1790719697",
+      "unchanged_identity": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "unchanged_flags_and_policy": {
+        "recovery_state": "enabled",
+        "authority_history_complete": true,
+        "discovery_complete": true,
+        "default_policy": "autonomous",
+        "policy_revision": "1"
+      },
+      "expected_snapshot_schema": 3,
+      "equality_floor": {
+        "accepted_utc": "1790719697",
+        "result_sequence": 44,
+        "result_floor_utc": "1790719697",
+        "complete_plaintext": "source_plaintext"
+      },
+      "increment_floor": {
+        "accepted_utc": "1790719698",
+        "result_sequence": 44,
+        "result_floor_utc": "1790719698",
+        "complete_plaintext": {
+          "path": "tests/fixtures/runtime-owner-rotation-state-v1-data/rotate-chipnet-raw1024.expected-rotated.body.json",
+          "bytes": 78532,
+          "sha256": "5ebaaa5e138bd671fb8cf3545c49cba2d3f067a8fcf8afe07ee2dccd2e039e45"
+        }
+      }
+    },
+    {
+      "id": "rotate-restricted-cold",
+      "profile": "chipnet",
+      "network": 2,
+      "source_snapshot": {
+        "path": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--envelope.bin",
+        "bytes": 1810,
+        "sha256": "2d4d0124231008c797df189f66a893f32c131325cef6a44a8757e2f215eea578"
+      },
+      "source_plaintext": {
+        "path": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--body.json",
+        "bytes": 1666,
+        "sha256": "adcd96fab93e90f141d548afcdc12f0c4129e81a3e8876f223c2731d422a784e"
+      },
+      "source_credentials": {
+        "path": "tests/fixtures/runtime-owner-export-state-v1.json",
+        "array": "worlds",
+        "record_id": "export-restricted-cold",
+        "old_phrase_field": "source_unlock_phrase_hex",
+        "bootstrap_field": "owner_bootstrap_key_hex",
+        "old_phrase_bytes": 28,
+        "old_phrase_sha256": "c4c0fad98beed125f5f95eddc7deaf81bf6290a5bc02c5154edffb189e2515ec",
+        "bootstrap_bytes": 32,
+        "bootstrap_sha256": "82d86408530b765e46ebf47807095027e807bc08674b0de77ee5ef2fae7d0492"
+      },
+      "new_phrase_hex": "000a80ff0102030405060708090b0c0d",
+      "new_phrase_bytes": 16,
+      "source_sequence": 46,
+      "source_floor_utc": "1790719946",
+      "unchanged_identity": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "recovery_generation": "d4f00200000000000000000000000000"
+      },
+      "unchanged_flags_and_policy": {
+        "recovery_state": "restricted",
+        "authority_history_complete": false,
+        "discovery_complete": true,
+        "default_policy": "approvalRequired",
+        "policy_revision": "2"
+      },
+      "expected_snapshot_schema": 3,
+      "equality_floor": {
+        "accepted_utc": "1790719946",
+        "result_sequence": 47,
+        "result_floor_utc": "1790719946",
+        "complete_plaintext": "source_plaintext"
+      },
+      "increment_floor": {
+        "accepted_utc": "1790719947",
+        "result_sequence": 47,
+        "result_floor_utc": "1790719947",
+        "complete_plaintext": {
+          "path": "tests/fixtures/runtime-owner-rotation-state-v1-data/rotate-restricted-cold.expected-rotated.body.json",
+          "bytes": 1666,
+          "sha256": "d0325f1fdac117f0ce8cd2bdc3812e3b3cc96b04f5cca2548824896305d9997f"
+        }
+      }
+    }
+  ],
+  "transition": {
+    "isolated_preconditions": "No active payment/liability, queued/running synchronization or expiring grant.",
+    "complete_plaintext_change": "Only /wallet/last_effect_utc changes to accepted_utc. Every other logical field is preserved.",
+    "header_change": "Sequence increases once; new salt and nonce each differ from their immediate predecessor; profile/wallet/recovery identity and schema are preserved.",
+    "bootstrap": "Exact bytes are preserved.",
+    "runtime": "Wallet remains unlocked; existing sessions and synchronizer lifecycle context survive; process-local live proof is cleared.",
+    "qualification": "Outside these no-active-work cases, ordinary unsubmitted-preparation expiry may release its reservation while preserving history, known liabilities and reservations required for those liabilities. Later relay/housekeeping publications have separate behavior; isolated sequence+1 is not a mixed-work total-publication promise."
+  },
+  "provenance": {
+    "source": "Previously independently prepared authenticated source snapshots/plaintexts and exposed credentials from the pinned inherited fixtures.",
+    "expected_plaintext": "Complete canonical compact ASCII JSON with no LF, derived from the known source body by changing only /wallet/last_effect_utc to the fixed accepted value before product execution.",
+    "cryptography": "Existing custody-envelope-v1.tsv remains the independently prepared full-envelope/KDF answer corpus; these are plaintext transition answers, not new encrypted goldens."
+  },
+  "evidence_limits": "Complete state/floor preservation is authenticated SDK/runtime composition against these fixed answers. Public process views and header/hash observations alone do not independently decrypt the full new random-epoch seed/frontier/history/floor. No entropy/custody, physical power-loss, host/platform, public-peer/value or complete runtime-release qualification is supplied."
+}

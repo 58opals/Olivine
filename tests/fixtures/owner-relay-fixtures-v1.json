@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "kind": "independent-consumed-owner-extra-relay-fixtures",
+  "status": "Accepted static independent reference data; Rust implementation and actual runtime qualification remain separate.",
+  "exposed_material": "All inherited seeds, passphrases, keys and hypothetical amounts are public disposable synthetic material; never fund or reuse.",
+  "implementation_principle": "Olivine-owned safe Rust/std with zero third-party normal/build/dev/target dependencies, FFI wrappers or vendored replacements. Cargo reads literal data only.",
+  "files": [
+    {
+      "path": "tests/fixtures/owner-relay-roots-v1.json",
+      "bytes": 12785,
+      "sha256": "e20bef9a60123a63043e63342357d4410b3f55dea5dd47c239cd4befe27f0dbd"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-events-v1.json",
+      "bytes": 3259119,
+      "sha256": "613b4a45a7d46f2695176bdebcae0e62554dde6fca3a5cb3320c5ccdb70abbbf"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-states-v1.json",
+      "bytes": 240353,
+      "sha256": "8c46ec7df4229e9340a7d79bc640c7c1dc78155a75816b6abce89a246c0e7c02"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-controls-v1.json",
+      "bytes": 415518,
+      "sha256": "f0526a62c2e1d0522119b5e59d9715b43ed6f953ab48f94d5cbf8e2e43b450ed"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-results-v1.json",
+      "bytes": 110769,
+      "sha256": "d5377e39464ecd8aded4bb16e8963a67e6173928dbd7c0065d0fb4a55a7e699a"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-old-controls-v1.json",
+      "bytes": 8004,
+      "sha256": "c90c695dbb0c0c2dbdfe9b6ccf21c1fb49679a97c60a712456ce679fc8ea798a"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-transcripts-v1.json",
+      "bytes": 80011,
+      "sha256": "21be76704601e221b3e2ff52ae8b42ce960d9c5dc83dee9ea8042ff12c83d7ca"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-mainnet-ownerA-admitted-plaintext-v1.json",
+      "bytes": 85153,
+      "sha256": "330f9a54e3d8bc023b9ffd29ad60013154879c69a0e9a2389f422c9e3496ca5b"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-mainnet-ownerB-ended-plaintext-v1.json",
+      "bytes": 86860,
+      "sha256": "3222ba2b4448aadd0931a4ee93bbc0a13fbb2e2323c4d2f5287ae1c1781188b9"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-mainnet-ownerD-ended-plaintext-v1.json",
+      "bytes": 89704,
+      "sha256": "88f03fac4152646e886ec5ef4297fde345a1d244c9e36134121b04a66753299c"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-mainnet-required-active-owner-consumed-plaintext-v1.json",
+      "bytes": 89667,
+      "sha256": "02f5612bce204126a70f76f8377d695d3ea3e97499c7f2a02829fc05dfe49d9f"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-mainnet-retired-prefix-unavailable-plaintext-v1.json",
+      "bytes": 76820,
+      "sha256": "939124c5dbde6f9c7cb4df261e805b847d8a733024c61c9fd81673e36d00ce03"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-chipnet-ownerA-admitted-plaintext-v1.json",
+      "bytes": 85149,
+      "sha256": "8ff3a28897606e1d5d52a05985a068fc1e2229b56b150044d2f26d7f2788711c"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-chipnet-ownerB-ended-plaintext-v1.json",
+      "bytes": 86856,
+      "sha256": "6bb186845658aa1674f7c4557a031483238eb4ea2292140e9f30c6aba650a2d4"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-chipnet-ownerD-ended-plaintext-v1.json",
+      "bytes": 89700,
+      "sha256": "264ebb8da1336b83aa09559417e20721d25ad88247f539c053d203663fcf5ab5"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-chipnet-required-active-owner-consumed-plaintext-v1.json",
+      "bytes": 89663,
+      "sha256": "7ded652eb05c3d37a438bf7f87f22602cb5e787255792868219578c3ef11426e"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-chipnet-retired-prefix-unavailable-plaintext-v1.json",
+      "bytes": 76816,
+      "sha256": "710ec14e92f6b1c49f6ca64f2287ca6679cac6ee187c54bc6fa2ba274a261cf1"
+    },
+    {
+      "path": "tests/fixtures/owner-relay-numeric-v1.json",
+      "bytes": 1904981,
+      "sha256": "47ceda39d1991022d98dc28b1629cb3933eb31cc6ca03df62a1af8f99ed20994"
+    }
+  ],
+  "physical_cut_mappings": [
+    {
+      "cut_id": "mainnet/ownerA/admitted",
+      "reference_body_file": "bodies/mainnet--ownerA--admitted.json",
+      "path": "tests/fixtures/owner-relay-mainnet-ownerA-admitted-plaintext-v1.json"
+    },
+    {
+      "cut_id": "mainnet/ownerB/ended",
+      "reference_body_file": "bodies/mainnet--ownerB--ended.json",
+      "path": "tests/fixtures/owner-relay-mainnet-ownerB-ended-plaintext-v1.json"
+    },
+    {
+      "cut_id": "mainnet/ownerD/ended",
+      "reference_body_file": "bodies/mainnet--ownerD--ended.json",
+      "path": "tests/fixtures/owner-relay-mainnet-ownerD-ended-plaintext-v1.json"
+    },
+    {
+      "cut_id": "mainnet/required_active/owner_consumed",
+      "reference_body_file": "bodies/mainnet--required_active--owner_consumed.json",
+      "path": "tests/fixtures/owner-relay-mainnet-required-active-owner-consumed-plaintext-v1.json"
+    },
+    {
+      "cut_id": "mainnet/retired/prefix_unavailable",
+      "reference_body_file": "bodies/mainnet--retired--prefix_unavailable.json",
+      "path": "tests/fixtures/owner-relay-mainnet-retired-prefix-unavailable-plaintext-v1.json"
+    },
+    {
+      "cut_id": "chipnet/ownerA/admitted",
+      "reference_body_file": "bodies/chipnet--ownerA--admitted.json",
+      "path": "tests/fixtures/owner-relay-chipnet-ownerA-admitted-plaintext-v1.json"
+    },
+    {
+      "cut_id": "chipnet/ownerB/ended",
+      "reference_body_file": "bodies/chipnet--ownerB--ended.json",
+      "path": "tests/fixtures/owner-relay-chipnet-ownerB-ended-plaintext-v1.json"
+    },
+    {
+      "cut_id": "chipnet/ownerD/ended",
+      "reference_body_file": "bodies/chipnet--ownerD--ended.json",
+      "path": "tests/fixtures/owner-relay-chipnet-ownerD-ended-plaintext-v1.json"
+    },
+    {
+      "cut_id": "chipnet/required_active/owner_consumed",
+      "reference_body_file": "bodies/chipnet--required_active--owner_consumed.json",
+      "path": "tests/fixtures/owner-relay-chipnet-required-active-owner-consumed-plaintext-v1.json"
+    },
+    {
+      "cut_id": "chipnet/retired/prefix_unavailable",
+      "reference_body_file": "bodies/chipnet--retired--prefix_unavailable.json",
+      "path": "tests/fixtures/owner-relay-chipnet-retired-prefix-unavailable-plaintext-v1.json"
+    }
+  ],
+  "linked_cut_ids": [
+    "mainnet/ownerA/ended",
+    "mainnet/ordinary2/ended",
+    "mainnet/ordinary3/ended",
+    "mainnet/required_invalid/owner_consumed",
+    "mainnet/revoked/owner_consumed",
+    "mainnet/finite_expired/owner_consumed",
+    "mainnet/retired/owner_consumed",
+    "mainnet/ownerA/reopenUnknown",
+    "chipnet/ownerA/ended",
+    "chipnet/ordinary2/ended",
+    "chipnet/ordinary3/ended",
+    "chipnet/required_invalid/owner_consumed",
+    "chipnet/revoked/owner_consumed",
+    "chipnet/finite_expired/owner_consumed",
+    "chipnet/retired/owner_consumed",
+    "chipnet/ownerA/reopenUnknown"
+  ],
+  "reference_indexes": [
+    {
+      "reference_file": "causal-roots.json",
+      "path": "tests/fixtures/owner-relay-roots-v1.json"
+    },
+    {
+      "reference_file": "causal-events.json",
+      "path": "tests/fixtures/owner-relay-events-v1.json"
+    },
+    {
+      "reference_file": "full-cuts.json",
+      "path": "tests/fixtures/owner-relay-states-v1.json"
+    },
+    {
+      "reference_file": "linked-controls.json",
+      "path": "tests/fixtures/owner-relay-controls-v1.json"
+    },
+    {
+      "reference_file": "owner-results-and-replays.json",
+      "path": "tests/fixtures/owner-relay-results-v1.json"
+    },
+    {
+      "reference_file": "immutable-old-controls.json",
+      "path": "tests/fixtures/owner-relay-old-controls-v1.json"
+    },
+    {
+      "reference_file": "preimage-inventory.json",
+      "path": "tests/fixtures/owner-relay-transcripts-v1.json"
+    }
+  ],
+  "numeric_projection": {
+    "source_reference": "independent M4-D3 answers-corrected-v2.json",
+    "source_bytes": 1915494,
+    "source_sha256": "cc457c21f0c866c628cc12cb1c57b8ffad6b588b2b8d65e9f6d465871941328a",
+    "projected_fields": [
+      "limits",
+      "families"
+    ],
+    "all_values_rows_equations_and_order_preserved": true,
+    "path": "tests/fixtures/owner-relay-numeric-v1.json"
+  },
+  "historical_input_provenance": [
+    {
+      "path": "tests/fixtures/approval-states-v1.json",
+      "bytes": 7720266,
+      "sha256": "baa8f029975fc4c861fa8eeeaa6f58d1dfe8aab5bef01abcfb2a7f57b363c2f0"
+    },
+    {
+      "path": "tests/fixtures/authority-refused-results-v1.tsv",
+      "bytes": 11986,
+      "sha256": "7905a4c461b32f4d687d13ca662ec013d69c6ae6bb23cc0d21dc42c0bc954cc4"
+    },
+    {
+      "path": "tests/fixtures/confirmation-chipnet-inclusion-held-plaintext-v1.json",
+      "bytes": 84738,
+      "sha256": "afc29b340e0c30e01e1fc5f53d97eeffc954a489a7b9d2b80e6c74353e3eb3f9"
+    },
+    {
+      "path": "tests/fixtures/confirmation-mainnet-inclusion-held-plaintext-v1.json",
+      "bytes": 84742,
+      "sha256": "55916e190e517d3102a939e9b0092434bcbd9d7ddf1477fdccadba7bff4b019c"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-input-plaintext-v1.json",
+      "bytes": 78533,
+      "sha256": "410cdcc18b179b211807d94226e32ba52fa15b9b89f619b33504fbe404122718"
+    },
+    {
+      "path": "tests/fixtures/coverage-mainnet-input-plaintext-v1.json",
+      "bytes": 78533,
+      "sha256": "ecf0201adfbc762fa81ba13ed455b7a6debe388abbaf31bd9ac626bf7ce69564"
+    },
+    {
+      "path": "tests/fixtures/policy-transcripts-v1.json",
+      "bytes": 38791,
+      "sha256": "950d650205c1b146a40eb750f8f0c2b4b7b5203e1d96e05bd71915da184a2c9a"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-chipnet-ended-local-write-plaintext-v1.json",
+      "bytes": 84004,
+      "sha256": "3b243379cadbe17b4076ac56f97c0f2cb1dca572eb6023b28813c0f1d22d32bd"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-mainnet-ended-local-write-plaintext-v1.json",
+      "bytes": 84008,
+      "sha256": "c97b79baa15dbcb5efd45abd77bd981455bb2dcc63c9e156d59bcad1610226f3"
+    },
+    {
+      "path": "tests/fixtures/relay-admission-negatives-v1.json",
+      "bytes": 6880,
+      "sha256": "1a8b74e839e81667f32946ee43810ff400c529d69b351df99b52b1ccee44e500"
+    },
+    {
+      "path": "tests/fixtures/submission-signing-v1.json",
+      "bytes": 326446,
+      "sha256": "f35b3fe9ffbbfa20cc7cb889956a9747f4b18665047c2519756597f301234f40"
+    }
+  ],
+  "independent_comparison": {
+    "result": "COMPLETE PASS",
+    "assertions": 15091,
+    "current_files": 94,
+    "classified_leaves": 350569,
+    "nodes": 244,
+    "whole_bodies": 26,
+    "complete_preimages": 48,
+    "mapped_roles": 254,
+    "targeted_mutation_checks": 37,
+    "findings_unknown_uninspected_unexpected": 0,
+    "comparison_seal_sha256": "a4b26817eb641271d882e0c52c9598ff812f1724453aaa062b1a66349d61d1e1",
+    "comparison_manifest_sha256": "b01a364066b055eeee74afbaa3380460f573b55228f0acfbddb991d3aeedc378"
+  },
+  "reference_resolution": {
+    "physical_bodies": "Only the ten explicit cut mappings are standalone Source files. Other sixteen cuts retain linked parent/event/hash/scalar/public/result recipes, not promised body_file paths.",
+    "transcripts": "All48 complete raw byte values and ordered parts are literal hex in owner-relay-transcripts-v1.json. Its reference file field does not promise physical .bin files.",
+    "existing_roots": "Resolve the exact inputs/source/tests/fixtures prefix to existing tests/fixtures literals and select the named embedded approval case. Capacity rewrap roots use the explicit ownerB/ended body.",
+    "numeric": "Use accepted literal limits/families; do not generate expected values with the runtime."
+  },
+  "proof_limits": [
+    "Static historical/conditional samples do not create live OwnerSession, factual completion, Current permission, elapsed wait, Ready marker or transport ticket.",
+    "Actual publisher, real run Start/terminal/bookkeeping, guarded writes, restart/recovery and current invalidation/survival require owning tests.",
+    "No new signing, encrypted output or cryptographic equation qualification is implied.",
+    "Original selected Linux/macOS, actual-host, authorized chipnet, winning-fork and full M4/M5/M6/action gates remain required."
+  ],
+  "manifest_excludes_itself": true
+}

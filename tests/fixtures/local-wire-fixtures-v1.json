@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "scope": "Fixed local framing and typed codec only; no endpoint, descriptor authentication/dispatch, CLI/MCP, payment or host qualification.",
+  "preparation": "Independent Python standard-library json/struct/hashlib/hmac and a CashAddr polymod helper. The helper first matches the immutable published CashAddr example, all13 normalization payload/digests match immutable interfaces vectors, and the original179-byte authentication transcript/proofs match before new both-profile/locked serialization. The initial complete acceptance matrix was frozen before new production source existed or was inspected. Separately listed distinct extensions were independently specified before their first execution; source/API inspection motivated some additions. No expected wire answer has been revised to observed output. The generator never reads local_protocol source; Cargo needs no generator/reference executable.",
+  "reference_sources": [
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 42968,
+      "captured_file_sha256": "c9cf8792554d5d7eb1781d5b487cffe39aeb65aa94de8bc0bc8780a4fecea450",
+      "note": "Initial specification/inventory capture before production codec source. Normative messages/schemas are independently retained in these literal tables; later implementation-status documentation and inventory metadata may evolve without changing original vectors."
+    },
+    {
+      "path": "Documentation/ProtocolRecords.md",
+      "captured_file_bytes": 29152,
+      "captured_file_sha256": "7fc70bde75acc4b6c18e31b80401bb93a971f0222a22661814f58cb53dd3208b",
+      "note": "Initial specification/inventory capture before production codec source. Normative messages/schemas are independently retained in these literal tables; later implementation-status documentation and inventory metadata may evolve without changing original vectors."
+    },
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 41253,
+      "captured_file_sha256": "63d261dc8d93b4b1cd0a1aeabe96f5ee54505b890a7c49cd2177f07bd24c591c",
+      "note": "Initial specification/inventory capture before production codec source. Normative messages/schemas are independently retained in these literal tables; later implementation-status documentation and inventory metadata may evolve without changing original vectors."
+    }
+  ],
+  "preexisting_immutable_inputs": [
+    {
+      "path": "tests/fixtures/reads-zero-json-v1.tsv",
+      "bytes": 4051,
+      "sha256": "324ea2efa6ffa537ecbfd08f403ae76128674bb88c9286c1478a519f0556c098"
+    },
+    {
+      "path": "tests/fixtures/reads-effect-only-operations-v1.tsv",
+      "bytes": 1754,
+      "sha256": "05b4dae5655eee195939c4a250f609c0c1cc818946c5eee95fbb378208b16806"
+    },
+    {
+      "path": "tests/fixtures/auth-context-v1.tsv",
+      "bytes": 13305,
+      "sha256": "d641d533db5562938843277060a83aa43ee8ab56cdcceb9fa9f4b6898a9cc1ec"
+    },
+    {
+      "path": "tests/fixtures/authority-request-digests-v1.tsv",
+      "bytes": 11489,
+      "sha256": "1e0929741e89d4065c553748bb65a818570c10c0e05ba67415ffe83bed971fe6"
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/local-wire-auth-v1.json",
+      "bytes": 103813,
+      "sha256": "9a270c9b200309719073785e89793792e319199d4a2bd9d0787cedb522501b02"
+    },
+    {
+      "path": "tests/fixtures/local-wire-requests-v1.json",
+      "bytes": 318421,
+      "sha256": "dc331f65775863a4a44876ecab7ef01ed973647793a89c858d64525eacb3294f"
+    },
+    {
+      "path": "tests/fixtures/local-wire-replies-v1.json",
+      "bytes": 87714,
+      "sha256": "d7213d9d058d53648b0671c4b1af2fb7d032cdfd9a7b40383d106580e7839026"
+    },
+    {
+      "path": "tests/fixtures/local-wire-json-v1.json",
+      "bytes": 6881,
+      "sha256": "2feba258ab2a407df0d6ee600ab385dd8fc094d8566ce611568e6be3d413d086"
+    },
+    {
+      "path": "tests/fixtures/local-wire-stream-v1.json",
+      "bytes": 15318,
+      "sha256": "76e06e7ba2258f411735a3cef976c25e3c6cdbafed4ef8dd2ee32b84df86a13c"
+    }
+  ],
+  "counts": {
+    "auth_valid": 32,
+    "auth_invalid_objects": 58,
+    "requests": 327,
+    "closed_methods": 26,
+    "original_normalized_tags": 13,
+    "replies": 75,
+    "invalid_owner_data": 7,
+    "json_recipes": 14,
+    "json_literals": 16,
+    "stream_cases": 64,
+    "output_recipes": 2,
+    "invalid_replies": 15
+  },
+  "fixed_safe_messages": [
+    {
+      "code": "unavailable",
+      "message": "Unavailable."
+    },
+    {
+      "code": "walletLocked",
+      "message": "Wallet is locked."
+    },
+    {
+      "code": "clockUncertain",
+      "message": "Clock is uncertain."
+    },
+    {
+      "code": "recoveryRequired",
+      "message": "Recovery is required."
+    },
+    {
+      "code": "staleState",
+      "message": "State has changed."
+    },
+    {
+      "code": "staleCursor",
+      "message": "Cursor is stale."
+    },
+    {
+      "code": "requestConflict",
+      "message": "Request key conflicts."
+    },
+    {
+      "code": "accountRestricted",
+      "message": "Account is restricted."
+    },
+    {
+      "code": "authorizationInvalidated",
+      "message": "Authorization is no longer valid."
+    },
+    {
+      "code": "invalidArguments",
+      "message": "Invalid arguments."
+    },
+    {
+      "code": "busy",
+      "message": "Authority is busy."
+    },
+    {
+      "code": "incompatibleVersion",
+      "message": "Incompatible version."
+    },
+    {
+      "code": "internal",
+      "message": "Internal error."
+    },
+    {
+      "code": "networkUnavailable",
+      "message": "Network is unavailable."
+    },
+    {
+      "code": "keyUnavailable",
+      "message": "Key is unavailable."
+    },
+    {
+      "code": "entropyUnavailable",
+      "message": "Entropy is unavailable."
+    },
+    {
+      "code": "insufficientFunds",
+      "message": "Insufficient funds."
+    },
+    {
+      "code": "fragmentedFunds",
+      "message": "Funds are too fragmented."
+    },
+    {
+      "code": "allocationExhausted",
+      "message": "Address allocation is exhausted."
+    },
+    {
+      "code": "unsupportedData",
+      "message": "Unsupported data."
+    },
+    {
+      "code": "scanIncomplete",
+      "message": "Scan is incomplete."
+    }
+  ],
+  "proof_limits": [
+    "Codec parsing/serialization of ready or credential-delivery data conveys no authority. Actual session eligibility, deadline consumption and key consumption remain the existing domain owners.",
+    "Profile/principal normalization context is trusted external data, never caller JSON. All future method schemas parse without executing an unsupported effect.",
+    "Current M3-D JSON is reused only as independent fixed DATA; local result has no duplicate ok wrapper. SDK/MCP wrappers and all old goldens remain unchanged.",
+    "State IO recipes protect mechanics and bounded polling, not future service owner capacity, final descriptor writes, host storage/timing or M6.",
+    "Actual allocation exhaustion is not dynamically forced. No public clock/ready flag, custom allocator, provider or external runtime dependency is introduced."
+  ],
+  "development_oracle_sha256": "a718c5b794ec0696b6adccfe24e03fad47dbacc199389f0dbeedf263143d9de4",
+  "initial_oracle_freeze": "All initial acceptance tables were prepared before new production local_protocol source existed or was inspected; subsequent distinct extensions must preserve these records/answers.",
+  "stream_interpretation": "started denotes whether the writer has actually accepted any prefix/body byte; on a terminal error internal buffers may be cleared. A timeout after IO cannot claim no handoff. Empty-boundary EOF is terminal Closed, rather than a recoverable poisoned-input condition. Refuse phase-switch labels specify no state loss without pinning incidental error precedence.",
+  "extensions": [
+    {
+      "phase": "after initial source-independent full-matrix freeze, before any test execution",
+      "reason": "Owning common reply encoder must protect the explicit maximum logical output and one-over refusal; pure size recipes add no projection/authentication semantics.",
+      "new_cases": [
+        "output-262144",
+        "output-262145"
+      ],
+      "initial_answers_unchanged": true
+    },
+    {
+      "phase": "after initial source-independent full-matrix freeze, before any test execution",
+      "reason": "Distinct top-envelope closure, method type, exact network token and non-object root cases complete the owning grammar boundary. No initial record/answer was changed.",
+      "new_cases": [
+        "top-extra-owner",
+        "method-token-null",
+        "method-token-number",
+        "method-token-array",
+        "network-token-string",
+        "network-token-fraction",
+        "network-token-zero",
+        "network-token-unsupported",
+        "network-token-exponent",
+        "root-string",
+        "root-number",
+        "root-null"
+      ],
+      "initial_answers_unchanged": true
+    },
+    {
+      "phase": "after initial source-independent full-matrix freeze, before any test execution",
+      "reason": "Public reply decoder is a real future client capability; close the exact-one-outcome, fixed-message, nonzero authorized ID and typed owner unknown-member boundaries.",
+      "new_cases": [
+        "reply-missing-version",
+        "reply-missing-id",
+        "reply-both-outcomes",
+        "reply-no-outcome",
+        "reply-extra-field",
+        "reply-result-null",
+        "reply-result-array",
+        "reply-result-number",
+        "reply-error-unknown-code",
+        "reply-error-unsafe-message",
+        "reply-error-zero-operation",
+        "reply-extra-error-field",
+        "typed-extra-process_status",
+        "typed-extra-credential_issue",
+        "typed-extra-revoke_ack"
+      ],
+      "initial_answers_unchanged": true
+    }
+  ],
+  "historical_metadata_refresh": {
+    "path": "tests/fixtures/reads-sync-fixtures-v1.json",
+    "captured_file_bytes": 13467,
+    "captured_file_sha256": "e844ea7c19b612aa388a2628b678dd50ec7500e3488a4fa09fe69c7f76efa76d",
+    "current_file_bytes": 13558,
+    "current_file_sha256": "7ffef432b108a9503b11d224ff6db64a714e1d4afdbed0265640da32e0e48793",
+    "note": "Metadata-only classification refresh; all old plaintext/TSV literal answers stay byte-unchanged. New current implementation-status metadata is separately pinned here."
+  },
+  "legacy_escape_witness": "After the first strict wire-byte run exposed long versus frozen short control spelling, production retained historical long snapshot escapes and adopted the existing wire literals. A test-only compatibility witness separately asserts all32 legacy snapshot controls and reuses the original frozen ASCII wire token; this adds no new wire answer or snapshot fixture change.",
+  "historical_metadata_at_m3e1_closeout": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 41303,
+      "captured_file_sha256": "d19f8ab32b00854e32e2abcca37cb10a99c1f60dd85fd233a6dde824919bb519",
+      "note": "Historical M3-E1 closeout metadata; M3-E2 may change current implementation/docs without changing these immutable local-wire answers."
+    },
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 43390,
+      "captured_file_sha256": "c97720ac3fc0b60eb9f2d2c09c78df0f7aebd2821bad7ab70293544de1e6c1a2",
+      "note": "Historical M3-E1 closeout metadata; M3-E2 may change current implementation/docs without changing these immutable local-wire answers."
+    },
+    {
+      "path": "Documentation/ProtocolRecords.md",
+      "captured_file_bytes": 29152,
+      "captured_file_sha256": "7fc70bde75acc4b6c18e31b80401bb93a971f0222a22661814f58cb53dd3208b",
+      "note": "Historical M3-E1 closeout metadata; M3-E2 may change current implementation/docs without changing these immutable local-wire answers."
+    }
+  ]
+}

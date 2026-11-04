@@ -1,0 +1,9 @@
+# Enable-wallet conformance data
+
+These are exposed synthetic inputs and independently checked expected answers for the existing owner enable-wallet transition. Never fund these wallets or reuse their keys. The corpus covers both accepted network profiles, 23 selected requests, complete restricted inputs, retained results, incomplete recovery, normalization, commitments, protected capacity and writer-causality controls.
+
+`cases.json` records exact canonical DATA, domain/length preimages, digests, request bytes, results and source/normalized/candidate references. `blobs.json` resolves the 96 primary raw assets; four additional raw negative candidates cover completeness-flag and retained-success-receipt rewriting. `controls.json` and `growth.json` keep the independently checked control operands and equations. `manifest.json` pins all 104 data files. The encrypted inputs and their expected bytes were prepared separately from the Rust consumer. Two independent models agreed on the selected transition and literal bodies; explicitly unspecified array operands and request keys remain distinct inputs checked against the same equations.
+
+The ordinary synthetic snapshot passphrase is `olivine synthetic passphrase`; its salt is bytes 00 through 0f. Existing snapshot inputs use owner bootstrap bytes 60 through 7f; recovered inputs use bytes 80 through 9f. The public recovery-package phrase is `olivine rotated passphrase`; the recovered snapshot uses the ordinary synthetic passphrase. Raw malformed negative candidates are intentional writer/decoder attacks, not supported wallet inputs.
+
+Static answers do not establish a recognized restore producer, current chain evidence, actual publication durability or any host/network qualification. Runtime tests must exercise the real consumer and retain its existing authorization, liability and source checks. The files add no runtime library, generator or third-party product dependency.

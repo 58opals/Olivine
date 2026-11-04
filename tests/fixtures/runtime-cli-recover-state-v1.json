@@ -1,0 +1,753 @@
+{
+  "schema_version": 1,
+  "kind": "runtime-cli-recover-state-v1",
+  "scope": "Permanently exposed synthetic independent recovery inputs and supported-transform expectations; never fund or reuse these keys/phrases.",
+  "expectation_basis": "Existing independent encrypted packages/known plaintexts/expected_restore facts plus the unchanged supported Wallet recovery specification; no observed SDK state or fresh encrypted golden.",
+  "sdk_contract_references": [
+    {
+      "path": "src/wallet.rs",
+      "api": "Wallet::recover"
+    },
+    {
+      "path": "src/wallet_state.rs",
+      "contract": "Recovery1/2/3 and Snapshot2/3 watch selection"
+    }
+  ],
+  "cases": [
+    {
+      "id": "mainnet-recovery",
+      "source": {
+        "path": "tests/fixtures/custody-envelope-v1.tsv",
+        "bytes": 19248,
+        "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194",
+        "selector": {
+          "format": "tsv",
+          "row_id": "mainnet-recovery",
+          "column_indexing": "zero-based",
+          "package_column": 11,
+          "plaintext_column": 10,
+          "phrase_column": 3,
+          "known_argon_root_column": 4
+        }
+      },
+      "package": {
+        "bytes": 642,
+        "sha256": "bb691a86a28a0eed381405b333a601996a70ea2d9ac3a8cf0366ed0dba360863"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 498,
+        "sha256": "13b70167a68eb0b743838aaab6009d5587578ec6103e3b012a44db456204bc1b"
+      },
+      "recovery_schema": 1,
+      "recovery_phrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "recovery_phrase_bytes": 28,
+      "recovery_salt_hex": "000102030405060708090a0b0c0d0e0f",
+      "recovery_nonce_hex": "58595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+      "known_recovery_argon_root_hex": "e3fad4c135eaa11c8c4f619723c15aec12765bb76ea12eb3a904ff04805fc6ec",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "mainnet",
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "970892",
+          "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+        },
+        "receive_next": "0",
+        "change_next": "0",
+        "change_watch_next": null,
+        "default_policy": "autonomous",
+        "policy_revision": "1",
+        "discovery_complete": true,
+        "source_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "source_snapshot_sequence": "1",
+        "source_snapshot_hash": "33f497d826af09dbbfc5ae2d8fdffdc9ce2d514170aeef9150cff0769faa1a39",
+        "result_sequence": "2",
+        "expected_snapshot_schema": 2,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": null,
+      "inherited_qualification": "Existing independent production-profile synthetic envelope/plaintext/key fixture; no new KDF equation, physical entropy, actual allocation provenance or latest-ever-state proof."
+    },
+    {
+      "id": "coverage-mainnet-recovery2",
+      "source": {
+        "path": "tests/fixtures/coverage-custody-envelope-v1.tsv",
+        "bytes": 664545,
+        "sha256": "338697509ac3720cf408a3789cc4c9b7c980e5ccf813c8df10d78cc1db888a46",
+        "selector": {
+          "format": "tsv",
+          "row_id": "coverage-mainnet-recovery2",
+          "column_indexing": "zero-based",
+          "package_column": 11,
+          "plaintext_column": 10,
+          "phrase_column": 3,
+          "known_argon_root_column": 4
+        }
+      },
+      "package": {
+        "bytes": 668,
+        "sha256": "fad15e13fe3835c80314f332d4bb7868a3bab4e7b60edc509a11cea1c01f4a92"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 524,
+        "sha256": "aed5e42864058608f0b9b13b1307e42f706fb1c66e07c732c730305c8a1054c0"
+      },
+      "recovery_schema": 2,
+      "recovery_phrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "recovery_phrase_bytes": 28,
+      "recovery_salt_hex": "000102030405060708090a0b0c0d0e0f",
+      "recovery_nonce_hex": "f04154945151576c681ef46fdd203d5113ff8410a339d764",
+      "known_recovery_argon_root_hex": "e3fad4c135eaa11c8c4f619723c15aec12765bb76ea12eb3a904ff04805fc6ec",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "mainnet",
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "970892",
+          "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+        },
+        "receive_next": "3",
+        "change_next": "1",
+        "change_watch_next": "64",
+        "default_policy": "autonomous",
+        "policy_revision": "1",
+        "discovery_complete": true,
+        "source_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "source_snapshot_sequence": "46",
+        "source_snapshot_hash": "0684193db40b68edd858fa706e7a227933baae7d652920bd2c6a038bbe18870f",
+        "result_sequence": "47",
+        "expected_snapshot_schema": 3,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": null,
+      "inherited_qualification": "Existing independent production-profile synthetic envelope/plaintext/key fixture; no new KDF equation, physical entropy, actual allocation provenance or latest-ever-state proof."
+    },
+    {
+      "id": "coverage-chipnet-recovery2",
+      "source": {
+        "path": "tests/fixtures/coverage-custody-envelope-v1.tsv",
+        "bytes": 664545,
+        "sha256": "338697509ac3720cf408a3789cc4c9b7c980e5ccf813c8df10d78cc1db888a46",
+        "selector": {
+          "format": "tsv",
+          "row_id": "coverage-chipnet-recovery2",
+          "column_indexing": "zero-based",
+          "package_column": 11,
+          "plaintext_column": 10,
+          "phrase_column": 3,
+          "known_argon_root_column": 4
+        }
+      },
+      "package": {
+        "bytes": 668,
+        "sha256": "8aa691108581da054e61b5a888eb5f397526fbbcf69222036a40c31c8a0541a0"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 524,
+        "sha256": "dbd61a38511dbe740b17e84dc52c9ca4da4963ccf5d3649725465b818d825adc"
+      },
+      "recovery_schema": 2,
+      "recovery_phrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "recovery_phrase_bytes": 28,
+      "recovery_salt_hex": "000102030405060708090a0b0c0d0e0f",
+      "recovery_nonce_hex": "83d306659b49eb050a0b1e27c1882065a84bea63aad5c147",
+      "known_recovery_argon_root_hex": "e3fad4c135eaa11c8c4f619723c15aec12765bb76ea12eb3a904ff04805fc6ec",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "chipnet",
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "325627",
+          "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+        },
+        "receive_next": "3",
+        "change_next": "1",
+        "change_watch_next": "64",
+        "default_policy": "autonomous",
+        "policy_revision": "1",
+        "discovery_complete": true,
+        "source_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "source_snapshot_sequence": "46",
+        "source_snapshot_hash": "716b97bf294d87c1a1824c5b626dcbc6689b03896745c3d50ae2ec1160d724b8",
+        "result_sequence": "47",
+        "expected_snapshot_schema": 3,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": null,
+      "inherited_qualification": "Existing independent production-profile synthetic envelope/plaintext/key fixture; no new KDF equation, physical entropy, actual allocation provenance or latest-ever-state proof."
+    },
+    {
+      "id": "mainnet-required-some",
+      "source": {
+        "path": "tests/fixtures/policy-recovery3-v1.json",
+        "bytes": 677221,
+        "sha256": "9ddade5ec3f99faa0227aa4c71d7fe850c7931fba958188968519a876c2dc829",
+        "selector": {
+          "format": "json",
+          "array": "cases",
+          "id": "mainnet-required-some",
+          "package_field": "recovery_file",
+          "plaintext_field": "recovery_plaintext",
+          "phrase_field": "source_context.recovery_passphrase_hex",
+          "known_argon_root_field": "source_context.recovery_known_argon_root_hex",
+          "expectation_field": "expected_restore",
+          "qualification_field": "qualification"
+        }
+      },
+      "package": {
+        "bytes": 726,
+        "sha256": "a35d0d81c0e982fb1b50a5670e698da2c660e08262040c0a0a5d1d3b3173732c"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 582,
+        "sha256": "204abe564fa55f7cc68553576187ba1ab7aed8b8f00bb09d021e9c069642c62f"
+      },
+      "recovery_schema": 3,
+      "recovery_phrase_hex": "6f6c6976696e6520726f74617465642070617373706872617365",
+      "recovery_phrase_bytes": 26,
+      "recovery_salt_hex": "101112131415161718191a1b1c1d1e1f",
+      "recovery_nonce_hex": "d2a001020000000000000000000000000000000000000000",
+      "known_recovery_argon_root_hex": "4f26bae6ad7b80e30de97ab4689daca0902203d9fba677b770cc965a1fe0b557",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "mainnet",
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "970892",
+          "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+        },
+        "receive_next": "3",
+        "change_next": "0",
+        "change_watch_next": "64",
+        "default_policy": "approvalRequired",
+        "policy_revision": "2",
+        "discovery_complete": true,
+        "source_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "source_snapshot_sequence": "44",
+        "source_snapshot_hash": "5e3341e60f085c2576c9f2cf46c341b22a9575161f4e985e69fe68e413afdc77",
+        "result_sequence": "45",
+        "expected_snapshot_schema": 3,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": {
+        "default_policy": "approvalRequired",
+        "policy_revision": "2",
+        "change_watch_next": "64",
+        "discovery_complete": true,
+        "authority_history_complete": false,
+        "recovery_state": "restricted",
+        "scan_history_observation_live_proof": "empty/unavailable",
+        "grants_sessions_request_payment_approval_history": "empty",
+        "generation": "freshly supplied; no retained old authority"
+      },
+      "inherited_qualification": "Complete matching independently encrypted source/recovery byte graph. Known fixed Argon inputs reused; no new Argon equation or entropy freshness proof. Restricted source baseline does not reconstruct lost transition history."
+    },
+    {
+      "id": "mainnet-autonomous-none",
+      "source": {
+        "path": "tests/fixtures/policy-recovery3-v1.json",
+        "bytes": 677221,
+        "sha256": "9ddade5ec3f99faa0227aa4c71d7fe850c7931fba958188968519a876c2dc829",
+        "selector": {
+          "format": "json",
+          "array": "cases",
+          "id": "mainnet-autonomous-none",
+          "package_field": "recovery_file",
+          "plaintext_field": "recovery_plaintext",
+          "phrase_field": "source_context.recovery_passphrase_hex",
+          "known_argon_root_field": "source_context.recovery_known_argon_root_hex",
+          "expectation_field": "expected_restore",
+          "qualification_field": "qualification"
+        }
+      },
+      "package": {
+        "bytes": 720,
+        "sha256": "ea77bb5ea5a23bace5bbfd04e24fe4a262b2a158eaeccff6efd39aedfbd30285"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 576,
+        "sha256": "60f7e6d38278df2eeedfb84944aa5f0a0c4f455ab2a868e831fe7ab902f4271c"
+      },
+      "recovery_schema": 3,
+      "recovery_phrase_hex": "6f6c6976696e6520726f74617465642070617373706872617365",
+      "recovery_phrase_bytes": 26,
+      "recovery_salt_hex": "101112131415161718191a1b1c1d1e1f",
+      "recovery_nonce_hex": "d2a002020000000000000000000000000000000000000000",
+      "known_recovery_argon_root_hex": "4f26bae6ad7b80e30de97ab4689daca0902203d9fba677b770cc965a1fe0b557",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "mainnet",
+        "network": 1,
+        "wallet_id": "505152535455565758595a5b5c5d5e5f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "970892",
+          "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+        },
+        "receive_next": "0",
+        "change_next": "0",
+        "change_watch_next": null,
+        "default_policy": "autonomous",
+        "policy_revision": "3",
+        "discovery_complete": false,
+        "source_recovery_generation": "606162636465666768696a6b6c6d6e6f",
+        "source_snapshot_sequence": "1",
+        "source_snapshot_hash": "bd5137abfbe1702dc573b2e528c1c9fe9c6c16b7b46acc6be45498ddf7f37d10",
+        "result_sequence": "2",
+        "expected_snapshot_schema": 2,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": {
+        "default_policy": "autonomous",
+        "policy_revision": "3",
+        "change_watch_next": null,
+        "discovery_complete": false,
+        "authority_history_complete": false,
+        "recovery_state": "restricted",
+        "scan_history_observation_live_proof": "empty/unavailable",
+        "grants_sessions_request_payment_approval_history": "empty",
+        "generation": "freshly supplied; no retained old authority"
+      },
+      "inherited_qualification": "Complete matching independently encrypted source/recovery byte graph. Known fixed Argon inputs reused; no new Argon equation or entropy freshness proof. Restricted source baseline does not reconstruct lost transition history."
+    },
+    {
+      "id": "chipnet-required-some",
+      "source": {
+        "path": "tests/fixtures/policy-recovery3-v1.json",
+        "bytes": 677221,
+        "sha256": "9ddade5ec3f99faa0227aa4c71d7fe850c7931fba958188968519a876c2dc829",
+        "selector": {
+          "format": "json",
+          "array": "cases",
+          "id": "chipnet-required-some",
+          "package_field": "recovery_file",
+          "plaintext_field": "recovery_plaintext",
+          "phrase_field": "source_context.recovery_passphrase_hex",
+          "known_argon_root_field": "source_context.recovery_known_argon_root_hex",
+          "expectation_field": "expected_restore",
+          "qualification_field": "qualification"
+        }
+      },
+      "package": {
+        "bytes": 726,
+        "sha256": "b59c5b8e9028a57912f4a8666b9a032eb14273f458f29db2c6a83689fb6f7810"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 582,
+        "sha256": "08e9373df9de21803965e83c3f68ac1e7fbc993f49dddded642032f6bc21b22b"
+      },
+      "recovery_schema": 3,
+      "recovery_phrase_hex": "6f6c6976696e6520726f74617465642070617373706872617365",
+      "recovery_phrase_bytes": 26,
+      "recovery_salt_hex": "101112131415161718191a1b1c1d1e1f",
+      "recovery_nonce_hex": "d2a003020000000000000000000000000000000000000000",
+      "known_recovery_argon_root_hex": "4f26bae6ad7b80e30de97ab4689daca0902203d9fba677b770cc965a1fe0b557",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "chipnet",
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "325627",
+          "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+        },
+        "receive_next": "3",
+        "change_next": "0",
+        "change_watch_next": "64",
+        "default_policy": "approvalRequired",
+        "policy_revision": "2",
+        "discovery_complete": true,
+        "source_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "source_snapshot_sequence": "44",
+        "source_snapshot_hash": "4339e4db73ca86f7d649062a37b6697673be4f456588b114ff824eee47e439cc",
+        "result_sequence": "45",
+        "expected_snapshot_schema": 3,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": {
+        "default_policy": "approvalRequired",
+        "policy_revision": "2",
+        "change_watch_next": "64",
+        "discovery_complete": true,
+        "authority_history_complete": false,
+        "recovery_state": "restricted",
+        "scan_history_observation_live_proof": "empty/unavailable",
+        "grants_sessions_request_payment_approval_history": "empty",
+        "generation": "freshly supplied; no retained old authority"
+      },
+      "inherited_qualification": "Complete matching independently encrypted source/recovery byte graph. Known fixed Argon inputs reused; no new Argon equation or entropy freshness proof. Restricted source baseline does not reconstruct lost transition history."
+    },
+    {
+      "id": "chipnet-autonomous-none",
+      "source": {
+        "path": "tests/fixtures/policy-recovery3-v1.json",
+        "bytes": 677221,
+        "sha256": "9ddade5ec3f99faa0227aa4c71d7fe850c7931fba958188968519a876c2dc829",
+        "selector": {
+          "format": "json",
+          "array": "cases",
+          "id": "chipnet-autonomous-none",
+          "package_field": "recovery_file",
+          "plaintext_field": "recovery_plaintext",
+          "phrase_field": "source_context.recovery_passphrase_hex",
+          "known_argon_root_field": "source_context.recovery_known_argon_root_hex",
+          "expectation_field": "expected_restore",
+          "qualification_field": "qualification"
+        }
+      },
+      "package": {
+        "bytes": 720,
+        "sha256": "a0b676d530986d6ffeb5af9f962cbf8a5afe5fb04a462a13519771b8ee59741e"
+      },
+      "known_recovery_plaintext": {
+        "bytes": 576,
+        "sha256": "2202c7f173e7caf48755f34d197bc3a25b9cca3e0703cac8b3d55ae0fc66c8a4"
+      },
+      "recovery_schema": 3,
+      "recovery_phrase_hex": "6f6c6976696e6520726f74617465642070617373706872617365",
+      "recovery_phrase_bytes": 26,
+      "recovery_salt_hex": "101112131415161718191a1b1c1d1e1f",
+      "recovery_nonce_hex": "d2a004020000000000000000000000000000000000000000",
+      "known_recovery_argon_root_hex": "4f26bae6ad7b80e30de97ab4689daca0902203d9fba677b770cc965a1fe0b557",
+      "key_operand_limit": "Exact inherited phrase/salt/root only; no new KDF or crypto computation or authentication performed by this selection.",
+      "expected_restored_facts": {
+        "profile": "chipnet",
+        "network": 2,
+        "wallet_id": "505152535455565758595a5b5c5d5e5f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "derivation_profile": "bip44-v1",
+        "birthday": {
+          "height": "325627",
+          "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+        },
+        "receive_next": "0",
+        "change_next": "0",
+        "change_watch_next": null,
+        "default_policy": "autonomous",
+        "policy_revision": "3",
+        "discovery_complete": false,
+        "source_recovery_generation": "606162636465666768696a6b6c6d6e6f",
+        "source_snapshot_sequence": "1",
+        "source_snapshot_hash": "59eef09ce54ff2e9cdf4934050a60abbe413593175f3823cac3f8f725b1140f8",
+        "result_sequence": "2",
+        "expected_snapshot_schema": 2,
+        "locked_return": true,
+        "restricted": true,
+        "authority_history_complete": false,
+        "restriction_revision": "1",
+        "empty_counts": {
+          "allocations": 0,
+          "authority_integrations": 0,
+          "authority_grants": 0,
+          "authority_request_bindings": 0,
+          "authority_operations": 0,
+          "scan_utxos": 0,
+          "scan_transaction_history": 0,
+          "scan_undo": 0
+        },
+        "scan_tip": null,
+        "observation": null,
+        "availability": "unavailable",
+        "live_proof": null,
+        "fresh_unknowns": {
+          "recovery_generation": "new nonzero16 distinct from source generation, wallet and account",
+          "bootstrap": "new sampled32-byte bootstrap and its commitment; owner credential generation remains1",
+          "salt_nonce": "new salt16 and nonce24, each unequal to the package operand",
+          "last_effect_utc": "existing healthy recovery clock sample; package has no old effect floor"
+        },
+        "evidence_limit": "These are declared supported-transform facts from the independent known package and unchanged recovery specification, not SDK after-state. Complete authenticated State proof remains existing SDK/Rust conformance; public process views cover only their supported projection."
+      },
+      "inherited_expected_restore": {
+        "default_policy": "autonomous",
+        "policy_revision": "3",
+        "change_watch_next": null,
+        "discovery_complete": false,
+        "authority_history_complete": false,
+        "recovery_state": "restricted",
+        "scan_history_observation_live_proof": "empty/unavailable",
+        "grants_sessions_request_payment_approval_history": "empty",
+        "generation": "freshly supplied; no retained old authority"
+      },
+      "inherited_qualification": "Complete matching independently encrypted source/recovery byte graph. Known fixed Argon inputs reused; no new Argon equation or entropy freshness proof. Restricted source baseline does not reconstruct lost transition history."
+    }
+  ],
+  "actual_worlds": [
+    {
+      "id": "recover-mainnet-required-some-raw16",
+      "case_id": "mainnet-required-some",
+      "profile": "mainnet",
+      "new_phrase_source": {
+        "path": "tests/fixtures/runtime-owner-rotation-state-v1.json",
+        "bytes": 12952,
+        "sha256": "98afd8a26ace2a5ab1c3e86125260d85b5ec274c8e70e49275df6a2717ea0305",
+        "selector": {
+          "array": "worlds",
+          "id": "rotate-mainnet-raw16",
+          "field": "new_phrase_hex"
+        }
+      },
+      "new_phrase_hex": "000a80ff0102030405060708090b0c0d",
+      "new_phrase_bytes": 16,
+      "new_phrase_sha256": "b723f6aa30a427b2984ee3ee25d06652a40ef3ca07d2b1b8593c2fafdb11ba91",
+      "successful_recovery_phrase_bytes": 26,
+      "public_recovery_static_fields": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "recovery_state": "restricted",
+        "authority_history_complete": false,
+        "discovery_complete": true,
+        "liability_operation_ids": [],
+        "blocker": "recoveryRequired"
+      },
+      "public_integrations_data": {
+        "integrations": []
+      },
+      "generation_operand": "Fill only from a successfully authenticated explicit unlock ACK retained by the caller; never from an unauthenticated header.",
+      "supported_lifecycle": [
+        "creator fixed ACK after input/writer disposal",
+        "explicit serve starts locked",
+        "one intentional old recovery-phrase unlock refusal followed by locked status; no automatic fallback",
+        "explicit locked-context unlock using new phrase; retain ACK wallet/recovery pins",
+        "pinned owner status/recovery/integration reads",
+        "explicit graceful shutdown and same-store locked restart/new-phrase unlock"
+      ],
+      "lost_unlock_ack_limit": "Lost pins remain unresolved; no header/disk fallback, try-both context, automatic restart or retry."
+    },
+    {
+      "id": "recover-chipnet-autonomous-none-raw1024",
+      "case_id": "chipnet-autonomous-none",
+      "profile": "chipnet",
+      "new_phrase_source": {
+        "path": "tests/fixtures/runtime-owner-rotation-state-v1.json",
+        "bytes": 12952,
+        "sha256": "98afd8a26ace2a5ab1c3e86125260d85b5ec274c8e70e49275df6a2717ea0305",
+        "selector": {
+          "array": "worlds",
+          "id": "rotate-chipnet-raw1024",
+          "field": "new_phrase_hex"
+        }
+      },
+      "new_phrase_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "new_phrase_bytes": 1024,
+      "new_phrase_sha256": "785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9",
+      "successful_recovery_phrase_bytes": 26,
+      "public_recovery_static_fields": {
+        "wallet_id": "505152535455565758595a5b5c5d5e5f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "recovery_state": "restricted",
+        "authority_history_complete": false,
+        "discovery_complete": false,
+        "liability_operation_ids": [],
+        "blocker": "recoveryRequired"
+      },
+      "public_integrations_data": {
+        "integrations": []
+      },
+      "generation_operand": "Fill only from a successfully authenticated explicit unlock ACK retained by the caller; never from an unauthenticated header.",
+      "supported_lifecycle": [
+        "creator fixed ACK after input/writer disposal",
+        "explicit serve starts locked",
+        "one intentional old recovery-phrase unlock refusal followed by locked status; no automatic fallback",
+        "explicit locked-context unlock using new phrase; retain ACK wallet/recovery pins",
+        "pinned owner status/recovery/integration reads",
+        "explicit graceful shutdown and same-store locked restart/new-phrase unlock"
+      ],
+      "lost_unlock_ack_limit": "Lost pins remain unresolved; no header/disk fallback, try-both context, automatic restart or retry."
+    }
+  ],
+  "phrase_evidence": {
+    "recovery_parser_bounds_bytes": [
+      16,
+      1024
+    ],
+    "recovery_package_kdf_lengths_in_catalog": [
+      26,
+      28
+    ],
+    "selected_actual_recovery_kdf_success_lengths": [
+      26
+    ],
+    "selected_actual_new_vault_phrase_lengths": [
+      16,
+      1024
+    ],
+    "limit": "Parser acceptance at recovery-side16/1024 does not assert successful decryption of an existing package with those phrase lengths."
+  },
+  "creator_stdout_utf8": "{\"ok\":true,\"data\":{\"recovered\":true}}\n",
+  "fixed_ack_limit": "Completed locked creation/released short-lived writer only; no IDs, authenticated pins, service, synchronization or spend-readiness claim.",
+  "evidence_limits": [
+    "Seven existing cases do not form a complete schema-by-profile cross-product; the legacy Recovery1 input is mainnet only.",
+    "Selecting/checksumming header/plaintext operands is not new cryptographic authentication or latest-ever backup proof.",
+    "Observed random generation/bootstrap/epoch/time values are operands, not new deterministic goldens.",
+    "Public/header/key-usability/restart observations do not independently expose full random-epoch State/seed/frontiers/history/floor or prove platform/custody qualification.",
+    "Recovery remains restricted/incomplete, restores no old authority, and cannot revoke another original same-seed store."
+  ]
+}

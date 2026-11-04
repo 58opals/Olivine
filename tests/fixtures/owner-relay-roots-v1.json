@@ -1,0 +1,396 @@
+[
+  {
+    "id": "mainnet/root/auto",
+    "source": {
+      "path": "inputs/source/tests/fixtures/relay-admission-mainnet-ended-local-write-plaintext-v1.json"
+    },
+    "canonical_bytes": 84008,
+    "canonical_sha256": "c97b79baa15dbcb5efd45abd77bd981455bb2dcc63c9e156d59bcad1610226f3",
+    "scalars": {
+      "wallet_sequence": "51",
+      "last_effect_utc": "1790796418",
+      "material": "5",
+      "policy": "1",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "1",
+      "ordinary_count": "1",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "mainnet/root/required_active",
+    "source": {
+      "path": "inputs/source/tests/fixtures/approval-states-v1.json",
+      "case": "mainnet/R11",
+      "embedded_sha256": "4b1119b03b03b84ca2029711b145129e0b1d173c28689a7369c2808b4c5446df"
+    },
+    "canonical_bytes": 88522,
+    "canonical_sha256": "4b1119b03b03b84ca2029711b145129e0b1d173c28689a7369c2808b4c5446df",
+    "scalars": {
+      "wallet_sequence": "62",
+      "last_effect_utc": "1790796716",
+      "material": "7",
+      "policy": "2",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "2",
+      "ordinary_count": "2",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "mainnet/root/required_invalid",
+    "source": {
+      "path": "inputs/source/tests/fixtures/approval-states-v1.json",
+      "case": "mainnet/R6",
+      "embedded_sha256": "b6cb10ee69b7e7ba13681d5373bb478205aea7fcafee1baa8fcc0c09022d1486"
+    },
+    "canonical_bytes": 86386,
+    "canonical_sha256": "b6cb10ee69b7e7ba13681d5373bb478205aea7fcafee1baa8fcc0c09022d1486",
+    "scalars": {
+      "wallet_sequence": "56",
+      "last_effect_utc": "1790796419",
+      "material": "6",
+      "policy": "2",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "1",
+      "ordinary_count": "1",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "mainnet/root/retired_inclusion",
+    "source": {
+      "path": "inputs/source/tests/fixtures/confirmation-mainnet-inclusion-held-plaintext-v1.json"
+    },
+    "canonical_bytes": 84742,
+    "canonical_sha256": "55916e190e517d3102a939e9b0092434bcbd9d7ddf1477fdccadba7bff4b019c",
+    "scalars": {
+      "wallet_sequence": "60",
+      "last_effect_utc": "1790796418",
+      "material": "5",
+      "policy": "1",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "1",
+      "ordinary_count": "1",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "mainnet/root/finite_origin",
+    "source": {
+      "path": "inputs/source/tests/fixtures/coverage-mainnet-input-plaintext-v1.json"
+    },
+    "canonical_bytes": 78532,
+    "canonical_sha256": "efecfc7f3153dc4c1109d5b1a25d294af126eb677ec34d4c710b47fe9637bc00",
+    "scalars": {
+      "wallet_sequence": "40",
+      "last_effect_utc": "1790796411",
+      "material": "0",
+      "policy": "1",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "unavailable",
+      "scan_complete": true,
+      "global_number": null,
+      "ordinary_count": null,
+      "owner_count": null
+    }
+  },
+  {
+    "id": "mainnet/capacity/positive/rewrapped",
+    "source": {
+      "conditional_body": "mainnet/ownerB/ended",
+      "body_sha256": "3222ba2b4448aadd0931a4ee93bbc0a13fbb2e2323c4d2f5287ae1c1781188b9",
+      "envelope_input_only": true
+    },
+    "canonical_bytes": 86860,
+    "canonical_sha256": "3222ba2b4448aadd0931a4ee93bbc0a13fbb2e2323c4d2f5287ae1c1781188b9",
+    "scalars": {
+      "wallet_sequence": "18446744073709551608",
+      "last_effect_utc": "1790796494",
+      "material": "8",
+      "policy": "1",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "4",
+      "ordinary_count": "2",
+      "owner_count": "2"
+    }
+  },
+  {
+    "id": "mainnet/capacity/negative/rewrapped",
+    "source": {
+      "conditional_body": "mainnet/ownerB/ended",
+      "body_sha256": "3222ba2b4448aadd0931a4ee93bbc0a13fbb2e2323c4d2f5287ae1c1781188b9",
+      "envelope_input_only": true
+    },
+    "canonical_bytes": 86860,
+    "canonical_sha256": "3222ba2b4448aadd0931a4ee93bbc0a13fbb2e2323c4d2f5287ae1c1781188b9",
+    "scalars": {
+      "wallet_sequence": "18446744073709551609",
+      "last_effect_utc": "1790796494",
+      "material": "8",
+      "policy": "1",
+      "selected_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "scan_tip": {
+        "height": "970900",
+        "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "4",
+      "ordinary_count": "2",
+      "owner_count": "2"
+    }
+  },
+  {
+    "id": "chipnet/root/auto",
+    "source": {
+      "path": "inputs/source/tests/fixtures/relay-admission-chipnet-ended-local-write-plaintext-v1.json"
+    },
+    "canonical_bytes": 84004,
+    "canonical_sha256": "3b243379cadbe17b4076ac56f97c0f2cb1dca572eb6023b28813c0f1d22d32bd",
+    "scalars": {
+      "wallet_sequence": "51",
+      "last_effect_utc": "1790719704",
+      "material": "5",
+      "policy": "1",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "1",
+      "ordinary_count": "1",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "chipnet/root/required_active",
+    "source": {
+      "path": "inputs/source/tests/fixtures/approval-states-v1.json",
+      "case": "chipnet/R11",
+      "embedded_sha256": "add52d73e721da8757eae1a1d9ad04e1e303ffc308d52f753781d03e1576e845"
+    },
+    "canonical_bytes": 88518,
+    "canonical_sha256": "add52d73e721da8757eae1a1d9ad04e1e303ffc308d52f753781d03e1576e845",
+    "scalars": {
+      "wallet_sequence": "62",
+      "last_effect_utc": "1790720002",
+      "material": "7",
+      "policy": "2",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "2",
+      "ordinary_count": "2",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "chipnet/root/required_invalid",
+    "source": {
+      "path": "inputs/source/tests/fixtures/approval-states-v1.json",
+      "case": "chipnet/R6",
+      "embedded_sha256": "24cfeffc0d09a8d94e78e2564f907c0b8c84f94d722a3b8b4e958dd453851333"
+    },
+    "canonical_bytes": 86382,
+    "canonical_sha256": "24cfeffc0d09a8d94e78e2564f907c0b8c84f94d722a3b8b4e958dd453851333",
+    "scalars": {
+      "wallet_sequence": "56",
+      "last_effect_utc": "1790719705",
+      "material": "6",
+      "policy": "2",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "1",
+      "ordinary_count": "1",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "chipnet/root/retired_inclusion",
+    "source": {
+      "path": "inputs/source/tests/fixtures/confirmation-chipnet-inclusion-held-plaintext-v1.json"
+    },
+    "canonical_bytes": 84738,
+    "canonical_sha256": "afc29b340e0c30e01e1fc5f53d97eeffc954a489a7b9d2b80e6c74353e3eb3f9",
+    "scalars": {
+      "wallet_sequence": "60",
+      "last_effect_utc": "1790719704",
+      "material": "5",
+      "policy": "1",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "1",
+      "ordinary_count": "1",
+      "owner_count": "0"
+    }
+  },
+  {
+    "id": "chipnet/root/finite_origin",
+    "source": {
+      "path": "inputs/source/tests/fixtures/coverage-chipnet-input-plaintext-v1.json"
+    },
+    "canonical_bytes": 78532,
+    "canonical_sha256": "49b34361edfb9e6216495b90562750e99332b0ba3a110af3c17a528fb1284c98",
+    "scalars": {
+      "wallet_sequence": "40",
+      "last_effect_utc": "1790719697",
+      "material": "0",
+      "policy": "1",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "unavailable",
+      "scan_complete": true,
+      "global_number": null,
+      "ordinary_count": null,
+      "owner_count": null
+    }
+  },
+  {
+    "id": "chipnet/capacity/positive/rewrapped",
+    "source": {
+      "conditional_body": "chipnet/ownerB/ended",
+      "body_sha256": "6bb186845658aa1674f7c4557a031483238eb4ea2292140e9f30c6aba650a2d4",
+      "envelope_input_only": true
+    },
+    "canonical_bytes": 86856,
+    "canonical_sha256": "6bb186845658aa1674f7c4557a031483238eb4ea2292140e9f30c6aba650a2d4",
+    "scalars": {
+      "wallet_sequence": "18446744073709551608",
+      "last_effect_utc": "1790719780",
+      "material": "8",
+      "policy": "1",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "4",
+      "ordinary_count": "2",
+      "owner_count": "2"
+    }
+  },
+  {
+    "id": "chipnet/capacity/negative/rewrapped",
+    "source": {
+      "conditional_body": "chipnet/ownerB/ended",
+      "body_sha256": "6bb186845658aa1674f7c4557a031483238eb4ea2292140e9f30c6aba650a2d4",
+      "envelope_input_only": true
+    },
+    "canonical_bytes": 86856,
+    "canonical_sha256": "6bb186845658aa1674f7c4557a031483238eb4ea2292140e9f30c6aba650a2d4",
+    "scalars": {
+      "wallet_sequence": "18446744073709551609",
+      "last_effect_utc": "1790719780",
+      "material": "8",
+      "policy": "1",
+      "selected_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "scan_tip": {
+        "height": "325635",
+        "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+      },
+      "availability": "current",
+      "scan_complete": true,
+      "global_number": "4",
+      "ordinary_count": "2",
+      "owner_count": "2"
+    }
+  }
+]

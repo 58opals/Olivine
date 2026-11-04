@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "status": "independent_public_synthetic_clock_and_observation_state_reference",
+  "method": "Independent PythonJSON construction + production-parameter Argon2id/HKDF/XChaCha using cryptography50.0.2 reference AEAD and own HChaCha. Exact original mainnet schema1 and schema2 envelopes matchedfirst; no Olivine state/custody/clock/freshness/source code invoked or read for new expected data.",
+  "cryptography_version": "50.0.2",
+  "files": [
+    {
+      "path": "tests/fixtures/freshness-custody-envelope-v1.tsv",
+      "rows": 2,
+      "bytes": 34396,
+      "sha256": "a7e2912ccf722b9d84d72f74183d25cd1ca0e3736cb69c6ddaa466b05c301ec1"
+    },
+    {
+      "path": "tests/fixtures/freshness-current-plaintext-v1.json",
+      "bytes": 4161,
+      "sha256": "e2ec8dac0755df4ea1e34b7d06415266be30601288e520016b4a6716d11cb054",
+      "authenticated_plaintext_sha256": "18203ba3971b0611a89942e5b71b59fefffbaabd05eb9e17e65b8f9f0a5937ff"
+    },
+    {
+      "path": "tests/fixtures/clock-floor-plaintext-v1.json",
+      "bytes": 4050,
+      "sha256": "17238387f42c8181d0e27399b4a748efd0c97d628cafe02b1449bec42ffea1b4",
+      "authenticated_plaintext_sha256": "4054504f7ee71ca97d24bf7c36291565869665c6c4c91329ebcd7c52c7d71e77"
+    }
+  ],
+  "cases": [
+    {
+      "id": "mainnet-stored-current-cold-proof",
+      "sequence": 4,
+      "envelope_bytes": 4304,
+      "envelope_sha256": "9450a1d599dfaec3d2e0922439085e118f3af5bb75fd9bb8f4b5f0f92448f267",
+      "last_effect_utc": "1794000000",
+      "observation": {
+        "tip": {
+          "height": "970892",
+          "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+        },
+        "observed_utc": "1794000000"
+      },
+      "availability": "current",
+      "proof": "absent after any open/unlock; neverserialized"
+    },
+    {
+      "id": "mainnet-future-effect-floor",
+      "sequence": 5,
+      "envelope_bytes": 4193,
+      "envelope_sha256": "7f3a943b567626b5ab57a3515c73390d14be4371f8a2a682282bc313384d23e0",
+      "last_effect_utc": "18446744073709551615",
+      "observation": null,
+      "availability": "unavailable",
+      "proof": "absent after any open/unlock; neverserialized"
+    }
+  ],
+  "source_fixtures": [
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+    },
+    {
+      "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+      "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9"
+    },
+    {
+      "path": "tests/fixtures/schema2-plaintext-v1.json",
+      "sha256": "b5dc6e8c125db3b826330d5bae0ba502bce0b050b3814d7f86ddf75e42f95531"
+    }
+  ],
+  "public_disposable_bootstrap_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+  "limits": [
+    "All seed/passphrase/bootstrap/privatekeys permanentlypublicsynthetic. No OS-generated wallet key, peer, actual wallet or funds. Nonceentropy remains safe public protocol/publication input inowner tests.",
+    "Hypothetical100000plain+800token UTXOs at txid44*32 are authenticated-storage testdata, notoutputs inrealcheckpoint. They provide no actual funding/chainmembership proof.",
+    "Stored current is only a typedhistorical label withcomplete scan/observation bindings; cold open/unlock cannotrestore processlocalclock/monotonic liveproof or exposeCurrent readiness.",
+    "Futureeffect floor u64MAX is validretained metadata that mustblock new healthy-clock effects under ordinaryOStime, never be lowered or reset topermit synchronization.",
+    "Original schema1/schema2/recovery fixtures remain byteidentical. All new schema2 fields occupyexisting chain_view members; root/header schema remains2, envelope/KDF version1unchanged.",
+    "No externaltool/package/oracle is neededby Cargo; optionalreference preparation doesnotqualify hostclock/network/custody/live payment behavior."
+  ]
+}

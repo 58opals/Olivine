@@ -1,0 +1,994 @@
+{
+  "schema_version": 1,
+  "status": "public_historical_static_scanner_effect_reference",
+  "source": {
+    "path": "tests/fixtures/mainnet-970892.block.hex",
+    "decoded_sha256": "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f",
+    "golden_path": "tests/fixtures/mainnet-970892-parser-v1.tsv",
+    "golden_sha256": "4e5bdac4a6f415f431044c2f3908c46967a030472a1638f5898f686bdc719526",
+    "height": 970892,
+    "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8"
+  },
+  "construction": "Independent Python stdlib set/map arithmetic over the frozen T/I/O/K records and exact unchanged body byte spans. No Olivine block/scanner/wallet implementation was called; no scanner implementation was read.",
+  "watches": [
+    {
+      "id": "ctor-change",
+      "path_label": "fixture/change/0",
+      "locking_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "mixed-token-plain",
+      "path_label": "fixture/receive/0",
+      "locking_script_hex": "76a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "token-spent-same-block",
+      "path_label": "fixture/receive/1",
+      "locking_script_hex": "76a9144f0051452278eb5622c6b0172b369b03a145c81788ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "token-receive-b",
+      "path_label": "fixture/receive/2",
+      "locking_script_hex": "76a91493b4e3de89bda2d9ba3a00d80847d54d891e1a7e88ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "token-receive-c",
+      "path_label": "fixture/receive/3",
+      "locking_script_hex": "76a914271e8263e8c2cce2102b2796d185d16322863e7588ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "token-receive-d",
+      "path_label": "fixture/receive/4",
+      "locking_script_hex": "76a9140014ba0cbae3cea6a4a43748ef257e5bb598f8d988ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "coinbase",
+      "path_label": "fixture/receive/5",
+      "locking_script_hex": "76a91412a876cdc49978f9c62e1a0199f464a7b8bf381d88ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    },
+    {
+      "id": "synthetic-outgoing-origin",
+      "path_label": "fixture/change/1",
+      "locking_script_hex": "76a914333333333333333333333333333333333333333388ac",
+      "label_scope": "Opaque public fixture label; not an actual wallet/BIP32 derivation or private-key ownership proof."
+    }
+  ],
+  "all_six_same_block_edges": [
+    {
+      "child_index": 5,
+      "child_input_index": 0,
+      "parent_index": 1,
+      "parent_output_index": 0,
+      "parent_amount_sat": 10722370,
+      "parent_token_bearing": true,
+      "child_before_parent": false
+    },
+    {
+      "child_index": 5,
+      "child_input_index": 1,
+      "parent_index": 1,
+      "parent_output_index": 1,
+      "parent_amount_sat": 700,
+      "parent_token_bearing": true,
+      "child_before_parent": false
+    },
+    {
+      "child_index": 17,
+      "child_input_index": 1,
+      "parent_index": 27,
+      "parent_output_index": 1,
+      "parent_amount_sat": 44491097,
+      "parent_token_bearing": false,
+      "child_before_parent": true
+    },
+    {
+      "child_index": 23,
+      "child_input_index": 1,
+      "parent_index": 24,
+      "parent_output_index": 1,
+      "parent_amount_sat": 44492603,
+      "parent_token_bearing": false,
+      "child_before_parent": true
+    },
+    {
+      "child_index": 27,
+      "child_input_index": 1,
+      "parent_index": 23,
+      "parent_output_index": 1,
+      "parent_amount_sat": 44491850,
+      "parent_token_bearing": false,
+      "child_before_parent": false
+    },
+    {
+      "child_index": 28,
+      "child_input_index": 1,
+      "parent_index": 17,
+      "parent_output_index": 1,
+      "parent_amount_sat": 44490344,
+      "parent_token_bearing": false,
+      "child_before_parent": false
+    }
+  ],
+  "five_token_p2pkh_rows": [
+    {
+      "outpoint": "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000:1",
+      "txid_wire": "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000",
+      "txid_display": "000000000019a25d683c09913f858ed3fabd975b0de8286ddec5517f77246e06",
+      "output_index": 1,
+      "transaction_index": 1,
+      "amount_sat": 700,
+      "locking_script_hex": "76a9144f0051452278eb5622c6b0172b369b03a145c81788ac",
+      "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910ff5c3161260100000076a9144f0051452278eb5622c6b0172b369b03a145c81788ac",
+      "token": {
+        "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+        "amount": 4938871132,
+        "has_nft": false,
+        "capability": null,
+        "commitment_hex": ""
+      },
+      "coinbase": false,
+      "height": 970892,
+      "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+      "source": "actual pinned body"
+    },
+    {
+      "outpoint": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:1",
+      "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+      "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+      "output_index": 1,
+      "transaction_index": 5,
+      "amount_sat": 700,
+      "locking_script_hex": "76a91493b4e3de89bda2d9ba3a00d80847d54d891e1a7e88ac",
+      "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910ff0ef87d200100000076a91493b4e3de89bda2d9ba3a00d80847d54d891e1a7e88ac",
+      "token": {
+        "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+        "amount": 4840093710,
+        "has_nft": false,
+        "capability": null,
+        "commitment_hex": ""
+      },
+      "coinbase": false,
+      "height": 970892,
+      "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+      "source": "actual pinned body"
+    },
+    {
+      "outpoint": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:2",
+      "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+      "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+      "output_index": 2,
+      "transaction_index": 5,
+      "amount_sat": 700,
+      "locking_script_hex": "76a914271e8263e8c2cce2102b2796d185d16322863e7588ac",
+      "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910fea79cf10276a914271e8263e8c2cce2102b2796d185d16322863e7588ac",
+      "token": {
+        "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+        "amount": 49388711,
+        "has_nft": false,
+        "capability": null,
+        "commitment_hex": ""
+      },
+      "coinbase": false,
+      "height": 970892,
+      "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+      "source": "actual pinned body"
+    },
+    {
+      "outpoint": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:3",
+      "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+      "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+      "output_index": 3,
+      "transaction_index": 5,
+      "amount_sat": 700,
+      "locking_script_hex": "76a9140014ba0cbae3cea6a4a43748ef257e5bb598f8d988ac",
+      "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910fea79cf10276a9140014ba0cbae3cea6a4a43748ef257e5bb598f8d988ac",
+      "token": {
+        "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+        "amount": 49388711,
+        "has_nft": false,
+        "capability": null,
+        "commitment_hex": ""
+      },
+      "coinbase": false,
+      "height": 970892,
+      "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+      "source": "actual pinned body"
+    },
+    {
+      "outpoint": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:0",
+      "txid_wire": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937",
+      "txid_display": "3749a0ea15136718a607e9f3e155759114fb10b49de42edeb7b2ed17a9f1e580",
+      "output_index": 0,
+      "transaction_index": 8,
+      "amount_sat": 800,
+      "locking_script_hex": "76a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+      "serialized_script_hex": "eff6ff3ca07ad96f2944c937e7c48707f5a512b600c22b6809a203b401c31d36092076a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+      "token": {
+        "category_wire": "f6ff3ca07ad96f2944c937e7c48707f5a512b600c22b6809a203b401c31d3609",
+        "amount": 0,
+        "has_nft": true,
+        "capability": 0,
+        "commitment_hex": ""
+      },
+      "coinbase": false,
+      "height": 970892,
+      "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+      "source": "actual pinned body"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "ctor-plain-empty",
+      "watch_ids": [
+        "ctor-change"
+      ],
+      "before": [],
+      "after": [
+        {
+          "outpoint": "e93d6b59d68bdcfbe024f24d6bcf2661368d33defd59adb349b211160fee90fa:1",
+          "txid_wire": "e93d6b59d68bdcfbe024f24d6bcf2661368d33defd59adb349b211160fee90fa",
+          "txid_display": "fa90ee0f1611b249b3ad59fdde338d366126cf6b4df224e0fbdc8bd6596b3de9",
+          "output_index": 1,
+          "transaction_index": 28,
+          "amount_sat": 44489591,
+          "locking_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "serialized_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "token": null,
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "ctor-change",
+          "path_label": "fixture/change/0"
+        }
+      ],
+      "before_totals": {
+        "record_count": 0,
+        "native_total_sat": 0,
+        "plain_p2pkh_native_sat": 0,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 0
+      },
+      "after_totals": {
+        "record_count": 1,
+        "native_total_sat": 44489591,
+        "plain_p2pkh_native_sat": 44489591,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 0
+      },
+      "new_owned_record_count": 5,
+      "new_owned_totals": {
+        "record_count": 5,
+        "native_total_sat": 222455485,
+        "plain_p2pkh_native_sat": 222455485,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 0
+      },
+      "spent_preexisting": [],
+      "spent_same_block_created": [
+        {
+          "outpoint": "1aaf2b97e32b91521aa4f2b4b6e588b944380c8cd27cd2d42f1ec76f13b9cc84:1",
+          "txid_wire": "1aaf2b97e32b91521aa4f2b4b6e588b944380c8cd27cd2d42f1ec76f13b9cc84",
+          "txid_display": "84ccb9136fc71e2fd4d27cd28c0c3844b988e5b6b4f2a41a52912be3972baf1a",
+          "output_index": 1,
+          "transaction_index": 17,
+          "amount_sat": 44490344,
+          "locking_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "serialized_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "token": null,
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "ctor-change",
+          "path_label": "fixture/change/0"
+        },
+        {
+          "outpoint": "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee:1",
+          "txid_wire": "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee",
+          "txid_display": "eefb4a0e8c939ce2d770d3df1e257d1ae6b17c5ab7461812636fe54cbf925446",
+          "output_index": 1,
+          "transaction_index": 27,
+          "amount_sat": 44491097,
+          "locking_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "serialized_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "token": null,
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "ctor-change",
+          "path_label": "fixture/change/0"
+        },
+        {
+          "outpoint": "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf:1",
+          "txid_wire": "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf",
+          "txid_display": "cfe54558103c1158c7f28138b208514638c3e65dd45fb87f794e85c6c4f2a566",
+          "output_index": 1,
+          "transaction_index": 24,
+          "amount_sat": 44492603,
+          "locking_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "serialized_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "token": null,
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "ctor-change",
+          "path_label": "fixture/change/0"
+        },
+        {
+          "outpoint": "84e8b069fd5c5ef76196c207514555a477b68fd8661400171b69db31a9a67dc4:1",
+          "txid_wire": "84e8b069fd5c5ef76196c207514555a477b68fd8661400171b69db31a9a67dc4",
+          "txid_display": "c47da6a931db691b17001466d88fb677a455455107c29661f75e5cfd69b0e884",
+          "output_index": 1,
+          "transaction_index": 23,
+          "amount_sat": 44491850,
+          "locking_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "serialized_script_hex": "76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac",
+          "token": null,
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "ctor-change",
+          "path_label": "fixture/change/0"
+        }
+      ],
+      "history_facts": [
+        {
+          "transaction_index": 17,
+          "txid_wire": "1aaf2b97e32b91521aa4f2b4b6e588b944380c8cd27cd2d42f1ec76f13b9cc84",
+          "txid_display": "84ccb9136fc71e2fd4d27cd28c0c3844b988e5b6b4f2a41a52912be3972baf1a",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "1aaf2b97e32b91521aa4f2b4b6e588b944380c8cd27cd2d42f1ec76f13b9cc84:1"
+          ],
+          "watched_spent_outpoints": [
+            "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee:1"
+          ],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 44490344,
+            "plain_p2pkh_native_sat": 44490344,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 1,
+            "native_total_sat": 44491097,
+            "plain_p2pkh_native_sat": 44491097,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": -753,
+          "presence_direction_fact": "both",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 1,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 44491344,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external",
+            "same_block_output"
+          ]
+        },
+        {
+          "transaction_index": 23,
+          "txid_wire": "84e8b069fd5c5ef76196c207514555a477b68fd8661400171b69db31a9a67dc4",
+          "txid_display": "c47da6a931db691b17001466d88fb677a455455107c29661f75e5cfd69b0e884",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "84e8b069fd5c5ef76196c207514555a477b68fd8661400171b69db31a9a67dc4:1"
+          ],
+          "watched_spent_outpoints": [
+            "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf:1"
+          ],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 44491850,
+            "plain_p2pkh_native_sat": 44491850,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 1,
+            "native_total_sat": 44492603,
+            "plain_p2pkh_native_sat": 44492603,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": -753,
+          "presence_direction_fact": "both",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 1,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 44492850,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external",
+            "same_block_output"
+          ]
+        },
+        {
+          "transaction_index": 24,
+          "txid_wire": "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf",
+          "txid_display": "cfe54558103c1158c7f28138b208514638c3e65dd45fb87f794e85c6c4f2a566",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf:1"
+          ],
+          "watched_spent_outpoints": [],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 44492603,
+            "plain_p2pkh_native_sat": 44492603,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 0,
+            "native_total_sat": 0,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": 44492603,
+          "presence_direction_fact": "received_only",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 2,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 44493603,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external",
+            "unknown_external"
+          ]
+        },
+        {
+          "transaction_index": 27,
+          "txid_wire": "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee",
+          "txid_display": "eefb4a0e8c939ce2d770d3df1e257d1ae6b17c5ab7461812636fe54cbf925446",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee:1"
+          ],
+          "watched_spent_outpoints": [
+            "84e8b069fd5c5ef76196c207514555a477b68fd8661400171b69db31a9a67dc4:1"
+          ],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 44491097,
+            "plain_p2pkh_native_sat": 44491097,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 1,
+            "native_total_sat": 44491850,
+            "plain_p2pkh_native_sat": 44491850,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": -753,
+          "presence_direction_fact": "both",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 1,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 44492097,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external",
+            "same_block_output"
+          ]
+        },
+        {
+          "transaction_index": 28,
+          "txid_wire": "e93d6b59d68bdcfbe024f24d6bcf2661368d33defd59adb349b211160fee90fa",
+          "txid_display": "fa90ee0f1611b249b3ad59fdde338d366126cf6b4df224e0fbdc8bd6596b3de9",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "e93d6b59d68bdcfbe024f24d6bcf2661368d33defd59adb349b211160fee90fa:1"
+          ],
+          "watched_spent_outpoints": [
+            "1aaf2b97e32b91521aa4f2b4b6e588b944380c8cd27cd2d42f1ec76f13b9cc84:1"
+          ],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 44489591,
+            "plain_p2pkh_native_sat": 44489591,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 1,
+            "native_total_sat": 44490344,
+            "plain_p2pkh_native_sat": 44490344,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": -753,
+          "presence_direction_fact": "both",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 1,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 44490591,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external",
+            "same_block_output"
+          ]
+        }
+      ],
+      "inverse_set_difference": {
+        "remove_new_survivors": [
+          "e93d6b59d68bdcfbe024f24d6bcf2661368d33defd59adb349b211160fee90fa:1"
+        ],
+        "restore_preexisting": [],
+        "never_restore_same_block_creations": [
+          "1aaf2b97e32b91521aa4f2b4b6e588b944380c8cd27cd2d42f1ec76f13b9cc84:1",
+          "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee:1",
+          "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf:1",
+          "84e8b069fd5c5ef76196c207514555a477b68fd8661400171b69db31a9a67dc4:1"
+        ]
+      },
+      "undo_owned_outputs_equals_before": true,
+      "reapply_owned_outputs_equals_after": true,
+      "serialized_order_only_counterexample": {
+        "extra_survivors": [
+          "465492bf4ce56f63121846b75a7cb1e61a7d251edfd370d7e29c938c0e4afbee:1",
+          "66a5f2c4c6854e797fb85fd45de6c338465108b23881f2c758113c105845e5cf:1"
+        ],
+        "naive_totals": {
+          "record_count": 3,
+          "native_total_sat": 133473291,
+          "plain_p2pkh_native_sat": 133473291,
+          "unsupported_token_native_sat": 0,
+          "coinbase_native_sat": 0
+        }
+      },
+      "scope": "Abstract owned-output/history facts. Inverse/reapply asserts the owned-output map only and does not choose detached-history retention policy. This checkpoint inverse is mathematical proof only, not a supported fork detaching the trusted checkpoint."
+    },
+    {
+      "id": "all-five-token-p2pkh",
+      "watch_ids": [
+        "mixed-token-plain",
+        "token-spent-same-block",
+        "token-receive-b",
+        "token-receive-c",
+        "token-receive-d"
+      ],
+      "before": [],
+      "after": [
+        {
+          "outpoint": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:0",
+          "txid_wire": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937",
+          "txid_display": "3749a0ea15136718a607e9f3e155759114fb10b49de42edeb7b2ed17a9f1e580",
+          "output_index": 0,
+          "transaction_index": 8,
+          "amount_sat": 800,
+          "locking_script_hex": "76a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+          "serialized_script_hex": "eff6ff3ca07ad96f2944c937e7c48707f5a512b600c22b6809a203b401c31d36092076a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+          "token": {
+            "category_wire": "f6ff3ca07ad96f2944c937e7c48707f5a512b600c22b6809a203b401c31d3609",
+            "amount": 0,
+            "has_nft": true,
+            "capability": 0,
+            "commitment_hex": ""
+          },
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "mixed-token-plain",
+          "path_label": "fixture/receive/0"
+        },
+        {
+          "outpoint": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:2",
+          "txid_wire": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937",
+          "txid_display": "3749a0ea15136718a607e9f3e155759114fb10b49de42edeb7b2ed17a9f1e580",
+          "output_index": 2,
+          "transaction_index": 8,
+          "amount_sat": 70837306,
+          "locking_script_hex": "76a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+          "serialized_script_hex": "76a91472c03e3eb7076a14877f6399f02ce32a52d3e37d88ac",
+          "token": null,
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "mixed-token-plain",
+          "path_label": "fixture/receive/0"
+        },
+        {
+          "outpoint": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:1",
+          "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+          "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+          "output_index": 1,
+          "transaction_index": 5,
+          "amount_sat": 700,
+          "locking_script_hex": "76a91493b4e3de89bda2d9ba3a00d80847d54d891e1a7e88ac",
+          "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910ff0ef87d200100000076a91493b4e3de89bda2d9ba3a00d80847d54d891e1a7e88ac",
+          "token": {
+            "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+            "amount": 4840093710,
+            "has_nft": false,
+            "capability": null,
+            "commitment_hex": ""
+          },
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "token-receive-b",
+          "path_label": "fixture/receive/2"
+        },
+        {
+          "outpoint": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:2",
+          "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+          "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+          "output_index": 2,
+          "transaction_index": 5,
+          "amount_sat": 700,
+          "locking_script_hex": "76a914271e8263e8c2cce2102b2796d185d16322863e7588ac",
+          "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910fea79cf10276a914271e8263e8c2cce2102b2796d185d16322863e7588ac",
+          "token": {
+            "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+            "amount": 49388711,
+            "has_nft": false,
+            "capability": null,
+            "commitment_hex": ""
+          },
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "token-receive-c",
+          "path_label": "fixture/receive/3"
+        },
+        {
+          "outpoint": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:3",
+          "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+          "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+          "output_index": 3,
+          "transaction_index": 5,
+          "amount_sat": 700,
+          "locking_script_hex": "76a9140014ba0cbae3cea6a4a43748ef257e5bb598f8d988ac",
+          "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910fea79cf10276a9140014ba0cbae3cea6a4a43748ef257e5bb598f8d988ac",
+          "token": {
+            "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+            "amount": 49388711,
+            "has_nft": false,
+            "capability": null,
+            "commitment_hex": ""
+          },
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "token-receive-d",
+          "path_label": "fixture/receive/4"
+        }
+      ],
+      "before_totals": {
+        "record_count": 0,
+        "native_total_sat": 0,
+        "plain_p2pkh_native_sat": 0,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 0
+      },
+      "after_totals": {
+        "record_count": 5,
+        "native_total_sat": 70840206,
+        "plain_p2pkh_native_sat": 70837306,
+        "unsupported_token_native_sat": 2900,
+        "coinbase_native_sat": 0
+      },
+      "new_owned_record_count": 6,
+      "new_owned_totals": {
+        "record_count": 6,
+        "native_total_sat": 70840906,
+        "plain_p2pkh_native_sat": 70837306,
+        "unsupported_token_native_sat": 3600,
+        "coinbase_native_sat": 0
+      },
+      "spent_preexisting": [],
+      "spent_same_block_created": [
+        {
+          "outpoint": "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000:1",
+          "txid_wire": "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000",
+          "txid_display": "000000000019a25d683c09913f858ed3fabd975b0de8286ddec5517f77246e06",
+          "output_index": 1,
+          "transaction_index": 1,
+          "amount_sat": 700,
+          "locking_script_hex": "76a9144f0051452278eb5622c6b0172b369b03a145c81788ac",
+          "serialized_script_hex": "efef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d65929972910ff5c3161260100000076a9144f0051452278eb5622c6b0172b369b03a145c81788ac",
+          "token": {
+            "category_wire": "ef9b7cc84af88060a41fa8d04da605561c17f8fa1bb8dc6c76dcf0d659299729",
+            "amount": 4938871132,
+            "has_nft": false,
+            "capability": null,
+            "commitment_hex": ""
+          },
+          "coinbase": false,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "token-spent-same-block",
+          "path_label": "fixture/receive/1"
+        }
+      ],
+      "history_facts": [
+        {
+          "transaction_index": 1,
+          "txid_wire": "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000",
+          "txid_display": "000000000019a25d683c09913f858ed3fabd975b0de8286ddec5517f77246e06",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000:1"
+          ],
+          "watched_spent_outpoints": [],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 700,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 700,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 0,
+            "native_total_sat": 0,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": 700,
+          "presence_direction_fact": "received_only",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 1,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 10723070,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external"
+          ]
+        },
+        {
+          "transaction_index": 5,
+          "txid_wire": "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b",
+          "txid_display": "0b10216f0810004d68e85f543766512a45af26dbfddc9e9b099a76bb9fda8fa6",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:1",
+            "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:2",
+            "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:3"
+          ],
+          "watched_spent_outpoints": [
+            "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000:1"
+          ],
+          "received": {
+            "record_count": 3,
+            "native_total_sat": 2100,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 2100,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 1,
+            "native_total_sat": 700,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 700,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": 1400,
+          "presence_direction_fact": "both",
+          "all_native_input_values_known": true,
+          "unknown_native_input_count": 0,
+          "full_native_input_total_sat": 10723070,
+          "full_output_total_sat": 10722203,
+          "native_fee_sat": 867,
+          "fee_basis": "all previous-output values from this body plus explicitly marked synthetic seeds",
+          "input_value_sources": [
+            "same_block_output",
+            "same_block_output"
+          ]
+        },
+        {
+          "transaction_index": 8,
+          "txid_wire": "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937",
+          "txid_display": "3749a0ea15136718a607e9f3e155759114fb10b49de42edeb7b2ed17a9f1e580",
+          "coinbase": false,
+          "watched_received_outpoints": [
+            "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:0",
+            "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:2"
+          ],
+          "watched_spent_outpoints": [],
+          "received": {
+            "record_count": 2,
+            "native_total_sat": 70838106,
+            "plain_p2pkh_native_sat": 70837306,
+            "unsupported_token_native_sat": 800,
+            "coinbase_native_sat": 0
+          },
+          "spent": {
+            "record_count": 0,
+            "native_total_sat": 0,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": 70838106,
+          "presence_direction_fact": "received_only",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": 3,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 72240106,
+          "native_fee_sat": null,
+          "fee_basis": "unknown external previous-output values; owned net delta is not a fee",
+          "input_value_sources": [
+            "unknown_external",
+            "unknown_external",
+            "unknown_external"
+          ]
+        }
+      ],
+      "inverse_set_difference": {
+        "remove_new_survivors": [
+          "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:0",
+          "80e5f1a917edb2b7de2ee49db410fb14917555e1f3e907a618671315eaa04937:2",
+          "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:1",
+          "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:2",
+          "a68fda9fbb769a099b9edcfddb26af452a516637545fe8684d0010086f21100b:3"
+        ],
+        "restore_preexisting": [],
+        "never_restore_same_block_creations": [
+          "066e24777f51c5de6d28e80d5b97bdfad38e853f91093c685da2190000000000:1"
+        ]
+      },
+      "undo_owned_outputs_equals_before": true,
+      "reapply_owned_outputs_equals_after": true,
+      "serialized_order_only_counterexample": {
+        "extra_survivors": [],
+        "naive_totals": {
+          "record_count": 5,
+          "native_total_sat": 70840206,
+          "plain_p2pkh_native_sat": 70837306,
+          "unsupported_token_native_sat": 2900,
+          "coinbase_native_sat": 0
+        }
+      },
+      "scope": "Abstract owned-output/history facts. Inverse/reapply asserts the owned-output map only and does not choose detached-history retention policy. This checkpoint inverse is mathematical proof only, not a supported fork detaching the trusted checkpoint."
+    },
+    {
+      "id": "coinbase-marker-only",
+      "watch_ids": [
+        "coinbase"
+      ],
+      "before": [],
+      "after": [
+        {
+          "outpoint": "d2b69122f7168ffd1f93f4dc3dbaab0997b81e126bc6e97a9ccc978820c193aa:0",
+          "txid_wire": "d2b69122f7168ffd1f93f4dc3dbaab0997b81e126bc6e97a9ccc978820c193aa",
+          "txid_display": "aa93c1208897cc9c7ae9c66b121eb89709abba3ddcf4931ffd8f16f72291b6d2",
+          "output_index": 0,
+          "transaction_index": 0,
+          "amount_sat": 312522070,
+          "locking_script_hex": "76a91412a876cdc49978f9c62e1a0199f464a7b8bf381d88ac",
+          "serialized_script_hex": "76a91412a876cdc49978f9c62e1a0199f464a7b8bf381d88ac",
+          "token": null,
+          "coinbase": true,
+          "height": 970892,
+          "block_hash_display": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+          "source": "actual pinned body",
+          "watch_id": "coinbase",
+          "path_label": "fixture/receive/5"
+        }
+      ],
+      "before_totals": {
+        "record_count": 0,
+        "native_total_sat": 0,
+        "plain_p2pkh_native_sat": 0,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 0
+      },
+      "after_totals": {
+        "record_count": 1,
+        "native_total_sat": 312522070,
+        "plain_p2pkh_native_sat": 312522070,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 312522070
+      },
+      "new_owned_record_count": 1,
+      "new_owned_totals": {
+        "record_count": 1,
+        "native_total_sat": 312522070,
+        "plain_p2pkh_native_sat": 312522070,
+        "unsupported_token_native_sat": 0,
+        "coinbase_native_sat": 312522070
+      },
+      "spent_preexisting": [],
+      "spent_same_block_created": [],
+      "history_facts": [
+        {
+          "transaction_index": 0,
+          "txid_wire": "d2b69122f7168ffd1f93f4dc3dbaab0997b81e126bc6e97a9ccc978820c193aa",
+          "txid_display": "aa93c1208897cc9c7ae9c66b121eb89709abba3ddcf4931ffd8f16f72291b6d2",
+          "coinbase": true,
+          "watched_received_outpoints": [
+            "d2b69122f7168ffd1f93f4dc3dbaab0997b81e126bc6e97a9ccc978820c193aa:0"
+          ],
+          "watched_spent_outpoints": [],
+          "received": {
+            "record_count": 1,
+            "native_total_sat": 312522070,
+            "plain_p2pkh_native_sat": 312522070,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 312522070
+          },
+          "spent": {
+            "record_count": 0,
+            "native_total_sat": 0,
+            "plain_p2pkh_native_sat": 0,
+            "unsupported_token_native_sat": 0,
+            "coinbase_native_sat": 0
+          },
+          "owned_native_delta_sat": 312522070,
+          "presence_direction_fact": "received_only",
+          "all_native_input_values_known": false,
+          "unknown_native_input_count": null,
+          "full_native_input_total_sat": null,
+          "full_output_total_sat": 312522070,
+          "native_fee_sat": null,
+          "fee_basis": "coinbase has no ordinary fee",
+          "input_value_sources": [
+            "coinbase_null"
+          ]
+        }
+      ],
+      "inverse_set_difference": {
+        "remove_new_survivors": [
+          "d2b69122f7168ffd1f93f4dc3dbaab0997b81e126bc6e97a9ccc978820c193aa:0"
+        ],
+        "restore_preexisting": [],
+        "never_restore_same_block_creations": []
+      },
+      "undo_owned_outputs_equals_before": true,
+      "reapply_owned_outputs_equals_after": true,
+      "serialized_order_only_counterexample": {
+        "extra_survivors": [],
+        "naive_totals": {
+          "record_count": 1,
+          "native_total_sat": 312522070,
+          "plain_p2pkh_native_sat": 312522070,
+          "unsupported_token_native_sat": 0,
+          "coinbase_native_sat": 312522070
+        }
+      },
+      "scope": "Abstract owned-output/history facts. Inverse/reapply asserts the owned-output map only and does not choose detached-history retention policy. This checkpoint inverse is mathematical proof only, not a supported fork detaching the trusted checkpoint."
+    }
+  ],
+  "limits": [
+    "Historical script watching is an explicit public test assumption. Labels are not BIP32 derivations, private keys or actual wallet ownership. No keys are used or generated.",
+    "Synthetic preexisting records are not authenticated prior-output facts; their amount/script/height are deliberately assumed to exercise value/history/restore mechanics. They do not establish real historical fees.",
+    "One checkpoint body proves its six intra-block dependencies and net outputs under watch assumptions. It does not prove previous/future-chain UTXO state, complete wallet history, maturity, scan completeness, currentness or spend authority.",
+    "The trusted checkpoint cannot be detached by a supported chain reorganization. Its inverse/reapply snapshots are abstract algebra only; synthetic descendant sequences or independently authenticated descendant/fork data will be needed for actual selected-chain undo/reorg integration.",
+    "Token-native visibility is distinct from plain-BCH script classification. A plain P2PKH match does not make token-wrapped native value selectable, and neither classification is a readiness/maturity decision.",
+    "Unknown external input amounts imply unknown full fee even where the owned native delta is negative753. Transaction5 has an independently known867-satoshi fee because both previous outputs are created in this same block; its watched token-native delta is separately+1400.",
+    "Coinbase marking is visible at this height; this single-body fixture does not exercise maturity100 or expiry/fork transitions.",
+    "No peers, actual wallets, fund movement, production admission bypass or normative contract expansion. The independent oracle was frozen before any scanner implementation was read; only static fixtures were later packaged.",
+    "Only the three empty-baseline historical scenarios are packaged here. Earlier hypothetical pre-birthday prior-record examples remain scratch proposals, not valid durable scan fixtures; canonical synthetic descendants provide preexisting-spend/undo proof separately."
+  ]
+}

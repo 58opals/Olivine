@@ -1,0 +1,5 @@
+# Separately captured correction of one unexecuted transition-inventory annotation; not a rewrite of prior literals.
+# Existing timing contract permits observation ages no greater than60seconds in both dimensions. UTC samples are integral seconds; monotonic samples retain nanoseconds.
+id	utc_elapsed_ns	monotonic_elapsed_ns	peer_age_eligible
+exact60	60000000000	60000000000	true
+first-monotonic-nanosecond-beyond60	60000000000	60000000001	false

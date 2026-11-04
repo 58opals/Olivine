@@ -1,0 +1,406 @@
+{
+  "schema_version": 1,
+  "kind": "owner-export-state-publication-reference",
+  "scope": "Independent fixed inputs and behavioral/property recipes, not completed execution, random ciphertext goldens or platform/custody qualification. Permanently exposed owned disposable public material only.",
+  "acquisition_provenance": {
+    "meaning": "Captured source/static identities before adapter changes; compare frozen predecessor, not edited future current code.",
+    "files": [
+      {
+        "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "bytes": 630029,
+        "sha256": "bfc6073462816d4ba9ed2449d037384783d08608a886e4df3504e5c90612e67e"
+      },
+      {
+        "path": "tests/fixtures/coverage-mainnet-input-plaintext-v1.json",
+        "bytes": 78533,
+        "sha256": "ecf0201adfbc762fa81ba13ed455b7a6debe388abbaf31bd9ac626bf7ce69564"
+      },
+      {
+        "path": "tests/fixtures/coverage-chipnet-input-plaintext-v1.json",
+        "bytes": 78533,
+        "sha256": "410cdcc18b179b211807d94226e32ba52fa15b9b89f619b33504fbe404122718"
+      },
+      {
+        "path": "tests/fixtures/runtime-process-inputs-v1.json",
+        "bytes": 3578,
+        "sha256": "67d12b749750a47de8c8844f8d909832ace7894f33a84a14d5adb008a2773a0b"
+      },
+      {
+        "path": "tests/fixtures/enable-wallet-v1/README.md",
+        "bytes": 1946,
+        "sha256": "3ff25a36090db331b7be2e376bda918cc4c86baa103f5d8026a8153935c8688e"
+      },
+      {
+        "path": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--body.json",
+        "bytes": 1666,
+        "sha256": "adcd96fab93e90f141d548afcdc12f0c4129e81a3e8876f223c2731d422a784e"
+      },
+      {
+        "path": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--envelope.bin",
+        "bytes": 1810,
+        "sha256": "2d4d0124231008c797df189f66a893f32c131325cef6a44a8757e2f215eea578"
+      },
+      {
+        "path": "tests/fixtures/custody-envelope-v1.tsv",
+        "bytes": 19248,
+        "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+      },
+      {
+        "path": "Documentation/Wallet.md",
+        "bytes": 16698,
+        "sha256": "097d708d1e01de50e3da1a88f42d63183906c8df6bffc0ba9c16425a403005be"
+      },
+      {
+        "path": "Documentation/WalletFormat.md",
+        "bytes": 37022,
+        "sha256": "aa7c6775f129cf9ff4d348618a819fb1c1caea59e7f3517893e2e23db6a7632a"
+      },
+      {
+        "path": "Documentation/LocalProtocol.md",
+        "bytes": 55197,
+        "sha256": "a5849c4216bb8edc0667e4e94f79fa86332980116e8efbe6635511d4f317370f"
+      },
+      {
+        "path": "src/wallet.rs",
+        "bytes": 160886,
+        "sha256": "44db2a7ac4899cc74df85bd7de605397b0a5e31c8bc0bddf08dbb5475c32d82c"
+      },
+      {
+        "path": "src/wallet_disk.rs",
+        "bytes": 15658,
+        "sha256": "4a2f287f5a11de3ee46d643c1ba015f18dd79894c766298a0940c57b512b320a"
+      },
+      {
+        "path": "src/wallet/auth.rs",
+        "bytes": 36913,
+        "sha256": "aa89a13e1924d393a5ff35bda331b0ed5ba8c10767ee86762d92db403a4e6956"
+      },
+      {
+        "path": "src/wallet/runtime_bridge.rs",
+        "bytes": 28026,
+        "sha256": "239a5b205636c2a2aaa03e4f9ab70fe2e964509c275f1203d0aee38836c73ef4"
+      },
+      {
+        "path": "src/wallet_scan.rs",
+        "bytes": 29338,
+        "sha256": "d0ab4dff87d9efeb0067c8ab5d5abdb206d1c01912fa754e8e6d1e50bbdd1b4a"
+      },
+      {
+        "path": "src/runtime/authority.rs",
+        "bytes": 51069,
+        "sha256": "77df736d03a6f467906ba31840e750fd77549025c54223d3f09be88e6e54d304"
+      },
+      {
+        "path": "src/runtime/connection.rs",
+        "bytes": 12002,
+        "sha256": "68f9ac89fc6ff45f2010bb66c07632dce22766919161613f79b75a9f05c955d3"
+      },
+      {
+        "path": "src/local_protocol/stream.rs",
+        "bytes": 14641,
+        "sha256": "3c2b35f64e5233b405b32f62db290dbfd67038560506f7f14c53d0f94e69d3a2"
+      }
+    ]
+  },
+  "worlds": [
+    {
+      "id": "export-mainnet-raw16",
+      "profile": "mainnet",
+      "network": 1,
+      "snapshot_input": {
+        "table": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "row_id": "mainnet-schema3-input",
+        "complete_envelope_column": 11,
+        "plaintext_column": 10,
+        "column_indexing": "zero-based"
+      },
+      "source_bytes": 78676,
+      "source_sha256": "680054f4885ff7d0079835a0b9bcf728a8b9665d88c8a3ce826a10b546bb1005",
+      "logical_plaintext_sha256": "efecfc7f3153dc4c1109d5b1a25d294af126eb677ec34d4c710b47fe9637bc00",
+      "source_sequence": 43,
+      "source_schema": 3,
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "account_id": "202122232425262728292a2b2c2d2e2f",
+      "effect_floor": "1790796411",
+      "source_unlock_phrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "owner_bootstrap_key_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "source_recovery_state": "enabled",
+      "authority_history_complete": true,
+      "discovery_complete": true,
+      "policy": "autonomous",
+      "policy_revision": "1",
+      "recovery_input_id": "raw16",
+      "filename": "backup.oliv",
+      "expected_recovery_schema": 2,
+      "header_store": "Optional; absent/cold is allowed. A held actual store must remain current.",
+      "authority_tier": "Existing accepted authenticated synthetic Snapshot and owner context; hypothetical ledger, not mined ownership or live Current."
+    },
+    {
+      "id": "export-chipnet-raw1024",
+      "profile": "chipnet",
+      "network": 2,
+      "snapshot_input": {
+        "table": "tests/fixtures/coverage-input-envelope-v1.tsv",
+        "row_id": "chipnet-schema3-input",
+        "complete_envelope_column": 11,
+        "plaintext_column": 10,
+        "column_indexing": "zero-based"
+      },
+      "source_bytes": 78676,
+      "source_sha256": "a21f88fd4b6179c71a7640c0d223fe3a95b65f872d91951a7024a3d2125b0820",
+      "logical_plaintext_sha256": "49b34361edfb9e6216495b90562750e99332b0ba3a110af3c17a528fb1284c98",
+      "source_sequence": 43,
+      "source_schema": 3,
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "account_id": "202122232425262728292a2b2c2d2e2f",
+      "effect_floor": "1790719697",
+      "source_unlock_phrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "owner_bootstrap_key_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "source_recovery_state": "enabled",
+      "authority_history_complete": true,
+      "discovery_complete": true,
+      "policy": "autonomous",
+      "policy_revision": "1",
+      "recovery_input_id": "raw1024",
+      "filename": "backup.oliv",
+      "expected_recovery_schema": 2,
+      "header_store": "Optional; absent/cold is allowed. A held actual store must remain current.",
+      "authority_tier": "Existing accepted authenticated synthetic Snapshot and owner context; hypothetical ledger, not mined ownership or live Current."
+    },
+    {
+      "id": "export-restricted-cold",
+      "profile": "chipnet",
+      "network": 2,
+      "snapshot_input": {
+        "envelope": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--envelope.bin",
+        "logical_body": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--body.json"
+      },
+      "source_bytes": 1810,
+      "source_sha256": "2d4d0124231008c797df189f66a893f32c131325cef6a44a8757e2f215eea578",
+      "logical_plaintext_sha256": "adcd96fab93e90f141d548afcdc12f0c4129e81a3e8876f223c2731d422a784e",
+      "source_sequence": 46,
+      "source_schema": 3,
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "recovery_generation": "d4f00200000000000000000000000000",
+      "account_id": "202122232425262728292a2b2c2d2e2f",
+      "effect_floor": "1790719946",
+      "source_unlock_phrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "owner_bootstrap_key_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "source_recovery_state": "restricted",
+      "authority_history_complete": false,
+      "discovery_complete": true,
+      "policy": "approvalRequired",
+      "policy_revision": "2",
+      "recovery_input_id": "raw16",
+      "filename": "backup.oliv",
+      "expected_recovery_schema": 3,
+      "header_store": "Absent optional/cold header handle; no scan/peer/store adoption prerequisite.",
+      "authority_tier": "Exact accepted incomplete-history restricted Snapshot. It has one retained binding and empty authority/payment/accounting arrays; backup does not require enablement or scan capacity."
+    }
+  ],
+  "recovery_inputs": [
+    {
+      "id": "raw16",
+      "raw_hex": "000a80ff0102030405060708090b0c0d",
+      "bytes": 16
+    },
+    {
+      "id": "raw1024",
+      "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "bytes": 1024
+    }
+  ],
+  "input_rule": "Inherited held FIFO through EOF; raw NUL/nonUTF8/LF preserved. These new recovery phrases are NOT assumed equal to source unlock/bootstrap material. Reuse old input matrix, no argv/env/normalization or new channel.",
+  "positive_setup": "Each world has a fresh independently owned private root and existing accepted Snapshot/bootstrap, unlocked pinned owner and backup.oliv absent. Use accepted Sample UTC>=effect_floor; deterministic equality-floor cells and actual OS-time cells must be labeled separately. No header/peer/scan/spend/enable prerequisite; validate any actually held source.",
+  "receipt_properties": {
+    "field_order": [
+      "filename",
+      "source_sequence",
+      "source_snapshot_hash",
+      "package_hash",
+      "authority_history_complete"
+    ],
+    "filename": "backup.oliv",
+    "source_sequence": "Canonical positive decimal string equal to world source_sequence.",
+    "source_snapshot_hash": "SHA256 of exact whole source Snapshot bytes, equal fixed world source_sha256.",
+    "package_hash": "SHA256 of the exact completed package bytes, independently observed; never a new random golden.",
+    "authority_history_complete": false,
+    "hash_rule": "Canonical lowercase64hex; no synthetic nonzero rule. Source/hash pins derive from accepted fixture bytes, never an unauthenticated header discovery."
+  },
+  "recovery_properties": {
+    "purpose_kind": 2,
+    "source_unchanged": true,
+    "known_fields": "Account/seed/derivation/profile birthday, receive/change/watch frontiers, policy/revision/frontiers_complete and source sequence/hash follow existing independent recovery1/2/3 semantics. No grants/requests/payments/approvals/history/integration keys; exported authority_history_complete false.",
+    "schema_selection": "Normal autonomous1 with watched bound -> Recovery2; restricted Required2 -> Recovery3. Source Snapshot schemas remain3.",
+    "random_observations": "Salt16/nonce24/key/tag/ciphertext/packagehash are observed operands. Existing SDK salt differs source epoch and nonce differs source nonce; no added nonzero/reroll/cross-run uniqueness rule. AEAD/KDF/HD correctness remains tied to old independent vectors, not header parsing/hash or sole SDK roundtrip."
+  },
+  "optional_excessive_logical_recipe": {
+    "base_body": "tests/fixtures/enable-wallet-v1/data/chipnet--recovered_incomplete--Y--body.json",
+    "chosen_adapter_world": "export-restricted-cold uses exact old envelope; this ranged recipe is NOT that encrypted input or a mandatory extra world.",
+    "single_logical_edit": {
+      "pointer": "/wallet/receive_next",
+      "before": "3",
+      "after": "65537"
+    },
+    "canonical_encoding": "JSON compact separators comma/colon, original key order, ASCII escaping, no LF.",
+    "derived_logical_bytes": 1670,
+    "derived_logical_sha256": "ae535a896b7dcab1bf6db6892ce489e60b42105d091f491060d6349e78236912",
+    "unchanged": "All other logical graph fields, incomplete history/restricted flags, account/seed/birthday/policy/floor and empty authority/accounting arrays;65537<=2^31 and discovery_complete is retained authenticated known-range fact.",
+    "envelope_tier": "Any future qualified storage container/sourcehash is observed/property-checked, NOT an old exact cipher golden or a historical transition. Freeze these logical fields before builder; no public getter/provider.",
+    "current_evidence": "Existing SDK excessive restored-range test wallet.rs3854-3867 plus source-only bridge-no-scan-gate requirement; no new ranged adapter execution is claimed."
+  },
+  "guard_cases": [
+    {
+      "id": "admission-role-phase",
+      "cut": "Before export dispatch",
+      "invalidate": "Integration caller, locked/unlocking/locking/stopping phase or wrong pinned owner context",
+      "required": "No package publication; safe unretained refusal with command None; no phrase in recipe/history."
+    },
+    {
+      "id": "admission-missing-time",
+      "cut": "Before SDK/KDF",
+      "invalidate": "No accepted healthy Sample",
+      "required": "No publication. Generic owner inspection/control exemption does not authorize export."
+    },
+    {
+      "id": "admission-below-floor",
+      "cut": "Before SDK/KDF",
+      "invalidate": "Accepted UTC strictly below the world effect_floor",
+      "required": "No publication; preserve source/floor. Equal floor remains allowed."
+    },
+    {
+      "id": "admission-source-loss",
+      "cut": "Before SDK",
+      "invalidate": "Actual held wallet/bootstrap/session or held-header source replaced/uncertain",
+      "required": "No successful receipt; existing source/fatal behavior, no healthy fallback or repair."
+    },
+    {
+      "id": "receipt-zero-time-loss",
+      "cut": "After SDK success, before first reply descriptor write",
+      "invalidate": "Latest accepted Sample missing/below unchanged floor",
+      "required": "No reply bytes; package may already exist. Never redispatch, delete or append suffix."
+    },
+    {
+      "id": "receipt-zero-source-loss",
+      "cut": "After SDK success, before first reply descriptor write",
+      "invalidate": "Captured source sequence/hash or current owner binding no longer matches",
+      "required": "No reply bytes; preserve package and original receipt identity, no recapture/new export."
+    },
+    {
+      "id": "receipt-fourbyte-time-loss",
+      "cut": "After exactly one actual framing-prefix write",
+      "invalidate": "Latest accepted Sample missing/below floor before next payload write",
+      "required": "Exactly original4 prefix bytes then close/EOF; zero payload bytes, no error suffix/retry; package remains."
+    },
+    {
+      "id": "receipt-fourbyte-source-loss",
+      "cut": "After exactly one actual framing-prefix write",
+      "invalidate": "Change controlled public source/binding before next write",
+      "required": "Exactly original4 prefix bytes then close/EOF; no payload or redispatch; package remains."
+    },
+    {
+      "id": "repeat-render",
+      "cut": "Repeated guarded projection with unchanged owner/source/time",
+      "invalidate": "None",
+      "required": "Same captured public receipt/digest and package; no entropy/export/publication call and no phrase survives."
+    }
+  ],
+  "publication_cases": [
+    {
+      "id": "successful-create-only",
+      "point": "Existing SDK write_new_checked",
+      "required": "Complete synced package temp then exclusive hard link, matching-owned temp cleanup, directory/current-node checks. Held wallet writer only; no second client writer.",
+      "tier": "Existing SDK mechanism plus later actual positive/preservation composition."
+    },
+    {
+      "id": "existing-name",
+      "point": "Any existing final node",
+      "required": "Refuse regular/file/directory/live or dangling symlink and same-name repeat; preserve winner/node/bytes and exact Snapshot/floor/history. No replay receipt/redelivery or permission repair.",
+      "tier": "One shared node table; no profile x node matrix."
+    },
+    {
+      "id": "prelink-failure",
+      "point": "Preparation or exclusive link fails",
+      "required": "Safe failure; source unchanged, no automatic retry/rollback. Matching-temp cleanup remains best effort and residue possible.",
+      "tier": "SDK/source ordering; shared primitive coverage only where its actual cut applies."
+    },
+    {
+      "id": "postlink-uncertainty",
+      "point": "Link succeeded, directory/current-node validation fails",
+      "required": "Complete package may remain; SDK publication_error locks wallet/marks uncertainty. Runtime fails/stops dependent effects and sends no success; never restore unlocked phase or delete final.",
+      "tier": "Source ordering + shared Snapshot publisher classification. Existing publish_with replacement fault test is NOT an executed export/write_new_checked failure or natural power-loss proof."
+    },
+    {
+      "id": "kdf-clock-window",
+      "point": "Admitted supplied Clock checked before KDF",
+      "required": "SDK does not resample inside KDF/publication. Later clock fault can leave a package, suppressing only subsequent receipt disclosure at actual runtime boundaries.",
+      "tier": "Existing SDK source semantics; no new sampler/provider/hook or claim an already-written artifact was prevented."
+    }
+  ],
+  "lifecycle_cases": [
+    {
+      "id": "source-immutability",
+      "required": "Exact encrypted Snapshot bytes/hash/sequence before==after; effect floor, generation, account/seed/birthday/frontiers/policy, grants/requests/operations/history unchanged. Full byte comparison plus known logical-source identity, not a merely re-exported view."
+    },
+    {
+      "id": "lost-reply",
+      "required": "Commit real export then withhold/lose receipt. Reconnect deliberately with original pins; same backup.oliv fails create-only, preserves package/source, returns no redelivery receipt. No new request key/ledger."
+    },
+    {
+      "id": "stdout-failure",
+      "required": "Remote package may be complete before client stdout accepts zero/prefix then fails; exit1, accepted public prefix only/no appended error, preserve package/source, no retry/export or copying."
+    },
+    {
+      "id": "cold-reopen",
+      "required": "Drop old authority and reopen same immutable source locked, unlock with frozen source phrase/bootstrap; IDs/history/frontiers/floor equal original, package remains a derivative artifact. No restored grant or package-as-complete-history inference."
+    },
+    {
+      "id": "restricted-cold-backup",
+      "required": "Exact restricted/incomplete world succeeds with absent optional headers; no enabled/spend/scan/fresh-peer gate. Excessive-range export retains its existing SDK/source evidence tier, not a claimed new adapter run."
+    },
+    {
+      "id": "external-correspondence",
+      "required": "Use independently frozen SHA256 checker on explicit owned public receipt/source-before/source-after/package artifacts; no SUT hash/re-export as sole oracle."
+    }
+  ],
+  "four_byte_prefix": {
+    "encoding": "u32 big-endian payload length, not four JSON bytes.",
+    "method": "Existing actual FramedStream writes prefix separately from body; Connection poll_output invokes check_reply before each actual start_write/poll_write attempt. Drive exactly4 accepted prefix bytes, independently invalidate time/source, then poll again and require EOF/no payload. No artificial syscall limit/provider or natural backpressure claim.",
+    "binding": "Prefix derives from the captured immutable encoded receipt payload length; source/package/hash fields remain same captured observation. It is not a new random expected golden."
+  },
+  "external_checker_contract": {
+    "algorithm": "Independent Python standard-library hashlib.sha256, known empty/abc published hashes; receipt/schema checks do not call/import Olivine.",
+    "freeze_order": "This checker/contract must be accepted before any random actual CLI artifact collection.",
+    "scope_marker": {
+      "kind": "olivine-public-export-artifacts-v1",
+      "public_fixture": true,
+      "world_id": "one registered static world",
+      "requested_filename": "backup.oliv",
+      "files": {
+        "source_before": "relative owned artifact",
+        "source_after": "relative owned artifact",
+        "package": "relative owned artifact",
+        "receipt": "relative owned CLI stdout artifact"
+      }
+    },
+    "bounds": "Explicit owned public root exact0700/current UID; scope.json and four distinct canonical relative artifact paths (regular and owned), no symlinks/traversal. Source/package<=67109008 bytes, receipt<=262144. Scope declaration is trusted fixture admission, not authority to read operator state or hostile-same-user protection.",
+    "checks": [
+      "Exact ordered ok/data plus5 receipt fields, fixed requested filename, canonical u64-positive source string/lower64hex/literalfalse and compact one-LF bytes.",
+      "Exact source before==after and fixed world whole-file length/SHA; receipt source hash matches independent SHA.",
+      "Receipt package hash matches independent SHA of exact package bytes.",
+      "Header format/length/kind/identity/sequence and expected recovery-schema linkage; existing source-vs-output salt/nonce distinction. Headers are format evidence, not authentication or authority."
+    ],
+    "limits": "No passphrase/key input, decrypt/export/re-export, wallet execution, network, file copy/delete/mutation or new goldens. No claim header/hash checks independently prove AEAD/KDF/seed/frontier correctness; old qualified vectors and state/property consumers supply that separate tier."
+  },
+  "counts": {
+    "positive_worlds": 3,
+    "profiles": 2,
+    "new_recovery_inputs": 2,
+    "guard_cases": 9,
+    "publication_cases": 5,
+    "lifecycle_cases": 6,
+    "captured_source_files": 19
+  }
+}

@@ -1,0 +1,21 @@
+# id	owner	independent_input	expected
+snapshot3-missing-watch	snapshot3	delete watch	reject
+snapshot2-injected-watch	snapshot2	add watch64	reject
+recovery2-missing-watch	recovery2	delete watch	reject
+recovery1-injected-watch	recovery1	add watch64	reject
+allocated-exceeds-watch	snapshot3	allocated65 watch64	reject
+equal-frontiers	snapshot3	allocated64 watch64	format-valid-no-next-covered
+sentinel-range	restricted3	allocated2147483648 watch2147483648	format-valid-scan-resource-unavailable
+above-sentinel	snapshot3	watch2147483649	reject
+future-live-end-minus1	snapshot3	unallocated child63 watch64 correctscript	accept
+future-live-end	snapshot3	unallocated child64 watch64 correctscript	reject
+future-undo-end-minus1	snapshot3	spent unallocated child63 watch64 correctscript	accept
+future-undo-end	snapshot3	spent unallocated child64 watch64 correctscript	reject
+future-script-mismatch	snapshot3	child63 with child64script	reject
+allocation-still-issued-only	snapshot3	allocation child1 allocated1 watch64	reject
+receive-not-expanded	snapshot3	receive child3 receive_next3	reject
+scanner-exact-cap	runtime	receive3 watch65533	65536-raw-candidates-allowed
+scanner-over-cap	runtime	receive3 watch65534	resourceUnavailable-not-invalid-wallet
+header-body-schema	snapshot3	header3 body2	reject
+authenticated-schema-tamper	AEAD	change old valid schema to newly accepted schema without retag	authentication-failure
+unknown-schema	header	snapshot4 or recovery3	reject

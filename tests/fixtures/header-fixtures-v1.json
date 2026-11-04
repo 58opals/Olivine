@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_header_acquisition_reference",
+  "method": "Python standard-library struct/hashlib serialization and locator-index arithmetic, frozen without reading new Olivine header/peer implementation or calling any Olivine codec. Existing historical source bytes and prior independent transport literals are public static data. No generator/tool is invoked by Cargo.",
+  "source_files": [
+    {
+      "path": "tests/fixtures/mainnet-970882-970892.headers.hex",
+      "text_bytes": 1771,
+      "text_sha256": "fdeb6873a3f62704c234a752735800a2a62ec521e825efa9defa53f00a08220d",
+      "decoded_bytes": 880,
+      "decoded_sha256": "a38934caa9673863e02b904889244f435bc7f13b95135dfa3ea82c79cd79fd33"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970893-970900.hex",
+      "text_bytes": 1288,
+      "text_sha256": "e0156dde52a555718a66e42b5e6a647e23db80a14a019930b7ec679d5c5f4c7d",
+      "decoded_bytes": 640,
+      "decoded_sha256": "73e7271803b7b8b102c9373b9eb1b85328a0accf8003cc633d7ed40f63a08a49"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325617-325627.headers.hex",
+      "text_bytes": 1771,
+      "text_sha256": "c7ae9ac894b45df9416a2853295221a43e05ee5ec4a3b3be97f33c7d763905dd",
+      "decoded_bytes": 880,
+      "decoded_sha256": "acba5a5b9f2d9266247c4df811d3699c5d1791da7b4c932155cb61a29a5930dd"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325628-325635.headers.hex",
+      "text_bytes": 1288,
+      "text_sha256": "757af0c386e5403c68f7ea9d2769ede74580219e31dbea6a45d154e82218bb92",
+      "decoded_bytes": 640,
+      "decoded_sha256": "5b879331d39eb9423726615ae05e3b31309f4a69a26084d237e1a3e2f661b33e"
+    }
+  ],
+  "locator_reference": {
+    "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chain.cpp",
+    "commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+    "bytes": 6451,
+    "sha256": "2ba120fa21462533b7fb7ad5efa9777d4e1ac828d6784ca53a59ff909e7429a5",
+    "lines": "25-50",
+    "order": "emit current, compute next using existing step, then double when emitted count>10; tip offsets0..11,13,17,25,41,...; checkpoint exactly once last"
+  },
+  "files": [
+    {
+      "path": "tests/fixtures/headers-wire-v1.tsv",
+      "rows": 34,
+      "bytes": 30589,
+      "sha256": "325854bdfca4be723c2328760fccf914fd52cec3f0a43a9533edc5323cb27c6c"
+    },
+    {
+      "path": "tests/fixtures/headers-locators-v1.tsv",
+      "rows": 11,
+      "bytes": 21131,
+      "sha256": "67256d892fbabc18471ab341cd6526fd896ab2635d605f0b8532607de3bc2a81"
+    },
+    {
+      "path": "tests/fixtures/headers-large-v1.tsv",
+      "rows": 2,
+      "bytes": 1558,
+      "sha256": "ed86cd73705bb3c6e5139be8b95201077797b580061ec724e433feeb27b7ae7b"
+    }
+  ],
+  "reused_transport_fixtures": [
+    {
+      "path": "tests/fixtures/transport-frames-v1.tsv",
+      "bytes": 7113,
+      "sha256": "bfa645c76fa34e403085e1d927538c85b8d4628f0ad84c9e25e4a20361e9517e"
+    },
+    {
+      "path": "tests/fixtures/transport-controls-v1.tsv",
+      "bytes": 8518,
+      "sha256": "a4c1185f76f457677d92b9fd3224b2e3ead88e76e592a554f78556d6878dacfd"
+    }
+  ],
+  "large_recipe": {
+    "count": 2000,
+    "version": 4,
+    "initial_parent": "selected profile checkpoint raw SHA256d",
+    "merkle_root": "32 repeated bytes, value0x50+(zero-basedindex modulo16)",
+    "timestamp_start": 1793000000,
+    "bits": 0,
+    "nonce": "zero-basedindex:u32LE",
+    "next_parent": "raw SHA256d(previous80bytes)",
+    "entry_transaction_count": "canonical zero byte",
+    "payload": "canonical CompactSize2000 followed by80+zero for each header",
+    "limits": "Synthetic unmined/zero-target headers are acquisition bytes only and must fail contextual admission. Static payload/frame/hash expectations remain independent of the Rust recipe."
+  },
+  "receive_budgets": {
+    "handshake_peer_version": 125,
+    "handshake_peer_verack": 24,
+    "empty_headers_frame": 25,
+    "exact_empty_batch_total": 174,
+    "one_below_empty_batch_total": 173,
+    "historical_eight_total": 822
+  },
+  "limits": [
+    "Public explicit loopback only. No actual peer, DNS discovery, wallet, private key, funded state, live networking or host qualification.",
+    "Locators use raw/internal hashes and zero stop hash. Synthetic positional hashes do not represent admitted headers or a fabricated public Chain.",
+    "Actual contexts/checkpoints and eight descendants remain the only header-admission/store-reopen composition evidence; peer empty/full response is not freshness, chain selection or an admission receipt.",
+    "Shared handshake/version/service/nonce/framing behavior reuses existing frozen literals and owner tests; do not duplicate a production codec or introduce a test-only export.",
+    "Header-only/truncated rows bind exactly transmitted prefix bytes, not a complete valid frame. Their advertised body is deliberately absent to prove early refusal."
+  ]
+}

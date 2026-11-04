@@ -1,0 +1,873 @@
+{
+  "schema_version": 1,
+  "scope": "Closed encrypted owner export interface contracts and exact compatibility successors; no execution or custody qualification.",
+  "files": [
+    {
+      "path": "tests/fixtures/runtime-owner-export-requests-v1.json",
+      "bytes": 94094,
+      "sha256": "1a2b8f45192c4c5032bcb6358238fa2bc45c4999c95018bbec737ea3019f15f1"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-filename-params-v1.json",
+      "bytes": 7568,
+      "sha256": "0f0c0ac44d397c459786ae5b1aa60b3117a307a4a0c952b0b9a4411cdc7b1f71"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-replies-v1.json",
+      "bytes": 93778,
+      "sha256": "cbe022711a28aefd2390e9b0ecb3ab103a4e1fac4771abcc45413675e2711c24"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-argv-v1.json",
+      "bytes": 55882,
+      "sha256": "65b0eccd8fbca0b25e82bb3bc004a3851e25e5085f5fc532e994e976dac76090"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-help-v1.txt",
+      "bytes": 844,
+      "sha256": "26cf9f58c84f19b9b83cf919d76060fac8505f8a812a4ff720315941aa3dc630"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-help-current-qualifications-v1.tsv",
+      "bytes": 37459,
+      "sha256": "992f44b7b6395abbf3ca34a5da077d292d5d8dd00454fd35314bad63fa54d73b"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-roles-v1.json",
+      "bytes": 7918,
+      "sha256": "72299f21eef1de73ed1e9ee6efdcb10e08649682f7e7a0023175df18506171d9"
+    }
+  ],
+  "source_acquisitions": [
+    {
+      "path": "src/local_protocol.rs",
+      "bytes": 5382,
+      "sha256": "df6047894146006390d7ef996389a5de0da5fd55d1d8f8c6d9a1c9171db8eedb"
+    },
+    {
+      "path": "src/local_protocol/request.rs",
+      "bytes": 23496,
+      "sha256": "df7bdd4bb35828797d559115b45be63c7309d0073dbf428a99e2116da2106459"
+    },
+    {
+      "path": "src/local_protocol/request_encode.rs",
+      "bytes": 10496,
+      "sha256": "e316c12882751c9803aabe493edf01c6be6d03361323813a37eda8b66245d218"
+    },
+    {
+      "path": "src/local_protocol/reply.rs",
+      "bytes": 14552,
+      "sha256": "5c1c2a5a68ee60cb767093a9979e7cca1edab46a05ff3a30b5324cdf6199a27c"
+    },
+    {
+      "path": "src/local_protocol/stream.rs",
+      "bytes": 14641,
+      "sha256": "3c2b35f64e5233b405b32f62db290dbfd67038560506f7f14c53d0f94e69d3a2"
+    },
+    {
+      "path": "src/runtime_cli.rs",
+      "bytes": 17644,
+      "sha256": "f1ec21f60173e040dbcf8c4ba56e79c089cefe0fb82968e6c84fd8cf93cb5470"
+    },
+    {
+      "path": "src/runtime_client.rs",
+      "bytes": 7550,
+      "sha256": "b908828e9690c4162157c17ea15b55c718654b35d36ed5f4b0c8413fa1625fef"
+    },
+    {
+      "path": "src/runtime/connection.rs",
+      "bytes": 12002,
+      "sha256": "68f9ac89fc6ff45f2010bb66c07632dce22766919161613f79b75a9f05c955d3"
+    },
+    {
+      "path": "src/runtime/authority.rs",
+      "bytes": 51069,
+      "sha256": "77df736d03a6f467906ba31840e750fd77549025c54223d3f09be88e6e54d304"
+    },
+    {
+      "path": "src/wallet.rs",
+      "bytes": 160886,
+      "sha256": "44db2a7ac4899cc74df85bd7de605397b0a5e31c8bc0bddf08dbb5475c32d82c"
+    },
+    {
+      "path": "src/wallet/runtime_bridge.rs",
+      "bytes": 28026,
+      "sha256": "239a5b205636c2a2aaa03e4f9ab70fe2e964509c275f1203d0aee38836c73ef4"
+    },
+    {
+      "path": "src/wallet/auth.rs",
+      "bytes": 36913,
+      "sha256": "aa89a13e1924d393a5ff35bda331b0ed5ba8c10767ee86762d92db403a4e6956"
+    },
+    {
+      "path": "src/wallet_disk.rs",
+      "bytes": 15658,
+      "sha256": "4a2f287f5a11de3ee46d643c1ba015f18dd79894c766298a0940c57b512b320a"
+    },
+    {
+      "path": "Documentation/Runtime.md",
+      "bytes": 38336,
+      "sha256": "504f0de64a41c5b872c45d1116cf5234a286adde9dde45525e8aa9021d8665b7"
+    },
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "bytes": 55197,
+      "sha256": "a5849c4216bb8edc0667e4e94f79fa86332980116e8efbe6635511d4f317370f"
+    },
+    {
+      "path": "Documentation/Wallet.md",
+      "bytes": 16698,
+      "sha256": "097d708d1e01de50e3da1a88f42d63183906c8df6bffc0ba9c16425a403005be"
+    },
+    {
+      "path": "tests/fixtures/local-wire-requests-v1.json",
+      "bytes": 318421,
+      "sha256": "dc331f65775863a4a44876ecab7ef01ed973647793a89c858d64525eacb3294f"
+    },
+    {
+      "path": "tests/fixtures/local-wire-replies-v1.json",
+      "bytes": 87714,
+      "sha256": "d7213d9d058d53648b0671c4b1af2fb7d032cdfd9a7b40383d106580e7839026"
+    },
+    {
+      "path": "tests/fixtures/local-wire-fixtures-v1.json",
+      "bytes": 11874,
+      "sha256": "5ed86664473e6235da8b7edf5313db3b5cffa413c002705294c68773d7735fbd"
+    },
+    {
+      "path": "tests/fixtures/runtime-requests-v1.json",
+      "bytes": 80282,
+      "sha256": "11e52d12f287d8976838b5914a25327f9a1065f43b23eff78bcbb1ebee0d76de"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-v1.json",
+      "bytes": 605228,
+      "sha256": "f3456ef9f52fa7f0427679e0635f574a689c88bdbbc53f2cbd56f7e24cf13215"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-cases-v1.tsv",
+      "bytes": 30835,
+      "sha256": "6e875e2cd73d7ea360c31fd5b1a7bc22bd722f7acfbdbb89954af90f4e8e8018"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-agent-effects-v1.json",
+      "bytes": 20211,
+      "sha256": "011a61a4df4a5f085e55c1e8bfe3ff05a316456d8138ba067a3b71537d9f776c"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-agent-effects-v1.tsv",
+      "bytes": 15502,
+      "sha256": "8c7868890072cdb1226b7ef5ce5679e88ca4e6e0763b4cbd087dcbd4abdba6fc"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-owner-effects-v1.json",
+      "bytes": 254829,
+      "sha256": "3f944822b3cb5cc52c04002dfceb70f2c8bd76fb803a46767e7747bf6617f5c1"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-owner-effects-v1.tsv",
+      "bytes": 38310,
+      "sha256": "c0c37bed64a147b9c1e1535de53b462d68b2258e6fee4d45a00c9dad20a931d9"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-owner-current-qualifications-v1.tsv",
+      "bytes": 2966,
+      "sha256": "81a60fdb22c72f7d4472edd6b5673e0475c15fc20fe192e34a905286aee7b34c"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
+      "bytes": 81529,
+      "sha256": "ff703b97b19f1e2764d24c1567f6ae902590b45db866c0d5249d1c3d543e6fbc"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-help-v1.txt",
+      "bytes": 664,
+      "sha256": "ddc4da81c1d988f9e27d175a6055172c17423532864a3d7b7f9adf35e2c12ed4"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-help-current-qualifications-v1.tsv",
+      "bytes": 9388,
+      "sha256": "e5f4e6ad463e807ce20f0b3aa1a2fec98e4f2809c9694e0463dbfcc5a8773627"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-contract-support-v1.json",
+      "bytes": 65220,
+      "sha256": "327dfae596290ae4cec2e6c7703151a70532cd35218e3553ca5c1e9dcf323068"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-filesystem-v1.tsv",
+      "bytes": 10673,
+      "sha256": "cd9d0c293392935912865d19d3f7ad252f8e513bada80ba53a6904950fbe6d88"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-metadata-v1.tsv",
+      "bytes": 3909,
+      "sha256": "fa511c9b6566ed00f1f74137bcdf2c57a919311fe6f8e99500bd515591b569b7"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-lifecycle-v1.json",
+      "bytes": 93445,
+      "sha256": "824868e751f7c8b6b1831da05c43323cd4fef14e55d6b338fbdb637cbed59095"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-lifecycle-v1.tsv",
+      "bytes": 29621,
+      "sha256": "0d5e43f4f299d17c4c76e91b32f35ac6548b12647807b8c1f440d414785b760d"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "bytes": 15622,
+      "sha256": "95af6e8d3484c15127a3d1336fd0353550144480d897e4467cf6a87026985e6b"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-help-v1.txt",
+      "bytes": 825,
+      "sha256": "756ce31f2c1407005bae6463a21035b985cbcf145b5d13f10a442d6315a1e58c"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-help-current-qualifications-v1.tsv",
+      "bytes": 34213,
+      "sha256": "6e078f44f6f0f5bc48c88b078ba7c1db5656c33bc5271da0cb87dd15be8148ce"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-contract-v1.json",
+      "bytes": 24222,
+      "sha256": "d5831aceec1f01905c5a4aeedc1768c176a355636b7efd9aedb2a8ddf18bd417"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-state-v1.json",
+      "bytes": 27603,
+      "sha256": "4bbe51edce0d88f29da0c50c7d84c20018e996fa0b29cb8a3b08b5221d60f98a"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-filename-qualification-v1.json",
+      "bytes": 8054,
+      "sha256": "01774369d8863f55a89ea7ed916221b15fb84cfdb590eb0f090726ce8af58159"
+    },
+    {
+      "path": "tests/fixtures/runtime-process-inputs-v1.json",
+      "bytes": 3578,
+      "sha256": "67d12b749750a47de8c8844f8d909832ace7894f33a84a14d5adb008a2773a0b"
+    },
+    {
+      "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+      "bytes": 630029,
+      "sha256": "bfc6073462816d4ba9ed2449d037384783d08608a886e4df3504e5c90612e67e"
+    }
+  ],
+  "request": {
+    "method": "export_recovery",
+    "wire_params": [
+      "filename",
+      "passphrase_hex"
+    ],
+    "cli_params": [
+      "filename"
+    ],
+    "normalized_effect": null,
+    "request_key": false,
+    "retained_secret_command": false,
+    "raw_material_hex": {
+      "raw16": "000a80ff0102030405060708090b0c0d",
+      "raw1024": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+    },
+    "clock": "Healthy accepted current Sample at/after retained effect floor, not generic owner inspection/control exemption."
+  },
+  "reply": {
+    "ordered_keys": [
+      "filename",
+      "source_sequence",
+      "source_snapshot_hash",
+      "package_hash",
+      "authority_history_complete"
+    ],
+    "source_sequence": "positive canonical decimal string withinu64",
+    "hashes": "exact lowercase64hex; zero accepted",
+    "authority_history_complete": false,
+    "client_binding": "Typed exact receipt and actual requested filename plus existing correlation. Capture only public filename before dropping secret Request.",
+    "recipe": "Immutable captured RecoveryReceipt only. No export/redispatch/retry/redelivery during rendering or checking."
+  },
+  "help": {
+    "prior_path": "tests/fixtures/runtime-cli-initialize-help-v1.txt",
+    "prior_bytes": 825,
+    "prior_sha256": "756ce31f2c1407005bae6463a21035b985cbcf145b5d13f10a442d6315a1e58c",
+    "current_path": "tests/fixtures/runtime-owner-export-help-v1.txt",
+    "current_bytes": 844,
+    "current_sha256": "26cf9f58c84f19b9b83cf919d76060fac8505f8a812a4ff720315941aa3dc630",
+    "old_phrase": "Owner unlock reads raw FIFO stdin.",
+    "new_phrase": "Owner unlock and export_recovery read raw FIFO stdin.",
+    "legacy_chain_rows": 8,
+    "selection": "Match full nine-field qualification against exact corpus/id/argv/captured/prior-effective/stdout/stderr/exit/prior-pointer before selecting successor.",
+    "initialize_help_successor": {
+      "corpus": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "case_id": "initialize-help",
+      "condition": "help-no-io",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d68656c70",
+      "captured_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+      "prior_effective_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+      "current_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20616e64206578706f72745f7265636f76657279207265616420726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+      "stderr_hex": "",
+      "exit_code": 0,
+      "prior_contract": "tests/fixtures/runtime-cli-initialize-contract-v1.json",
+      "selection": "Require exact corpus/id/condition/argv/captured/prior/stderr/exit and old fixture byte identity; no other row is qualified."
+    },
+    "diagnostic_successor": {
+      "record": "tests/fixtures/runtime-cli-v1.json#/diagnostics/3",
+      "prior_record": "tests/fixtures/runtime-cli-initialize-contract-v1.json#/diagnostic_help_successor",
+      "captured_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a",
+      "prior_effective_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+      "current_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20616e64206578706f72745f7265636f76657279207265616420726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+      "stderr_hex": "",
+      "exit_code": 0,
+      "scope": "Exact diagnostic record successor only; not another argv overlay or capture mutation.",
+      "historical_semantic_record_label": "tests/fixtures/runtime-cli-v1.json#/diagnostics/help",
+      "record_id": "help",
+      "unchanged_other_records": [
+        {
+          "array_index": 0,
+          "id": "usage",
+          "stdout_hex": "",
+          "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+          "exit_code": 2
+        },
+        {
+          "array_index": 1,
+          "id": "foreground-failure",
+          "stdout_hex": "",
+          "stderr_hex": "72756e74696d6520756e617661696c61626c650a",
+          "exit_code": 1
+        },
+        {
+          "array_index": 2,
+          "id": "cold-headers",
+          "stdout_hex": "",
+          "stderr_hex": "6865616465722073746f726520756e617661696c61626c653b206f776e657220696e7370656374696f6e2072656d61696e7320617661696c61626c650a",
+          "exit_code": null
+        },
+        {
+          "array_index": 4,
+          "id": "local-client-unavailable",
+          "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+          "stderr_hex": "",
+          "exit_code": 1
+        }
+      ]
+    },
+    "no_blanket_overlay": true
+  },
+  "compatibility": {
+    "original_request_rows": 52,
+    "original_normalized_controls": 26,
+    "all_old_acquired_files_immutable": true,
+    "non_help_answers_unchanged": true,
+    "captured_records": [
+      {
+        "id": "1-list_wallets",
+        "profile": 1,
+        "request_json_sha256": "7a83cad2cef22e8eb32ea3cfc14ffc30979a4eea431296a6cecf57dc9d899059",
+        "frame_sha256": "a7b5d8eb4ecde824d1f1080f0f48a0716239fa3e795dcb910e0c09228acc409a"
+      },
+      {
+        "id": "1-list_accounts",
+        "profile": 1,
+        "request_json_sha256": "88fc139f65a8d19af607e89b93e8ef0eb6adfcdba21317d5d2f71fb9dadcc887",
+        "frame_sha256": "26f94cba3cbd1511e484feb8a9644fad4d58945d4d40b8eedb99257d752857d9"
+      },
+      {
+        "id": "1-get_balance",
+        "profile": 1,
+        "request_json_sha256": "6cb557c11ed8e032aabb477ba53678ab892809b48b7e84bfb8e3b206439dcc53",
+        "frame_sha256": "944198e58e780cfd9de858186c5e12fdffb65a9b0fef01118aed7a6214ec34d9"
+      },
+      {
+        "id": "1-list_transactions",
+        "profile": 1,
+        "request_json_sha256": "c557de1c145449525e7b8e6b8e53edb12b1895342c558785b27430a80189ea3e",
+        "frame_sha256": "1443670ffa43219fd16f495fc9bfa98b9a18f09d1b09df9507ae712ec9cc2ed2"
+      },
+      {
+        "id": "1-list_utxos",
+        "profile": 1,
+        "request_json_sha256": "c0eab15ed088acd33952cbc34da86e7f3e7f8fc9c4a68d578c69b6dff9d32e77",
+        "frame_sha256": "3b5371d560fe8ea6847aa085b5b7a610ae44a025020793dc879a5d5987db41aa"
+      },
+      {
+        "id": "1-get_sync_status",
+        "profile": 1,
+        "request_json_sha256": "a4496b5e628d1053743eda2307f5cfe07f6d4cf544b92f5dcfe147e5f08986c4",
+        "frame_sha256": "e6be3f63637f714f7dae3b5399b291a92faebfcd3ca54794cd5486cc92c1dad7"
+      },
+      {
+        "id": "1-get_operation",
+        "profile": 1,
+        "request_json_sha256": "22592819bdba964f6e7291e3224e482d468b2a09853741da24a86722d617f62d",
+        "frame_sha256": "70c2b29b07b577c6ea62aac81e837384705c36a4c4a82797e7006c2a5ad8ffed"
+      },
+      {
+        "id": "1-create_receive_request",
+        "profile": 1,
+        "request_json_sha256": "50f8a12a1795cfdc8b64c3542a5cc3428151a985746a67addba670510b521619",
+        "frame_sha256": "c88f1b10e8ded53a6d0aba6413c9b94973826524ba9abac88c60d13089f15c62"
+      },
+      {
+        "id": "1-synchronize_account",
+        "profile": 1,
+        "request_json_sha256": "d21bfc18623cbd59267581c5cd538a1cb74b8bb1b310cd928e48d432f2ee8b7b",
+        "frame_sha256": "9fc356b68a208d52aa3c94ead4c4d8c64f25e856b20a62f53cd2db1bd0ea597a"
+      },
+      {
+        "id": "1-get_owner_status",
+        "profile": 1,
+        "request_json_sha256": "4ada83266c5018821ae1815bba696167d38dd0497ac853e7a2bc630d0bdfb283",
+        "frame_sha256": "70965aa02b9309481345175146169aaf0f10ef6f9e4a9cb339f55a660e0e3927"
+      },
+      {
+        "id": "1-unlock",
+        "profile": 1,
+        "request_json_sha256": "a238644ebcf3a13dc2601319778c8b52f9b7b0b039a137baa11df33343dfd0a3",
+        "frame_sha256": "1566ada8c9abb3e5e0e7e7d1c94243c800e312c63968d80dffd12827a66a244a"
+      },
+      {
+        "id": "1-lock",
+        "profile": 1,
+        "request_json_sha256": "9c0cd3991222e874b118371c5e33f63ab2d3f9363191abd761162d077a6948fd",
+        "frame_sha256": "378266226788c7c3308186fd913d0104fffc2b8d9c552fc38d914a6ca172ddab"
+      },
+      {
+        "id": "1-shutdown",
+        "profile": 1,
+        "request_json_sha256": "0966dde428628d1cf7caeac25783c87a14634d18bae0ee6c0229adbfed82fc79",
+        "frame_sha256": "2cb9d341c6e2aca7dbbc917f73747142a7f32571538fa8cc05f9764abc261ce9"
+      },
+      {
+        "id": "1-list_integrations",
+        "profile": 1,
+        "request_json_sha256": "27e26cba3a78daee9c0ce298f7f6ad58592538299afc01719f6f6e1b9b8cd70a",
+        "frame_sha256": "1545549ec4f3cc4f84a0fe91d6597af6671363abd1a057c14f74fa7e4bf4aa87"
+      },
+      {
+        "id": "1-get_recovery_status",
+        "profile": 1,
+        "request_json_sha256": "2186af010402e3328b47d6199c58053abd2c2bea7592ef36e59f2c89bcf4b823",
+        "frame_sha256": "a991ee750e78968a57262cbc4e2eb64fbfa974c7b9f64fad1f29b51d2c28cae4"
+      },
+      {
+        "id": "1-enroll_integration",
+        "profile": 1,
+        "request_json_sha256": "e55aea39741e1eb26067451fda1c00f6773749a5ab41557efe67f1b17aefd8e2",
+        "frame_sha256": "b7c12c6359dddb724fd1d71b1dd6964e55ea150e96413cc5211429fd499d8017"
+      },
+      {
+        "id": "1-rotate_integration",
+        "profile": 1,
+        "request_json_sha256": "1421bc3ee1a7cda5c5aa6838a33843b8f8103a9e02b6bf35afacff95a58d72a9",
+        "frame_sha256": "07e80024fdc43c2a0c03f7654f9c3754a620fc1cafeb093e1e81abee5c22d02e"
+      },
+      {
+        "id": "1-revoke_integration",
+        "profile": 1,
+        "request_json_sha256": "b91af2e22cbb071506f84e27b7a74e88093b0c34a2af9cc61d2cd776d38e1331",
+        "frame_sha256": "05158d22ebc654373acf336a264d95dd82cc203204d829f2ac64fc4af433cfae"
+      },
+      {
+        "id": "1-prepare_payment",
+        "profile": 1,
+        "request_json_sha256": "3e182933aedefa23b5c6461653b3011734f16fad8b050a590fd56dba0e229882",
+        "frame_sha256": "e5e0f371bee685403c3a085850605ed7461dd1964d7ebbcb39e44d268f248786"
+      },
+      {
+        "id": "1-submit_payment",
+        "profile": 1,
+        "request_json_sha256": "ddb5dfa86cb618f2a3fc777f777e2e4a1d11d176b18fba72086f6745b0b08ebf",
+        "frame_sha256": "886c121daa8926c357f844b47c33f9b13a469b38aa6ad0c80e62b82c59197643"
+      },
+      {
+        "id": "1-cancel_operation",
+        "profile": 1,
+        "request_json_sha256": "2c115f360fa89c9d18ee9d5e6aeb5c7836cde85055d263daa2e15cc1945e9e0e",
+        "frame_sha256": "6030d7c78b2bd0fb322fee86e0eccc9f7cfc123f8cd4ea466a181810ec93fb00"
+      },
+      {
+        "id": "1-set_payment_policy",
+        "profile": 1,
+        "request_json_sha256": "f71f61cd56a265d5963bc4e8505279b84ae8da80a108684f3c76dde41cb1bd39",
+        "frame_sha256": "e50c498a14cb856579b3511988d613efcad031b2b7dec4f9a02ae5f330146d99"
+      },
+      {
+        "id": "1-approve_payment",
+        "profile": 1,
+        "request_json_sha256": "73829b1895f6af9251c344f9901cb4cf9f166ca7758c33ecff9db35a40c0568d",
+        "frame_sha256": "cd15f40b45e5da862c6261ce80ed7a9de96861ca5f5223145dc6e9d97a18198d"
+      },
+      {
+        "id": "1-reject_payment",
+        "profile": 1,
+        "request_json_sha256": "ad3072e66b21c689ceb08a131e1de2ae4e2c37db99252e0897438a718dd52058",
+        "frame_sha256": "e7901d3157ab9e97bd31a7d7e18ed4add1c671bee181af7d70df7d32a340e2a9"
+      },
+      {
+        "id": "1-enable_wallet",
+        "profile": 1,
+        "request_json_sha256": "65a41f6c219b61ad9397948eed8dab94c550f649d81e9ddfce4c44203c5af977",
+        "frame_sha256": "43f48fb18ad756c332573ef7f9fc278f13f7fdb300cb9326a8cf19c1fdf0be93"
+      },
+      {
+        "id": "1-authorize_payment_relay",
+        "profile": 1,
+        "request_json_sha256": "5d77d6f716418989e8d53987511d78fd001d0f7ec5a915bedaab4b2ced049475",
+        "frame_sha256": "31ee09360a4948bef13c167c50f505657872d9be24f2f01f9fda2a50528ef109"
+      },
+      {
+        "id": "2-list_wallets",
+        "profile": 2,
+        "request_json_sha256": "7a83cad2cef22e8eb32ea3cfc14ffc30979a4eea431296a6cecf57dc9d899059",
+        "frame_sha256": "a7b5d8eb4ecde824d1f1080f0f48a0716239fa3e795dcb910e0c09228acc409a"
+      },
+      {
+        "id": "2-list_accounts",
+        "profile": 2,
+        "request_json_sha256": "88fc139f65a8d19af607e89b93e8ef0eb6adfcdba21317d5d2f71fb9dadcc887",
+        "frame_sha256": "26f94cba3cbd1511e484feb8a9644fad4d58945d4d40b8eedb99257d752857d9"
+      },
+      {
+        "id": "2-get_balance",
+        "profile": 2,
+        "request_json_sha256": "6cb557c11ed8e032aabb477ba53678ab892809b48b7e84bfb8e3b206439dcc53",
+        "frame_sha256": "944198e58e780cfd9de858186c5e12fdffb65a9b0fef01118aed7a6214ec34d9"
+      },
+      {
+        "id": "2-list_transactions",
+        "profile": 2,
+        "request_json_sha256": "c557de1c145449525e7b8e6b8e53edb12b1895342c558785b27430a80189ea3e",
+        "frame_sha256": "1443670ffa43219fd16f495fc9bfa98b9a18f09d1b09df9507ae712ec9cc2ed2"
+      },
+      {
+        "id": "2-list_utxos",
+        "profile": 2,
+        "request_json_sha256": "c0eab15ed088acd33952cbc34da86e7f3e7f8fc9c4a68d578c69b6dff9d32e77",
+        "frame_sha256": "3b5371d560fe8ea6847aa085b5b7a610ae44a025020793dc879a5d5987db41aa"
+      },
+      {
+        "id": "2-get_sync_status",
+        "profile": 2,
+        "request_json_sha256": "a4496b5e628d1053743eda2307f5cfe07f6d4cf544b92f5dcfe147e5f08986c4",
+        "frame_sha256": "e6be3f63637f714f7dae3b5399b291a92faebfcd3ca54794cd5486cc92c1dad7"
+      },
+      {
+        "id": "2-get_operation",
+        "profile": 2,
+        "request_json_sha256": "22592819bdba964f6e7291e3224e482d468b2a09853741da24a86722d617f62d",
+        "frame_sha256": "70c2b29b07b577c6ea62aac81e837384705c36a4c4a82797e7006c2a5ad8ffed"
+      },
+      {
+        "id": "2-create_receive_request",
+        "profile": 2,
+        "request_json_sha256": "50f8a12a1795cfdc8b64c3542a5cc3428151a985746a67addba670510b521619",
+        "frame_sha256": "c88f1b10e8ded53a6d0aba6413c9b94973826524ba9abac88c60d13089f15c62"
+      },
+      {
+        "id": "2-synchronize_account",
+        "profile": 2,
+        "request_json_sha256": "d21bfc18623cbd59267581c5cd538a1cb74b8bb1b310cd928e48d432f2ee8b7b",
+        "frame_sha256": "9fc356b68a208d52aa3c94ead4c4d8c64f25e856b20a62f53cd2db1bd0ea597a"
+      },
+      {
+        "id": "2-get_owner_status",
+        "profile": 2,
+        "request_json_sha256": "4ada83266c5018821ae1815bba696167d38dd0497ac853e7a2bc630d0bdfb283",
+        "frame_sha256": "70965aa02b9309481345175146169aaf0f10ef6f9e4a9cb339f55a660e0e3927"
+      },
+      {
+        "id": "2-unlock",
+        "profile": 2,
+        "request_json_sha256": "a238644ebcf3a13dc2601319778c8b52f9b7b0b039a137baa11df33343dfd0a3",
+        "frame_sha256": "1566ada8c9abb3e5e0e7e7d1c94243c800e312c63968d80dffd12827a66a244a"
+      },
+      {
+        "id": "2-lock",
+        "profile": 2,
+        "request_json_sha256": "9c0cd3991222e874b118371c5e33f63ab2d3f9363191abd761162d077a6948fd",
+        "frame_sha256": "378266226788c7c3308186fd913d0104fffc2b8d9c552fc38d914a6ca172ddab"
+      },
+      {
+        "id": "2-shutdown",
+        "profile": 2,
+        "request_json_sha256": "0966dde428628d1cf7caeac25783c87a14634d18bae0ee6c0229adbfed82fc79",
+        "frame_sha256": "2cb9d341c6e2aca7dbbc917f73747142a7f32571538fa8cc05f9764abc261ce9"
+      },
+      {
+        "id": "2-list_integrations",
+        "profile": 2,
+        "request_json_sha256": "27e26cba3a78daee9c0ce298f7f6ad58592538299afc01719f6f6e1b9b8cd70a",
+        "frame_sha256": "1545549ec4f3cc4f84a0fe91d6597af6671363abd1a057c14f74fa7e4bf4aa87"
+      },
+      {
+        "id": "2-get_recovery_status",
+        "profile": 2,
+        "request_json_sha256": "2186af010402e3328b47d6199c58053abd2c2bea7592ef36e59f2c89bcf4b823",
+        "frame_sha256": "a991ee750e78968a57262cbc4e2eb64fbfa974c7b9f64fad1f29b51d2c28cae4"
+      },
+      {
+        "id": "2-enroll_integration",
+        "profile": 2,
+        "request_json_sha256": "8c1ef0e9802789455cd270b04022d5bccceadc975e6e833a062ddb1ef5321440",
+        "frame_sha256": "b1667bcf688217111cdc2e06f57e0547355a2822c99d38d4a9a72484faf892e6"
+      },
+      {
+        "id": "2-rotate_integration",
+        "profile": 2,
+        "request_json_sha256": "1421bc3ee1a7cda5c5aa6838a33843b8f8103a9e02b6bf35afacff95a58d72a9",
+        "frame_sha256": "07e80024fdc43c2a0c03f7654f9c3754a620fc1cafeb093e1e81abee5c22d02e"
+      },
+      {
+        "id": "2-revoke_integration",
+        "profile": 2,
+        "request_json_sha256": "b91af2e22cbb071506f84e27b7a74e88093b0c34a2af9cc61d2cd776d38e1331",
+        "frame_sha256": "05158d22ebc654373acf336a264d95dd82cc203204d829f2ac64fc4af433cfae"
+      },
+      {
+        "id": "2-prepare_payment",
+        "profile": 2,
+        "request_json_sha256": "f2ec0a47c1298edf6aa0e38c73884dca65abae55e5e9dad48cd0a714e5be3468",
+        "frame_sha256": "2f1009c1c0620dc3ca85d843bf8fa42d63628eac791d614e68ac4f99289cc1ec"
+      },
+      {
+        "id": "2-submit_payment",
+        "profile": 2,
+        "request_json_sha256": "ddb5dfa86cb618f2a3fc777f777e2e4a1d11d176b18fba72086f6745b0b08ebf",
+        "frame_sha256": "886c121daa8926c357f844b47c33f9b13a469b38aa6ad0c80e62b82c59197643"
+      },
+      {
+        "id": "2-cancel_operation",
+        "profile": 2,
+        "request_json_sha256": "2c115f360fa89c9d18ee9d5e6aeb5c7836cde85055d263daa2e15cc1945e9e0e",
+        "frame_sha256": "6030d7c78b2bd0fb322fee86e0eccc9f7cfc123f8cd4ea466a181810ec93fb00"
+      },
+      {
+        "id": "2-set_payment_policy",
+        "profile": 2,
+        "request_json_sha256": "f71f61cd56a265d5963bc4e8505279b84ae8da80a108684f3c76dde41cb1bd39",
+        "frame_sha256": "e50c498a14cb856579b3511988d613efcad031b2b7dec4f9a02ae5f330146d99"
+      },
+      {
+        "id": "2-approve_payment",
+        "profile": 2,
+        "request_json_sha256": "73829b1895f6af9251c344f9901cb4cf9f166ca7758c33ecff9db35a40c0568d",
+        "frame_sha256": "cd15f40b45e5da862c6261ce80ed7a9de96861ca5f5223145dc6e9d97a18198d"
+      },
+      {
+        "id": "2-reject_payment",
+        "profile": 2,
+        "request_json_sha256": "ad3072e66b21c689ceb08a131e1de2ae4e2c37db99252e0897438a718dd52058",
+        "frame_sha256": "e7901d3157ab9e97bd31a7d7e18ed4add1c671bee181af7d70df7d32a340e2a9"
+      },
+      {
+        "id": "2-enable_wallet",
+        "profile": 2,
+        "request_json_sha256": "65a41f6c219b61ad9397948eed8dab94c550f649d81e9ddfce4c44203c5af977",
+        "frame_sha256": "43f48fb18ad756c332573ef7f9fc278f13f7fdb300cb9326a8cf19c1fdf0be93"
+      },
+      {
+        "id": "2-authorize_payment_relay",
+        "profile": 2,
+        "request_json_sha256": "5d77d6f716418989e8d53987511d78fd001d0f7ec5a915bedaab4b2ced049475",
+        "frame_sha256": "31ee09360a4948bef13c167c50f505657872d9be24f2f01f9fda2a50528ef109"
+      }
+    ],
+    "normalized_records": [
+      {
+        "id": "method-synchronize_account",
+        "effect_tag": 1,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f01000000",
+        "binding_digest": "ee6535cf0acc05347d5ab15c1b4fd1de8c65a57edc68a35a1816127c61748084"
+      },
+      {
+        "id": "method-create_receive_request",
+        "effect_tag": 2,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f01000000",
+        "binding_digest": "1313cbc2f84ab24bfca4986d7231ef7e31222e1fcbdb41d9dc1872ea427945e4"
+      },
+      {
+        "id": "method-prepare_payment",
+        "effect_tag": 3,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f010000001900000076a91476a04053bda0a88bda5177b86a15c3b29f55987388ace80300000000000001000000000000002c010000",
+        "binding_digest": "8d320837da953a217705cb028d967c674a1ef9cbe7ea0f5593a50c3ad80604ba"
+      },
+      {
+        "id": "method-submit_payment",
+        "effect_tag": 4,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+        "binding_digest": "14f60961b21f35b401d6773dd386240c56c3b14435e5849ab30a64f7eac7f599"
+      },
+      {
+        "id": "method-cancel_operation",
+        "effect_tag": 5,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+        "binding_digest": "3e1cdc563652db3fecd2f35ebd1494ef854279e867b95297f79a21e0e373b9c1"
+      },
+      {
+        "id": "method-enroll_integration",
+        "effect_tag": 32769,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f010000003f000000000000000000000000",
+        "binding_digest": "b345b826786e54eb349a7c245c44538cfd8e7782be0a1d0061d12edb62ff843c"
+      },
+      {
+        "id": "method-rotate_integration",
+        "effect_tag": 32770,
+        "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f0700000000000000",
+        "binding_digest": "9801cf6d5705d398ee027433426877b491098d7a4e781a8407a2ec5b6a2bfda2"
+      },
+      {
+        "id": "method-revoke_integration",
+        "effect_tag": 32771,
+        "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f",
+        "binding_digest": "14fc2b0f4052e347d0360c343fed07a7731f3ffb4b0ca0b3dcaeef318c3cf47d"
+      },
+      {
+        "id": "method-set_payment_policy",
+        "effect_tag": 32772,
+        "canonical_payload_hex": "090000000000000001",
+        "binding_digest": "6a344ceafd097daf970259ab2cad73bd7a13686406994dc1a89bae3aa679c6f3"
+      },
+      {
+        "id": "method-approve_payment",
+        "effect_tag": 32773,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+        "binding_digest": "fcb3436568e8d80cdbe3e50135b3f50880cfa8cf035e9ef5cfbac7a68019b703"
+      },
+      {
+        "id": "method-reject_payment",
+        "effect_tag": 32774,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+        "binding_digest": "4a4bb6fc1802b3cd15681b3b146f49a648bb3b8b19363b72aa454e378546749a"
+      },
+      {
+        "id": "method-enable_wallet",
+        "effect_tag": 32775,
+        "canonical_payload_hex": "303132333435363738393a3b3c3d3e3fe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "binding_digest": "ed0dacdb226d2009480731ebfe59b3b0a59ef9baae0639bf9c8d28e9014ed3b4"
+      },
+      {
+        "id": "method-authorize_payment_relay",
+        "effect_tag": 32776,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+        "binding_digest": "a36fb4a5220c82c4c8d9d997fb15903be25d723742f77cd63a49ea83ea0e23a7"
+      },
+      {
+        "id": "chipnet-synchronize_account",
+        "effect_tag": 1,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f02000000",
+        "binding_digest": "d64c5cdea5ad2f8caf8de7b385b7439b9eed33a4b67d18c454765392e064c17c"
+      },
+      {
+        "id": "chipnet-create_receive_request",
+        "effect_tag": 2,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f02000000",
+        "binding_digest": "4a62da58621e225b19aa548722f57deceddb72ce819dced024edb78894a0b9fc"
+      },
+      {
+        "id": "chipnet-prepare_payment",
+        "effect_tag": 3,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f020000001900000076a91476a04053bda0a88bda5177b86a15c3b29f55987388ace80300000000000001000000000000002c010000",
+        "binding_digest": "66e9352f362fa887f1f37db3b4c553bd5c850790a7d6f3a5225686f153c2a3cc"
+      },
+      {
+        "id": "chipnet-submit_payment",
+        "effect_tag": 4,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+        "binding_digest": "14f60961b21f35b401d6773dd386240c56c3b14435e5849ab30a64f7eac7f599"
+      },
+      {
+        "id": "chipnet-cancel_operation",
+        "effect_tag": 5,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+        "binding_digest": "3e1cdc563652db3fecd2f35ebd1494ef854279e867b95297f79a21e0e373b9c1"
+      },
+      {
+        "id": "chipnet-enroll_integration",
+        "effect_tag": 32769,
+        "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f020000003f000000000000000000000000",
+        "binding_digest": "c5c5d7b20121a76206adbb28ca4e96389eea1fcdc298da328103aac24fc42fbf"
+      },
+      {
+        "id": "chipnet-rotate_integration",
+        "effect_tag": 32770,
+        "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f0700000000000000",
+        "binding_digest": "9801cf6d5705d398ee027433426877b491098d7a4e781a8407a2ec5b6a2bfda2"
+      },
+      {
+        "id": "chipnet-revoke_integration",
+        "effect_tag": 32771,
+        "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f",
+        "binding_digest": "14fc2b0f4052e347d0360c343fed07a7731f3ffb4b0ca0b3dcaeef318c3cf47d"
+      },
+      {
+        "id": "chipnet-set_payment_policy",
+        "effect_tag": 32772,
+        "canonical_payload_hex": "090000000000000001",
+        "binding_digest": "6a344ceafd097daf970259ab2cad73bd7a13686406994dc1a89bae3aa679c6f3"
+      },
+      {
+        "id": "chipnet-approve_payment",
+        "effect_tag": 32773,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+        "binding_digest": "fcb3436568e8d80cdbe3e50135b3f50880cfa8cf035e9ef5cfbac7a68019b703"
+      },
+      {
+        "id": "chipnet-reject_payment",
+        "effect_tag": 32774,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+        "binding_digest": "4a4bb6fc1802b3cd15681b3b146f49a648bb3b8b19363b72aa454e378546749a"
+      },
+      {
+        "id": "chipnet-enable_wallet",
+        "effect_tag": 32775,
+        "canonical_payload_hex": "303132333435363738393a3b3c3d3e3fe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "binding_digest": "ed0dacdb226d2009480731ebfe59b3b0a59ef9baae0639bf9c8d28e9014ed3b4"
+      },
+      {
+        "id": "chipnet-authorize_payment_relay",
+        "effect_tag": 32776,
+        "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+        "binding_digest": "a36fb4a5220c82c4c8d9d997fb15903be25d723742f77cd63a49ea83ea0e23a7"
+      }
+    ]
+  },
+  "publication_and_handoff": {
+    "sdk_export_calls": 1,
+    "destination": "new valid basename inside held private wallet root",
+    "current_sources": "Current Snapshot/bootstrap/owner session; any actually held header store remains validated. Absent optional headers supported.",
+    "backup_available": "Restricted/incomplete-history/excessive-restored-watch/resource-unavailable and cold optional-header worlds are not spend/scan/fresh-peer gated.",
+    "descriptor": "Re-render/source/session/digest then latest accepted Sample and pure export time/source-memory predicate immediately before every descriptor write, before generic expiry maintenance.",
+    "unknown_artifact": "Later clock/source/output/post-link failure or lost reply may leave complete package; preserve artifact and source, never retry/rollback/redeliver.",
+    "source_success": "Snapshot bytes/hash/sequence, generation/frontiers/policy/history and committed effect floor unchanged.",
+    "prohibited_disclosures": [
+      "package bytes",
+      "seed",
+      "phrase",
+      "bootstrap",
+      "credential"
+    ],
+    "secret_failure_paths": "All failed/locked/wrong-role branches retain command:None, never the secret-bearing Export Command."
+  },
+  "counts": {
+    "requests": 60,
+    "filename_helper": 38,
+    "typed_replies": 50,
+    "client_cases": 6,
+    "cli_formatter_cases": 3,
+    "argv": 52,
+    "input_refusals": 4,
+    "roles": 27,
+    "legacy_help_successors": 8,
+    "initialize_help_successors": 1,
+    "diagnostic_help_successors": 1
+  },
+  "proof_limits": [
+    "Shape-only fixed codec hashes are not actual export package goldens.",
+    "Actual random package hash requires the separately frozen independent external hash tier.",
+    "Static parser/role/fixture facts confer no authentication, accepted time, publication, OS/host/platform/custody or network qualification.",
+    "No export post-KDF/inside-publication clock resampling or no-artifact guarantee is implied.",
+    "No new provider/getter, second writer, CredentialOutput generalization, package copy, restore, rekey, replay or MCP capability."
+  ]
+}

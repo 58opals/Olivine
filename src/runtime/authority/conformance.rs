@@ -1,0 +1,1160 @@
+//! Exact authority kernels over permanently exposed independent fixtures.
+//! These accepted clock samples are private production-boundary witnesses,
+//! not real-host timing, credential entropy or funded custody qualification.
+use super::*;
+mod enable;
+mod export_recovery;
+mod payments;
+mod policy;
+mod rotate_passphrase;
+use crate::{
+    authority::{BindingResult, EffectTag, IntegrationStatus},
+    custody::{Header, Kind},
+    json::{self, Limits, Value},
+    local_protocol::{self as wire, WireChallenge},
+    runtime::{
+        Runtime,
+        conformance::{Scratch, bytes, field, fixture_runtime, proof, text},
+    },
+    wallet::{Enrollment, ReceiveRequest, Revocation, Rotation, SynchronizeRequest},
+    wallet_state::State,
+};
+use std::{
+    fs, io,
+    time::{Duration, Instant},
+};
+
+const PASS: &[u8] = b"olivine synthetic passphrase";
+const WALLET: [u8; 16] = [
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+];
+const ACCOUNT: [u8; 16] = [
+    0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
+];
+const RECOVERY: [u8; 16] = [
+    0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f,
+];
+const FINAL_TIME: &str = include_str!("../../../tests/fixtures/runtime-final-time-v1.tsv");
+
+struct FixtureEntropy {
+    id: u8,
+    key: u8,
+    nonce: u8,
+}
+impl FixtureEntropy {
+    fn new() -> Self {
+        Self {
+            id: 0x33,
+            key: 0x44,
+            nonce: 0xa0,
+        }
+    }
+}
+impl Entropy for FixtureEntropy {
+    fn fill(&mut self, out: &mut [u8]) -> io::Result<()> {
+        let counter = match out.len() {
+            16 => &mut self.id,
+            32 => &mut self.key,
+            24 => &mut self.nonce,
+            _ => panic!("unexpected fixed fixture entropy width"),
+        };
+        out.fill(*counter);
+        *counter = counter.checked_add(1).unwrap();
+        Ok(())
+    }
+}
+fn ok<T>(value: BoundaryResult<T>) -> T {
+    match value {
+        Ok(value) => value,
+        Err(_) => panic!("authority refused independent positive case"),
+    }
+}
+fn rows(source: &str) -> impl Iterator<Item = Vec<&str>> {
+    source
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .skip(1)
+        .map(|line| line.split('\t').collect())
+}
+fn network(profile: Profile) -> &'static str {
+    if profile == Profile::Mainnet {
+        "1"
+    } else {
+        "2"
+    }
+}
+fn base(profile: Profile) -> u64 {
+    rows(FINAL_TIME)
+        .find(|row| row[1] == network(profile))
+        .unwrap()[3]
+        .parse()
+        .unwrap()
+}
+fn request(command: Command) -> Request {
+    Request {
+        id: CorrelationId::new("kernel").unwrap(),
+        command,
+    }
+}
+fn data(frame: &Frame) -> Value {
+    let value = json::parse(frame.as_bytes(), Limits::WIRE).unwrap();
+    field(&value, "result").clone()
+}
+fn error(frame: &Frame) -> RefusalCode {
+    wire::decode_reply(frame.as_bytes())
+        .unwrap()
+        .error()
+        .unwrap()
+        .code
+}
+fn session(
+    authority: &mut Authority,
+    sample: Option<&Sample>,
+    principal: [u8; 16],
+    generation: u64,
+    key: [u8; 32],
+) -> Session {
+    let role = if principal == [0; 16] {
+        AuthRole::Owner
+    } else {
+        AuthRole::Integration
+    };
+    let attempt = ok(authority.begin_auth(role));
+    let mut entropy = FixtureEntropy {
+        id: 0x71,
+        key: 0x91,
+        nonce: 0xc1,
+    };
+    let pending = ok(authority.challenge_with(
+        attempt,
+        Hello {
+            principal_id: principal,
+            credential_generation: generation,
+            client_nonce: [0x65; 32],
+        },
+        sample,
+        &mut entropy,
+    ));
+    let challenge = WireChallenge::from(pending.challenge());
+    assert_eq!(
+        challenge.server_proof,
+        proof(&challenge, &principal, &key, b"server\0")
+    );
+    let answer = proof(&challenge, &principal, &key, b"client\0");
+    ok(authority.authenticate_with(pending, answer, sample, &mut entropy))
+}
+fn owner_session(authority: &mut Authority, sample: Option<&Sample>) -> Session {
+    session(
+        authority,
+        sample,
+        [0; 16],
+        1,
+        std::array::from_fn(|i| 0x60 + i as u8),
+    )
+}
+fn agent_session(authority: &mut Authority, sample: &Sample) -> Session {
+    session(
+        authority,
+        Some(sample),
+        [0x11; 16],
+        2,
+        std::array::from_fn(|i| 0xe0 + i as u8),
+    )
+}
+fn unlocked(scratch: &Scratch, profile: Profile) -> Runtime {
+    unlock_existing(fixture_runtime(scratch, profile, true))
+}
+fn unlock_existing(mut runtime: Runtime) -> Runtime {
+    let locked_owner = owner_session(&mut runtime.authority, None);
+    let (frame, recipe) = ok(runtime.authority.dispatch_with(
+        &locked_owner,
+        request(Command::Unlock(
+            wire::UnlockMaterial::from_raw(PASS.to_vec()).unwrap(),
+        )),
+        None,
+        &mut FixtureEntropy::new(),
+    ));
+    assert_eq!(text(&data(&frame), "process_state"), "unlocked");
+    assert!(recipe.retires_connection() && recipe.retires_others());
+    assert_eq!(runtime.authority.phase(), ProcessState::Unlocked);
+    runtime
+}
+fn clock(authority: &Authority, utc: u64) -> (ClockMonitor, Instant) {
+    let instant = Instant::now();
+    (
+        ClockMonitor::start_at(
+            authority.wallet.effect_floor().unwrap(),
+            Some(Duration::from_secs(utc)),
+            instant,
+        )
+        .unwrap(),
+        instant,
+    )
+}
+fn sample(
+    clock: &mut ClockMonitor,
+    authority: &Authority,
+    base: u64,
+    instant: Instant,
+    ns: u64,
+) -> Sample {
+    clock
+        .sample_at(
+            authority.wallet.effect_floor().unwrap(),
+            Some(Duration::from_secs(base) + Duration::from_nanos(ns)),
+            instant + Duration::from_nanos(ns),
+        )
+        .unwrap()
+}
+
+// Fixed independently known KDF roots decrypt only disposable test output.
+// This avoids another 64MiB KDF for every durable-record assertion. No expected
+// logical answer is derived from these crypto or state encoders.
+fn root(profile: Profile) -> [u8; 32] {
+    let prefix = if profile == Profile::Mainnet {
+        "mainnet-snapshot\t"
+    } else {
+        "chipnet-snapshot\t"
+    };
+    let row: Vec<_> = include_str!("../../../tests/fixtures/custody-envelope-v1.tsv")
+        .lines()
+        .find(|line| line.starts_with(prefix))
+        .unwrap()
+        .split('\t')
+        .collect();
+    bytes(row[4]).try_into().unwrap()
+}
+fn envelope_key(header: &Header) -> [u8; 32] {
+    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root(header.profile));
+    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
+    info.extend_from_slice(
+        &(if header.profile == Profile::Mainnet {
+            1u32
+        } else {
+            2u32
+        })
+        .to_le_bytes(),
+    );
+    info.extend_from_slice(&header.recovery_generation);
+    let mut key = [0; 32];
+    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
+    key
+}
+fn saved(authority: &Authority) -> State {
+    let envelope = fs::read(authority.spool.join("wallet.oliv")).unwrap();
+    decode_saved(authority.profile(), &envelope)
+}
+fn decode_saved(profile: Profile, envelope: &[u8]) -> State {
+    let header = Header::parse(envelope, profile, Kind::Snapshot).unwrap();
+    let plaintext = crate::chacha20poly1305::open(
+        &envelope_key(&header),
+        &header.nonce,
+        &envelope[..128],
+        &envelope[128..],
+    )
+    .unwrap();
+    State::decode(&plaintext, &header).unwrap()
+}
+fn enroll(
+    authority: &mut Authority,
+    owner: &Session,
+    sample: &Sample,
+    entropy: &mut FixtureEntropy,
+    key: u8,
+    expiry: Option<u64>,
+) -> (CredentialIssue, ReplyRecipe) {
+    let (frame, recipe) = ok(authority.dispatch_with(
+        owner,
+        request(Command::EnrollIntegration(Enrollment {
+            wallet_id: WALLET,
+            account_id: ACCOUNT,
+            profile: authority.profile(),
+            request_key: [key; 32],
+            capabilities: 63,
+            expires_at: expiry,
+        })),
+        Some(sample),
+        entropy,
+    ));
+    (
+        wire::decode_reply(frame.as_bytes())
+            .unwrap()
+            .into_credential_issue()
+            .unwrap(),
+        recipe,
+    )
+}
+fn assert_issue_receipt(state: &State, request_byte: u8) {
+    let binding = state
+        .authority
+        .find_binding(&[0; 16], EffectTag::EnrollIntegration, &[request_byte; 32])
+        .unwrap();
+    assert!(matches!(
+        binding.result,
+        BindingResult::CredentialIssued {
+            delivery_consumed: true,
+            ..
+        }
+    ));
+}
+
+fn field_mut<'a>(value: &'a mut Value, name: &str) -> &'a mut Value {
+    let Value::Object(fields) = value else {
+        panic!("fixture object")
+    };
+    &mut fields.iter_mut().find(|(key, _)| key == name).unwrap().1
+}
+fn with_historical_refusals(scratch: &Scratch, profile: Profile) -> Runtime {
+    // Rewrap independent literal records before any active wallet exists.
+    // Qualified AEAD supplies a storage container, never a logical oracle.
+    let mut original = fixture_runtime(scratch, profile, true);
+    let headers = original.authority.headers.take();
+    drop(original);
+    let source = if profile == Profile::Mainnet {
+        include_bytes!("../../../tests/fixtures/reads-mainnet-complete-plaintext-v1.json")
+            .as_slice()
+    } else {
+        include_bytes!("../../../tests/fixtures/reads-chipnet-complete-plaintext-v1.json")
+            .as_slice()
+    };
+    let mut plaintext = json::parse(source, Limits::SNAPSHOT).unwrap();
+    let Value::Array(bindings) = field_mut(&mut plaintext, "request_bindings") else {
+        panic!("bindings")
+    };
+    for row in rows(include_str!(
+        "../../../tests/fixtures/authority-refused-results-v1.tsv"
+    ))
+    .filter(|row| row[1] == network(profile))
+    {
+        let binding = json::parse(row[2].as_bytes(), Limits::SNAPSHOT).unwrap();
+        if text(&binding, "effect_tag").parse::<u16>().unwrap() >= 32772 {
+            bindings.push(binding);
+        }
+    }
+    // This independently fixed old refusal remains a tombstone when the
+    // setter becomes implemented; no current policy transition is executed.
+    let policy = json::parse(
+        include_bytes!("../../../tests/fixtures/policy-transcripts-v1.json"),
+        Limits::SNAPSHOT,
+    )
+    .unwrap();
+    let Value::Array(controls) = field(&policy, "retained_and_unsupported_controls") else {
+        panic!("policy controls")
+    };
+    let prefix = if profile == Profile::Mainnet {
+        "mainnet"
+    } else {
+        "chipnet"
+    };
+    let legacy = controls
+        .iter()
+        .find(|row| text(row, "id") == format!("{prefix}/old-unsupported-setter"))
+        .unwrap();
+    bindings.push(field(legacy, "record").clone());
+    bindings.sort_by(|left, right| {
+        (
+            text(left, "principal_id"),
+            text(left, "effect_tag").parse::<u16>().unwrap(),
+            text(left, "request_key"),
+        )
+            .cmp(&(
+                text(right, "principal_id"),
+                text(right, "effect_tag").parse::<u16>().unwrap(),
+                text(right, "request_key"),
+            ))
+    });
+    let plaintext = json::encode(&plaintext, Limits::SNAPSHOT).unwrap();
+    let path = scratch.path("w").join("wallet.oliv");
+    let mut header = Header::parse(&fs::read(&path).unwrap(), profile, Kind::Snapshot).unwrap();
+    header.nonce = [0xf0; 24];
+    let mut envelope = header.encode(plaintext.len()).unwrap().to_vec();
+    let ciphertext =
+        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, &plaintext)
+            .unwrap();
+    envelope.extend(ciphertext);
+    fs::write(path, envelope).unwrap();
+    unlock_existing(
+        Runtime::open(Config {
+            profile,
+            state_dir: scratch.path("w"),
+            peer: scratch.1.local_addr().unwrap(),
+            headers,
+        })
+        .unwrap(),
+    )
+}
+
+#[test]
+fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks() {
+    use wire::{
+        ApprovalRequest, EnableRequest, OperationRequest, OwnerRelayRequest, PaymentPolicy,
+        PolicyRequest, PrepareRequest,
+    };
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        let scratch = Scratch::new();
+        let mut runtime = with_historical_refusals(&scratch, profile);
+        let a = &mut runtime.authority;
+        let (mut monitor, instant) = clock(a, base(profile));
+        let accepted = sample(&mut monitor, a, base(profile), instant, 0);
+        let owner = owner_session(a, Some(&accepted));
+        let agent = agent_session(a, &accepted);
+        let mut entropy = FixtureEntropy::new();
+        let original = saved(a);
+        let script: [u8; 25] = bytes(
+            rows(include_str!(
+                "../../../tests/fixtures/credential-receive-paths-v1.tsv"
+            ))
+            .find(|r| r[0] == network(profile) && r[1] == "3")
+            .unwrap()[3],
+        )
+        .try_into()
+        .unwrap();
+        let prepare = PrepareRequest {
+            wallet_id: WALLET,
+            account_id: ACCOUNT,
+            profile,
+            request_key: [0xa1; 32],
+            recipient_script: script,
+            amount_sat: 1000,
+        };
+        for (command, expected) in [
+            (
+                Command::PreparePayment(prepare),
+                RefusalCode::UnsupportedData,
+            ),
+            (
+                Command::PreparePayment(prepare),
+                RefusalCode::UnsupportedData,
+            ),
+            (
+                Command::PreparePayment(PrepareRequest {
+                    amount_sat: 1001,
+                    ..prepare
+                }),
+                RefusalCode::RequestConflict,
+            ),
+            (
+                Command::SetPaymentPolicy(PolicyRequest {
+                    wallet_id: WALLET,
+                    request_key: policy::legacy_key(),
+                    expected_policy_revision: 1,
+                    policy: PaymentPolicy::ApprovalRequired,
+                }),
+                RefusalCode::UnsupportedData,
+            ),
+            (
+                Command::EnableWallet(EnableRequest {
+                    wallet_id: WALLET,
+                    request_key: [0xa3; 32],
+                    expected_recovery_generation: RECOVERY,
+                    expected_state_commitment: [0xab; 32],
+                }),
+                RefusalCode::StaleState,
+            ),
+        ] {
+            let (frame, _) =
+                ok(a.dispatch_with(&owner, request(command), Some(&accepted), &mut entropy));
+            assert_eq!(error(&frame), expected);
+        }
+        let after = saved(a);
+        assert_eq!(
+            after.authority.request_bindings.len(),
+            original.authority.request_bindings.len() + 2
+        );
+        assert_eq!(
+            after.authority.operations.len(),
+            original.authority.operations.len()
+        );
+        assert_eq!(after.allocations.len(), original.allocations.len());
+        assert_eq!(after.scan, original.scan);
+        for tag in [
+            EffectTag::Prepare,
+            EffectTag::SetPaymentPolicy,
+            EffectTag::EnableWallet,
+        ] {
+            let key = match tag {
+                EffectTag::Prepare => [0xa1; 32],
+                EffectTag::SetPaymentPolicy => policy::legacy_key(),
+                _ => [0xa3; 32],
+            };
+            assert!(matches!(
+                after
+                    .authority
+                    .find_binding(&[0; 16], tag, &key)
+                    .unwrap()
+                    .result,
+                BindingResult::Refused {
+                    code
+                } if code == if tag == EffectTag::EnableWallet {
+                    RefusalCode::StaleState
+                } else {
+                    RefusalCode::UnsupportedData
+                }
+            ));
+        }
+        let sequence = after.sequence;
+        // Current capability/context checks come before any retained lookup.
+        let (denied, _) = ok(a.dispatch_with(
+            &agent,
+            request(Command::PreparePayment(prepare)),
+            Some(&accepted),
+            &mut entropy,
+        ));
+        assert_eq!(error(&denied), RefusalCode::Unavailable);
+        let (denied, _) = ok(a.dispatch_with(
+            &agent,
+            request(Command::EnableWallet(EnableRequest {
+                wallet_id: WALLET,
+                request_key: [0xa3; 32],
+                expected_recovery_generation: RECOVERY,
+                expected_state_commitment: [0xab; 32],
+            })),
+            Some(&accepted),
+            &mut entropy,
+        ));
+        assert_eq!(error(&denied), RefusalCode::Unavailable);
+        for wrong_scope in [
+            PrepareRequest {
+                wallet_id: [0xab; 16],
+                ..prepare
+            },
+            PrepareRequest {
+                account_id: [0xab; 16],
+                ..prepare
+            },
+            PrepareRequest {
+                profile: if profile == Profile::Mainnet {
+                    Profile::Chipnet
+                } else {
+                    Profile::Mainnet
+                },
+                ..prepare
+            },
+        ] {
+            let (denied, _) = ok(a.dispatch_with(
+                &owner,
+                request(Command::PreparePayment(wrong_scope)),
+                Some(&accepted),
+                &mut entropy,
+            ));
+            assert_eq!(
+                error(&denied),
+                RefusalCode::Unavailable,
+                "foreign scope cannot probe a retained intention"
+            );
+        }
+        let (clock_denied, _) = ok(a.dispatch_with(
+            &owner,
+            request(Command::PreparePayment(PrepareRequest {
+                request_key: [0xb3; 32],
+                ..prepare
+            })),
+            None,
+            &mut entropy,
+        ));
+        assert_eq!(error(&clock_denied), RefusalCode::ClockUncertain);
+        assert_eq!(a.wallet.info().unwrap().sequence, sequence);
+        let (version_denied, _) = ok(a.dispatch_with(
+            &owner,
+            request(Command::SetPaymentPolicy(PolicyRequest {
+                wallet_id: WALLET,
+                request_key: [0xb4; 32],
+                expected_policy_revision: 9,
+                policy: PaymentPolicy::ApprovalRequired,
+            })),
+            Some(&accepted),
+            &mut entropy,
+        ));
+        assert_eq!(error(&version_denied), RefusalCode::StaleState);
+        assert!(matches!(
+            saved(a)
+                .authority
+                .find_binding(&[0; 16], EffectTag::SetPaymentPolicy, &[0xb4; 32],)
+                .unwrap()
+                .result,
+            BindingResult::Refused {
+                code: RefusalCode::StaleState
+            }
+        ));
+        let sequence = a.wallet.info().unwrap().sequence;
+        assert_eq!(sequence, after.sequence + 1);
+        let operation = OperationRequest {
+            wallet_id: WALLET,
+            request_key: [0xb0; 32],
+            operation_id: std::array::from_fn(|i| 0x70 + i as u8),
+        };
+        let approval = ApprovalRequest {
+            wallet_id: WALLET,
+            request_key: [0xb1; 32],
+            operation_id: operation.operation_id,
+            preview_digest: [0xab; 32],
+            expected_policy_revision: 1,
+            expected_recovery_generation: RECOVERY,
+        };
+        for command in [
+            Command::SubmitPayment(operation),
+            Command::CancelOperation(operation),
+            Command::ApprovePayment(approval),
+            Command::RejectPayment(approval),
+            Command::AuthorizePaymentRelay(OwnerRelayRequest {
+                wallet_id: WALLET,
+                request_key: [0xb2; 32],
+                operation_id: operation.operation_id,
+                transaction_digest: [0xab; 32],
+                expected_policy_revision: 1,
+                expected_recovery_generation: RECOVERY,
+                expected_account_restriction_revision: 0,
+            }),
+        ] {
+            let (denied, _) =
+                ok(a.dispatch_with(&owner, request(command), Some(&accepted), &mut entropy));
+            assert_eq!(
+                error(&denied),
+                RefusalCode::Unavailable,
+                "a known receive operation is not a payment target"
+            );
+        }
+        assert_eq!(a.wallet.info().unwrap().sequence, sequence);
+        for row in rows(include_str!(
+            "../../../tests/fixtures/authority-refused-results-v1.tsv"
+        ))
+        .filter(|r| r[1] == network(profile))
+        {
+            let binding = json::parse(row[2].as_bytes(), Limits::SNAPSHOT).unwrap();
+            let tag: u16 = text(&binding, "effect_tag").parse().unwrap();
+            if tag < 32772 {
+                continue;
+            }
+            let request_key = bytes(text(&binding, "request_key")).try_into().unwrap();
+            // Independently fixed old version9 and unknown40..4f operation
+            // deliberately fail NEW validation, but cannot replace a receipt.
+            let operation_id = std::array::from_fn(|i| 0x40 + i as u8);
+            let command = match tag {
+                32772 => Command::SetPaymentPolicy(PolicyRequest {
+                    wallet_id: WALLET,
+                    request_key,
+                    expected_policy_revision: 9,
+                    policy: PaymentPolicy::ApprovalRequired,
+                }),
+                32773 | 32774 => {
+                    let payload = ApprovalRequest {
+                        wallet_id: WALLET,
+                        request_key,
+                        operation_id,
+                        preview_digest: std::array::from_fn(|i| 0xd0 + i as u8),
+                        expected_policy_revision: 9,
+                        expected_recovery_generation: RECOVERY,
+                    };
+                    if tag == 32773 {
+                        Command::ApprovePayment(payload)
+                    } else {
+                        Command::RejectPayment(payload)
+                    }
+                }
+                32775 => Command::EnableWallet(EnableRequest {
+                    wallet_id: WALLET,
+                    request_key,
+                    expected_recovery_generation: RECOVERY,
+                    expected_state_commitment: std::array::from_fn(|i| 0xe0 + i as u8),
+                }),
+                32776 => Command::AuthorizePaymentRelay(OwnerRelayRequest {
+                    wallet_id: WALLET,
+                    request_key,
+                    operation_id,
+                    transaction_digest: std::array::from_fn(|i| 0xc0 + i as u8),
+                    expected_policy_revision: 9,
+                    expected_recovery_generation: RECOVERY,
+                    expected_account_restriction_revision: 11,
+                }),
+                _ => unreachable!(),
+            };
+            let normalized = command.normalized().unwrap().unwrap();
+            assert_eq!(
+                normalized.payload(),
+                bytes(text(&binding, "canonical_payload_hex"))
+            );
+            let (retained, _) =
+                ok(a.dispatch_with(&owner, request(command), Some(&accepted), &mut entropy));
+            assert_eq!(
+                error(&retained),
+                RefusalCode::AuthorizationInvalidated,
+                "{}",
+                row[0]
+            );
+            if tag == 32772 {
+                let (changed, _) = ok(a.dispatch_with(
+                    &owner,
+                    request(Command::SetPaymentPolicy(PolicyRequest {
+                        wallet_id: WALLET,
+                        request_key,
+                        expected_policy_revision: 10,
+                        policy: PaymentPolicy::ApprovalRequired,
+                    })),
+                    Some(&accepted),
+                    &mut entropy,
+                ));
+                assert_eq!(
+                    error(&changed),
+                    RefusalCode::RequestConflict,
+                    "changed historical payload conflicts before new-version validation"
+                );
+            }
+        }
+        assert_eq!(
+            a.wallet.info().unwrap().sequence,
+            sequence,
+            "historical receipt replay publishes nothing"
+        );
+    }
+}
+
+#[test]
+fn valid_bootstrap_replacement_while_locked_is_fatal_without_wallet_publication() {
+    let scratch = Scratch::new();
+    let mut runtime = fixture_runtime(&scratch, Profile::Mainnet, true);
+    let snapshot = fs::read(scratch.path("w").join("wallet.oliv")).unwrap();
+    fs::write(scratch.path("w").join("owner.bootstrap"), [0x77; 32]).unwrap();
+    assert!(matches!(
+        runtime.authority.begin_auth(AuthRole::Owner),
+        Err(BoundaryError::Fatal(_))
+    ));
+    assert!(runtime.authority.failed());
+    assert_eq!(runtime.authority.phase(), ProcessState::Stopping);
+    assert!(runtime.authority.wallet.is_locked());
+    assert_eq!(
+        fs::read(scratch.path("w").join("wallet.oliv")).unwrap(),
+        snapshot
+    );
+}
+
+#[test]
+fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        let scratch = Scratch::new();
+        let mut runtime = unlocked(&scratch, profile);
+        let a = &mut runtime.authority;
+        let mut entropy = FixtureEntropy::new();
+        let (mut monitor, instant) = clock(a, base(profile));
+        let accepted = sample(&mut monitor, a, base(profile), instant, 0);
+        let owner = owner_session(a, Some(&accepted));
+        let agent = agent_session(a, &accepted);
+        // Seven agent read handlers, including actual retained owner/agent
+        // operations and both pages, compare independent full public bytes.
+        for row in rows(include_str!(
+            "../../../tests/fixtures/runtime-post-startup-v1.tsv"
+        ))
+        .filter(|row| row[1] == network(profile))
+        {
+            let command = match row[2] {
+                "list_wallets" => ReadRequest::ListWallets,
+                "list_accounts" => ReadRequest::ListAccounts { wallet_id: WALLET },
+                "get_balance" => ReadRequest::GetBalance {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                },
+                "get_sync_status" => ReadRequest::GetSyncStatus {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                },
+                "list_transactions" => ReadRequest::ListTransactions {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                    cursor: (!row[4].is_empty()).then(|| row[4].into()),
+                },
+                "list_utxos" => ReadRequest::ListUtxos {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                    cursor: (!row[4].is_empty()).then(|| row[4].into()),
+                },
+                "get_operation" => ReadRequest::GetOperation {
+                    wallet_id: WALLET,
+                    selector: OperationSelector::ById(bytes(row[3]).try_into().unwrap()),
+                },
+                _ => panic!("unrecognized frozen handler"),
+            };
+            let actor = if row[2] == "get_operation" && row[3].starts_with("81") {
+                &owner
+            } else {
+                &agent
+            };
+            let (frame, _) = ok(a.dispatch_with(
+                actor,
+                request(Command::Read(command)),
+                Some(&accepted),
+                &mut entropy,
+            ));
+            let mut public = wire::decode_reply(frame.as_bytes())
+                .unwrap()
+                .into_public_json()
+                .unwrap();
+            public.push(b'\n');
+            assert_eq!(public, bytes(row[5]), "{}", row[0]);
+        }
+        for request_kind in [
+            ReadRequest::ListIntegrations { wallet_id: WALLET },
+            ReadRequest::GetRecoveryStatus { wallet_id: WALLET },
+        ] {
+            let (frame, _) = ok(a.dispatch_with(
+                &owner,
+                request(Command::Read(request_kind)),
+                Some(&accepted),
+                &mut entropy,
+            ));
+            assert!(
+                wire::decode_reply(frame.as_bytes())
+                    .unwrap()
+                    .error()
+                    .is_none()
+            );
+        }
+        let (status, _) =
+            ok(a.dispatch_with(&owner, request(Command::GetOwnerStatus), None, &mut entropy));
+        assert_eq!(text(&data(&status), "process_state"), "unlocked");
+        let sequence = a.wallet.info().unwrap().sequence;
+        let (issued, old_issue) = enroll(a, &owner, &accepted, &mut entropy, 1, None);
+        assert_eq!(issued.integration_id, [0x33; 16]);
+        assert_eq!(issued.credential_generation, 1);
+        assert_eq!(
+            issued.credential_key.as_ref().unwrap().as_bytes(),
+            &[0x44; 32]
+        );
+        assert_eq!(a.wallet.info().unwrap().sequence, sequence + 1);
+        let (again, _) = enroll(a, &owner, &accepted, &mut entropy, 1, None);
+        assert!(again.credential_key.is_none());
+        assert_eq!(again.integration_id, issued.integration_id);
+        assert_eq!(a.wallet.info().unwrap().sequence, sequence + 1);
+        let rotate = Rotation {
+            wallet_id: WALLET,
+            integration_id: issued.integration_id,
+            expected_credential_generation: 1,
+            request_key: [2; 32],
+        };
+        let (frame, _) = ok(a.dispatch_with(
+            &owner,
+            request(Command::RotateIntegration(rotate)),
+            Some(&accepted),
+            &mut entropy,
+        ));
+        let rotated = wire::decode_reply(frame.as_bytes())
+            .unwrap()
+            .into_credential_issue()
+            .unwrap();
+        assert_eq!(rotated.credential_generation, 2);
+        assert_eq!(
+            rotated.credential_key.as_ref().unwrap().as_bytes(),
+            &[0x45; 32]
+        );
+        assert!(
+            a.check_reply_time_with(&owner, &old_issue, Some(&accepted), &mut entropy)
+                .is_err(),
+            "old key cannot be disclosed after rotation"
+        );
+        let (frame, _) = ok(a.dispatch_with(
+            &owner,
+            request(Command::RotateIntegration(rotate)),
+            None,
+            &mut entropy,
+        ));
+        assert!(
+            wire::decode_reply(frame.as_bytes())
+                .unwrap()
+                .into_credential_issue()
+                .unwrap()
+                .credential_key
+                .is_none()
+        );
+        let mut operations = Vec::new();
+        for actor in [&owner, &agent] {
+            let (frame, _) = ok(a.dispatch_with(
+                actor,
+                request(Command::Receive(ReceiveRequest {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                    profile,
+                    request_key: [0x51; 32],
+                })),
+                Some(&accepted),
+                &mut entropy,
+            ));
+            let result = data(&frame);
+            let operation = field(&result, "operation");
+            operations.push(text(operation, "operation_id").to_owned());
+            let index = 3 + operations.len() - 1;
+            let expected = rows(include_str!(
+                "../../../tests/fixtures/credential-receive-paths-v1.tsv"
+            ))
+            .find(|row| row[0] == network(profile) && row[1].parse::<usize>().unwrap() == index)
+            .unwrap();
+            assert_eq!(text(operation, "script_hex"), expected[3]);
+            let count = a.wallet.info().unwrap().receive_next;
+            let (replay, _) = ok(a.dispatch_with(
+                actor,
+                request(Command::Receive(ReceiveRequest {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                    profile,
+                    request_key: [0x51; 32],
+                })),
+                Some(&accepted),
+                &mut entropy,
+            ));
+            assert_eq!(data(&replay), result);
+            assert_eq!(a.wallet.info().unwrap().receive_next, count);
+        }
+        assert_ne!(
+            operations[0], operations[1],
+            "same request bytes retain distinct principal namespaces"
+        );
+        let (queued, _) = ok(a.dispatch_with(
+            &agent,
+            request(Command::Synchronize(SynchronizeRequest {
+                wallet_id: WALLET,
+                account_id: ACCOUNT,
+                profile,
+                request_key: [0x52; 32],
+            })),
+            Some(&accepted),
+            &mut entropy,
+        ));
+        assert_eq!(text(field(&data(&queued), "operation"), "state"), "queued");
+        let revoke = Revocation {
+            wallet_id: WALLET,
+            integration_id: issued.integration_id,
+            request_key: [3; 32],
+        };
+        let (ack, _) = ok(a.dispatch_with(
+            &owner,
+            request(Command::RevokeIntegration(revoke)),
+            None,
+            &mut entropy,
+        ));
+        assert_eq!(text(&data(&ack), "resulting_revision"), "2");
+        let persisted = saved(a);
+        assert_issue_receipt(&persisted, 1);
+        let retained = persisted
+            .authority
+            .integrations
+            .iter()
+            .find(|row| row.integration_id == issued.integration_id)
+            .unwrap();
+        assert_eq!(retained.status, IntegrationStatus::Retired);
+        assert!(retained.mac_key.is_none());
+        assert_eq!(persisted.receive_next, 5);
+        assert!(
+            matches!(scratch.1.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock),
+            "dispatch alone performs no acquisition"
+        );
+        let (locked, recipe) =
+            ok(a.dispatch_with(&owner, request(Command::Lock), None, &mut entropy));
+        assert_eq!(text(&data(&locked), "process_state"), "locked");
+        assert!(recipe.retires_others());
+        assert!(
+            a.check_session_with(&agent, Some(&accepted), &mut entropy)
+                .is_err()
+        );
+        let locked_owner = owner_session(a, None);
+        let (stopping, _) = ok(a.dispatch_with(
+            &locked_owner,
+            request(Command::Shutdown),
+            None,
+            &mut entropy,
+        ));
+        assert_eq!(text(&data(&stopping), "process_state"), "stopping");
+        assert!(a.drained());
+    }
+}
+
+#[test]
+fn post_work_accepted_time_consumes_all_independent_boundary_rows() {
+    let mut count = 0;
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        for kind in ["challenge", "ready", "credential", "receive", "read"] {
+            let scratch = Scratch::new();
+            let mut runtime = unlocked(&scratch, profile);
+            let a = &mut runtime.authority;
+            let cases: Vec<_> = rows(FINAL_TIME)
+                .filter(|row| row[1] == network(profile) && row[2] == kind && row[5] != "none")
+                .collect();
+            assert_eq!(cases.len(), 2);
+            let origin: u64 = cases[0][3].parse().unwrap();
+            let (mut monitor, instant) = clock(a, origin);
+            let initial = sample(&mut monitor, a, origin, instant, 0);
+            let owner = owner_session(a, Some(&initial));
+            let mut entropy = FixtureEntropy::new();
+            if kind == "read" {
+                let headers = a.headers.as_ref().unwrap();
+                a.wallet
+                    .complete_sync(headers.chain(), &initial, &initial)
+                    .unwrap();
+            }
+            let before_ns: u64 = cases[0][4].parse().unwrap();
+            let before = sample(&mut monitor, a, origin, instant, before_ns);
+            let (principal, key, mut recipe) = if kind == "read" {
+                ([0x11; 16], std::array::from_fn(|i| 0xe0 + i as u8), None)
+            } else {
+                let (issued, recipe) =
+                    enroll(a, &owner, &before, &mut entropy, 0x61, Some(origin + 2));
+                assert_eq!(
+                    issued.credential_key.as_ref().unwrap().as_bytes(),
+                    &[0x44; 32]
+                );
+                (issued.integration_id, [0x44; 32], Some(recipe))
+            };
+            let mut pending = None;
+            let actor = if kind == "credential" {
+                None
+            } else if kind == "challenge" {
+                let attempt = ok(a.begin_auth(AuthRole::Integration));
+                pending = Some(ok(a.challenge_with(
+                    attempt,
+                    Hello {
+                        principal_id: principal,
+                        credential_generation: 1,
+                        client_nonce: [0x72; 32],
+                    },
+                    Some(&before),
+                    &mut entropy,
+                )));
+                None
+            } else {
+                Some(session(
+                    a,
+                    Some(&before),
+                    principal,
+                    if kind == "read" { 2 } else { 1 },
+                    key,
+                ))
+            };
+            if kind == "read" {
+                let (frame, made) = ok(a.dispatch_with(
+                    actor.as_ref().unwrap(),
+                    request(Command::Read(ReadRequest::GetBalance {
+                        wallet_id: WALLET,
+                        account_id: ACCOUNT,
+                    })),
+                    Some(&before),
+                    &mut entropy,
+                ));
+                assert_eq!(
+                    field(field(&data(&frame), "view"), "spend_ready"),
+                    &Value::Bool(true),
+                    "fixture uses a real complete_sync proof, not a supplied readiness flag"
+                );
+                recipe = Some(made);
+            } else if kind == "receive" {
+                let (_, made) = ok(a.dispatch_with(
+                    actor.as_ref().unwrap(),
+                    request(Command::Receive(ReceiveRequest {
+                        wallet_id: WALLET,
+                        account_id: ACCOUNT,
+                        profile,
+                        request_key: [0x62; 32],
+                    })),
+                    Some(&before),
+                    &mut entropy,
+                ));
+                recipe = Some(made);
+            }
+            let sequence_before = a.wallet.info().unwrap().sequence;
+            for row in cases {
+                let after = sample(&mut monitor, a, origin, instant, row[5].parse().unwrap());
+                let verdict = match kind {
+                    "challenge" => a.check_challenge_time_with(
+                        pending.as_ref().unwrap(),
+                        Some(&after),
+                        &mut entropy,
+                    ),
+                    "ready" => a.check_session_time_with(
+                        actor.as_ref().unwrap(),
+                        Some(&after),
+                        &mut entropy,
+                    ),
+                    "credential" => a.check_reply_time_with(
+                        &owner,
+                        recipe.as_ref().unwrap(),
+                        Some(&after),
+                        &mut entropy,
+                    ),
+                    _ => a.check_reply_time_with(
+                        actor.as_ref().unwrap(),
+                        recipe.as_ref().unwrap(),
+                        Some(&after),
+                        &mut entropy,
+                    ),
+                };
+                assert_eq!(verdict.is_ok(), row[9] == "allow", "{}", row[0]);
+                let state = saved(a);
+                if row[11] == "true" {
+                    let integration = state
+                        .authority
+                        .integrations
+                        .iter()
+                        .find(|r| r.integration_id == principal)
+                        .unwrap();
+                    let grant = state
+                        .authority
+                        .grants
+                        .iter()
+                        .find(|r| r.integration_id == principal)
+                        .unwrap();
+                    assert_eq!(integration.status, IntegrationStatus::Retired, "{}", row[0]);
+                    assert!(integration.mac_key.is_none() && grant.expired, "{}", row[0]);
+                    assert_eq!(grant.revision, 2, "{}", row[0]);
+                    assert_eq!(state.sequence, sequence_before + 1);
+                    assert!(state.last_effect >= origin + 2);
+                } else {
+                    assert_eq!(state.sequence, sequence_before);
+                }
+                if row[10] == "true" {
+                    assert_issue_receipt(&state, 0x61);
+                }
+                count += 1;
+            }
+        }
+    }
+    // Four absent-post-clock answers share one unchanged source and accepted
+    // anchor; only the final handoff receives None, never fabricated healthy time.
+    let scratch = Scratch::new();
+    let mut runtime = unlocked(&scratch, Profile::Mainnet);
+    let a = &mut runtime.authority;
+    let origin = 1_790_797_000;
+    let (mut monitor, instant) = clock(a, origin);
+    let before = sample(&mut monitor, a, origin, instant, 1_000_000_000);
+    let owner = owner_session(a, Some(&before));
+    let agent = agent_session(a, &before);
+    let mut entropy = FixtureEntropy::new();
+    let (_, credential) = enroll(a, &owner, &before, &mut entropy, 0x63, None);
+    let (_, status) = ok(a.dispatch_with(
+        &owner,
+        request(Command::GetOwnerStatus),
+        Some(&before),
+        &mut entropy,
+    ));
+    let (_, acknowledgment) = ok(a.dispatch_with(
+        &owner,
+        request(Command::RevokeIntegration(Revocation {
+            wallet_id: WALLET,
+            integration_id: [0x22; 16],
+            request_key: [0x64; 32],
+        })),
+        Some(&before),
+        &mut entropy,
+    ));
+    for row in rows(FINAL_TIME).filter(|row| row[5] == "none") {
+        let verdict = match row[2] {
+            "integration" => a.check_session_time_with(&agent, None, &mut entropy),
+            "credential" => a.check_reply_time_with(&owner, &credential, None, &mut entropy),
+            "owner-status" => a.check_reply_time_with(&owner, &status, None, &mut entropy),
+            "owner-revoke-ack" => {
+                a.check_reply_time_with(&owner, &acknowledgment, None, &mut entropy)
+            }
+            _ => panic!("unknown frozen absent-clock row"),
+        };
+        assert_eq!(verdict.is_ok(), row[9] == "allow", "{}", row[0]);
+        if row[10] == "true" {
+            assert_issue_receipt(&saved(a), 0x63);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 24);
+}

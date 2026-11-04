@@ -1,0 +1,9 @@
+id	initial_proof	elapsed_nanoseconds	transition	retained_proof	expected_availability
+live-metadata-publish-60s	true	60000000000	success	true	current
+live-metadata-publish-60s-plus1ns	true	60000000001	success	true	unavailable
+cold-metadata-never-mints	false	0	success	false	unavailable
+live-prepublication-error	true	0	before	false	unavailable
+live-postpublication-uncertain	true	0	after	false	locked
+receive-watch-change	true	0	receive	false	unavailable
+locked-reopen	true	0	reopen	false	unavailable
+recovery-no-proof	true	0	recovery	false	unavailable

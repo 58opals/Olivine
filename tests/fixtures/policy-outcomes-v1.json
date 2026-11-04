@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "kind": "payment-policy-causal-outcomes",
+  "proof_scope": "Static expected obligations; actual runtime descriptor/publication and conditional accepted-time/accounting observations are separately verified.",
+  "cases": [
+    {
+      "id": "reduce-clock-uncertain",
+      "premise": "authenticated current owner/source; autonomous1; clock unavailable",
+      "action": "set required expected1",
+      "expected": "policy2/receipt committed, high-water retained; unsubmitted closed; no new spending authority"
+    },
+    {
+      "id": "increase-clock-uncertain",
+      "premise": "required2; current clock uncertain",
+      "action": "set autonomous expected2",
+      "expected": "temporary refusal, no policy effect/success receipt"
+    },
+    {
+      "id": "noop-clock-uncertain",
+      "premise": "current required2, same-mode request, current owner/source",
+      "action": "set required expected2",
+      "expected": "retained acknowledged2 no-op, no policy/material/operation/evidence change"
+    },
+    {
+      "id": "pending-incomplete-account",
+      "premise": "active canonical pending; account View independently scanIncomplete",
+      "action": "project operation/account",
+      "expected": "operation approvalNeeded; account diagnostic separate; no zero balance or signing"
+    },
+    {
+      "id": "pending-scan-finish",
+      "premise": "same pending/current policy/marker, supported replay repairs account coverage",
+      "action": "finish actual owning scan",
+      "expected": "approvalNeeded remains, no promotion to ready or signing"
+    },
+    {
+      "id": "parsed-reduction-priority",
+      "premise": "parsed authenticated owner reduction queued with ordinary acquisition",
+      "action": "authority schedules work",
+      "expected": "existing reserved owner-safety lane dispatches reduction first; direct handler is not scheduling proof"
+    },
+    {
+      "id": "preparing-reduction",
+      "premise": "public preparation worker owns no signed body",
+      "action": "commit policy reduction",
+      "expected": "worker retired beforeACK; late completion cannot create sender/admission"
+    },
+    {
+      "id": "ready-reduction",
+      "premise": "owned connected pre-admission descriptor",
+      "action": "commit policy reduction",
+      "expected": "descriptor disarmed; no admission/handoff beforeACK"
+    },
+    {
+      "id": "sending-reduction",
+      "premise": "one admitted Sending invocation",
+      "action": "commit policy/receipt, then retire",
+      "expected": "exact one existing End checkpoint beforeACK; immutable count/bytes/liability remain"
+    },
+    {
+      "id": "pre-effect-refusal",
+      "premise": "capacity/source precondition refuses optional policy effect",
+      "action": "new policy command",
+      "expected": "prior inspectable policy/gates/operation/receipt history unchanged; noACK"
+    },
+    {
+      "id": "uncertain-policy-publication",
+      "premise": "policy candidate publication durability uncertain",
+      "action": "ordered effect",
+      "expected": "fatal/locked; atomic old-or-new uncertainty retained, no false rollback orACK"
+    },
+    {
+      "id": "post-effect-end-failure",
+      "premise": "policy2/receipt already committed; separate End checkpoint fails",
+      "action": "retire Sending",
+      "expected": "reduction/receipt remain; fatal-lock/disarm/noACK/no later suffix; no rollback/refund"
+    },
+    {
+      "id": "post-effect-reopen",
+      "premise": "durable admitted pending after prior End failure",
+      "action": "explicit reopen",
+      "expected": "ended/unknown beforeclients, count/bytes/liability remain, no sender/proof reconstructed"
+    },
+    {
+      "id": "post-effect-replay",
+      "premise": "prior committed policy2 receipt, reopened current owner",
+      "action": "same key/payload",
+      "expected": "same acknowledged2 receipt; no second policy effect or relay"
+    },
+    {
+      "id": "roundtrip-old-offer",
+      "premise": "old qualified revision1 offer still within proof age; current autonomous3",
+      "action": "attempt old opportunity",
+      "expected": "revision mismatch rejects, same mode is insufficient"
+    },
+    {
+      "id": "roundtrip-new-due-run",
+      "premise": "current autonomous3; original delay due and new genuine successful bounded completion",
+      "action": "admit retry2",
+      "expected": "new Attempt policy3; entire old Attempt unchanged/noHandoffProven; immutable tx; next120delay"
+    },
+    {
+      "id": "roundtrip-no-timer-reset",
+      "premise": "policy1->2->3 with count1 held",
+      "action": "inspect timing/counters",
+      "expected": "original wait/UTC minimum/count retained; policy edits create no burst/allowance/evidence"
+    },
+    {
+      "id": "required-passive",
+      "premise": "required2 blocks every ordinary admission/write",
+      "action": "actual passive reconciliation",
+      "expected": "positive accounting may resolve liability under existing guards; no transaction frame"
+    },
+    {
+      "id": "pending-original-lifecycle",
+      "premise": "pending unsigned within original process marker/deadline",
+      "action": "cancel/expiry/credential/lock/startup event",
+      "expected": "existing canonical active closure rules; no renewed marker/deadline, all history/frontiers retained"
+    },
+    {
+      "id": "historical-preview",
+      "premise": "closed pending created at policy2; wallet autonomous3",
+      "action": "public projections",
+      "expected": "wallet policy current; operation preview/detail remain captured2"
+    },
+    {
+      "id": "restored-incomplete",
+      "premise": "authenticated policy/watch/frontier scalars in recovery3",
+      "action": "restore",
+      "expected": "fresh generation/restricted authorityfalse; discovery exactly frontiers_complete; no lost authority/history/proof"
+    },
+    {
+      "id": "same-end-count",
+      "premise": "one admitted pending End obligation across policy effect",
+      "action": "capacity fold",
+      "expected": "one pending End retained once plus other distinct obligations; no duplicate End/future optional policy reserve"
+    }
+  ]
+}

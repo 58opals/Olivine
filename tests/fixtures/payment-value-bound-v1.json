@@ -1,0 +1,426 @@
+{
+  "schema_version": 1,
+  "basis": "Independent structural lower-bound proof from closed M4-A ProtocolRecords/WalletFormat grammar, not Rust encoding. Keys are not JSON values. Empty enums/recipient/payload, zero decimal strings, true booleans and nullable minima deliberately UNDERstate valid lengths.",
+  "factor_bytes_per_value": 16,
+  "rows": [
+    {
+      "shape": "fixed_root",
+      "canonical_bytes": 1120,
+      "json_values": 42,
+      "bytes_minus_16_per_value": 448,
+      "structural_lower_bound": {
+        "schema_version": 2,
+        "wallet": {
+          "account_id": "00000000000000000000000000000000",
+          "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+          "derivation_profile": "",
+          "birthday": {
+            "height": "0",
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "receive_next": "0",
+          "change_next": "0",
+          "discovery_complete": true,
+          "authority_history_complete": true,
+          "default_policy": "",
+          "policy_revision": "0",
+          "last_effect_utc": "0",
+          "account_restriction_revision": "0",
+          "spending_gate": {
+            "unsubmitted_operation_id": null,
+            "liability_operation_ids": []
+          },
+          "recovery_state": ""
+        },
+        "chain_view": {
+          "selected_tip": {
+            "height": "0",
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "wallet_scan_tip": null,
+          "rule_profile_id": "",
+          "last_peer_observation": null,
+          "scan_complete": true,
+          "availability": ""
+        },
+        "owner_reference": {
+          "credential_id": "00000000000000000000000000000000",
+          "generation": "0",
+          "key_commitment": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "integrations": [],
+        "grants": [],
+        "request_bindings": [],
+        "address_allocations": [],
+        "utxos": [],
+        "operations": [],
+        "block_undo": [],
+        "transaction_history": []
+      }
+    },
+    {
+      "shape": "integration",
+      "canonical_bytes": 165,
+      "json_values": 6,
+      "bytes_minus_16_per_value": 69,
+      "structural_lower_bound": {
+        "integration_id": "00000000000000000000000000000000",
+        "credential_generation": "0",
+        "mac_key": null,
+        "status": "",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "shape": "grant",
+      "canonical_bytes": 328,
+      "json_values": 12,
+      "bytes_minus_16_per_value": 136,
+      "structural_lower_bound": {
+        "grant_id": "00000000000000000000000000000000",
+        "integration_id": "00000000000000000000000000000000",
+        "account_id": "00000000000000000000000000000000",
+        "network": 1,
+        "capabilities": "0",
+        "expires_at": "0",
+        "expired": true,
+        "revoked": true,
+        "revision": "0",
+        "policy_revision_at_issue": "0",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "shape": "allocation",
+      "canonical_bytes": 369,
+      "json_values": 8,
+      "bytes_minus_16_per_value": 241,
+      "structural_lower_bound": {
+        "allocation_id": "00000000000000000000000000000000",
+        "account_id": "00000000000000000000000000000000",
+        "chain": "",
+        "child_index": "0",
+        "public_key": "000000000000000000000000000000000000000000000000000000000000000000",
+        "script_hex": "00000000000000000000000000000000000000000000000000",
+        "request_binding_digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "shape": "utxo",
+      "canonical_bytes": 394,
+      "json_values": 14,
+      "bytes_minus_16_per_value": 170,
+      "structural_lower_bound": {
+        "outpoint": {
+          "txid": "0000000000000000000000000000000000000000000000000000000000000000",
+          "index": "0"
+        },
+        "amount_sat": "0",
+        "asset_kind": "plainBCH",
+        "script_hex": "00000000000000000000000000000000000000000000000000",
+        "chain": "change",
+        "child_index": "0",
+        "creation_point": {
+          "height": "0",
+          "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "coinbase": true,
+        "reserving_operation_id": null
+      }
+    },
+    {
+      "shape": "selected_input",
+      "canonical_bytes": 340,
+      "json_values": 12,
+      "bytes_minus_16_per_value": 148,
+      "structural_lower_bound": {
+        "outpoint": {
+          "txid": "0000000000000000000000000000000000000000000000000000000000000000",
+          "index": "0"
+        },
+        "amount_sat": "0",
+        "script_hex": "00000000000000000000000000000000000000000000000000",
+        "chain": "change",
+        "child_index": "0",
+        "creation_point": {
+          "height": "0",
+          "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "coinbase": true
+      }
+    },
+    {
+      "shape": "change",
+      "canonical_bytes": 235,
+      "json_values": 6,
+      "bytes_minus_16_per_value": 139,
+      "structural_lower_bound": {
+        "allocation_id": "00000000000000000000000000000000",
+        "child_index": "0",
+        "public_key": "000000000000000000000000000000000000000000000000000000000000000000",
+        "script_hex": "00000000000000000000000000000000000000000000000000",
+        "amount_sat": "0"
+      }
+    },
+    {
+      "shape": "preview",
+      "canonical_bytes": 576,
+      "json_values": 19,
+      "bytes_minus_16_per_value": 272,
+      "structural_lower_bound": {
+        "wallet_id": "00000000000000000000000000000000",
+        "account_id": "00000000000000000000000000000000",
+        "operation_id": "00000000000000000000000000000000",
+        "network": 1,
+        "origin_principal_id": "00000000000000000000000000000000",
+        "origin_credential_generation": "0",
+        "recovery_generation": "00000000000000000000000000000000",
+        "recipient": "",
+        "recipient_script_hex": "00000000000000000000000000000000000000000000000000",
+        "amount_sat": "0",
+        "inputs": [],
+        "change": null,
+        "fee_sat": "0",
+        "serialized_size": "0",
+        "target_fee_rate_sat_per_byte": "0",
+        "created_at_utc": "0",
+        "expires_at_utc": "0",
+        "policy_revision": "0"
+      }
+    },
+    {
+      "shape": "payment_operation",
+      "canonical_bytes": 862,
+      "json_values": 30,
+      "bytes_minus_16_per_value": 382,
+      "structural_lower_bound": {
+        "operation_id": "00000000000000000000000000000000",
+        "kind": "",
+        "origin_principal_id": "00000000000000000000000000000000",
+        "origin_grant_id": null,
+        "origin_credential_generation": "0",
+        "origin_recovery_generation": "00000000000000000000000000000000",
+        "account_id": "00000000000000000000000000000000",
+        "request_binding_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "detail": {
+          "state": "",
+          "closure_reason": null,
+          "preview": null,
+          "preview_digest": null,
+          "preparation_created_at_utc": "0",
+          "preparation_expires_at_utc": "0",
+          "policy_revision": "0",
+          "submission_requested": true,
+          "approval": null,
+          "signed_transaction_hex": null,
+          "signed_transaction_digest": null,
+          "txid": null,
+          "ordinary_admissions": "0",
+          "owner_admissions": "0",
+          "next_ordinary_relay_at_utc": null,
+          "ordinary_eligibility_retired": true,
+          "attempts": [],
+          "resolution_history": [],
+          "liability_held": true,
+          "blocker": null
+        }
+      }
+    },
+    {
+      "shape": "outpoint",
+      "canonical_bytes": 87,
+      "json_values": 3,
+      "bytes_minus_16_per_value": 39,
+      "structural_lower_bound": {
+        "txid": "0000000000000000000000000000000000000000000000000000000000000000",
+        "index": "0"
+      }
+    },
+    {
+      "shape": "undo",
+      "canonical_bytes": 166,
+      "json_values": 7,
+      "bytes_minus_16_per_value": 54,
+      "structural_lower_bound": {
+        "block": {
+          "height": "0",
+          "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "created_outpoints": [],
+        "spent_utxos": [],
+        "operation_observations": []
+      }
+    },
+    {
+      "shape": "history",
+      "canonical_bytes": 230,
+      "json_values": 8,
+      "bytes_minus_16_per_value": 102,
+      "structural_lower_bound": {
+        "txid": "0000000000000000000000000000000000000000000000000000000000000000",
+        "chain_point": {
+          "height": "0",
+          "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "incoming_sat": "0",
+        "outgoing_sat": "0",
+        "fee_sat": "0"
+      }
+    },
+    {
+      "shape": "id",
+      "canonical_bytes": 34,
+      "json_values": 1,
+      "bytes_minus_16_per_value": 18,
+      "structural_lower_bound": "00000000000000000000000000000000"
+    },
+    {
+      "shape": "point",
+      "canonical_bytes": 88,
+      "json_values": 3,
+      "bytes_minus_16_per_value": 40,
+      "structural_lower_bound": {
+        "height": "0",
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "shape": "receive_operation",
+      "canonical_bytes": 476,
+      "json_values": 13,
+      "bytes_minus_16_per_value": 268,
+      "structural_lower_bound": {
+        "operation_id": "00000000000000000000000000000000",
+        "kind": "",
+        "origin_principal_id": "00000000000000000000000000000000",
+        "origin_grant_id": null,
+        "origin_credential_generation": "0",
+        "origin_recovery_generation": "00000000000000000000000000000000",
+        "account_id": "00000000000000000000000000000000",
+        "request_binding_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "detail": {
+          "state": "",
+          "allocation_id": "00000000000000000000000000000000",
+          "published_at_utc": "0"
+        }
+      }
+    },
+    {
+      "shape": "synchronize_operation",
+      "canonical_bytes": 478,
+      "json_values": 15,
+      "bytes_minus_16_per_value": 238,
+      "structural_lower_bound": {
+        "operation_id": "00000000000000000000000000000000",
+        "kind": "",
+        "origin_principal_id": "00000000000000000000000000000000",
+        "origin_grant_id": null,
+        "origin_credential_generation": "0",
+        "origin_recovery_generation": "00000000000000000000000000000000",
+        "account_id": "00000000000000000000000000000000",
+        "request_binding_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "detail": {
+          "state": "",
+          "requested_from": null,
+          "target_tip": null,
+          "completed_tip": null,
+          "blocker": null
+        }
+      }
+    },
+    {
+      "shape": "binding_operation",
+      "canonical_bytes": 352,
+      "json_values": 10,
+      "bytes_minus_16_per_value": 192,
+      "structural_lower_bound": {
+        "principal_id": "00000000000000000000000000000000",
+        "effect_tag": "0",
+        "request_key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "request_format": "0",
+        "canonical_payload_hex": "",
+        "payload_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "result": {
+          "kind": "",
+          "operation_id": "00000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "shape": "binding_credential",
+      "canonical_bytes": 453,
+      "json_values": 13,
+      "bytes_minus_16_per_value": 245,
+      "structural_lower_bound": {
+        "principal_id": "00000000000000000000000000000000",
+        "effect_tag": "0",
+        "request_key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "request_format": "0",
+        "canonical_payload_hex": "",
+        "payload_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "result": {
+          "kind": "",
+          "integration_id": "00000000000000000000000000000000",
+          "grant_id": "00000000000000000000000000000000",
+          "credential_generation": "0",
+          "delivery_consumed": true
+        }
+      }
+    },
+    {
+      "shape": "binding_ack",
+      "canonical_bytes": 344,
+      "json_values": 11,
+      "bytes_minus_16_per_value": 168,
+      "structural_lower_bound": {
+        "principal_id": "00000000000000000000000000000000",
+        "effect_tag": "0",
+        "request_key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "request_format": "0",
+        "canonical_payload_hex": "",
+        "payload_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "result": {
+          "kind": "",
+          "target_id": null,
+          "resulting_revision": "0"
+        }
+      }
+    },
+    {
+      "shape": "binding_refused",
+      "canonical_bytes": 312,
+      "json_values": 10,
+      "bytes_minus_16_per_value": 152,
+      "structural_lower_bound": {
+        "principal_id": "00000000000000000000000000000000",
+        "effect_tag": "0",
+        "request_key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "request_format": "0",
+        "canonical_payload_hex": "",
+        "payload_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "result": {
+          "kind": "",
+          "code": ""
+        }
+      }
+    },
+    {
+      "shape": "observation",
+      "canonical_bytes": 115,
+      "json_values": 5,
+      "bytes_minus_16_per_value": 35,
+      "structural_lower_bound": {
+        "tip": {
+          "height": "0",
+          "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "observed_utc": "0"
+      }
+    }
+  ],
+  "induction": "The fixed root has nonnegative bytes-16*values. Every permitted repeated array element has nonnegative residual; commas add bytes only. Optional preview/change/points/observation replacing null have positive delta residual. Fixed-width IDs/hashes/scripts, longer decimals/enums and permitted longer script hex only add bytes. Future populated attempt/resolution/operation-observation shapes are unsupported; revisit proof when enabling them.",
+  "conclusion": "Every canonical supported snapshot has bytes>=16*values. The67108864-byte cap implies<=4194304 values, so the existing total-value cap is dominated for this exact typed grammar. Active1KiB byte reserve implies at least64 value room, exceeding the10-value successful cancel receipt. No extra scalar value-headroom option/check is needed for M4-A.",
+  "cancel_added_values": 10,
+  "active_byte_reserve": 1024,
+  "implied_value_room": 64
+}

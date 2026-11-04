@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "kind": "initialize-filename-setup-qualification",
+  "scope": "Additive, exact filesystem setup qualification; original answer files and captures remain immutable. Static rows are not completed execution or a universal Unix filename guarantee.",
+  "immutable_inputs": [
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "bytes": 15622,
+      "sha256": "95af6e8d3484c15127a3d1336fd0353550144480d897e4467cf6a87026985e6b"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-help-v1.txt",
+      "bytes": 825,
+      "sha256": "756ce31f2c1407005bae6463a21035b985cbcf145b5d13f10a442d6315a1e58c"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-help-current-qualifications-v1.tsv",
+      "bytes": 34213,
+      "sha256": "6e078f44f6f0f5bc48c88b078ba7c1db5656c33bc5271da0cb87dd15be8148ce"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-contract-v1.json",
+      "bytes": 24222,
+      "sha256": "d5831aceec1f01905c5a4aeedc1768c176a355636b7efd9aedb2a8ddf18bd417"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-state-v1.json",
+      "bytes": 27603,
+      "sha256": "4bbe51edce0d88f29da0c50c7d84c20018e996fa0b29cb8a3b08b5221d60f98a"
+    }
+  ],
+  "row_fields": [
+    "id",
+    "expected",
+    "condition",
+    "argv_hex",
+    "stdout_hex",
+    "stderr_hex",
+    "exit_code"
+  ],
+  "captured_success": {
+    "corpus": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+    "row": {
+      "id": "initialize-chipnet-success",
+      "expected": "initialized",
+      "condition": "create-chipnet",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d70726f66696c651f636869706e65741f2d2d73746174652d6469721f2453544154455f4e4f4e55544638",
+      "stdout_hex": "7b226f6b223a747275652c2264617461223a7b22696e697469616c697a6564223a747275657d7d0a",
+      "stderr_hex": "",
+      "exit_code": "0"
+    },
+    "opaque_template": "$STATE_NONUTF8",
+    "opaque_leaf_hex": "696e69742dff",
+    "precondition": "The owned absent target's filesystem must permit the exact init-ff leaf and the unchanged creator must succeed. This successful-filename setup cannot be fulfilled on the selected local macOS filesystem that rejects that leaf with Illegal byte sequence."
+  },
+  "filesystem_condition": {
+    "id": "opaque-illegal-byte-sequence",
+    "selected_namespace": "An independently established local macOS namespace in which std DirBuilder mode0700 creates the ASCII control and rejects exact init-ff OsString bytes with Illegal byte sequence, raw OS errno92.",
+    "leaf_hex": "696e69742dff",
+    "ascii_control_leaf": "init-ascii",
+    "storage_failure_point": "Unchanged Directory::create fails creating the target itself, before opening a writer or publishing bootstrap/Snapshot; the target remains absent and its owned parent tree is preserved.",
+    "boundary": "This condition is about that filesystem namespace, not all macOS/Unix hosts, text decoding or an Olivine validation rule. Establish it independently; never infer it from an unexpected SUT result."
+  },
+  "cases": [
+    {
+      "id": "initialize-chipnet-portable-success",
+      "expected": "initialized",
+      "condition": "create-chipnet-ascii",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d70726f66696c651f636869706e65741f2d2d73746174652d6469721f245354415445",
+      "stdout_hex": "7b226f6b223a747275652c2264617461223a7b22696e697469616c697a6564223a747275657d7d0a",
+      "stderr_hex": "",
+      "exit_code": "0"
+    },
+    {
+      "id": "initialize-opaque-illegal-byte-sequence",
+      "expected": "unavailable",
+      "condition": "opaque-illegal-byte-sequence",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d70726f66696c651f636869706e65741f2d2d73746174652d6469721f2453544154455f4e4f4e55544638",
+      "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+      "stderr_hex": "",
+      "exit_code": "1"
+    }
+  ],
+  "case_properties": {
+    "initialize-chipnet-portable-success": {
+      "profile": "chipnet",
+      "input_id": "raw-max1024",
+      "state_operand": "$STATE",
+      "setup": "Fresh absent ASCII state leaf beneath the existing owned disposable private parent; inherited raw FIFO followed by EOF; stdout accepts the full frozen acknowledgment.",
+      "state_properties": "tests/fixtures/runtime-cli-initialize-state-v1.json",
+      "inherits_original_world": "chipnet-success",
+      "mandatory": [
+        "public_wallet_info",
+        "public_scan_view",
+        "public_recovery_status",
+        "header_format",
+        "created_nodes",
+        "public_sequence"
+      ]
+    },
+    "initialize-opaque-illegal-byte-sequence": {
+      "profile": "chipnet",
+      "input_id": "raw-max1024",
+      "state_operand": "$STATE_NONUTF8",
+      "setup": "The exact independently established opaque-illegal-byte-sequence namespace; fresh absent literal init-ff target; valid inherited raw FIFO followed by EOF; stdout accepts the fixed unavailable result.",
+      "required": [
+        "Literal original opaque argv is preserved byte-for-byte",
+        "Target remains absent",
+        "Entire owned parent tree preserves relative paths, node kinds, dev/ino/uid/mode, symlink targets and regular-file bytes",
+        "One creator attempt; no retry, fallback, permission repair, deletion or replacement"
+      ]
+    }
+  },
+  "native_consumer": [
+    "The JSON parser remains private. Transcribe these two seven-field rows into narrow native test data and bind this immutable file by byte/hash, without new exports, providers or a generic fixture framework.",
+    "Under the independently established illegal-byte-sequence setup, run portable chipnet success for the normal chipnet world and separately run the literal opaque rejection row. Both rows require their fixed outputs and all linked properties; no row becomes a passing skip.",
+    "This is an explicit new ASCII argv row, not substitution of ASCII for $STATE_NONUTF8 in the captured row. Split argv_hex on byte1f and replace whole path operands using byte-preserving OsString; never use lossy conversion or normalization.",
+    "Where a namespace genuinely permits the exact opaque leaf, the original successful-filename recipe retains its original preconditions and answers. This qualification supplies no execution claim for it; a selected normal chipnet world must still succeed with raw-max1024 and every linked property.",
+    "Retain the original47-row parser proof, opaque/null-input precedence, all eight exact HELP chains and every non-HELP historical answer. Do not route filesystem capability through a production validator or fallback.",
+    "Retain mainnet raw-min16, chipnet raw-max1024, all14 Info/15 Scan/13 fixed header fields plus network/9 Recovery properties, seven preservation setups and distinct closed-stdout creation. The three successful creation worlds remain two normal profiles plus output-loss; the opaque refusal is a failed attempt, not a fourth successful world."
+  ],
+  "proof_limits": [
+    "Expected acknowledgment/unavailable bytes and exits derive from the original independent contract; existing creator/CLI diagnostics identify the cause only and supply no new answer golden.",
+    "Original opaque-success execution is unavailable in the selected rejecting namespace. Creatable nonUTF8 namespace/Linux filesystem evidence, selected-host custody, OS entropy/clock quality and physical durability remain separate obligations.",
+    "Owned disposable public-phrase material only; no operator wallet/credential, public peer, value, reuse or expanded production capability."
+  ],
+  "counts": {
+    "captured_rows": 1,
+    "additive_rows": 2,
+    "original_argv_rows": 47,
+    "help_chains": 8,
+    "normal_profile_worlds": 2,
+    "successful_creation_worlds": 3,
+    "preservation_setups": 7,
+    "info_fields": 14,
+    "scan_fields": 15,
+    "fixed_header_fields": 13,
+    "recovery_fields": 9
+  }
+}

@@ -1,0 +1,1009 @@
+{
+  "schema_version": 1,
+  "scope": "Independent typed argv/parser and deterministic pre-effect input-denial outcomes. Valid parser rows are not executable success claims.",
+  "argv_encoding": "Hex of raw argument bytes separated by1f, includes runtime; preserve empty and nonUTF8 tokens; do not use a shell.",
+  "substitutions": {
+    "$STATE": "owned disposable private root or parser-only placeholder; no implicit creation",
+    "$OUT": "public parser-only output token"
+  },
+  "cases": [
+    {
+      "id": "mainnet",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "owner_export",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": {
+        "action": "Owner",
+        "profile": "mainnet",
+        "context": "Unlocked",
+        "wallet_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation_hex": "303132333435363738393a3b3c3d3e3f",
+        "body": "Export",
+        "filename": "backup.oliv",
+        "state_dir_argument_hex": "245354415445"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "chipnet",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f636869706e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "owner_export",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": {
+        "action": "Owner",
+        "profile": "chipnet",
+        "context": "Unlocked",
+        "wallet_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation_hex": "303132333435363738393a3b3c3d3e3f",
+        "body": "Export",
+        "filename": "backup.oliv",
+        "state_dir_argument_hex": "245354415445"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "filename128",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d",
+      "parse_expected": "owner_export",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": {
+        "action": "Owner",
+        "profile": "mainnet",
+        "context": "Unlocked",
+        "wallet_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation_hex": "303132333435363738393a3b3c3d3e3f",
+        "body": "Export",
+        "filename": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "state_dir_argument_hex": "245354415445"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "filename-punctuation",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22612e5f2d39227d",
+      "parse_expected": "owner_export",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": {
+        "action": "Owner",
+        "profile": "mainnet",
+        "context": "Unlocked",
+        "wallet_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation_hex": "303132333435363738393a3b3c3d3e3f",
+        "body": "Export",
+        "filename": "a._-9",
+        "state_dir_argument_hex": "245354415445"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "escaped-ascii-filename",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22625c7530303631636b75702e6f6c6976227d",
+      "parse_expected": "owner_export",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": {
+        "action": "Owner",
+        "profile": "mainnet",
+        "context": "Unlocked",
+        "wallet_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation_hex": "303132333435363738393a3b3c3d3e3f",
+        "body": "Export",
+        "filename": "backup.oliv",
+        "state_dir_argument_hex": "245354415445"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "opaque-state-path",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2f746d702f7075626c69632d6578706f72742dff1f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "owner_export",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": {
+        "action": "Owner",
+        "profile": "mainnet",
+        "context": "Unlocked",
+        "wallet_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation_hex": "303132333435363738393a3b3c3d3e3f",
+        "body": "Export",
+        "filename": "backup.oliv",
+        "state_dir_argument_hex": "2f746d702f7075626c69632d6578706f72742dff"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "params-missing-object",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f76657279",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-empty-object",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b7d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-null",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f6e756c6c",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-array",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f5b5d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-secret-in-argv",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976222c22706173737068726173655f686578223a223030306138306666303130323033303430353036303730383039306230633064227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-request-key",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976222c22726571756573745f6b6579223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-duplicate-filename",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976222c2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-filename-number",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a317d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "params-invalid-json",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-1",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-2",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-3",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a222e227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-4",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a222e2e227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-5",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a222e6261636b7570227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-6",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a222d6261636b7570227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-7",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a225f6261636b7570227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-8",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22612f62227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-9",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a222e2e2f61227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-10",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a222f61227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-11",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22615c5c62227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-12",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22612062227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-13",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22613a62227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-14",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22c3a9227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-15",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22615c6e227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-16",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a22615c7530303030227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-17",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a2277616c6c65742e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-18",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226f776e65722e626f6f747374726170227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "filename-invalid-19",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a2277616c6c65742e6c6f636b227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "locked-context",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d6c6f636b65641f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "missing-wallet-id",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "zero-wallet-id",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f30303030303030303030303030303030303030303030303030303030303030301f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "missing-recovery-generation",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "zero-recovery-generation",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f30303030303030303030303030303030303030303030303030303030303030301f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "credential-pair",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d63726564656e7469616c2d6469721f244f55541f2d2d63726564656e7469616c2d6e616d651f6b65792e62696e",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "credential-dir",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d63726564656e7469616c2d6469721f244f5554",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "credential-name",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d63726564656e7469616c2d6e616d651f6b65792e62696e",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "phrase-flag",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d706173737068726173651f7075626c6963",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "clock-flag",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d636c6f636b1f3433",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "output-flag",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d6f75747075741f244f5554",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "peer-flag",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d706565721f3132372e302e302e313a38333333",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "duplicate-method",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f2d2d6d6574686f641f6578706f72745f7265636f76657279",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "extra-positional",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d1f6578747261",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "agent-method-denied",
+      "argv_hex": "72756e74696d651f6167656e741f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "unsupported-profile",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f746573746e6574341f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "nonutf8-method",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f76657279ff1f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    },
+    {
+      "id": "empty-state-path",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f1f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f6578706f72745f7265636f766572791f2d2d706172616d731f7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "parse_expected": "usage",
+      "condition": "parser-only; no IO or secret construction",
+      "typed": null,
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      },
+      "required_no_effects": [
+        "no FIFO read",
+        "no bootstrap/header/root open",
+        "no endpoint connection",
+        "no node creation or mutation"
+      ]
+    }
+  ],
+  "input_refusals": [
+    {
+      "id": "regular-stdin",
+      "argv_case": "mainnet",
+      "condition": "inherited stdin is a regular file",
+      "expected": {
+        "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+        "stderr_hex": "",
+        "exit_code": 1
+      },
+      "required_no_effects": [
+        "no endpoint connection",
+        "no export",
+        "all existing nodes preserved"
+      ]
+    },
+    {
+      "id": "closed-stdin",
+      "argv_case": "mainnet",
+      "condition": "stdin descriptor is closed",
+      "expected": {
+        "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+        "stderr_hex": "",
+        "exit_code": 1
+      },
+      "required_no_effects": [
+        "no endpoint connection",
+        "no export",
+        "all existing nodes preserved"
+      ]
+    },
+    {
+      "id": "raw15",
+      "argv_case": "mainnet",
+      "condition": "protected FIFO reaches EOF after exactly15 public bytes",
+      "expected": {
+        "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+        "stderr_hex": "",
+        "exit_code": 1
+      },
+      "required_no_effects": [
+        "no endpoint connection",
+        "no export",
+        "all existing nodes preserved"
+      ]
+    },
+    {
+      "id": "raw1025",
+      "argv_case": "mainnet",
+      "condition": "protected FIFO supplies1025 public bytes; reject without awaiting EOF",
+      "expected": {
+        "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+        "stderr_hex": "",
+        "exit_code": 1
+      },
+      "required_no_effects": [
+        "no endpoint connection",
+        "no export",
+        "all existing nodes preserved"
+      ]
+    }
+  ],
+  "composition_worlds": [
+    "export-mainnet-raw16",
+    "export-chipnet-raw1024",
+    "export-restricted-cold"
+  ],
+  "composition": "Use independently pinned source/context and accepted time; backup.oliv; source_sequence43 for the two ordinary worlds. Package hash is independently observed property, never a fixed sample hash. State/publication contracts own the remaining operands and proof."
+}

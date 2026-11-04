@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "scope": "Library authentication, current credential lifecycle/receive admission and authority-metadata publication conformance; no service/wire/payment or host qualification.",
+  "generated_date": "2026-10-29",
+  "preparation": "Independent Python standard-library struct/hashlib/hmac packs the published HMAC transcript and directional proofs first, then context/key mutations, fixed command binding transcripts and explicit state-transition expectations. Selected receive child3/4/5 public keys/scripts use independent arbitrary-integer secp256k1/BIP32 derivation already cross-checked against all25 immutable BIP32 raw known answers. No Olivine auth/lifecycle/state encoder establishes expected answers.",
+  "interface_inventory_capture": {
+    "path": "Documentation/References/interfaces.json",
+    "captured_file_bytes": 40908,
+    "captured_file_sha256": "2c45fa777671d088ab3319b8cceaf74ac02a4b4ccf479cece86c50259b5f6196",
+    "note": "Preparation-time inventory capture. Later metadata may evolve; original authentication-vector fields remain guarded semantically by the owning conformance test."
+  },
+  "reference_sources": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "note": "Captured M3-C closeout inventory identity, before the later metadata-only M3-D implementation-scope update. This is a historical whole-file receipt, not a claim about current bytes. Original literal authentication and request vectors remain unchanged and semantically guarded.",
+      "captured_file_bytes": 40984,
+      "captured_file_sha256": "cb10739b9cf810867681d64f03e3984ec0804bd1afb7576c1b9540baf904d277"
+    }
+  ],
+  "original_published_authentication_vector": {
+    "id": "local-auth-v1-integration",
+    "fixture_only": true,
+    "credential_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "role": "integration",
+    "role_byte": 1,
+    "network": 1,
+    "wallet_id": "000102030405060708090a0b0c0d0e0f",
+    "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+    "principal_id": "202122232425262728292a2b2c2d2e2f",
+    "credential_generation": "7",
+    "runtime_epoch": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "client_nonce": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "server_nonce": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "transcript_hex": "4f4c4956494e452d4c4f43414c2d415554482d5631000101000000000102030405060708090a0b0c0d0e0f303132333435363738393a3b3c3d3e3f202122232425262728292a2b2c2d2e2f0700000000000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "server_proof": "038c7c9c0e4a26962718050df555f0604cd1efe7c70b80110742fad9c861e576",
+    "client_proof": "cfc47436b27758873ec064618f05c25d95a7d2a986c993ecfa5a313180d15263"
+  },
+  "files": [
+    {
+      "path": "tests/fixtures/auth-context-v1.tsv",
+      "bytes": 13305,
+      "sha256": "d641d533db5562938843277060a83aa43ee8ab56cdcceb9fa9f4b6898a9cc1ec",
+      "rows": 15
+    },
+    {
+      "path": "tests/fixtures/auth-attempt-v1.tsv",
+      "bytes": 1132,
+      "sha256": "a0a82a4441aaa18bbc3d4c46311fe44a27773062664cc2182c49227343c7f20e",
+      "rows": 17
+    },
+    {
+      "path": "tests/fixtures/credential-lifecycle-v1.tsv",
+      "bytes": 1142,
+      "sha256": "c45c0388873a1dffb871b17d67e29e4b2823a7a7568549422b2178a76b226792",
+      "rows": 15
+    },
+    {
+      "path": "tests/fixtures/authority-metadata-proof-v1.tsv",
+      "bytes": 552,
+      "sha256": "674c45184dddcdd44030a9f421a12462496ce24bd72cb533573cb18d9d9d7d98",
+      "rows": 8
+    },
+    {
+      "path": "tests/fixtures/authority-disclosure-v1.tsv",
+      "bytes": 1073,
+      "sha256": "3328c2689fb327314ed45d8777b484de4338dc7edfd997c83b0dca5605f8e8df",
+      "rows": 11
+    },
+    {
+      "path": "tests/fixtures/credential-command-bindings-v1.tsv",
+      "bytes": 6140,
+      "sha256": "cb0e83cdb848443c6149b329811668b194363048a103346b14c892f46c2e6b16",
+      "rows": 14
+    },
+    {
+      "path": "tests/fixtures/credential-receive-paths-v1.tsv",
+      "bytes": 774,
+      "sha256": "49b8fa4ffc00452d832d494724f7d0f71e013450cbb84f8a8aead7859afa3fad",
+      "rows": 6
+    },
+    {
+      "path": "tests/fixtures/credential-entropy-refusals-v1.tsv",
+      "bytes": 1004,
+      "sha256": "5fcb82ac50bf1c40275071bbac2740248dedbe2c58d39304968ec689403228d9",
+      "rows": 7
+    }
+  ],
+  "preexisting_immutable_inputs": [
+    {
+      "path": "tests/fixtures/authority-mainnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "81afd795c3565d539de0a9036e6be5b55d09d973044e722278ccd38b34084748"
+    },
+    {
+      "path": "tests/fixtures/authority-chipnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "593cca027c6ba315295f2a010332d06a7a2237626b125fd3af09a0d0542963c9"
+    },
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "bytes": 19248,
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+    },
+    {
+      "path": "tests/fixtures/schema2-plaintext-v1.json",
+      "bytes": 4040,
+      "sha256": "b5dc6e8c125db3b826330d5bae0ba502bce0b050b3814d7f86ddf75e42f95531"
+    },
+    {
+      "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+      "bytes": 17099,
+      "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9"
+    },
+    {
+      "path": "tests/fixtures/bip32-raw.tsv",
+      "bytes": 7736,
+      "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+    }
+  ],
+  "fixture_model": {
+    "initial_sequence": 9,
+    "initial_receive_frontier": 3,
+    "initial_active_principal": "11111111111111111111111111111111",
+    "initial_retired_principal": "22222222222222222222222222222222",
+    "initial_active_generation": 2,
+    "bootstrap_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "initial_active_key_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+    "new_principal_c": "33333333333333333333333333333333",
+    "new_principal_d": "34343434343434343434343434343434",
+    "new_c_key": "4444444444444444444444444444444444444444444444444444444444444444",
+    "rotated_c_key": "4545454545454545454545454545454545454545454545454545454545454545",
+    "new_d_key": "4646464646464646464646464646464646464646464646464646464646464646",
+    "base_utc": 1790790309,
+    "d_expiry_utc": 1790790319,
+    "new_receive_children": [
+      3,
+      4,
+      5
+    ],
+    "new_secret_material": "All newly sampled credentials, IDs, envelope nonces and recovery bootstrap bytes come from private fixed exposed fixture entropy. Public OS wallet creation/enrollment/recovery is not called; the same production cores are used privately."
+  },
+  "table_semantics": {
+    "auth_context": "Exact pure transcript/proof outputs only: single-field role mutations need not be eligible endpoint factory contexts. Owner and integration roles are selected by actual separate factories in acceptance tests.",
+    "auth_attempt": "Strict elapsed<5,000,000,000ns; pending attempt/challenge is consumed after every success/failure. Repeated expected unavailable is protected by private kernel state and by non-Clone ownership at the public API.",
+    "credential_lifecycle": "Independent logical status/generation/revision/delivery/sequence expectations. Refused terminal rotations assert no dependent new authority; observed-at-expiry rotation additionally must durably retire before refusal.",
+    "metadata": "Retained proof object and effective availability are distinct: an expired original observation can remain held while evaluation becomes unavailable. Metadata cannot renew the original sample; no-proof/reopen/recovery cannot mint it.",
+    "disclosure": "unavailable means no outward data result. Requested effect/receipt refers to issuance/allocation, not the separate mandatory expiry retirement. Eligibility/expiry/rotation use safe AuthorityUnavailable; physical publisher faults preserve Storage or DurabilityUncertain, and source refusal need not share an SDK variant. A committed effect/receipt is retained after later disclosure failure.",
+    "command_bindings": "Exact owner namespace/tag/key/canonical payload/preimage/SHA256 expectations for both networks, including refused terminal intentions that must not create a successful receipt."
+  },
+  "proof_limits": [
+    "Every wallet seed, derived key, credential, passphrase and bootstrap used here is permanently exposed. Never fund/reuse it or represent it as confidential.",
+    "Protected-store wrapping uses already-qualified owned KDF/AEAD solely as a container around independent logical plaintexts; it is not a new independently generated ciphertext oracle.",
+    "The funded schema2 UTXOs are hypothetical authenticated storage data, not outputs from the real checkpoint block. Their private accepted-clock proof tests do not establish public live freshness or funding.",
+    "Actual mined checkpoint contexts qualify source/profile/path binding only. No peer, server, CLI, MCP, external credential, hosted service, actual wallet creation or value movement occurs.",
+    "Deterministic private clock/entropy seams are the same production cores, with no public fake time, key, session or ready-state constructor. Separate source tests cover OS wrapper composition; this is not host/entropy/clock qualification.",
+    "After-publication adapters perform the actual private Directory publication then report uncertainty to the owner. Existing disk-helper tests separately inject the real post-link/rename sync failure; neither is physical power-loss qualification.",
+    "Owned buffer clearing and redacted Debug are practical boundaries, not compiler/allocator/register erasure, constant-time or protected-memory claims.",
+    "Original schema1/schema2/recovery/authority/freshness static vectors are unchanged. No Python/reference tool/package is invoked by Cargo or shipped Rust."
+  ],
+  "generator_receipts": [
+    {
+      "name": "auth.py",
+      "bytes": 3226,
+      "sha256": "ac2f3fd8aa115c6df7ab2e2019f0fc5cf92e4199e31da0390e51ee637125114b"
+    },
+    {
+      "name": "lifecycle.py",
+      "bytes": 2660,
+      "sha256": "dce62fef769b938f8d5628e7f1c4e22390bce4d24a5e508738ca456062e25fd4"
+    },
+    {
+      "name": "disclosure.py",
+      "bytes": 1230,
+      "sha256": "093ed82563aca7b8aec0769034e58c33ce70cc36cc99bcdc8c85c81d865288d9"
+    },
+    {
+      "name": "commands.py",
+      "bytes": 1175,
+      "sha256": "23461094de22f296d161d464749daec638c3a3865b007bd456be28fe2cd8e2cc"
+    }
+  ]
+}

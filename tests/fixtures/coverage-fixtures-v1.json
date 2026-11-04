@@ -1,0 +1,462 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_reference_data",
+  "scope": "Requested change watch range separate from allocations; snapshot3/recovery2 and actual scanner/proof prerequisite. No signing/relay/host qualification.",
+  "preparation": "Independent Python stdlib JSON/struct/HMAC/hash accounting and cryptography reference secp256k1/AEAD. All25 old BIP32 rows and4 complete old custody/key answers first matched. No Rust output supplies expectations; Cargo needs no reference runtime.",
+  "exposed_material": "All seed/passphrase/bootstrap/MAC/root/derived keys are permanently exposed synthetic data, never fund/reuse. Fixed nonce per new envelope is a distinct SHA256 label prefix.",
+  "source_inputs": [
+    {
+      "path": "tests/fixtures/bip32-raw.tsv",
+      "bytes": 7736,
+      "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+    },
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "bytes": 19248,
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+    },
+    {
+      "path": "tests/fixtures/payment-mainnet-current-base-plaintext-v1.json",
+      "bytes": 76669,
+      "sha256": "0797b5c824a00fab88e37d5a9f8a6ecaf619056a07cd3463b6eb344c5ed6af1e"
+    },
+    {
+      "path": "tests/fixtures/payment-chipnet-current-base-plaintext-v1.json",
+      "bytes": 76669,
+      "sha256": "14922bfac93b48ecb649b05b63e8c9ff7ccb0848453dd36a56263a7d9ab28fca"
+    },
+    {
+      "path": "tests/fixtures/payment-mainnet-prepared-plaintext-v1.json",
+      "bytes": 17065,
+      "sha256": "e2e401a61431064bd4133fe33d1d3ce7469b6bb0b5a88084aa57a3db60f87949"
+    },
+    {
+      "path": "tests/fixtures/payment-chipnet-prepared-plaintext-v1.json",
+      "bytes": 17061,
+      "sha256": "98cff2f2dc2770b8f950607a7d889de995ed424bac3a5655153a689a9ebecb02"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970892.block.hex",
+      "bytes": 37511,
+      "sha256": "fda3a7f3d3d02da69e242c8939eadba9e9c8b0b838c49159049ddf17d8b322e8"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970892-parser-v1.tsv",
+      "bytes": 42257,
+      "sha256": "4e5bdac4a6f415f431044c2f3908c46967a030472a1638f5898f686bdc719526"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970882-970892.headers.hex",
+      "bytes": 1771,
+      "sha256": "fdeb6873a3f62704c234a752735800a2a62ec521e825efa9defa53f00a08220d"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325617-325627.headers.hex",
+      "bytes": 1771,
+      "sha256": "c7ae9ac894b45df9416a2853295221a43e05ee5ec4a3b3be97f33c7d763905dd"
+    },
+    {
+      "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+      "bytes": 17099,
+      "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9"
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/coverage-mainnet-input-plaintext-v1.json",
+      "bytes": 78533,
+      "sha256": "ecf0201adfbc762fa81ba13ed455b7a6debe388abbaf31bd9ac626bf7ce69564"
+    },
+    {
+      "path": "tests/fixtures/coverage-mainnet-prepared-plaintext-v1.json",
+      "bytes": 82196,
+      "sha256": "0fded6b825c8f4c32138761a6058ba3f18a2e1958b932f95b8ca8c9069f07c37"
+    },
+    {
+      "path": "tests/fixtures/coverage-mainnet-recovery-plaintext-v1.json",
+      "bytes": 525,
+      "sha256": "4ab0729b5862db02e3c4244a4dcbdeffd12bf3aacb8bd5ed60b5655d3ed4bac1"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-input-plaintext-v1.json",
+      "bytes": 78533,
+      "sha256": "410cdcc18b179b211807d94226e32ba52fa15b9b89f619b33504fbe404122718"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-prepared-plaintext-v1.json",
+      "bytes": 82192,
+      "sha256": "1f05d5831438258900a566e16adab2f1c82a5d4d3898d1d7de2059418a1c4422"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-recovery-plaintext-v1.json",
+      "bytes": 525,
+      "sha256": "89b002657eaea5774d2dd785aee7de9f9bb20f8eae5d2278d874ed78adb176fe"
+    },
+    {
+      "path": "tests/fixtures/coverage-watch-v1.json",
+      "bytes": 3398,
+      "sha256": "089a8e6e4a54fb60546d902416d02c0059b49f60cd74d19862acd2e894b02395"
+    },
+    {
+      "path": "tests/fixtures/coverage-synthetic-blocks-v1.json",
+      "bytes": 6015,
+      "sha256": "726bb1bc1100d336dd356f2a3e97d164cde40cc86a1abf74ab62ae09cd1f1d32"
+    },
+    {
+      "path": "tests/fixtures/coverage-custody-envelope-v1.tsv",
+      "bytes": 664545,
+      "sha256": "338697509ac3720cf408a3789cc4c9b7c980e5ccf813c8df10d78cc1db888a46"
+    },
+    {
+      "path": "tests/fixtures/coverage-boundaries-v1.tsv",
+      "bytes": 1463,
+      "sha256": "120149a3f0029855b06e063df97b22b0eb18568f3b46222e37dcb4be484255af"
+    },
+    {
+      "path": "tests/fixtures/coverage-transitions-v1.tsv",
+      "bytes": 2515,
+      "sha256": "f930e7fd29289cb310ca5aed7b4bec597752a5f1db49ccdc4a073b125204548b"
+    },
+    {
+      "path": "tests/fixtures/coverage-state-cases-v1.json",
+      "bytes": 28214,
+      "sha256": "f62b6fc66ee6b25ee8a14e19414f7ae54e5d28ea293b5a9292f3e76c38e0cd51"
+    },
+    {
+      "path": "tests/fixtures/coverage-selected-input-v1.json",
+      "bytes": 353548,
+      "sha256": "4d2ad4b208912a3a2ec3fcbbae3157b70794586579e71e48ba52ef83f1728a2d"
+    },
+    {
+      "path": "tests/fixtures/coverage-timing-envelope-v1.tsv",
+      "bytes": 17383,
+      "sha256": "3096163880b7948320673e14f5054d4e3038534a5aaab3ca91704cac2966f961"
+    },
+    {
+      "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+      "bytes": 630029,
+      "sha256": "bfc6073462816d4ba9ed2449d037384783d08608a886e4df3504e5c90612e67e"
+    }
+  ],
+  "initial_data_captures": [
+    {
+      "path": "tests/fixtures/coverage-mainnet-input-plaintext-v1.json",
+      "captured_file_bytes": 78533,
+      "captured_file_sha256": "ecf0201adfbc762fa81ba13ed455b7a6debe388abbaf31bd9ac626bf7ce69564"
+    },
+    {
+      "path": "tests/fixtures/coverage-mainnet-prepared-plaintext-v1.json",
+      "captured_file_bytes": 82196,
+      "captured_file_sha256": "0fded6b825c8f4c32138761a6058ba3f18a2e1958b932f95b8ca8c9069f07c37"
+    },
+    {
+      "path": "tests/fixtures/coverage-mainnet-recovery-plaintext-v1.json",
+      "captured_file_bytes": 525,
+      "captured_file_sha256": "4ab0729b5862db02e3c4244a4dcbdeffd12bf3aacb8bd5ed60b5655d3ed4bac1"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-input-plaintext-v1.json",
+      "captured_file_bytes": 78533,
+      "captured_file_sha256": "410cdcc18b179b211807d94226e32ba52fa15b9b89f619b33504fbe404122718"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-prepared-plaintext-v1.json",
+      "captured_file_bytes": 82192,
+      "captured_file_sha256": "1f05d5831438258900a566e16adab2f1c82a5d4d3898d1d7de2059418a1c4422"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-recovery-plaintext-v1.json",
+      "captured_file_bytes": 525,
+      "captured_file_sha256": "89b002657eaea5774d2dd785aee7de9f9bb20f8eae5d2278d874ed78adb176fe"
+    },
+    {
+      "path": "tests/fixtures/coverage-watch-v1.json",
+      "captured_file_bytes": 3398,
+      "captured_file_sha256": "089a8e6e4a54fb60546d902416d02c0059b49f60cd74d19862acd2e894b02395"
+    },
+    {
+      "path": "tests/fixtures/coverage-synthetic-blocks-v1.json",
+      "captured_file_bytes": 6015,
+      "captured_file_sha256": "726bb1bc1100d336dd356f2a3e97d164cde40cc86a1abf74ab62ae09cd1f1d32"
+    },
+    {
+      "path": "tests/fixtures/coverage-custody-envelope-v1.tsv",
+      "captured_file_bytes": 664545,
+      "captured_file_sha256": "338697509ac3720cf408a3789cc4c9b7c980e5ccf813c8df10d78cc1db888a46"
+    },
+    {
+      "path": "tests/fixtures/coverage-boundaries-v1.tsv",
+      "captured_file_bytes": 1463,
+      "captured_file_sha256": "120149a3f0029855b06e063df97b22b0eb18568f3b46222e37dcb4be484255af"
+    },
+    {
+      "path": "tests/fixtures/coverage-transitions-v1.tsv",
+      "captured_file_bytes": 2515,
+      "captured_file_sha256": "f930e7fd29289cb310ca5aed7b4bec597752a5f1db49ccdc4a073b125204548b"
+    },
+    {
+      "path": "tests/fixtures/coverage-state-cases-v1.json",
+      "captured_file_bytes": 28214,
+      "captured_file_sha256": "f62b6fc66ee6b25ee8a14e19414f7ae54e5d28ea293b5a9292f3e76c38e0cd51"
+    }
+  ],
+  "counts": {
+    "profiles": 2,
+    "new_full_snapshot_inputs": 3,
+    "new_full_prepared_snapshots": 2,
+    "new_recovery_plaintexts": 2,
+    "complete_envelope_rows": 7,
+    "selected_ownership_rows": 10,
+    "codec_boundary_rows": 20,
+    "transition_inventory_rows": 20,
+    "synthetic_unmined_blocks": 4,
+    "actual_historical_body_match_cases": 1,
+    "late_compatibility_envelope_rows": 3
+  },
+  "proof_limits": [
+    "Requested scope never proves scanning. Actual scanner and conditional owner/clock fixtures must remain distinct.",
+    "Future rows use hypothetical transactions on admitted historical header points, not mined funding.",
+    "Scope-currentness, original60sec age and original300sec lifetime are independent conditions.",
+    "No new mutable readiness flag, per-script coverage graph, public fake time/PoW or version selector.",
+    "Actual winning-fork/signing/relay/full CLI/MCP/selected-host/live-value qualification remain open."
+  ],
+  "development_oracle_sha256": "4ae46f90b82939951f0e216ceb179e040166f2ad359f256af0670c771f0a7c44",
+  "reference_prefix_sha256": "fa8ec5a42454147517541a260dc27907c7de653eb291fb009402d1a216ff4f8c",
+  "initial_manifest_capture": {
+    "captured_file_bytes": 7236,
+    "captured_file_sha256": "cd886c9a8170174a84a5238838202d4a7bf8a178608ddc5d842081300167c8f7",
+    "note": "Historical initial13-file seal; the initial12 literal data files remain immutable."
+  },
+  "selected_input_extension": {
+    "basis": "After consumer release, before first case execution. Root selected one stronger deterministic-prefix case per profile to protect selected-input ownership above allocated frontier. No initial expected file changed.",
+    "cases": 2,
+    "recipient_sat": "73670",
+    "input_count": 81,
+    "selected_sat": "85994",
+    "serialized_size": 11499,
+    "fee_sat": "11499",
+    "change_sat": "825",
+    "selected_unallocated_child": "1",
+    "excluded_unallocated_child": "63",
+    "oracle_sha256": "8b24e0f71567fcedf7c4ac8c846d59c83bd0de7ab42f2f1bc7a9ab34fe6ea582"
+  },
+  "headroom_grammar_extension": {
+    "new_field": "change_watch_next",
+    "additional_values": 1,
+    "minimum_added_canonical_bytes": 24,
+    "maximum_added_canonical_bytes": 33,
+    "scope": "One mandatory scalar per schema3 wallet, unchanged repeated-record grammar. bytes>=16*values gains at least8 root bytes; no new quota is needed. Same-schema mandatory cancellation growth stays485; even conservative legacy-to-new closure is518, below1024. Current policy only upgrades outside active work; future populated records must recheck the proof."
+  },
+  "evidence_map": {
+    "codec": "Three owning entries: both-profile snapshot3/input/recovery2 exact logical round trips,19local closed/boundary controls perprofile with explicit positive controls and one AEAD control delegated to the existing complete-envelope owner; deterministic81-input overlay/digest with no fabricated allocation for input1. Existing custody known-answer entry now checks9 complete envelopes (4 new).",
+    "owner": "Seven owning entries use actual encrypted stores, opaque sessions, the real accepted-clock/proof/publisher kernels, and permanently exposed hypothetical ledger inputs. Both-profile exact prepared/public results and selected81inputs; original60sec and300sec; real64slot allocation/cancel plus an explicit begin/complete pair (baseline236+2=238); cache identity/scope/backing-storage reuse; prepublication scope failure, covered-allocation postpublication uncertainty/reopen, recovery2 and legacy upgrade. No real OS-time funded Current claim.",
+    "scanner": "Two owning entries separate actual authenticated mainnet birthday body plus67derived-script zero matches from private synthetic descendants for bothprofiles. Chip birthday starts a declared conditional empty premise. Public Chain rejects unknown unmined headers; real parser/accounting/undo/reapply produce6000->5500->6000->5500 under that private premise.",
+    "bounds": "Exact local raw-candidate bounds use real scalar/format/preflight paths without a65536-script derivation benchmark. Full-capacity begin_sync policy is separately source-reviewed; no invented extra scope or live-host throughput claim.",
+    "cache": "Safe same-scope backing-storage identity plus the production miss-only derivation branch protect reuse. Candidate cache data never mints scan/peer proof; wrong seed/scope is refused, lock drops it. This is no timing or constant-time qualification.",
+    "limits": "No actual winning-fork, signing/approval/relay, full payment CLI/MCP, selected-host entropy/storage/OS matrix or authorized live-network/value qualification.",
+    "legacy_test_compatibility": "Two existing owning entries use the late envelopes: terminal observation age retains all original100800/timing/cold-proof-loss assertions; detached-work lifecycle retains both-profile context and actual held-loopback evidence. Their completed watched ledger is a stated conditional starting premise, not an inferred migration or mined-funding claim. Existing custody known-answer row count remains9."
+  },
+  "test_inventory": {
+    "new_library_entries": 12,
+    "state_codec_entries": 3,
+    "wallet_entries": 7,
+    "scanner_entries": 2,
+    "additional_existing_entry": "custody complete-envelope known answers extended from5 to9 rows",
+    "execution_scope": "Parent-reported focused acceptance passed12new entries. Both affected compatibility entries then passed with original assertions: timing1/1 and detached both-profile/four-action1/1. Final full regression/gates are owned separately by the integrating authority.",
+    "existing_compatibility_entries": "Two legacy entries receive explicit prewatched initializers, without changing their independent expected values or adding a test count; targeted/full execution is recorded separately."
+  },
+  "pre_compatibility_manifest_capture": {
+    "captured_file_bytes": 13818,
+    "captured_file_sha256": "7bde83a00fb394f04aca4f660db492a087565ea4666655f086cfbf889be94582",
+    "note": "Historical closeout before full regression exposed two legacy test-precondition mismatches. Initial12 literals and selected-input extension remain unchanged."
+  },
+  "late_compatibility_envelopes": {
+    "capture_phase": "After observed full-regression legacy-fixture failures, before execution of either new envelope file. No expected answer is taken from Rust output; no original literal or timing row changes.",
+    "conditional_premise": "The complete watched-scope ledger is supplied as a synthetic test precondition. This is neither actual historical ownership nor proof that legacy migration scanned added scripts. Actual new-range reset/replay and historical scanner behavior have separate owning cases.",
+    "timing_projection": {
+      "path": "tests/fixtures/coverage-timing-envelope-v1.tsv",
+      "source_case": "mainnet-schema2-receive-scan-synthetic",
+      "new_case": "mainnet-schema3-receive-scan-synthetic",
+      "changes": [
+        "schema_version2->3",
+        "wallet.change_watch_next64 inserted immediately after change_next"
+      ],
+      "preserved": "Sequence3, receive_next1, allocated change_next0, checkpoint/scan points,100000 plain+800token=100800, full history/undo/authority, original three timing answers and cold-restart amount.",
+      "plaintext_bytes": 4064,
+      "plaintext_sha256": "3ed96549819aac97559c661efdc7de43673665e9361892688e5910a1a4a92eb9",
+      "nonce": "66b79e68fbb0ce0e64d656208f6cfd72db1b7ee518596d02",
+      "nonce_label": "coverage-mainnet-observation-timing-snapshot-v1",
+      "qualified_old_complete_envelopes": 5,
+      "oracle_sha256": "23a3240eabc640c5ec6d8e932453c62fdb4d2b992ac5a94fa26f6a460c421020",
+      "envelope_bytes": 4208,
+      "envelope_sha256": "df5db329b711270ee564c619178b602d1682a2dfcfe8b9a7b9f858aa1a565c61"
+    },
+    "input_realization": {
+      "path": "tests/fixtures/coverage-input-envelope-v1.tsv",
+      "changes": "Envelope realization only: exact previously sealed input3 canonical plaintext bytes excluding terminalLF; sequence43, fresh fixed labelled nonces. No logical field changes and no SUT-generated ciphertext.",
+      "qualified_old_complete_envelopes": 4,
+      "oracle_sha256": "f91f72f0a171d1bb6ff8e08429666b518456ff85dc436a943bfe608733701c64",
+      "rows": [
+        {
+          "case": "mainnet-schema3-input",
+          "source_path": "tests/fixtures/coverage-mainnet-input-plaintext-v1.json",
+          "source_file_bytes": 78533,
+          "source_file_sha256": "ecf0201adfbc762fa81ba13ed455b7a6debe388abbaf31bd9ac626bf7ce69564",
+          "plaintext_bytes": 78532,
+          "plaintext_sha256": "efecfc7f3153dc4c1109d5b1a25d294af126eb677ec34d4c710b47fe9637bc00",
+          "envelope_bytes": 78676,
+          "envelope_sha256": "680054f4885ff7d0079835a0b9bcf728a8b9665d88c8a3ce826a10b546bb1005",
+          "nonce": "29acd0ecd2ea8230d75d6613b7285806d3fc6c5c82b19193",
+          "nonce_label": "coverage-mainnet-loopback-input-snapshot-v1",
+          "schema": 3,
+          "sequence": 43
+        },
+        {
+          "case": "chipnet-schema3-input",
+          "source_path": "tests/fixtures/coverage-chipnet-input-plaintext-v1.json",
+          "source_file_bytes": 78533,
+          "source_file_sha256": "410cdcc18b179b211807d94226e32ba52fa15b9b89f619b33504fbe404122718",
+          "plaintext_bytes": 78532,
+          "plaintext_sha256": "49b34361edfb9e6216495b90562750e99332b0ba3a110af3c17a528fb1284c98",
+          "envelope_bytes": 78676,
+          "envelope_sha256": "a21f88fd4b6179c71a7640c0d223fe3a95b65f872d91951a7024a3d2125b0820",
+          "nonce": "463aa65da6be5548dfaf1c552cc6fb5ff8327bfaeba0ac33",
+          "nonce_label": "coverage-chipnet-loopback-input-snapshot-v1",
+          "schema": 3,
+          "sequence": 43
+        }
+      ]
+    },
+    "reference_prefix_sha256": "fa8ec5a42454147517541a260dc27907c7de653eb291fb009402d1a216ff4f8c"
+  },
+  "initial_tsv_annotation_erratum": {
+    "path": "tests/fixtures/coverage-custody-envelope-v1.tsv",
+    "basis": "Final raw/decoded provenance review found the two snapshot3 rows copied old helper cells into columns annotated wallet_id/recovery_generation. This is an annotation defect, not an envelope/plaintext/key defect. The initial file remains byte-identical; no ciphertext, canonical expected answer or production behavior changes.",
+    "indexing": "Column indexes below are zero-based. The complete envelope in column11 is authoritative; its128-byte authenticated header stores wallet16 at16..32, recovery16 at32..48, nonce24 at80..104 and sequenceu64LE at104..112. Owning tests already parse this header and independently verify full seal/open/closed-state bytes, rather than trust the stale helper cells.",
+    "rows": [
+      {
+        "case": "coverage-mainnet-snapshot3",
+        "incorrect_annotated_wallet_cell_6": "404142434445464748494a4b4c4d4e4f5051525354555657",
+        "incorrect_annotated_generation_cell_7": "101112131415161718191a1b1c1d1e1f",
+        "authenticated_wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "authenticated_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "authenticated_nonce": "545d05df73c81388a4674bee4699c7dc3d666c99574f127a",
+        "authenticated_sequence": 46,
+        "validated_against": {
+          "source_envelope_case": "mainnet-snapshot",
+          "independent_case_header": "coverage-state-cases-v1.json snapshot_cases network1",
+          "comparison": "Source header16..48 agrees exactly; full128-byte case header and qualified envelope agree, including nonce and sequence46."
+        }
+      },
+      {
+        "case": "coverage-chipnet-snapshot3",
+        "incorrect_annotated_wallet_cell_6": "404142434445464748494a4b4c4d4e4f5051525354555657",
+        "incorrect_annotated_generation_cell_7": "101112131415161718191a1b1c1d1e1f",
+        "authenticated_wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "authenticated_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "authenticated_nonce": "d224cec8ddd8fc3dcf015877f792665dd4e59bbcb4a50728",
+        "authenticated_sequence": 46,
+        "validated_against": {
+          "source_envelope_case": "chipnet-snapshot",
+          "independent_case_header": "coverage-state-cases-v1.json snapshot_cases network2",
+          "comparison": "Source header16..48 agrees exactly; full128-byte case header and qualified envelope agree, including nonce and sequence46."
+        }
+      }
+    ],
+    "unaffected": "Both recovery2 rows and all three late envelope rows have correct declared metadata. Earlier literal captures remain unchanged.",
+    "test_value_decision": "No new Rust test or data file: existing exact independent envelope/key/seal/open and closed-state decoding assertions already cover actual authenticated identity and nonce bytes. These stale helper cells never supply production identity; the provenance correction is checked directly against fixed header offsets, independent case headers and original source-envelope identities. Duplicating the crypto suite would add no distinct behavior."
+  },
+  "M4A2_closeout_reference_captures": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 42127,
+      "captured_file_sha256": "5d749b75861fba2828eed049954ab50fb332a789dd9c872cd076b123b4847533"
+    },
+    {
+      "path": "Documentation/References/cryptography.json",
+      "captured_file_bytes": 22712,
+      "captured_file_sha256": "dbeb8831f60991372bf656101e720d3a8f6a0b02325b6903c289009ae94b4629"
+    },
+    {
+      "path": "Documentation/References/README.md",
+      "captured_file_bytes": 12428,
+      "captured_file_sha256": "76e8738a7245f8e958fa302aabff3585d1b408d1b7b5d0d90530c2f4dbaaf64c"
+    },
+    {
+      "path": "Documentation/WalletFormat.md",
+      "captured_file_bytes": 31064,
+      "captured_file_sha256": "935e5ebe62cfea2facb0aa4c8828364d7702158cbb598cd373af5278af2a845e"
+    },
+    {
+      "path": "Documentation/Payments.md",
+      "captured_file_bytes": 9545,
+      "captured_file_sha256": "bca6a2189b922bad7672a7c76506ed5daebaf5babd0bf5334f371054ff93fd03"
+    },
+    {
+      "path": "Documentation/Scanning.md",
+      "captured_file_bytes": 8161,
+      "captured_file_sha256": "c87281d238656e8e3bf7f9739cc3e61ed1e04023a13acffb992e71221732d8a2"
+    },
+    {
+      "path": "Documentation/Synchronization.md",
+      "captured_file_bytes": 10064,
+      "captured_file_sha256": "56dd8864a03655f93d690f61a0bb2098d516662c8785eba41761a490ddc8f452"
+    },
+    {
+      "path": "Documentation/ChainProfile.md",
+      "captured_file_bytes": 26471,
+      "captured_file_sha256": "5168fc59fa389e6a25bf65353265f25d6443dc58034c1d0fb04eb85ca4f1e2dd"
+    },
+    {
+      "path": "Documentation/Wallet.md",
+      "captured_file_bytes": 11410,
+      "captured_file_sha256": "a4255e8a3ee1de446f18fe3b9e15b5183723fe7c2b12dab8e4ad1f57d251c312"
+    },
+    {
+      "path": "Documentation/ProtocolRecords.md",
+      "captured_file_bytes": 30516,
+      "captured_file_sha256": "4b0cbf30bf610f776d7d0b0d10dd0340ea0218dc6137769fe022ffd9ed3b355b"
+    },
+    {
+      "path": "Documentation/Authority.md",
+      "captured_file_bytes": 8352,
+      "captured_file_sha256": "a680133bf625ed1cbea2be749ce118c5b62cdfcb2977a619ccd3bfb8b8f4689a"
+    },
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 47657,
+      "captured_file_sha256": "10e247e3f902402ec1df860764dc58b26505a6db585e9493c4caf3e4088439f5"
+    },
+    {
+      "path": "Documentation/ReadsAndSync.md",
+      "captured_file_bytes": 10193,
+      "captured_file_sha256": "5c36660bb729abee205d3bfcbda11db5f230a49ab61e3b09a411499ccfdea556"
+    },
+    {
+      "path": "Documentation/Runtime.md",
+      "captured_file_bytes": 13032,
+      "captured_file_sha256": "2c155d2ada852b9a64ca331a119d3b340c1e4eb0103e5b48555edcb554214824"
+    },
+    {
+      "path": "Documentation/AgentRuntime.md",
+      "captured_file_bytes": 15157,
+      "captured_file_sha256": "522cb0bcb7f3167e3e5f3daa346a301ed2b228d8e431d837196ef917266d2c3d"
+    },
+    {
+      "path": "README.md",
+      "captured_file_bytes": 15141,
+      "captured_file_sha256": "235681fbe9cf2c977bfb0b3f8648f8db45bd8436f86ae0f3a041bb288f47249b"
+    },
+    {
+      "path": "tests/fixtures/README.md",
+      "captured_file_bytes": 51173,
+      "captured_file_sha256": "04c5904d54888fcd29bd5b694eaa39d8e754ceacdc08907b0cd9c34bfc35d859"
+    },
+    {
+      "path": "tests/fixtures/payment-fixtures-v1.json",
+      "captured_file_bytes": 27077,
+      "captured_file_sha256": "7634a9e44f2989636c9679bd1e7d3aac8143c09430234c93b6c9e3b9c623bc49"
+    }
+  ],
+  "reference_metadata_note": "Initial manifest7236/cd886c9a and its12 data captures are historical immutable-seal receipts. The selected-input file is a separate post-consumer/pre-execution extension. Historical contract/provenance metadata is retained below without changing any expected byte/digest/row. M4A closeout document receipts remain explicitly historical; no manifest hash cycle is introduced. Three late compatibility envelope rows preserve old timing answers and previously sealed input plaintexts; their observed-failure/pre-new-execution capture is recorded separately. The18 current-reference rows from the M4-A2 closeout are now explicitly historical captures, not live whole-file equality claims; confirmation-fixtures-v1.json owns current product/reference metadata; submission-fixtures-v1.json retains the intervening signing-closeout captures. All original and later literal coverage answers and the annotation erratum remain unchanged."
+}

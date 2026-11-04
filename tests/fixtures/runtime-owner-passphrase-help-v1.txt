@@ -1,0 +1,9 @@
+Olivine runtime
+Usage:
+  olivine runtime initialize --profile PROFILE --state-dir DIR
+  olivine runtime serve --profile PROFILE --state-dir DIR --peer IP:PORT [--chain-store PATH --context PATH]
+  olivine runtime owner --profile PROFILE --state-dir DIR (--locked | --wallet-id ID --recovery-generation ID) --method METHOD [--params JSON] [--credential-dir DIR --credential-name NAME]
+  olivine runtime agent --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID --method METHOD [--params JSON]
+PROFILE is mainnet or chipnet. Owner unlock, export_recovery and rotate_passphrase read raw FIFO stdin.
+Credential output requires both --credential-dir DIR and --credential-name NAME with unlocked owner enroll_integration or rotate_integration only.
+Initialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.

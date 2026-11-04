@@ -1,0 +1,194 @@
+[
+  {
+    "source": "inputs/source/tests/fixtures/policy-transcripts-v1.json",
+    "selector": [
+      "retained_and_unsupported_controls",
+      3
+    ],
+    "literal": {
+      "id": "mainnet/authorize-relay-current2",
+      "method": "authorize_payment_relay",
+      "effect_tag": 32776,
+      "request_key": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d103",
+      "expected_policy_revision": "2",
+      "current_policy_revision": "2",
+      "canonical_payload": {
+        "hex_chunks": [
+          "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0200000000000000303132333435363738393a3b3c3d3e3f0500000000000000"
+        ],
+        "bytes": 80,
+        "sha256": "7289c70e231a50c81b84d6c9d1d8625f9bb52cf9bdbc58a7555b8e2660618f58"
+      },
+      "binding_digest": "08f7bdad3d34b3c9609679f348e7a4c7308689e0a49608f48fd69371c7c1cb26",
+      "matching_target_expected": "unsupportedData",
+      "fresh_stale_expected1": "staleState",
+      "scope": "Conditional matching current owner/target/source context; no owner-relay permission."
+    },
+    "immutable_outcome": "unsupportedData remains permanent old tombstone; current D3 success never promotes it"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/policy-transcripts-v1.json",
+    "selector": [
+      "retained_and_unsupported_controls",
+      7
+    ],
+    "literal": {
+      "id": "chipnet/authorize-relay-current2",
+      "method": "authorize_payment_relay",
+      "effect_tag": 32776,
+      "request_key": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d103",
+      "expected_policy_revision": "2",
+      "current_policy_revision": "2",
+      "canonical_payload": {
+        "hex_chunks": [
+          "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830200000000000000303132333435363738393a3b3c3d3e3f0500000000000000"
+        ],
+        "bytes": 80,
+        "sha256": "f3e10efbdf1232f6a9b4f92ab66f4d529a16a70f9ab2ddbb6ee210ccf8dec09f"
+      },
+      "binding_digest": "1c066acb1cf5596af7fdfa928dc7d49730327179d7d05f4b35a05fc01da7f028",
+      "matching_target_expected": "unsupportedData",
+      "fresh_stale_expected1": "staleState",
+      "scope": "Conditional matching current owner/target/source context; no owner-relay permission."
+    },
+    "immutable_outcome": "unsupportedData remains permanent old tombstone; current D3 success never promotes it"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/authority-refused-results-v1.tsv",
+    "line": 14,
+    "literal_line": "network1-tag32776-definitive-refusal\t1\t{\"principal_id\":\"00000000000000000000000000000000\",\"effect_tag\":\"32776\",\"request_key\":\"7256c0ff8e8edaf7972cb930bb5a138111ab945e775dfb1cc008b3595913111a\",\"request_format\":\"1\",\"canonical_payload_hex\":\"404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000\",\"payload_digest\":\"b58d13a4796c3117911f941c1813375fe54189b7e3b14021e3f8da2d8515df2b\",\"result\":{\"kind\":\"refused\",\"code\":\"authorizationInvalidated\"}}",
+    "literal_binding": {
+      "principal_id": "00000000000000000000000000000000",
+      "effect_tag": "32776",
+      "request_key": "7256c0ff8e8edaf7972cb930bb5a138111ab945e775dfb1cc008b3595913111a",
+      "request_format": "1",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+      "payload_digest": "b58d13a4796c3117911f941c1813375fe54189b7e3b14021e3f8da2d8515df2b",
+      "result": {
+        "kind": "refused",
+        "code": "authorizationInvalidated"
+      }
+    },
+    "immutable_outcome": "authorizationInvalidated"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/authority-refused-results-v1.tsv",
+    "line": 27,
+    "literal_line": "network2-tag32776-definitive-refusal\t2\t{\"principal_id\":\"00000000000000000000000000000000\",\"effect_tag\":\"32776\",\"request_key\":\"9644c3b92e6336cc2b9a0fd86e38c299012a23968ac2544fcbc19996ecb9f2d2\",\"request_format\":\"1\",\"canonical_payload_hex\":\"404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000\",\"payload_digest\":\"5dbcf3645bfb50c411324a3539b1dd630898328a381ebb295a2156480a493998\",\"result\":{\"kind\":\"refused\",\"code\":\"authorizationInvalidated\"}}",
+    "literal_binding": {
+      "principal_id": "00000000000000000000000000000000",
+      "effect_tag": "32776",
+      "request_key": "9644c3b92e6336cc2b9a0fd86e38c299012a23968ac2544fcbc19996ecb9f2d2",
+      "request_format": "1",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+      "payload_digest": "5dbcf3645bfb50c411324a3539b1dd630898328a381ebb295a2156480a493998",
+      "result": {
+        "kind": "refused",
+        "code": "authorizationInvalidated"
+      }
+    },
+    "immutable_outcome": "authorizationInvalidated"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/relay-admission-negatives-v1.json",
+    "selector": [
+      "cases",
+      1
+    ],
+    "literal": {
+      "id": "owner-counter",
+      "base": "mainnet-admitted",
+      "mutation": {
+        "path": "detail.owner_admissions",
+        "value": "1"
+      },
+      "expected": "reject"
+    },
+    "immutable_outcome": "reject under exact OLD absent/wrong cause; no new D3 receipt injected"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/relay-admission-negatives-v1.json",
+    "selector": [
+      "cases",
+      11
+    ],
+    "literal": {
+      "id": "owner-attempt",
+      "base": "mainnet-admitted",
+      "mutation": {
+        "path": "attempt0.kind",
+        "value": "owner"
+      },
+      "expected": "reject"
+    },
+    "immutable_outcome": "reject under exact OLD absent/wrong cause; no new D3 receipt injected"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/relay-admission-negatives-v1.json",
+    "selector": [
+      "cases",
+      12
+    ],
+    "literal": {
+      "id": "ordinary-owner-binding",
+      "base": "mainnet-admitted",
+      "mutation": {
+        "path": "attempt0.owner_request_binding_digest",
+        "value": "abababababababababababababababababababababababababababababababab"
+      },
+      "expected": "reject"
+    },
+    "immutable_outcome": "reject under exact OLD absent/wrong cause; no new D3 receipt injected"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/relay-admission-negatives-v1.json",
+    "selector": [
+      "cases",
+      21
+    ],
+    "literal": {
+      "id": "wrong-grant",
+      "base": "mainnet-admitted",
+      "mutation": {
+        "path": "attempt0.authority.grant_id",
+        "value": "22222222222222222222222222222222"
+      },
+      "expected": "reject"
+    },
+    "immutable_outcome": "reject under exact OLD absent/wrong cause; no new D3 receipt injected"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/relay-admission-negatives-v1.json",
+    "selector": [
+      "cases",
+      22
+    ],
+    "literal": {
+      "id": "null-grant",
+      "base": "mainnet-admitted",
+      "mutation": {
+        "path": "attempt0.authority.grant_id",
+        "value": null
+      },
+      "expected": "reject"
+    },
+    "immutable_outcome": "reject under exact OLD absent/wrong cause; no new D3 receipt injected"
+  },
+  {
+    "source": "inputs/source/tests/fixtures/relay-admission-negatives-v1.json",
+    "selector": [
+      "cases",
+      34
+    ],
+    "literal": {
+      "id": "handedoff-no-handoff",
+      "base": "mainnet-handedoff",
+      "mutation": {
+        "path": "attempt0.transport_outcome",
+        "value": "noHandoffProven"
+      },
+      "expected": "reject"
+    },
+    "immutable_outcome": "reject under exact OLD absent/wrong cause; no new D3 receipt injected"
+  }
+]

@@ -1,0 +1,948 @@
+{
+  "schema_version": 1,
+  "kind": "runtime-owner-inspect-auth-v1",
+  "exposed_material": "All inherited keys/nonces are permanently exposed static test data; never fund or reuse.",
+  "original_operands": {
+    "path": "tests/fixtures/local-substrate-client-mac-v1.json",
+    "bytes": 202264,
+    "sha256": "333ea6d15a575e85c477444dfca1fba85798f53fd4d8eaa6a1340961df54d744"
+  },
+  "selection": "All110 vectors in original order; explicit profile comes only from expected_server.network. Old kind/pins/expected/client proof remain historical, not this verdict rule.",
+  "transcript": "Existing179 bytes and server/client direction labels; principal comes from original hello. Original captured transcript_hex remains at each source row. A client_reconstructed_transcript_hex is included only when different, and is not authenticated merely by being reconstructed.",
+  "handshake_source": {
+    "path": "tests/fixtures/local-wire-auth-v1.json",
+    "bytes": 103813,
+    "sha256": "9a270c9b200309719073785e89793792e319199d4a2bd9d0787cedb522501b02"
+  },
+  "inherited_owner_records": [
+    {
+      "id": "1-owner-unlocked-hello",
+      "array": "valid",
+      "frame_bytes": 192,
+      "frame_sha256": "3d4ebc1b3aa9668c4c2dbb4d092752665c5c2cbde0a40f6cced4db500daca7d2"
+    },
+    {
+      "id": "1-owner-unlocked-challenge",
+      "array": "valid",
+      "frame_bytes": 524,
+      "frame_sha256": "9d406570bd3e9a8dc521ea8c928eabeb5bf84a772a5f47e39da40538c97d9396"
+    },
+    {
+      "id": "1-owner-unlocked-authenticate",
+      "array": "valid",
+      "frame_bytes": 121,
+      "frame_sha256": "901278f7d848664069fe3b205940271128848b3d0b0f3cb92755cb99747863ff"
+    },
+    {
+      "id": "1-owner-unlocked-ready",
+      "array": "valid",
+      "frame_bytes": 32,
+      "frame_sha256": "957113ffa0c0342e46c0a5374925a77bc55acb0a168cb1d61ba83f434108be80"
+    },
+    {
+      "id": "1-owner-locked-hello",
+      "array": "valid",
+      "frame_bytes": 192,
+      "frame_sha256": "3d4ebc1b3aa9668c4c2dbb4d092752665c5c2cbde0a40f6cced4db500daca7d2"
+    },
+    {
+      "id": "1-owner-locked-challenge",
+      "array": "valid",
+      "frame_bytes": 524,
+      "frame_sha256": "fab5822e39dc13d5b162ceabd19b243061e6fc3939436a2d6ac309a6fe07183b"
+    },
+    {
+      "id": "1-owner-locked-authenticate",
+      "array": "valid",
+      "frame_bytes": 121,
+      "frame_sha256": "76990c9eb68212640ba584a2ea9bd7bdb88f2e35827c5c77c28d8ea0bdfa2c52"
+    },
+    {
+      "id": "1-owner-locked-ready",
+      "array": "valid",
+      "frame_bytes": 32,
+      "frame_sha256": "957113ffa0c0342e46c0a5374925a77bc55acb0a168cb1d61ba83f434108be80"
+    },
+    {
+      "id": "2-owner-unlocked-hello",
+      "array": "valid",
+      "frame_bytes": 192,
+      "frame_sha256": "3d4ebc1b3aa9668c4c2dbb4d092752665c5c2cbde0a40f6cced4db500daca7d2"
+    },
+    {
+      "id": "2-owner-unlocked-challenge",
+      "array": "valid",
+      "frame_bytes": 524,
+      "frame_sha256": "77335e39b30892ff30915ecc2fae2e53a48b7bdae91f3e4c8b11b106b25fb8fa"
+    },
+    {
+      "id": "2-owner-unlocked-authenticate",
+      "array": "valid",
+      "frame_bytes": 121,
+      "frame_sha256": "c1ccc29c9556487aec465836dbfec8e9a8198de1940691de36c749d8c552648e"
+    },
+    {
+      "id": "2-owner-unlocked-ready",
+      "array": "valid",
+      "frame_bytes": 32,
+      "frame_sha256": "957113ffa0c0342e46c0a5374925a77bc55acb0a168cb1d61ba83f434108be80"
+    },
+    {
+      "id": "2-owner-locked-hello",
+      "array": "valid",
+      "frame_bytes": 192,
+      "frame_sha256": "3d4ebc1b3aa9668c4c2dbb4d092752665c5c2cbde0a40f6cced4db500daca7d2"
+    },
+    {
+      "id": "2-owner-locked-challenge",
+      "array": "valid",
+      "frame_bytes": 524,
+      "frame_sha256": "5ab771980dcb6969ee6c1108a447f9045f56722b45957f9912f82353d22a0e7b"
+    },
+    {
+      "id": "2-owner-locked-authenticate",
+      "array": "valid",
+      "frame_bytes": 121,
+      "frame_sha256": "3fcc60e329b72770aa3ea4e82e6aab7943911d44a17dab1f8c6e8e4c61669663"
+    },
+    {
+      "id": "2-owner-locked-ready",
+      "array": "valid",
+      "frame_bytes": 32,
+      "frame_sha256": "957113ffa0c0342e46c0a5374925a77bc55acb0a168cb1d61ba83f434108be80"
+    }
+  ],
+  "cases": [
+    {
+      "id": "1-integration-unlocked-known-answer",
+      "source_index": 0,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-wrong-expected-wallet_id",
+      "source_index": 1,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-wrong-expected-recovery_generation",
+      "source_index": 2,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-wrong-expected-network",
+      "source_index": 3,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-valid-mac-wrong-network",
+      "source_index": 4,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-valid-mac-wrong-wallet_id",
+      "source_index": 5,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-valid-mac-wrong-recovery_generation",
+      "source_index": 6,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-valid-mac-wrong-credential_generation",
+      "source_index": 7,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-valid-mac-wrong-client_nonce",
+      "source_index": 8,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-valid-mac-wrong-role",
+      "source_index": 9,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-reflected-server-proof",
+      "source_index": 10,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-flipped-server-proof",
+      "source_index": 11,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-wrong-key",
+      "source_index": 12,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-authenticated-new-runtime_epoch",
+      "source_index": 13,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-authenticated-new-server_nonce",
+      "source_index": 14,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-zero-nonces-epoch",
+      "source_index": 15,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-zero-key-valid-mac",
+      "source_index": 16,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-wrong-original-principal",
+      "source_index": 17,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-integration-unlocked-invalid-original-generation",
+      "source_index": 18,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-known-answer",
+      "source_index": 19,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "46d4027724e8da563f3accfc789a32aeba666cf30bcf55acf79118714b105df6",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-wrong-expected-wallet_id",
+      "source_index": 20,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "46d4027724e8da563f3accfc789a32aeba666cf30bcf55acf79118714b105df6",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-wrong-expected-recovery_generation",
+      "source_index": 21,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "46d4027724e8da563f3accfc789a32aeba666cf30bcf55acf79118714b105df6",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-wrong-expected-network",
+      "source_index": 22,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-valid-mac-wrong-network",
+      "source_index": 23,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-valid-mac-wrong-wallet_id",
+      "source_index": 24,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "365581e794468b0fddf722d0dc265e94f3700c55234b6985b958e84b59a4d80a",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "11111111111111111111111111111111",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-valid-mac-wrong-recovery_generation",
+      "source_index": 25,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "419b1afad3c9ab6adac0f2388c675c09b42a2cfe6602f5abd79a9631117ce2a9",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "22222222222222222222222222222222"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-valid-mac-wrong-credential_generation",
+      "source_index": 26,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-valid-mac-wrong-client_nonce",
+      "source_index": 27,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-valid-mac-wrong-role",
+      "source_index": 28,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-reflected-server-proof",
+      "source_index": 29,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-flipped-server-proof",
+      "source_index": 30,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-wrong-key",
+      "source_index": 31,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-authenticated-new-runtime_epoch",
+      "source_index": 32,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "17977be7e7c412e3744a4f3a179fffabfcd4c4b4abbce9beb3127473d382fcec",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-authenticated-new-server_nonce",
+      "source_index": 33,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "5c3cad1a3d39a3a4ef40bea4fc2acf62f2e8c167d7363b8be82f8d93efe740a3",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-zero-nonces-epoch",
+      "source_index": 34,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "3c46af43219616952b19170ae835dc22cac4fef038a67a6b47359fc1f8acba09",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-zero-key-valid-mac",
+      "source_index": 35,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "28eba57fc9ba5e31cec6831c8d4ad83df282c0c6964066a1489e48182790c73e",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "1-owner-unlocked-wrong-original-principal",
+      "source_index": 36,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-unlocked-invalid-original-generation",
+      "source_index": 37,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-known-answer",
+      "source_index": 38,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "1a3047d07fe6a7ffbc6edb777d5a771bcde757d118dfbf159a82c6acdfeb75d0",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "1-owner-locked-wrong-expected-network",
+      "source_index": 39,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-valid-mac-wrong-network",
+      "source_index": 40,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-valid-mac-wrong-wallet_id",
+      "source_index": 41,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-valid-mac-wrong-recovery_generation",
+      "source_index": 42,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-valid-mac-wrong-credential_generation",
+      "source_index": 43,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-valid-mac-wrong-client_nonce",
+      "source_index": 44,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-valid-mac-wrong-role",
+      "source_index": 45,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-reflected-server-proof",
+      "source_index": 46,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-flipped-server-proof",
+      "source_index": 47,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-wrong-key",
+      "source_index": 48,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-authenticated-new-runtime_epoch",
+      "source_index": 49,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "a65496560e1e574f3d8b6967ba285ee0fce1355a25382ffe90e3a43c611d35e3",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "1-owner-locked-authenticated-new-server_nonce",
+      "source_index": 50,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "080456c3edeb2cfa285af1ae4ad4c6d0e0e33df8f228bb13cef80e1aa6f3f6f8",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "1-owner-locked-zero-nonces-epoch",
+      "source_index": 51,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "6794503bd8f41f54ee74104d7dedc01e75c7cf9bb5e4eeab7ccb1d9d35c25d04",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "1-owner-locked-zero-key-valid-mac",
+      "source_index": 52,
+      "explicit_network": 1,
+      "expected": "ok",
+      "client_proof_hex": "086c3cb952b120bffab453694edc289f918967120a277f93b70f96cd47e255d7",
+      "authenticated_context": {
+        "network": 1,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "1-owner-locked-wrong-original-principal",
+      "source_index": 53,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "1-owner-locked-invalid-original-generation",
+      "source_index": 54,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-known-answer",
+      "source_index": 55,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-wrong-expected-wallet_id",
+      "source_index": 56,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-wrong-expected-recovery_generation",
+      "source_index": 57,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-wrong-expected-network",
+      "source_index": 58,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-valid-mac-wrong-network",
+      "source_index": 59,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-valid-mac-wrong-wallet_id",
+      "source_index": 60,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-valid-mac-wrong-recovery_generation",
+      "source_index": 61,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-valid-mac-wrong-credential_generation",
+      "source_index": 62,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-valid-mac-wrong-client_nonce",
+      "source_index": 63,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-valid-mac-wrong-role",
+      "source_index": 64,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-reflected-server-proof",
+      "source_index": 65,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-flipped-server-proof",
+      "source_index": 66,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-wrong-key",
+      "source_index": 67,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-authenticated-new-runtime_epoch",
+      "source_index": 68,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-authenticated-new-server_nonce",
+      "source_index": 69,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-zero-nonces-epoch",
+      "source_index": 70,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-zero-key-valid-mac",
+      "source_index": 71,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-wrong-original-principal",
+      "source_index": 72,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-integration-unlocked-invalid-original-generation",
+      "source_index": 73,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-known-answer",
+      "source_index": 74,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "bca02a165c40264009002ca5e8a3c21854fd3b5341c1ff61dc516bd94a1e8501",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-wrong-expected-wallet_id",
+      "source_index": 75,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "bca02a165c40264009002ca5e8a3c21854fd3b5341c1ff61dc516bd94a1e8501",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-wrong-expected-recovery_generation",
+      "source_index": 76,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "bca02a165c40264009002ca5e8a3c21854fd3b5341c1ff61dc516bd94a1e8501",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-wrong-expected-network",
+      "source_index": 77,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-valid-mac-wrong-network",
+      "source_index": 78,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-valid-mac-wrong-wallet_id",
+      "source_index": 79,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "93a882c21ba9b9f085f29a89f456c1340da67f21514c0ed2c3ce0136c3552ac2",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "11111111111111111111111111111111",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-valid-mac-wrong-recovery_generation",
+      "source_index": 80,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "686d075e0b1913b2c1e1c0fada2c4feea3b014853ca9b24b08421871b74ca3f0",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "22222222222222222222222222222222"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-valid-mac-wrong-credential_generation",
+      "source_index": 81,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-valid-mac-wrong-client_nonce",
+      "source_index": 82,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-valid-mac-wrong-role",
+      "source_index": 83,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-reflected-server-proof",
+      "source_index": 84,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-flipped-server-proof",
+      "source_index": 85,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-wrong-key",
+      "source_index": 86,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-authenticated-new-runtime_epoch",
+      "source_index": 87,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "9ed3c998fc5a161901c8ba03f93c36297e98de8dec20bad747b39cb2f3cee5a2",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-authenticated-new-server_nonce",
+      "source_index": 88,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "fb2a307972bf65d54ff51b467ba8708b99aa2d6eb3cc947dee5e031c784b4bfc",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-zero-nonces-epoch",
+      "source_index": 89,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "f52829772653c2d166ea78097f5bbeab265fe3e7a74a9f4b3653e21ba2adae6f",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-zero-key-valid-mac",
+      "source_index": 90,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "860b4e574e555d2c83f54f31a88dbb6f42d16157cb823c8b67350a3e5f39d805",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "2-owner-unlocked-wrong-original-principal",
+      "source_index": 91,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-unlocked-invalid-original-generation",
+      "source_index": 92,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-known-answer",
+      "source_index": 93,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "58a16d9a801fb8488add7d9695537b1c1c19a6ff2e05237e53ed78af23dbfdb1",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "2-owner-locked-wrong-expected-network",
+      "source_index": 94,
+      "explicit_network": 1,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-valid-mac-wrong-network",
+      "source_index": 95,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-valid-mac-wrong-wallet_id",
+      "source_index": 96,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-valid-mac-wrong-recovery_generation",
+      "source_index": 97,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-valid-mac-wrong-credential_generation",
+      "source_index": 98,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-valid-mac-wrong-client_nonce",
+      "source_index": 99,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-valid-mac-wrong-role",
+      "source_index": 100,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-reflected-server-proof",
+      "source_index": 101,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-flipped-server-proof",
+      "source_index": 102,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-wrong-key",
+      "source_index": 103,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-authenticated-new-runtime_epoch",
+      "source_index": 104,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "0a80c49d517e17189c8fd5bd3557c0c63e19824260dde8815c8d6ca16311b6a7",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "2-owner-locked-authenticated-new-server_nonce",
+      "source_index": 105,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "6293e4d8587b7b3d1018f87aab94fb39af328690f51797e5648e2766f0d4f7c3",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "2-owner-locked-zero-nonces-epoch",
+      "source_index": 106,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "efc9a5296b7cb53b42ea3c67a75e56d5db62dcc9d95b0820a8075423303b2e66",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "2-owner-locked-zero-key-valid-mac",
+      "source_index": 107,
+      "explicit_network": 2,
+      "expected": "ok",
+      "client_proof_hex": "fdbfc13ecfd5ed95162435cc5e696b49792c17793e1e27c8af2ea5a6fea16356",
+      "authenticated_context": {
+        "network": 2,
+        "wallet_id": "00000000000000000000000000000000",
+        "recovery_generation": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "2-owner-locked-wrong-original-principal",
+      "source_index": 108,
+      "explicit_network": 2,
+      "expected": "refuse"
+    },
+    {
+      "id": "2-owner-locked-invalid-original-generation",
+      "source_index": 109,
+      "explicit_network": 2,
+      "expected": "refuse"
+    }
+  ],
+  "accepted": 28,
+  "refused": 82,
+  "limits": "Stateless purpose-specific MAC/context expectations only; no session, descriptor, entropy freshness, Ready, deadline, endpoint or effect permission proof. Public APIs and original generic answers stay unchanged."
+}

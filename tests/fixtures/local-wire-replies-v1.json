@@ -1,0 +1,1310 @@
+{
+  "schema_version": 1,
+  "scope": "Serialization only; authorized operation disclosure and credential consumption remain domain responsibilities.",
+  "valid": [
+    {
+      "id": "unavailable-null",
+      "kind": "error",
+      "code": "unavailable",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}",
+      "payload_bytes": 98,
+      "frame_hex": "000000627b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "1bfab72dc54b3696eeb82ab6f04771cea8f15453a51e048963f935fb97a6104c"
+    },
+    {
+      "id": "unavailable-authorized-operation",
+      "kind": "error",
+      "code": "unavailable",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 128,
+      "frame_hex": "000000807b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "3891aeadf02fdb4d4154d24fc4c55a491b7653058c6e1be24625d11c154e3514"
+    },
+    {
+      "id": "walletLocked-null",
+      "kind": "error",
+      "code": "walletLocked",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"walletLocked\",\"message\":\"Wallet is locked.\",\"operation_id\":null}}",
+      "payload_bytes": 104,
+      "frame_hex": "000000687b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a2277616c6c65744c6f636b6564222c226d657373616765223a2257616c6c6574206973206c6f636b65642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "4abe8ab9dabad779ae3c6c5e8aa4ebdad7a34e8bb8f4261542110d5e256b2c93"
+    },
+    {
+      "id": "walletLocked-authorized-operation",
+      "kind": "error",
+      "code": "walletLocked",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"walletLocked\",\"message\":\"Wallet is locked.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 134,
+      "frame_hex": "000000867b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a2277616c6c65744c6f636b6564222c226d657373616765223a2257616c6c6574206973206c6f636b65642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "eadf73bb745e40655318f52cce6941e8f4bf35d4bcbbbdcc64255868a22862a8"
+    },
+    {
+      "id": "clockUncertain-null",
+      "kind": "error",
+      "code": "clockUncertain",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"clockUncertain\",\"message\":\"Clock is uncertain.\",\"operation_id\":null}}",
+      "payload_bytes": 108,
+      "frame_hex": "0000006c7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22636c6f636b556e6365727461696e222c226d657373616765223a22436c6f636b20697320756e6365727461696e2e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "2866272f1676b45b66fcd4eecc594c70ba028bae6d1f4366f7ba19a7dc2d7ab2"
+    },
+    {
+      "id": "clockUncertain-authorized-operation",
+      "kind": "error",
+      "code": "clockUncertain",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"clockUncertain\",\"message\":\"Clock is uncertain.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 138,
+      "frame_hex": "0000008a7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22636c6f636b556e6365727461696e222c226d657373616765223a22436c6f636b20697320756e6365727461696e2e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "4a6e537b377e911cd4749d65d544fcbd0966cbb0d002358e3e621c264baf8075"
+    },
+    {
+      "id": "recoveryRequired-null",
+      "kind": "error",
+      "code": "recoveryRequired",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"recoveryRequired\",\"message\":\"Recovery is required.\",\"operation_id\":null}}",
+      "payload_bytes": 112,
+      "frame_hex": "000000707b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227265636f766572795265717569726564222c226d657373616765223a225265636f766572792069732072657175697265642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "b93feabe330362f6df6328e5588bafc869959a5e3e6647d7f0ffe62bb8a8c5a9"
+    },
+    {
+      "id": "recoveryRequired-authorized-operation",
+      "kind": "error",
+      "code": "recoveryRequired",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"recoveryRequired\",\"message\":\"Recovery is required.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 142,
+      "frame_hex": "0000008e7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227265636f766572795265717569726564222c226d657373616765223a225265636f766572792069732072657175697265642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "14832feafc6f8f3f30ca271ced5e86f67fc3e08db50fb3ea4c1591a942917977"
+    },
+    {
+      "id": "staleState-null",
+      "kind": "error",
+      "code": "staleState",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"staleState\",\"message\":\"State has changed.\",\"operation_id\":null}}",
+      "payload_bytes": 103,
+      "frame_hex": "000000677b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227374616c655374617465222c226d657373616765223a22537461746520686173206368616e6765642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "077488d55fe6332280c664896c22fb55d3956e705bc510681b16366a28a591d5"
+    },
+    {
+      "id": "staleState-authorized-operation",
+      "kind": "error",
+      "code": "staleState",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"staleState\",\"message\":\"State has changed.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 133,
+      "frame_hex": "000000857b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227374616c655374617465222c226d657373616765223a22537461746520686173206368616e6765642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "ed9b07ad6d24e6bb2c4bf60f5e79b4f762d5a484101f69e2a820089a13f661ec"
+    },
+    {
+      "id": "staleCursor-null",
+      "kind": "error",
+      "code": "staleCursor",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"staleCursor\",\"message\":\"Cursor is stale.\",\"operation_id\":null}}",
+      "payload_bytes": 102,
+      "frame_hex": "000000667b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227374616c65437572736f72222c226d657373616765223a22437572736f72206973207374616c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "708af87640711a9d81886cfbc7d1e4aaf33d54d10e80ba000e3781dda1876c89"
+    },
+    {
+      "id": "staleCursor-authorized-operation",
+      "kind": "error",
+      "code": "staleCursor",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"staleCursor\",\"message\":\"Cursor is stale.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 132,
+      "frame_hex": "000000847b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227374616c65437572736f72222c226d657373616765223a22437572736f72206973207374616c652e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "f83081e43da48b953aa9aae94d49d3f7de12cd39028487463e71b8f93ae2fb7d"
+    },
+    {
+      "id": "requestConflict-null",
+      "kind": "error",
+      "code": "requestConflict",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"requestConflict\",\"message\":\"Request key conflicts.\",\"operation_id\":null}}",
+      "payload_bytes": 112,
+      "frame_hex": "000000707b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a2272657175657374436f6e666c696374222c226d657373616765223a2252657175657374206b657920636f6e666c696374732e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "7af1c257f48645a9e4e56de9e166871081e9de9beac4f9529da2b3536d838251"
+    },
+    {
+      "id": "requestConflict-authorized-operation",
+      "kind": "error",
+      "code": "requestConflict",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"requestConflict\",\"message\":\"Request key conflicts.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 142,
+      "frame_hex": "0000008e7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a2272657175657374436f6e666c696374222c226d657373616765223a2252657175657374206b657920636f6e666c696374732e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "9811d24a6af0c9ca30765b61f880ab2481e90643d4e815f65b74ce9669e29114"
+    },
+    {
+      "id": "accountRestricted-null",
+      "kind": "error",
+      "code": "accountRestricted",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"accountRestricted\",\"message\":\"Account is restricted.\",\"operation_id\":null}}",
+      "payload_bytes": 114,
+      "frame_hex": "000000727b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a226163636f756e7452657374726963746564222c226d657373616765223a224163636f756e7420697320726573747269637465642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "cbef30d0c9ed6d9cebeb71bb7561c01507bfbf23f098cdd487c4c2f4d95edeef"
+    },
+    {
+      "id": "accountRestricted-authorized-operation",
+      "kind": "error",
+      "code": "accountRestricted",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"accountRestricted\",\"message\":\"Account is restricted.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 144,
+      "frame_hex": "000000907b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a226163636f756e7452657374726963746564222c226d657373616765223a224163636f756e7420697320726573747269637465642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "640dda8447318e0a74ebbe8239a40749aa52c2d1500d8a062d6c6d1a266787b5"
+    },
+    {
+      "id": "authorizationInvalidated-null",
+      "kind": "error",
+      "code": "authorizationInvalidated",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"authorizationInvalidated\",\"message\":\"Authorization is no longer valid.\",\"operation_id\":null}}",
+      "payload_bytes": 132,
+      "frame_hex": "000000847b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22617574686f72697a6174696f6e496e76616c696461746564222c226d657373616765223a22417574686f72697a6174696f6e206973206e6f206c6f6e6765722076616c69642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "ddbb95f5eb4689c44810c254e2be0a773b154a7f8c6e7faf3ba37bf4fca78a75"
+    },
+    {
+      "id": "authorizationInvalidated-authorized-operation",
+      "kind": "error",
+      "code": "authorizationInvalidated",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"authorizationInvalidated\",\"message\":\"Authorization is no longer valid.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 162,
+      "frame_hex": "000000a27b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22617574686f72697a6174696f6e496e76616c696461746564222c226d657373616765223a22417574686f72697a6174696f6e206973206e6f206c6f6e6765722076616c69642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "1d9e6d21a77f207a88900b3c1a359a4106063ccd2b1c37d2270b5ce79cb71ba8"
+    },
+    {
+      "id": "invalidArguments-null",
+      "kind": "error",
+      "code": "invalidArguments",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"invalidArguments\",\"message\":\"Invalid arguments.\",\"operation_id\":null}}",
+      "payload_bytes": 109,
+      "frame_hex": "0000006d7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e76616c6964417267756d656e7473222c226d657373616765223a22496e76616c696420617267756d656e74732e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "28ed6ed723dde86c9f588577566d9e8c48c8772617d2121ab4d62bcbcc347746"
+    },
+    {
+      "id": "invalidArguments-authorized-operation",
+      "kind": "error",
+      "code": "invalidArguments",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"invalidArguments\",\"message\":\"Invalid arguments.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 139,
+      "frame_hex": "0000008b7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e76616c6964417267756d656e7473222c226d657373616765223a22496e76616c696420617267756d656e74732e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "0e2b27751143e3639de17e33b9dd163c146925b7c35802681380e6c7264492e6"
+    },
+    {
+      "id": "busy-null",
+      "kind": "error",
+      "code": "busy",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"busy\",\"message\":\"Authority is busy.\",\"operation_id\":null}}",
+      "payload_bytes": 97,
+      "frame_hex": "000000617b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a2262757379222c226d657373616765223a22417574686f7269747920697320627573792e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "c5b343730fd291b0dc340389aa5a02b29691cd2062111a5c2f18313b84671795"
+    },
+    {
+      "id": "busy-authorized-operation",
+      "kind": "error",
+      "code": "busy",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"busy\",\"message\":\"Authority is busy.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 127,
+      "frame_hex": "0000007f7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a2262757379222c226d657373616765223a22417574686f7269747920697320627573792e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "5ee6ed8457ec6a33c111df9603a9e5870ec5c1700f4b71c94bbb9380b5552762"
+    },
+    {
+      "id": "incompatibleVersion-null",
+      "kind": "error",
+      "code": "incompatibleVersion",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"incompatibleVersion\",\"message\":\"Incompatible version.\",\"operation_id\":null}}",
+      "payload_bytes": 115,
+      "frame_hex": "000000737b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e636f6d70617469626c6556657273696f6e222c226d657373616765223a22496e636f6d70617469626c652076657273696f6e2e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "2bcedcc774492af91e48c33168d0f5fae650009d697432cfb1596fe1d79945f3"
+    },
+    {
+      "id": "incompatibleVersion-authorized-operation",
+      "kind": "error",
+      "code": "incompatibleVersion",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"incompatibleVersion\",\"message\":\"Incompatible version.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 145,
+      "frame_hex": "000000917b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e636f6d70617469626c6556657273696f6e222c226d657373616765223a22496e636f6d70617469626c652076657273696f6e2e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "6d5a0254b7161f364963319a85fa240615c4ad24b7ff18331a0b054b5bbec110"
+    },
+    {
+      "id": "internal-null",
+      "kind": "error",
+      "code": "internal",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"internal\",\"message\":\"Internal error.\",\"operation_id\":null}}",
+      "payload_bytes": 98,
+      "frame_hex": "000000627b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e7465726e616c222c226d657373616765223a22496e7465726e616c206572726f722e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "5b5bff8b88d867a9a755ba6c12edd932e001de4ad9433480b48f1578c5007f24"
+    },
+    {
+      "id": "internal-authorized-operation",
+      "kind": "error",
+      "code": "internal",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"internal\",\"message\":\"Internal error.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 128,
+      "frame_hex": "000000807b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e7465726e616c222c226d657373616765223a22496e7465726e616c206572726f722e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "29ac6431043501f52608ecdd3be1178a642d59498f3de81c2383691c0602a6b6"
+    },
+    {
+      "id": "networkUnavailable-null",
+      "kind": "error",
+      "code": "networkUnavailable",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"networkUnavailable\",\"message\":\"Network is unavailable.\",\"operation_id\":null}}",
+      "payload_bytes": 116,
+      "frame_hex": "000000747b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a226e6574776f726b556e617661696c61626c65222c226d657373616765223a224e6574776f726b20697320756e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "2e14b65957692db691101198592a2ac5a44edcf200e6c4d16bfe5c67ab257778"
+    },
+    {
+      "id": "networkUnavailable-authorized-operation",
+      "kind": "error",
+      "code": "networkUnavailable",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"networkUnavailable\",\"message\":\"Network is unavailable.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 146,
+      "frame_hex": "000000927b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a226e6574776f726b556e617661696c61626c65222c226d657373616765223a224e6574776f726b20697320756e617661696c61626c652e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "712d726e60083710fecf0107f92e107e711a97abf06de7133d1f0034120b6947"
+    },
+    {
+      "id": "keyUnavailable-null",
+      "kind": "error",
+      "code": "keyUnavailable",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"keyUnavailable\",\"message\":\"Key is unavailable.\",\"operation_id\":null}}",
+      "payload_bytes": 108,
+      "frame_hex": "0000006c7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a226b6579556e617661696c61626c65222c226d657373616765223a224b657920697320756e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "0923f1d742e9440d35b6ff14117149a9287b0577d726a1ddb5515c9fb0469dcb"
+    },
+    {
+      "id": "keyUnavailable-authorized-operation",
+      "kind": "error",
+      "code": "keyUnavailable",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"keyUnavailable\",\"message\":\"Key is unavailable.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 138,
+      "frame_hex": "0000008a7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a226b6579556e617661696c61626c65222c226d657373616765223a224b657920697320756e617661696c61626c652e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "92154c91604c7e34e43a7826c7437ed0d7ee8398eab195e1b12189bd71e2b3d5"
+    },
+    {
+      "id": "entropyUnavailable-null",
+      "kind": "error",
+      "code": "entropyUnavailable",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"entropyUnavailable\",\"message\":\"Entropy is unavailable.\",\"operation_id\":null}}",
+      "payload_bytes": 116,
+      "frame_hex": "000000747b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22656e74726f7079556e617661696c61626c65222c226d657373616765223a22456e74726f707920697320756e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "73428698b495f2fb150bb7506c5f3dd1cd2fa026ca4bbba5b8bc7b5b0a58b88f"
+    },
+    {
+      "id": "entropyUnavailable-authorized-operation",
+      "kind": "error",
+      "code": "entropyUnavailable",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"entropyUnavailable\",\"message\":\"Entropy is unavailable.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 146,
+      "frame_hex": "000000927b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22656e74726f7079556e617661696c61626c65222c226d657373616765223a22456e74726f707920697320756e617661696c61626c652e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "4099238fed3098563c6ed7314ddc74fdc3eb04f752d5ed6624be414cae7f8ab8"
+    },
+    {
+      "id": "insufficientFunds-null",
+      "kind": "error",
+      "code": "insufficientFunds",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"insufficientFunds\",\"message\":\"Insufficient funds.\",\"operation_id\":null}}",
+      "payload_bytes": 111,
+      "frame_hex": "0000006f7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e73756666696369656e7446756e6473222c226d657373616765223a22496e73756666696369656e742066756e64732e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "406c942b193cc0b72c42a85e69298a92b64769b12aa69893cbafb56c4b35d5fc"
+    },
+    {
+      "id": "insufficientFunds-authorized-operation",
+      "kind": "error",
+      "code": "insufficientFunds",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"insufficientFunds\",\"message\":\"Insufficient funds.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 141,
+      "frame_hex": "0000008d7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22696e73756666696369656e7446756e6473222c226d657373616765223a22496e73756666696369656e742066756e64732e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "3035182a3e5da3ceda9535586f9d2960cfe1987af9f854e25914f2a14ff96d99"
+    },
+    {
+      "id": "fragmentedFunds-null",
+      "kind": "error",
+      "code": "fragmentedFunds",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"fragmentedFunds\",\"message\":\"Funds are too fragmented.\",\"operation_id\":null}}",
+      "payload_bytes": 115,
+      "frame_hex": "000000737b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22667261676d656e74656446756e6473222c226d657373616765223a2246756e64732061726520746f6f20667261676d656e7465642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "d7896eaebe6689caef4cac8b89ad8af8db68b86b674782f637e68aa7f122cc2e"
+    },
+    {
+      "id": "fragmentedFunds-authorized-operation",
+      "kind": "error",
+      "code": "fragmentedFunds",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"fragmentedFunds\",\"message\":\"Funds are too fragmented.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 145,
+      "frame_hex": "000000917b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22667261676d656e74656446756e6473222c226d657373616765223a2246756e64732061726520746f6f20667261676d656e7465642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "e3fe2744a42420c81ff9d55a45b11d94c3d856219dfa00eee66c0e6807d1b4f6"
+    },
+    {
+      "id": "allocationExhausted-null",
+      "kind": "error",
+      "code": "allocationExhausted",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"allocationExhausted\",\"message\":\"Address allocation is exhausted.\",\"operation_id\":null}}",
+      "payload_bytes": 126,
+      "frame_hex": "0000007e7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22616c6c6f636174696f6e457868617573746564222c226d657373616765223a224164647265737320616c6c6f636174696f6e206973206578686175737465642e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "8409157e2461482d455e24a555072f26f446d850288c2a2f346d8ab71415edf1"
+    },
+    {
+      "id": "allocationExhausted-authorized-operation",
+      "kind": "error",
+      "code": "allocationExhausted",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"allocationExhausted\",\"message\":\"Address allocation is exhausted.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 156,
+      "frame_hex": "0000009c7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22616c6c6f636174696f6e457868617573746564222c226d657373616765223a224164647265737320616c6c6f636174696f6e206973206578686175737465642e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "1853d1f557c12013b89aef6569bb3feaa8cc69992e0db776dba0dba3657dce0e"
+    },
+    {
+      "id": "unsupportedData-null",
+      "kind": "error",
+      "code": "unsupportedData",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unsupportedData\",\"message\":\"Unsupported data.\",\"operation_id\":null}}",
+      "payload_bytes": 107,
+      "frame_hex": "0000006b7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22756e737570706f7274656444617461222c226d657373616765223a22556e737570706f7274656420646174612e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "c94cbecd51ccf8f5a3fed0e5455ac966711d48de4be147f50648720069fc1c5f"
+    },
+    {
+      "id": "unsupportedData-authorized-operation",
+      "kind": "error",
+      "code": "unsupportedData",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unsupportedData\",\"message\":\"Unsupported data.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 137,
+      "frame_hex": "000000897b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a22756e737570706f7274656444617461222c226d657373616765223a22556e737570706f7274656420646174612e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "f628ce3b2fd40bb852e31d0db06389f748f9b01817163d082ca3fdf1946a37bf"
+    },
+    {
+      "id": "scanIncomplete-null",
+      "kind": "error",
+      "code": "scanIncomplete",
+      "operation_id": null,
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"scanIncomplete\",\"message\":\"Scan is incomplete.\",\"operation_id\":null}}",
+      "payload_bytes": 108,
+      "frame_hex": "0000006c7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227363616e496e636f6d706c657465222c226d657373616765223a225363616e20697320696e636f6d706c6574652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d",
+      "frame_sha256": "49139ca21b3b5364e76c52b4625fcbe4450e0490dabf476b1ad4b94bc4e9fddd"
+    },
+    {
+      "id": "scanIncomplete-authorized-operation",
+      "kind": "error",
+      "code": "scanIncomplete",
+      "operation_id": "404142434445464748494a4b4c4d4e4f",
+      "correlation_id": "r",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"scanIncomplete\",\"message\":\"Scan is incomplete.\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 138,
+      "frame_hex": "0000008a7b2276657273696f6e223a312c226964223a2272222c226572726f72223a7b22636f6465223a227363616e496e636f6d706c657465222c226d657373616765223a225363616e20697320696e636f6d706c6574652e222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "0f52a2e924cbc891113b1b487b627c1ffc6dc00a72c667166066032f3296b8b3"
+    },
+    {
+      "id": "1-status-locked",
+      "kind": "process_status",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "locked",
+        "network": 1,
+        "wallet_id": null,
+        "recovery_generation": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"locked\",\"network\":1,\"wallet_id\":null,\"recovery_generation\":null}}",
+      "payload_bytes": 114,
+      "frame_hex": "000000727b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a226c6f636b6564222c226e6574776f726b223a312c2277616c6c65745f6964223a6e756c6c2c227265636f766572795f67656e65726174696f6e223a6e756c6c7d7d",
+      "frame_sha256": "8383f13c0e9d7eaf3f4335421187f64b159779d203d4a5b51a866e85e5f0a40f"
+    },
+    {
+      "id": "1-status-unlocking",
+      "kind": "process_status",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "unlocking",
+        "network": 1,
+        "wallet_id": null,
+        "recovery_generation": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"unlocking\",\"network\":1,\"wallet_id\":null,\"recovery_generation\":null}}",
+      "payload_bytes": 117,
+      "frame_hex": "000000757b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a22756e6c6f636b696e67222c226e6574776f726b223a312c2277616c6c65745f6964223a6e756c6c2c227265636f766572795f67656e65726174696f6e223a6e756c6c7d7d",
+      "frame_sha256": "7013c5675a179a35bddb913e071e414cf2c7772cf20a514dac1deda1f7a174c3"
+    },
+    {
+      "id": "1-status-unlocked",
+      "kind": "process_status",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "unlocked",
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"unlocked\",\"network\":1,\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 176,
+      "frame_hex": "000000b07b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a22756e6c6f636b6564222c226e6574776f726b223a312c2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c227265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "dd08a34fa7274c306a03af1e2774e0d749d69b4bebc4e6d83d384756c62ab7d0"
+    },
+    {
+      "id": "1-status-locking",
+      "kind": "process_status",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "locking",
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"locking\",\"network\":1,\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 175,
+      "frame_hex": "000000af7b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a226c6f636b696e67222c226e6574776f726b223a312c2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c227265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "a53d16418dcce72f484c4da6ab7742712ba190f7df6af9414657f9315fefa87d"
+    },
+    {
+      "id": "1-status-stopping-null",
+      "kind": "process_status",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "stopping",
+        "network": 1,
+        "wallet_id": null,
+        "recovery_generation": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"stopping\",\"network\":1,\"wallet_id\":null,\"recovery_generation\":null}}",
+      "payload_bytes": 116,
+      "frame_hex": "000000747b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a2273746f7070696e67222c226e6574776f726b223a312c2277616c6c65745f6964223a6e756c6c2c227265636f766572795f67656e65726174696f6e223a6e756c6c7d7d",
+      "frame_sha256": "1373e95fc0177591f3318a8c02d15b4724241d6e74db1450494ecafcd59a6914"
+    },
+    {
+      "id": "1-status-stopping-validated",
+      "kind": "process_status",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "stopping",
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"stopping\",\"network\":1,\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 176,
+      "frame_hex": "000000b07b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a2273746f7070696e67222c226e6574776f726b223a312c2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c227265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "21059ad674513545382d799d11c0eb25a6995806480d44a0fb2c49904a4b1084"
+    },
+    {
+      "id": "1-credential-delivered",
+      "kind": "credential_issue",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "7",
+        "credential_delivery": "delivered",
+        "credential_key": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"grant_id\":\"202122232425262728292a2b2c2d2e2f\",\"credential_generation\":\"7\",\"credential_delivery\":\"delivered\",\"credential_key\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}",
+      "payload_bytes": 277,
+      "frame_hex": "000001157b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226772616e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c2263726564656e7469616c5f67656e65726174696f6e223a2237222c2263726564656e7469616c5f64656c6976657279223a2264656c697665726564222c2263726564656e7469616c5f6b6579223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030227d7d",
+      "frame_sha256": "fc2b9f93bab9c3c96f612227c24bb27c01de1152ccb3d285459a1717bb7d9383"
+    },
+    {
+      "id": "1-credential-consumed",
+      "kind": "credential_issue",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "7",
+        "credential_delivery": "consumed"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"grant_id\":\"202122232425262728292a2b2c2d2e2f\",\"credential_generation\":\"7\",\"credential_delivery\":\"consumed\"}}",
+      "payload_bytes": 192,
+      "frame_hex": "000000c07b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226772616e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c2263726564656e7469616c5f67656e65726174696f6e223a2237222c2263726564656e7469616c5f64656c6976657279223a22636f6e73756d6564227d7d",
+      "frame_sha256": "7d7467594c8f73101776783af5431749b153e422dae882eee37f3c194cb11b23"
+    },
+    {
+      "id": "1-revoke",
+      "kind": "revoke_ack",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "target_id": "202122232425262728292a2b2c2d2e2f",
+        "resulting_revision": "9"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"target_id\":\"202122232425262728292a2b2c2d2e2f\",\"resulting_revision\":\"9\"}}",
+      "payload_bytes": 105,
+      "frame_hex": "000000697b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b227461726765745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c22726573756c74696e675f7265766973696f6e223a2239227d7d",
+      "frame_sha256": "eaaa461713445d565172dd03def6aa38d12c24a2b0d74bfd7c2a9229fb4fb471"
+    },
+    {
+      "id": "2-status-locked",
+      "kind": "process_status",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "locked",
+        "network": 2,
+        "wallet_id": null,
+        "recovery_generation": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"locked\",\"network\":2,\"wallet_id\":null,\"recovery_generation\":null}}",
+      "payload_bytes": 114,
+      "frame_hex": "000000727b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a226c6f636b6564222c226e6574776f726b223a322c2277616c6c65745f6964223a6e756c6c2c227265636f766572795f67656e65726174696f6e223a6e756c6c7d7d",
+      "frame_sha256": "deff4a990ffdc6e5c9657f0d74a4e3755b31baab7f4419b8c1fb9c8976e2a7dc"
+    },
+    {
+      "id": "2-status-unlocking",
+      "kind": "process_status",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "unlocking",
+        "network": 2,
+        "wallet_id": null,
+        "recovery_generation": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"unlocking\",\"network\":2,\"wallet_id\":null,\"recovery_generation\":null}}",
+      "payload_bytes": 117,
+      "frame_hex": "000000757b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a22756e6c6f636b696e67222c226e6574776f726b223a322c2277616c6c65745f6964223a6e756c6c2c227265636f766572795f67656e65726174696f6e223a6e756c6c7d7d",
+      "frame_sha256": "f6249f0026b244484fbbf50639f63a296401fe2859fe695acee9c5a9ca6444c7"
+    },
+    {
+      "id": "2-status-unlocked",
+      "kind": "process_status",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "unlocked",
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"unlocked\",\"network\":2,\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 176,
+      "frame_hex": "000000b07b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a22756e6c6f636b6564222c226e6574776f726b223a322c2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c227265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "9d743e2936b1fc470478460153fdc889a018f0bc7457c4d4211ba508f6f14f98"
+    },
+    {
+      "id": "2-status-locking",
+      "kind": "process_status",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "locking",
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"locking\",\"network\":2,\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 175,
+      "frame_hex": "000000af7b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a226c6f636b696e67222c226e6574776f726b223a322c2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c227265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "3ae85573cf3f61201c7b43a24c3d8d76a9a9da08ed054c4f48b763f625ab3b15"
+    },
+    {
+      "id": "2-status-stopping-null",
+      "kind": "process_status",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "stopping",
+        "network": 2,
+        "wallet_id": null,
+        "recovery_generation": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"stopping\",\"network\":2,\"wallet_id\":null,\"recovery_generation\":null}}",
+      "payload_bytes": 116,
+      "frame_hex": "000000747b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a2273746f7070696e67222c226e6574776f726b223a322c2277616c6c65745f6964223a6e756c6c2c227265636f766572795f67656e65726174696f6e223a6e756c6c7d7d",
+      "frame_sha256": "3707b2003f59d35ec9634425a7db8847110cf26bb1b59cce6cce73554d5e562e"
+    },
+    {
+      "id": "2-status-stopping-validated",
+      "kind": "process_status",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "process_state": "stopping",
+        "network": 2,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"stopping\",\"network\":2,\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 176,
+      "frame_hex": "000000b07b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2270726f636573735f7374617465223a2273746f7070696e67222c226e6574776f726b223a322c2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c227265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "951b432625e7a2bb19f70b90ed2408242cef2eb0eaf5a38fa08e0c00c347c741"
+    },
+    {
+      "id": "2-credential-delivered",
+      "kind": "credential_issue",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "7",
+        "credential_delivery": "delivered",
+        "credential_key": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"grant_id\":\"202122232425262728292a2b2c2d2e2f\",\"credential_generation\":\"7\",\"credential_delivery\":\"delivered\",\"credential_key\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}",
+      "payload_bytes": 277,
+      "frame_hex": "000001157b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226772616e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c2263726564656e7469616c5f67656e65726174696f6e223a2237222c2263726564656e7469616c5f64656c6976657279223a2264656c697665726564222c2263726564656e7469616c5f6b6579223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030227d7d",
+      "frame_sha256": "fc2b9f93bab9c3c96f612227c24bb27c01de1152ccb3d285459a1717bb7d9383"
+    },
+    {
+      "id": "2-credential-consumed",
+      "kind": "credential_issue",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "7",
+        "credential_delivery": "consumed"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"grant_id\":\"202122232425262728292a2b2c2d2e2f\",\"credential_generation\":\"7\",\"credential_delivery\":\"consumed\"}}",
+      "payload_bytes": 192,
+      "frame_hex": "000000c07b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226772616e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c2263726564656e7469616c5f67656e65726174696f6e223a2237222c2263726564656e7469616c5f64656c6976657279223a22636f6e73756d6564227d7d",
+      "frame_sha256": "7d7467594c8f73101776783af5431749b153e422dae882eee37f3c194cb11b23"
+    },
+    {
+      "id": "2-revoke",
+      "kind": "revoke_ack",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "target_id": "202122232425262728292a2b2c2d2e2f",
+        "resulting_revision": "9"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"target_id\":\"202122232425262728292a2b2c2d2e2f\",\"resulting_revision\":\"9\"}}",
+      "payload_bytes": 105,
+      "frame_hex": "000000697b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b227461726765745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c22726573756c74696e675f7265766973696f6e223a2239227d7d",
+      "frame_sha256": "eaaa461713445d565172dd03def6aa38d12c24a2b0d74bfd7c2a9229fb4fb471"
+    },
+    {
+      "id": "zero-1-get_balance",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "view": {
+          "selected_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "scan_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "observed_at_utc": "1790796411",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        },
+        "confirmed_sat": "0",
+        "immature_sat": "0",
+        "reserved_sat": "0",
+        "spendable_sat": "0",
+        "unsupported_token_sat": "0",
+        "unsupported_token_output_count": "0"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"view\":{\"selected_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"scan_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"observed_at_utc\":\"1790796411\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"},\"confirmed_sat\":\"0\",\"immature_sat\":\"0\",\"reserved_sat\":\"0\",\"spendable_sat\":\"0\",\"unsupported_token_sat\":\"0\",\"unsupported_token_output_count\":\"0\"}}",
+      "payload_bytes": 608,
+      "frame_hex": "000002607b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a312c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c227363616e5f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c226f627365727665645f61745f757463223a2231373930373936343131222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d2c22636f6e6669726d65645f736174223a2230222c22696d6d61747572655f736174223a2230222c2272657365727665645f736174223a2230222c227370656e6461626c655f736174223a2230222c22756e737570706f727465645f746f6b656e5f736174223a2230222c22756e737570706f727465645f746f6b656e5f6f75747075745f636f756e74223a2230227d7d",
+      "frame_sha256": "2a2c7f39076fded914142f76cff18a4c15d8093949d32ea3a81352276b338174"
+    },
+    {
+      "id": "zero-1-list_transactions",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "view": {
+          "selected_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "scan_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "observed_at_utc": "1790796411",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        },
+        "transactions": [],
+        "next_cursor": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"view\":{\"selected_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"scan_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"observed_at_utc\":\"1790796411\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"},\"transactions\":[],\"next_cursor\":null}}",
+      "payload_bytes": 502,
+      "frame_hex": "000001f67b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a312c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c227363616e5f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c226f627365727665645f61745f757463223a2231373930373936343131222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d2c227472616e73616374696f6e73223a5b5d2c226e6578745f637572736f72223a6e756c6c7d7d",
+      "frame_sha256": "e5705f6e1c7766b7d35ea29d9d059ff4547c1acf73a4b21b8613bebed4657d6b"
+    },
+    {
+      "id": "zero-1-list_utxos",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "view": {
+          "selected_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "scan_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "observed_at_utc": "1790796411",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        },
+        "utxos": [],
+        "next_cursor": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"view\":{\"selected_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"scan_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"observed_at_utc\":\"1790796411\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"},\"utxos\":[],\"next_cursor\":null}}",
+      "payload_bytes": 495,
+      "frame_hex": "000001ef7b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a312c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c227363616e5f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c226f627365727665645f61745f757463223a2231373930373936343131222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d2c227574786f73223a5b5d2c226e6578745f637572736f72223a6e756c6c7d7d",
+      "frame_sha256": "12d210a70a2fab087f345e4c61ece86ef16847d07a966f300a1af21b7f2954d6"
+    },
+    {
+      "id": "zero-1-get_sync_status",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "view": {
+          "selected_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "scan_tip": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "observed_at_utc": "1790796411",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"view\":{\"selected_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"scan_tip\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"observed_at_utc\":\"1790796411\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"}}}",
+      "payload_bytes": 465,
+      "frame_hex": "000001d17b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a312c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c227363616e5f746970223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c226f627365727665645f61745f757463223a2231373930373936343131222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d7d7d",
+      "frame_sha256": "837cffdb16f2e83017a948d9454742ed21238e0f2c3f939ca603bd27ede27eee"
+    },
+    {
+      "id": "zero-2-get_balance",
+      "kind": "read",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "view": {
+          "selected_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "scan_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "observed_at_utc": "1790719697",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        },
+        "confirmed_sat": "0",
+        "immature_sat": "0",
+        "reserved_sat": "0",
+        "spendable_sat": "0",
+        "unsupported_token_sat": "0",
+        "unsupported_token_output_count": "0"
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"view\":{\"selected_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"scan_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"observed_at_utc\":\"1790719697\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"},\"confirmed_sat\":\"0\",\"immature_sat\":\"0\",\"reserved_sat\":\"0\",\"spendable_sat\":\"0\",\"unsupported_token_sat\":\"0\",\"unsupported_token_output_count\":\"0\"}}",
+      "payload_bytes": 608,
+      "frame_hex": "000002607b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a322c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c227363616e5f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c226f627365727665645f61745f757463223a2231373930373139363937222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d2c22636f6e6669726d65645f736174223a2230222c22696d6d61747572655f736174223a2230222c2272657365727665645f736174223a2230222c227370656e6461626c655f736174223a2230222c22756e737570706f727465645f746f6b656e5f736174223a2230222c22756e737570706f727465645f746f6b656e5f6f75747075745f636f756e74223a2230227d7d",
+      "frame_sha256": "c97eb75331379a69ad8b9c2216dd60ea5f97138108a8adf34337bddefdfdf58f"
+    },
+    {
+      "id": "zero-2-list_transactions",
+      "kind": "read",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "view": {
+          "selected_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "scan_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "observed_at_utc": "1790719697",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        },
+        "transactions": [],
+        "next_cursor": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"view\":{\"selected_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"scan_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"observed_at_utc\":\"1790719697\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"},\"transactions\":[],\"next_cursor\":null}}",
+      "payload_bytes": 502,
+      "frame_hex": "000001f67b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a322c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c227363616e5f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c226f627365727665645f61745f757463223a2231373930373139363937222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d2c227472616e73616374696f6e73223a5b5d2c226e6578745f637572736f72223a6e756c6c7d7d",
+      "frame_sha256": "2ac5084929cfdae84ef9cda2d28e7c6e7cfcfdd672b35d0c079db81437eb1859"
+    },
+    {
+      "id": "zero-2-list_utxos",
+      "kind": "read",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "view": {
+          "selected_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "scan_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "observed_at_utc": "1790719697",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        },
+        "utxos": [],
+        "next_cursor": null
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"view\":{\"selected_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"scan_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"observed_at_utc\":\"1790719697\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"},\"utxos\":[],\"next_cursor\":null}}",
+      "payload_bytes": 495,
+      "frame_hex": "000001ef7b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a322c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c227363616e5f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c226f627365727665645f61745f757463223a2231373930373139363937222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d2c227574786f73223a5b5d2c226e6578745f637572736f72223a6e756c6c7d7d",
+      "frame_sha256": "bcc268f64f4c0db0102af2401630059c7bc08ca474da7eca5b5a1e76e02f5a1a"
+    },
+    {
+      "id": "zero-2-get_sync_status",
+      "kind": "read",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "view": {
+          "selected_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "scan_tip": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "observed_at_utc": "1790719697",
+          "scan_complete": true,
+          "spend_ready": false,
+          "blocker": "insufficientFunds"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"view\":{\"selected_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"scan_tip\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"observed_at_utc\":\"1790719697\",\"scan_complete\":true,\"spend_ready\":false,\"blocker\":\"insufficientFunds\"}}}",
+      "payload_bytes": 465,
+      "frame_hex": "000001d17b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b2277616c6c65745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a322c2276696577223a7b2273656c65637465645f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c227363616e5f746970223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c226f627365727665645f61745f757463223a2231373930373139363937222c227363616e5f636f6d706c657465223a747275652c227370656e645f7265616479223a66616c73652c22626c6f636b6572223a22696e73756666696369656e7446756e6473227d7d7d",
+      "frame_sha256": "477acd31c61145b3695b0ae4771110239698cf34e3344b8c8b78cda69185dcf2"
+    },
+    {
+      "id": "operation-1-sync-only",
+      "kind": "operation",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "operation": {
+          "operation_id": "40404040404040404040404040404040",
+          "kind": "synchronize",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "network": 1,
+          "request_key": "7070707070707070707070707070707070707070707070707070707070707070",
+          "state": "queued",
+          "requested_from": {
+            "height": "970900",
+            "hash": "c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000"
+          },
+          "target_tip": null,
+          "completed_tip": null,
+          "blocker": null
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"operation\":{\"operation_id\":\"40404040404040404040404040404040\",\"kind\":\"synchronize\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"request_key\":\"7070707070707070707070707070707070707070707070707070707070707070\",\"state\":\"queued\",\"requested_from\":{\"height\":\"970900\",\"hash\":\"c244f51f07438e892562f44cc19a695ed13e14416e4b40010000000000000000\"},\"target_tip\":null,\"completed_tip\":null,\"blocker\":null}}}",
+      "payload_bytes": 441,
+      "frame_hex": "000001b97b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b226f7065726174696f6e223a7b226f7065726174696f6e5f6964223a223430343034303430343034303430343034303430343034303430343034303430222c226b696e64223a2273796e6368726f6e697a65222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a312c22726571756573745f6b6579223a2237303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730222c227374617465223a22717565756564222c227265717565737465645f66726f6d223a7b22686569676874223a22393730393030222c2268617368223a2263323434663531663037343338653839323536326634346363313961363935656431336531343431366534623430303130303030303030303030303030303030227d2c227461726765745f746970223a6e756c6c2c22636f6d706c657465645f746970223a6e756c6c2c22626c6f636b6572223a6e756c6c7d7d7d",
+      "frame_sha256": "b08ae94a26fa1b03151b360a77ed547893c62d04e28a83d1ec71f43a28fb49ac"
+    },
+    {
+      "id": "operation-1-receive-only",
+      "kind": "operation",
+      "network": 1,
+      "correlation_id": "r",
+      "data": {
+        "operation": {
+          "operation_id": "51515151515151515151515151515151",
+          "kind": "receive",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "network": 1,
+          "request_key": "7171717171717171717171717171717171717171717171717171717171717171",
+          "state": "published",
+          "address": "bitcoincash:qqqlt6vrx7mcjh4k4r9wmzzzfgvcw0mwly55ew3pt6",
+          "script_hex": "76a91401f5e98337b7895eb6a8caed88424a19873f6ef988ac",
+          "allocation_id": "50505050505050505050505050505050"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"operation\":{\"operation_id\":\"51515151515151515151515151515151\",\"kind\":\"receive\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"request_key\":\"7171717171717171717171717171717171717171717171717171717171717171\",\"state\":\"published\",\"address\":\"bitcoincash:qqqlt6vrx7mcjh4k4r9wmzzzfgvcw0mwly55ew3pt6\",\"script_hex\":\"76a91401f5e98337b7895eb6a8caed88424a19873f6ef988ac\",\"allocation_id\":\"50505050505050505050505050505050\"}}}",
+      "payload_bytes": 459,
+      "frame_hex": "000001cb7b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b226f7065726174696f6e223a7b226f7065726174696f6e5f6964223a223531353135313531353135313531353135313531353135313531353135313531222c226b696e64223a2272656365697665222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a312c22726571756573745f6b6579223a2237313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731222c227374617465223a227075626c6973686564222c2261646472657373223a22626974636f696e636173683a7171716c7436767278376d636a68346b347239776d7a7a7a6667766377306d776c793535657733707436222c227363726970745f686578223a223736613931343031663565393833333762373839356562366138636165643838343234613139383733663665663938386163222c22616c6c6f636174696f6e5f6964223a223530353035303530353035303530353035303530353035303530353035303530227d7d7d",
+      "frame_sha256": "37f92cb57db951ceef40b5e9632c089e13190f90ac11a88e9aae6531ce9b42ca"
+    },
+    {
+      "id": "operation-2-sync-only",
+      "kind": "operation",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "operation": {
+          "operation_id": "40404040404040404040404040404040",
+          "kind": "synchronize",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "network": 2,
+          "request_key": "7070707070707070707070707070707070707070707070707070707070707070",
+          "state": "queued",
+          "requested_from": {
+            "height": "325635",
+            "hash": "81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000"
+          },
+          "target_tip": null,
+          "completed_tip": null,
+          "blocker": null
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"operation\":{\"operation_id\":\"40404040404040404040404040404040\",\"kind\":\"synchronize\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"request_key\":\"7070707070707070707070707070707070707070707070707070707070707070\",\"state\":\"queued\",\"requested_from\":{\"height\":\"325635\",\"hash\":\"81229bb6d0c55d435cc9b478af47a900a444bf3c46b8b14aa32b6b0300000000\"},\"target_tip\":null,\"completed_tip\":null,\"blocker\":null}}}",
+      "payload_bytes": 441,
+      "frame_hex": "000001b97b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b226f7065726174696f6e223a7b226f7065726174696f6e5f6964223a223430343034303430343034303430343034303430343034303430343034303430222c226b696e64223a2273796e6368726f6e697a65222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a322c22726571756573745f6b6579223a2237303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730222c227374617465223a22717565756564222c227265717565737465645f66726f6d223a7b22686569676874223a22333235363335222c2268617368223a2238313232396262366430633535643433356363396234373861663437613930306134343462663363343662386231346161333262366230333030303030303030227d2c227461726765745f746970223a6e756c6c2c22636f6d706c657465645f746970223a6e756c6c2c22626c6f636b6572223a6e756c6c7d7d7d",
+      "frame_sha256": "bb3ee21251c53b2f3d87fd266b86b60dfd61762dbfd216773ceb6e31a2a420e1"
+    },
+    {
+      "id": "operation-2-receive-only",
+      "kind": "operation",
+      "network": 2,
+      "correlation_id": "r",
+      "data": {
+        "operation": {
+          "operation_id": "51515151515151515151515151515151",
+          "kind": "receive",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "network": 2,
+          "request_key": "7171717171717171717171717171717171717171717171717171717171717171",
+          "state": "published",
+          "address": "bchtest:qqvx3jyckkpmxkeqclajt2era6p7ect7y5n5hvp3mr",
+          "script_hex": "76a9141868c898b583b35b20c7fb25ab23ee83ece17e2588ac",
+          "allocation_id": "50505050505050505050505050505050"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"operation\":{\"operation_id\":\"51515151515151515151515151515151\",\"kind\":\"receive\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"request_key\":\"7171717171717171717171717171717171717171717171717171717171717171\",\"state\":\"published\",\"address\":\"bchtest:qqvx3jyckkpmxkeqclajt2era6p7ect7y5n5hvp3mr\",\"script_hex\":\"76a9141868c898b583b35b20c7fb25ab23ee83ece17e2588ac\",\"allocation_id\":\"50505050505050505050505050505050\"}}}",
+      "payload_bytes": 455,
+      "frame_hex": "000001c77b2276657273696f6e223a312c226964223a2272222c22726573756c74223a7b226f7065726174696f6e223a7b226f7065726174696f6e5f6964223a223531353135313531353135313531353135313531353135313531353135313531222c226b696e64223a2272656365697665222c226163636f756e745f6964223a223230323132323233323432353236323732383239326132623263326432653266222c226e6574776f726b223a322c22726571756573745f6b6579223a2237313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731373137313731222c227374617465223a227075626c6973686564222c2261646472657373223a22626368746573743a71717678336a79636b6b706d786b6571636c616a74326572613670376563743779356e35687670336d72222c227363726970745f686578223a223736613931343138363863383938623538336233356232306337666232356162323365653833656365313765323538386163222c22616c6c6f636174696f6e5f6964223a223530353035303530353035303530353035303530353035303530353035303530227d7d7d",
+      "frame_sha256": "23c867f98449d28477e0a4623e3eba764eb6d5edb836df4ac761b672c4d69ba3"
+    },
+    {
+      "id": "all-ascii-0",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%&'()*+,-./0123456789:;<=>?",
+      "data": {
+        "wallets": []
+      },
+      "json": "{\"version\":1,\"id\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?\",\"result\":{\"wallets\":[]}}",
+      "payload_bytes": 250,
+      "frame_hex": "000000fa7b2276657273696f6e223a312c226964223a225c75303030305c75303030315c75303030325c75303030335c75303030345c75303030355c75303030365c75303030375c625c745c6e5c75303030625c665c725c75303030655c75303030665c75303031305c75303031315c75303031325c75303031335c75303031345c75303031355c75303031365c75303031375c75303031385c75303031395c75303031615c75303031625c75303031635c75303031645c75303031655c753030316620215c22232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f222c22726573756c74223a7b2277616c6c657473223a5b5d7d7d",
+      "frame_sha256": "5db99a391b871d4273d8459861f43f1c76a83860c2e2c9b68c86e9bdaf03da94"
+    },
+    {
+      "id": "all-ascii-64",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "data": {
+        "wallets": []
+      },
+      "json": "{\"version\":1,\"id\":\"@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\",\"result\":{\"wallets\":[]}}",
+      "payload_bytes": 110,
+      "frame_hex": "0000006e7b2276657273696f6e223a312c226964223a22404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f222c22726573756c74223a7b2277616c6c657473223a5b5d7d7d",
+      "frame_sha256": "d2cb032b61633ea7aefc72069635c1a684c8924ef6f4d7397852b2747094c615"
+    },
+    {
+      "id": "ascii-control-correlation",
+      "kind": "read",
+      "network": 1,
+      "correlation_id": "\u0000\b\t\n\f\r\u001f",
+      "data": {
+        "wallets": []
+      },
+      "json": "{\"version\":1,\"id\":\"\\u0000\\b\\t\\n\\f\\r\\u001f\",\"result\":{\"wallets\":[]}}",
+      "payload_bytes": 68,
+      "frame_hex": "000000447b2276657273696f6e223a312c226964223a225c75303030305c625c745c6e5c665c725c75303031667f222c22726573756c74223a7b2277616c6c657473223a5b5d7d7d",
+      "frame_sha256": "d4ff4369bc52de7f02fc9234197854ade912b75731aefc174674b82b501a3a61"
+    }
+  ],
+  "invalid_owner_data": [
+    {
+      "id": "locked-nonnull",
+      "kind": "process_status",
+      "data": {
+        "process_state": "locked",
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "unlocked-null",
+      "kind": "process_status",
+      "data": {
+        "process_state": "unlocked",
+        "network": 1,
+        "wallet_id": null,
+        "recovery_generation": null
+      }
+    },
+    {
+      "id": "stopping-half-null",
+      "kind": "process_status",
+      "data": {
+        "process_state": "stopping",
+        "network": 1,
+        "wallet_id": "000102030405060708090a0b0c0d0e0f",
+        "recovery_generation": null
+      }
+    },
+    {
+      "id": "credential-mismatched-grant",
+      "kind": "credential_issue",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "303132333435363738393a3b3c3d3e3f",
+        "credential_generation": "7",
+        "credential_delivery": "consumed"
+      }
+    },
+    {
+      "id": "credential-zero-generation",
+      "kind": "credential_issue",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "0",
+        "credential_delivery": "consumed"
+      }
+    },
+    {
+      "id": "credential-consumed-key",
+      "kind": "credential_issue",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "7",
+        "credential_delivery": "consumed",
+        "credential_key": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "credential-delivered-no-key",
+      "kind": "credential_issue",
+      "data": {
+        "integration_id": "202122232425262728292a2b2c2d2e2f",
+        "grant_id": "202122232425262728292a2b2c2d2e2f",
+        "credential_generation": "7",
+        "credential_delivery": "delivered"
+      }
+    }
+  ],
+  "invalid_replies": [
+    {
+      "id": "reply-missing-version",
+      "kind": "reply",
+      "json": "{\"id\":\"r\",\"result\":{\"wallets\":[]}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-missing-id",
+      "kind": "reply",
+      "json": "{\"version\":1,\"result\":{\"wallets\":[]}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-both-outcomes",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallets\":[]},\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-no-outcome",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\"}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-extra-field",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"wallets\":[]},\"owner\":true}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-result-null",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":null}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-result-array",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":[]}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-result-number",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":1}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-error-unknown-code",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unknown\",\"message\":\"Unavailable.\",\"operation_id\":null}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-error-unsafe-message",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unavailable\",\"message\":\"RAW_SECRET /private/path\",\"operation_id\":null}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-error-zero-operation",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":\"00000000000000000000000000000000\"}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "reply-extra-error-field",
+      "kind": "reply",
+      "json": "{\"version\":1,\"id\":\"r\",\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null,\"details\":\"raw\"}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "typed-extra-process_status",
+      "kind": "process_status",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"process_state\":\"locked\",\"network\":1,\"wallet_id\":null,\"recovery_generation\":null,\"extra\":\"raw\"}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "typed-extra-credential_issue",
+      "kind": "credential_issue",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"grant_id\":\"202122232425262728292a2b2c2d2e2f\",\"credential_generation\":\"7\",\"credential_delivery\":\"delivered\",\"credential_key\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"extra\":\"raw\"}}",
+      "expected": "invalidArguments"
+    },
+    {
+      "id": "typed-extra-revoke_ack",
+      "kind": "revoke_ack",
+      "json": "{\"version\":1,\"id\":\"r\",\"result\":{\"target_id\":\"202122232425262728292a2b2c2d2e2f\",\"resulting_revision\":\"9\",\"extra\":\"raw\"}}",
+      "expected": "invalidArguments"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "scope": "Permanent public disposable values, no actual wallet/keys/operator environment read. Never fund/reuse.",
+  "fixtures": [
+    {
+      "id": "mainnet",
+      "network": 1,
+      "logical_plaintext": "tests/fixtures/reads-mainnet-complete-plaintext-v1.json",
+      "envelope_base_row": "mainnet-snapshot",
+      "envelope_base_table": "tests/fixtures/custody-envelope-v1.tsv",
+      "container_recipe": "Keep known root/salt/wallet/recovery/network from exposed base; sequence42, plaintext_schema2, noncee3 repeated24; strip final plaintext LF. Use existing qualified owned seal only as storage container, never to establish logical expected answers.",
+      "nonce24_hex": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "account_id": "202122232425262728292a2b2c2d2e2f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "owner_bootstrap_key_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "passphrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "integration_id": "11111111111111111111111111111111",
+      "credential_generation": "2",
+      "integration_key_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "capabilities": 7,
+      "context": "tests/fixtures/mainnet-970882-970892.headers.hex",
+      "descendants": "tests/fixtures/mainnet-970893-970900.hex",
+      "selected_header_snapshot": "tests/fixtures/sync-contextual-mainnet-eight-v2.hex",
+      "process_view": "historical/as-of; never public Current qualification",
+      "issuer_test": "Only private production entropy seam with fixed exposed IDs/keys/nonces; no public OS enrollment call."
+    },
+    {
+      "id": "chipnet",
+      "network": 2,
+      "logical_plaintext": "tests/fixtures/reads-chipnet-complete-plaintext-v1.json",
+      "envelope_base_row": "chipnet-snapshot",
+      "envelope_base_table": "tests/fixtures/custody-envelope-v1.tsv",
+      "container_recipe": "Keep known root/salt/wallet/recovery/network from exposed base; sequence42, plaintext_schema2, noncee3 repeated24; strip final plaintext LF. Use existing qualified owned seal only as storage container, never to establish logical expected answers.",
+      "nonce24_hex": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "account_id": "202122232425262728292a2b2c2d2e2f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "owner_bootstrap_key_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "passphrase_hex": "6f6c6976696e652073796e7468657469632070617373706872617365",
+      "integration_id": "11111111111111111111111111111111",
+      "credential_generation": "2",
+      "integration_key_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "capabilities": 7,
+      "context": "tests/fixtures/chipnet-325617-325627.headers.hex",
+      "descendants": "tests/fixtures/chipnet-325628-325635.headers.hex",
+      "selected_header_snapshot": "tests/fixtures/sync-contextual-chipnet-eight-v2.hex",
+      "process_view": "historical/as-of; never public Current qualification",
+      "issuer_test": "Only private production entropy seam with fixed exposed IDs/keys/nonces; no public OS enrollment call."
+    }
+  ],
+  "symbolic_paths": "$STATE/$CHAIN/$CONTEXT expand only beneath a newly owned short private test root; state/header originals and identity sentinels are preserved on refusal."
+}

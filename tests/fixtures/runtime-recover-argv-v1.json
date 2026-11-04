@@ -1,0 +1,488 @@
+{
+  "schema_version": 1,
+  "scope": "Native argv only; accepted paths are not filesystem creatability or successful recovery claims.",
+  "argv_encoding": "Hex of raw argument bytes separated by 1f, including runtime; these operands contain no 1f or NUL. Preserve empty/nonUTF8 operands; no shell.",
+  "substitutions": {
+    "$STATE": "Whole operand for an owned new target; opaque variants are parser-only.",
+    "$PACKAGE": "Whole operand for an independently specified encrypted input; opaque variants are parser-only."
+  },
+  "usage_before_io": "Every usage2 row must terminate before FIFO/package/target/bootstrap/endpoint access, with unchanged observation sentinels.",
+  "cases": [
+    {
+      "id": "mainnet",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "recover",
+      "typed": {
+        "action": "Recover",
+        "profile": "mainnet",
+        "state_dir_argument_hex": "245354415445",
+        "recovery_package_argument_hex": "245041434b414745"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "chipnet",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f636869706e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "recover",
+      "typed": {
+        "action": "Recover",
+        "profile": "chipnet",
+        "state_dir_argument_hex": "245354415445",
+        "recovery_package_argument_hex": "245041434b414745"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "flags-reordered",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d73746174652d6469721f2453544154451f2d2d70726f66696c651f6d61696e6e6574",
+      "parse_expected": "recover",
+      "typed": {
+        "action": "Recover",
+        "profile": "mainnet",
+        "state_dir_argument_hex": "245354415445",
+        "recovery_package_argument_hex": "245041434b414745"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "opaque-state",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154452dff1f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "recover",
+      "typed": {
+        "action": "Recover",
+        "profile": "mainnet",
+        "state_dir_argument_hex": "2453544154452dff",
+        "recovery_package_argument_hex": "245041434b414745"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "opaque-package",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147452dff",
+      "parse_expected": "recover",
+      "typed": {
+        "action": "Recover",
+        "profile": "mainnet",
+        "state_dir_argument_hex": "245354415445",
+        "recovery_package_argument_hex": "245041434b4147452dff"
+      },
+      "execution_output": null
+    },
+    {
+      "id": "recover-help",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d68656c70",
+      "parse_expected": "help",
+      "execution_output": {
+        "stdout_file": "tests/fixtures/runtime-recover-help-v1.txt",
+        "stderr_hex": "",
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "missing-profile",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "missing-value-profile",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d70726f66696c65",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "duplicate-profile",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d70726f66696c651f6d61696e6e6574",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "empty-profile",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f1f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "missing-state-dir",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "missing-value-state-dir",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d73746174652d646972",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "duplicate-state-dir",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d73746174652d6469721f245354415445",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "empty-state-dir",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f1f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "missing-recovery-package",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f245354415445",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "missing-value-recovery-package",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b616765",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "duplicate-recovery-package",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "empty-recovery-package",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "profile-testnet4",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f746573746e6574341f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "profile-uppercase",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f4d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "profile-nonutf8",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651fff1f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "unknown-action-restore",
+      "argv_hex": "72756e74696d651f726573746f72651f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "unknown-flag",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d6675747572651f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "positional-extra",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "flags-plus-help",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d68656c70",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "help-plus-flags",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d68656c701f2d2d70726f66696c651f6d61696e6e6574",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "nonutf8-flag",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2dff1f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "nonutf8-action",
+      "argv_hex": "72756e74696d651f7265636f76ff721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-method",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d6d6574686f641f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-params",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d706172616d731f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-wallet-id",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d77616c6c65742d69641f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-recovery-generation",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d7265636f766572792d67656e65726174696f6e1f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-credential-dir",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d63726564656e7469616c2d6469721f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-credential-name",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d63726564656e7469616c2d6e616d651f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-peer",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d706565721f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-chain-store",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d636861696e2d73746f72651f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-context",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d636f6e746578741f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-unlock-stdin",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d756e6c6f636b2d737464696e1f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-passphrase",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d706173737068726173651f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-recovery-passphrase",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d7265636f766572792d706173737068726173651f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-new-passphrase",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d6e65772d706173737068726173651f78",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "denied-locked",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b4147451f2d2d6c6f636b6564",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "owner-method-recover-denied",
+      "argv_hex": "72756e74696d651f6f776e65721f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f7265636f766572",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "agent-method-recover-denied",
+      "argv_hex": "72756e74696d651f6167656e741f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d77616c6c65742d69641f31303131313231333134313531363137313831393161316231633164316531661f2d2d7265636f766572792d67656e65726174696f6e1f33303331333233333334333533363337333833393361336233633364336533661f2d2d6d6574686f641f7265636f766572",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "serve-package-flag-denied",
+      "argv_hex": "72756e74696d651f73657276651f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d706565721f3132372e302e302e313a391f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    },
+    {
+      "id": "initialize-package-flag-denied",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d70726f66696c651f6d61696e6e65741f2d2d73746174652d6469721f2453544154451f2d2d7265636f766572792d7061636b6167651f245041434b414745",
+      "parse_expected": "usage2",
+      "execution_output": {
+        "stdout_hex": "",
+        "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+        "exit_code": 2
+      }
+    }
+  ],
+  "counts": {
+    "cases": 46,
+    "recover": 5,
+    "help": 1,
+    "usage2": 40
+  }
+}

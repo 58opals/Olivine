@@ -1,0 +1,7 @@
+id	receipt_utc_ns	receipt_monotonic_ns	actor_utc_ns	actor_monotonic_ns	current_effect_floor_ns	anchor	outcome	expected_observation_utc_ns
+same-anchor-before-effect-floor	0	0	2000000000	2000000000	2000000000	same	accept-original	0
+delay-exact60	0	0	60000000000	60000000000	2000000000	same	current	0
+delay-60-plus1ns	0	0	60000000001	60000000001	2000000000	same	staleState	0
+receipt-after-actor-time	2000000000	2000000000	1000000000	1000000000	0	same	refuse	-
+foreign-anchor	0	0	1000000000	1000000000	0	foreign	refuse	-
+regressing-receipt-monotonic	2000000000	2000000000	3000000000	1000000000	0	same	refuse	-

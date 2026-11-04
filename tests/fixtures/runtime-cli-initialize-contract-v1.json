@@ -1,0 +1,387 @@
+{
+  "schema_version": 1,
+  "scope": "Independent normative CLI bytes and setup/proof conditions, not observed execution or platform/custody/entropy qualification.",
+  "files": {
+    "argv": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+    "help": "tests/fixtures/runtime-cli-initialize-help-v1.txt",
+    "help_qualifications": "tests/fixtures/runtime-cli-initialize-help-current-qualifications-v1.tsv",
+    "state_properties": "tests/fixtures/runtime-cli-initialize-state-v1.json"
+  },
+  "argv_encoding": "Each argv_hex decodes to arguments separated by byte1f, including the leading runtime argument. Split raw bytes, preserve empty arguments, then construct OsString; never use a shell or UTF8-convert opaque operands.",
+  "templates": {
+    "$STATE": "Absent owned target leaf beneath an existing disposable owned temporary parent unless a condition selects existing target.",
+    "$STATE_NONUTF8": {
+      "meaning": "Same owned absent target; final leaf bytes must be696e69742dff (init-0xff).",
+      "leaf_hex": "696e69742dff"
+    },
+    "$OTHER": "Owned public sentinel path; syntax cases must not touch it.",
+    "substitution": "Replace only whole argument operands after hex splitting; never substitute passphrases into argv/environment."
+  },
+  "outputs": {
+    "usage": {
+      "stdout_hex": "",
+      "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+      "exit_code": 2
+    },
+    "unavailable": {
+      "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+      "stderr_hex": "",
+      "exit_code": 1
+    },
+    "initialized": {
+      "stdout_hex": "7b226f6b223a747275652c2264617461223a7b22696e697469616c697a6564223a747275657d7d0a",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "help": {
+      "stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "stdout-closed": {
+      "stdout_hex": "",
+      "stderr_hex": "",
+      "exit_code": 1
+    }
+  },
+  "inputs": [
+    {
+      "id": "raw-min16",
+      "bytes_hex": "000102030405060708090a0b0c0d0e0f",
+      "length": 16,
+      "descriptor_kind": "fifo",
+      "eof_required": true,
+      "public_fixture": true,
+      "independent_input": {
+        "path": "tests/fixtures/local-substrate-input-v1.json",
+        "row_id": "fifo-length-16"
+      },
+      "scope": "Public disposable phrase; all created seed/bootstrap material is permanently exposed test material. Never fund, reuse or log it."
+    },
+    {
+      "id": "raw-max1024",
+      "bytes_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "length": 1024,
+      "descriptor_kind": "fifo",
+      "eof_required": true,
+      "public_fixture": true,
+      "independent_input": {
+        "path": "tests/fixtures/local-substrate-input-v1.json",
+        "row_id": "fifo-length-1024"
+      },
+      "scope": "Public disposable phrase; all created seed/bootstrap material is permanently exposed test material. Never fund, reuse or log it."
+    }
+  ],
+  "conditions": {
+    "syntax-refusal": {
+      "stdin": "May be a held FIFO with public unread bytes and no EOF; syntax must finish without reading it.",
+      "creator": "not called",
+      "state": "No state filesystem access/creation or entropy/time/service access."
+    },
+    "help-no-io": {
+      "stdin": "Not read; may remain open.",
+      "creator": "not called",
+      "state": "No filesystem/entropy/time/service access."
+    },
+    "null-stdin": {
+      "stdin": "Inherited null character device, not FIFO.",
+      "creator": "not called",
+      "state": "Absent target remains absent; parse succeeds before input refusal."
+    },
+    "regular-stdin": {
+      "stdin": "Owned regular file containing public raw-min16 bytes; retain descriptor offset.",
+      "creator": "not called",
+      "state": "Absent target remains absent; file contents/offset preserved."
+    },
+    "short-fifo": {
+      "stdin": "Old protected_input/fifo-length-15 bytes followed by EOF.",
+      "creator": "not called",
+      "state": "Absent target remains absent."
+    },
+    "create-mainnet": {
+      "stdin": "raw-min16 FIFO followed by EOF.",
+      "creator": "one actual public create; actual OS entropy/time",
+      "state": "Absent owned $STATE under existing owned temporary parent; unchanged creator succeeds; stdout accepts all bytes."
+    },
+    "create-chipnet": {
+      "stdin": "raw-max1024 FIFO followed by EOF.",
+      "creator": "one actual public create; actual OS entropy/time",
+      "state": "Absent owned $STATE_NONUTF8 under existing owned temporary parent; unchanged creator succeeds; stdout accepts all bytes."
+    },
+    "existing-target": {
+      "stdin": "raw-min16 FIFO followed by EOF.",
+      "creator": "one call, refuses existing target",
+      "state": "Property-reference owner selects existing node setup; preserve preexisting tree/content/identity, no adoption/repair/retry.",
+      "state_property_ids": [
+        "existing-complete-store",
+        "existing-empty-directory",
+        "existing-incomplete-directory",
+        "existing-regular-file",
+        "existing-live-symlink",
+        "existing-dangling-symlink",
+        "existing-store-with-held-writer"
+      ]
+    },
+    "closed-stdout": {
+      "stdin": "raw-min16 FIFO followed by EOF.",
+      "creator": "one actual create succeeds, locked wallet/writer and input dropped before output",
+      "state": "A third distinct fresh mainnet target becomes complete locked store; stdout read end closed before launch; no accepted stdout bytes, no suffix/rollback/retry. Actual child exit/complete store does not by itself prove exact drop-before-write order; inspect source lifetime.",
+      "state_property_id": "closed-stdout-created-store"
+    }
+  },
+  "argv_regressions": [
+    {
+      "id": "initialize-help",
+      "distinct_regression": "New exact help invocation needs no profile, path or input."
+    },
+    {
+      "id": "initialize-mainnet-null-stdin",
+      "distinct_regression": "Valid mainnet dispatch refuses non-FIFO before creator."
+    },
+    {
+      "id": "initialize-chipnet-null-stdin",
+      "distinct_regression": "Second profile and unordered common flags are admitted before input refusal."
+    },
+    {
+      "id": "initialize-opaque-path-null-stdin",
+      "distinct_regression": "Opaque path is not text validation or schema refusal."
+    },
+    {
+      "id": "initialize-regular-stdin",
+      "distinct_regression": "A readable regular file never becomes a password-file channel."
+    },
+    {
+      "id": "initialize-short-fifo",
+      "distinct_regression": "Reader error ends before creation; reuse old15-byte boundary."
+    },
+    {
+      "id": "initialize-mainnet-success",
+      "distinct_regression": "Real minimum-phrase creation returns only fixed acknowledgment."
+    },
+    {
+      "id": "initialize-chipnet-success",
+      "distinct_regression": "Maximum raw phrase and opaque path compose with other profile."
+    },
+    {
+      "id": "initialize-existing-target",
+      "distinct_regression": "Valid input does not turn existing/incomplete state into fresh creation."
+    },
+    {
+      "id": "initialize-closed-stdout",
+      "distinct_regression": "Complete creation can precede output failure; do not rollback or append error."
+    },
+    {
+      "id": "initialize-no-flags",
+      "distinct_regression": "No default profile/directory."
+    },
+    {
+      "id": "initialize-missing-profile",
+      "distinct_regression": "Profile is required."
+    },
+    {
+      "id": "initialize-missing-state-dir",
+      "distinct_regression": "Target is required."
+    },
+    {
+      "id": "initialize-missing-profile-operand",
+      "distinct_regression": "A flag requires its operand."
+    },
+    {
+      "id": "initialize-missing-state-operand",
+      "distinct_regression": "Trailing state flag requires its operand."
+    },
+    {
+      "id": "initialize-duplicate-profile",
+      "distinct_regression": "Even identical duplicate flags refuse."
+    },
+    {
+      "id": "initialize-duplicate-state",
+      "distinct_regression": "Destination may not be overwritten by duplicate parsing."
+    },
+    {
+      "id": "initialize-empty-profile",
+      "distinct_regression": "Profile has no empty default."
+    },
+    {
+      "id": "initialize-uppercase-profile",
+      "distinct_regression": "Profile is case-sensitive."
+    },
+    {
+      "id": "initialize-testnet4-profile",
+      "distinct_regression": "No network substitution."
+    },
+    {
+      "id": "initialize-nonutf8-profile",
+      "distinct_regression": "Text profile differs from opaque path."
+    },
+    {
+      "id": "initialize-empty-state",
+      "distinct_regression": "Path must be nonempty."
+    },
+    {
+      "id": "initialize-extra-positional",
+      "distinct_regression": "No loose positional operands."
+    },
+    {
+      "id": "initialize-unknown-flag",
+      "distinct_regression": "Closed grammar."
+    },
+    {
+      "id": "initialize-help-plus-flags",
+      "distinct_regression": "Help is only the exact two-element family invocation."
+    },
+    {
+      "id": "initialize-flags-plus-help",
+      "distinct_regression": "Help does not waive required/closed argument validation."
+    },
+    {
+      "id": "initialize-duplicate-help",
+      "distinct_regression": "Repeated help is not a generic waiver."
+    },
+    {
+      "id": "initialize-short-help",
+      "distinct_regression": "No new short-flag alias."
+    },
+    {
+      "id": "initialize-disallow-method",
+      "distinct_regression": "Owner method channel remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-params",
+      "distinct_regression": "Owner/agent params channel remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-locked",
+      "distinct_regression": "Locked owner context remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-wallet-id",
+      "distinct_regression": "Wallet identity input remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-recovery-generation",
+      "distinct_regression": "Recovery identity input remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-peer",
+      "distinct_regression": "Serve peer/acquisition remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-chain-store",
+      "distinct_regression": "Serve header store remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-context",
+      "distinct_regression": "Serve context remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-credential-dir",
+      "distinct_regression": "Integration output directory remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-credential-name",
+      "distinct_regression": "Integration output name remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-seed",
+      "distinct_regression": "Caller seed/import remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-birthday",
+      "distinct_regression": "Caller birthday remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-account",
+      "distinct_regression": "Caller account selection remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-policy",
+      "distinct_regression": "Caller policy selection remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-clock",
+      "distinct_regression": "Caller clock remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-entropy",
+      "distinct_regression": "Caller entropy/provider remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-passphrase",
+      "distinct_regression": "Argument password remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-password-file",
+      "distinct_regression": "File password remains outside explicit fresh-only input."
+    },
+    {
+      "id": "initialize-disallow-credential-key",
+      "distinct_regression": "Caller bootstrap/integration credential remains outside explicit fresh-only input."
+    }
+  ],
+  "input_owner_reuse": {
+    "path": "tests/fixtures/local-substrate-input-v1.json",
+    "section": "protected_input",
+    "row_count": 13,
+    "rule": "Reuse the existing full raw-input matrix at its owner, including Interrupted/oversize-open/type/special-byte cuts. This CLI collection adds selected linkage only, not a second matrix. No total FIFO EOF deadline; no trim/normalization/argv/env/file/terminal helper."
+  },
+  "help_qualification_contract": {
+    "rows": 8,
+    "selection": "Match corpus and exact ID and argv and captured/prior-effective bytes plus unchanged stderr/exit before selecting current output. Reject unlisted overlay; never waive roles/schema/non-HELP answers.",
+    "prior_literal": "tests/fixtures/runtime-cli-credential-help-v1.txt",
+    "prior_literal_bytes": 664,
+    "prior_literal_sha256": "ddc4da81c1d988f9e27d175a6055172c17423532864a3d7b7f9adf35e2c12ed4",
+    "insertion_after": "Usage:\n",
+    "inserted_line": "  olivine runtime initialize --profile PROFILE --state-dir DIR\n",
+    "appended_line": "Initialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.\n",
+    "preserved": "All original61/B2-72 non-HELP, agent16/owner37/three prior owner qualifications and all old captured files remain unchanged."
+  },
+  "diagnostic_help_successor": {
+    "record": "tests/fixtures/runtime-cli-v1.json#/diagnostics/help",
+    "prior_record": "tests/fixtures/runtime-cli-credential-contract-support-v1.json#/help/diagnostic_record_qualification",
+    "captured_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a",
+    "prior_effective_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a",
+    "current_stdout_hex": "4f6c6976696e652072756e74696d650a55736167653a0a20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a20206f6c6976696e652072756e74696d65207365727665202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d706565722049503a504f5254205b2d2d636861696e2d73746f72652050415448202d2d636f6e7465787420504154485d0a20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a20206f6c6976696e652072756e74696d65206167656e74202d2d70726f66696c652050524f46494c45202d2d73746174652d64697220444952202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e204944202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d0a50524f46494c45206973206d61696e6e6574206f7220636869706e65742e204f776e657220756e6c6f636b20726561647320726177204649464f20737464696e2e0a43726564656e7469616c206f757470757420726571756972657320626f7468202d2d63726564656e7469616c2d6469722044495220616e64202d2d63726564656e7469616c2d6e616d65204e414d45207769746820756e6c6f636b6564206f776e657220656e726f6c6c5f696e746567726174696f6e206f7220726f746174655f696e746567726174696f6e206f6e6c792e0a496e697469616c697a6520637265617465732061206672657368206c6f636b65642077616c6c65742066726f6d20726177204649464f20737464696e3b20746865207374617465206469726563746f7279206d757374206e6f742065786973742e0a",
+    "stderr_hex": "",
+    "exit_code": 0,
+    "scope": "Explicit diagnostic-record meaning, not a ninth argv overlay or rewritten capture."
+  },
+  "failure_conditions": [
+    {
+      "cut": "before Directory creation",
+      "meaning": "Existing validation/time/entropy/derivation/KDF/encryption failure leaves no destination; source/owning-test proof, not manufactured host failure."
+    },
+    {
+      "cut": "Directory/lock/parent sync",
+      "meaning": "New partial root/lock may remain; generic unavailable does not prove absence."
+    },
+    {
+      "cut": "bootstrap publication then snapshot failure",
+      "meaning": "Bootstrap-only state can remain; ordered two-file protocol is not atomic; no credential regeneration or automatic repair."
+    },
+    {
+      "cut": "snapshot post-link sync/identity",
+      "meaning": "Complete uncertain snapshot can remain; no automatic reopen/rollback/retry."
+    },
+    {
+      "cut": "stdout after creator success",
+      "meaning": "Only the accepted prefix of initialized stdout may remain, exit1, stderr empty, no appended error; complete store stays. An optional prefix kernel is not required by this corpus and must use the real creator without new API/provider/fake success."
+    }
+  ],
+  "ownership": "One inherited reader -> exactly one public creator -> drop locked Wallet/writer and material -> fixed output. No IDs/header-as-authority/local unlock/info, generic owner framework or extra secret API. State/property reference owns nonrandom initialization/node/profile observations; no random key/ID/snapshot golden here.",
+  "proof_limits": [
+    "Static values/recipes are not completed tests.",
+    "Owned disposable public-phrase fixtures only; all generated material permanently exposed; no operator state, install, persistent configuration, public peer/value or reuse.",
+    "OS randomness/time are actual observed operands, not quality or selected Linux/macOS filesystem/entropy/custody proof.",
+    "No privileged PTY/user/device, host clock mutation, natural power loss/backpressure or full runtime/independent-host qualification.",
+    "Lost unlock acknowledgment without retained pins remains unresolved; initialize supplies no discovery/restart fallback.",
+    "No normal/build/dev/target dependencies, FFI/vendor substitute, entropy/time injection or new public provider/accessor follows."
+  ],
+  "counts": {
+    "argv": 47,
+    "help_successor_overlays": 8,
+    "public_phrase_inputs": 2,
+    "normal_profile_creation_worlds": 2,
+    "output_failure_creation_worlds": 1
+  }
+}

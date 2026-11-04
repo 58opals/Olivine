@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "scope": "Actual local OS paths/listeners and duplicated writer lifetime, not service scheduling or authenticated descriptor dispatch. All roots are deliberately short private /tmp names.",
+  "cases": [
+    {
+      "id": "fresh-pair",
+      "event": "bind-after-current-writer",
+      "expected": "ok",
+      "created_order": [
+        "owner.sock",
+        "agent.sock"
+      ],
+      "root_mode": "0700",
+      "socket_modes": [
+        "0600",
+        "0600"
+      ],
+      "nonblocking": true
+    },
+    {
+      "id": "owner-existing-live_socket",
+      "event": "preflight-existing-owner",
+      "expected": "refuse-no-bind",
+      "existing_kind": "live_socket",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "owner-existing-stale_socket",
+      "event": "preflight-existing-owner",
+      "expected": "refuse-no-bind",
+      "existing_kind": "stale_socket",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "owner-existing-regular_file",
+      "event": "preflight-existing-owner",
+      "expected": "refuse-no-bind",
+      "existing_kind": "regular_file",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "owner-existing-directory",
+      "event": "preflight-existing-owner",
+      "expected": "refuse-no-bind",
+      "existing_kind": "directory",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "owner-existing-symlink",
+      "event": "preflight-existing-owner",
+      "expected": "refuse-no-bind",
+      "existing_kind": "symlink",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "owner-existing-dangling_symlink",
+      "event": "preflight-existing-owner",
+      "expected": "refuse-no-bind",
+      "existing_kind": "dangling_symlink",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "agent-existing-live_socket",
+      "event": "preflight-existing-agent",
+      "expected": "refuse-no-bind",
+      "existing_kind": "live_socket",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "agent-existing-stale_socket",
+      "event": "preflight-existing-agent",
+      "expected": "refuse-no-bind",
+      "existing_kind": "stale_socket",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "agent-existing-regular_file",
+      "event": "preflight-existing-agent",
+      "expected": "refuse-no-bind",
+      "existing_kind": "regular_file",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "agent-existing-directory",
+      "event": "preflight-existing-agent",
+      "expected": "refuse-no-bind",
+      "existing_kind": "directory",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "agent-existing-symlink",
+      "event": "preflight-existing-agent",
+      "expected": "refuse-no-bind",
+      "existing_kind": "symlink",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "agent-existing-dangling_symlink",
+      "event": "preflight-existing-agent",
+      "expected": "refuse-no-bind",
+      "existing_kind": "dangling_symlink",
+      "all_preexisting_bytes_and_inodes_unchanged": true
+    },
+    {
+      "id": "writer-required",
+      "event": "bind-without-exclusive-writer",
+      "expected": "refuse-no-bind",
+      "never_displace_writer": true
+    },
+    {
+      "id": "unavailable-source",
+      "event": "bind-unavailable-or-changed-wallet-source",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "root-mode-0755",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "root-symlink",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "root-uid-mismatch",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "root-inode-replaced",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "lock-missing",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "lock-inode-replaced",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "lock-mode-0644",
+      "event": "invalid-root-or-lock",
+      "expected": "refuse-no-bind"
+    },
+    {
+      "id": "second-bind-failure",
+      "event": "real-first-bind-then-second-bind-fault-after-preflight",
+      "expected": "refuse-clean-owned-first",
+      "foreign_nodes_preserved": true
+    },
+    {
+      "id": "second-bind-failure-replaced-first",
+      "event": "real-first-bind-replaced-then-second-bind-fault",
+      "expected": "refuse-preserve-replacement",
+      "foreign_nodes_preserved": true
+    },
+    {
+      "id": "root-replaced-during-bind",
+      "event": "root-identity-changed-between-owned-binds",
+      "expected": "refuse-preserve-new-root",
+      "may_leave_owned_stale_nodes": true
+    },
+    {
+      "id": "changed-root-before-poll",
+      "event": "replace-root-after-bind",
+      "expected": "refuse-no-accept",
+      "foreign_nodes_preserved": true
+    },
+    {
+      "id": "changed-lock-before-poll",
+      "event": "replace-lock-after-bind",
+      "expected": "refuse-no-accept",
+      "foreign_nodes_preserved": true
+    },
+    {
+      "id": "changed-owner_socket-before-poll",
+      "event": "replace-owner_socket-after-bind",
+      "expected": "refuse-no-accept",
+      "foreign_nodes_preserved": true
+    },
+    {
+      "id": "changed-agent_socket-before-poll",
+      "event": "replace-agent_socket-after-bind",
+      "expected": "refuse-no-accept",
+      "foreign_nodes_preserved": true
+    },
+    {
+      "id": "poll-fixed-roles",
+      "event": "connect-both-fixed-names",
+      "expected": "accept-separate-framed-streams",
+      "caller_role_not_accepted": true
+    },
+    {
+      "id": "empty-nonblocking-poll",
+      "event": "poll-no-connection",
+      "expected": "pending",
+      "underlying_accept_attempts": 1
+    },
+    {
+      "id": "accept-auth-anchor",
+      "event": "setup-after-accept-exceeds-original-five-seconds",
+      "expected": "refuse-close-accepted-stream",
+      "anchor": "before-actual-accept",
+      "no_renewal_after_checks": true
+    },
+    {
+      "id": "wallet-drop-retains-writer",
+      "event": "drop-wallet-keep-endpoints",
+      "expected": "second-writer-refused"
+    },
+    {
+      "id": "endpoint-close-wallet-live",
+      "event": "close-endpoints-keep-wallet",
+      "expected": "second-writer-refused",
+      "owned_sockets_removed": true
+    },
+    {
+      "id": "all-owner-handles-close",
+      "event": "close-endpoints-and-drop-wallet",
+      "expected": "second-writer-allowed",
+      "stable_lock_file_preserved": true
+    },
+    {
+      "id": "normal-close",
+      "event": "explicit-close-owned-current-pair",
+      "expected": "ok",
+      "listeners_closed_before_unlink": true,
+      "writer_released_last": true,
+      "unrelated_files_preserved": true
+    },
+    {
+      "id": "foreign-socket-replacement-on-close",
+      "event": "replace-owner-node-before-close",
+      "expected": "cleanup-error-preserve-replacement"
+    },
+    {
+      "id": "foreign-root-on-close",
+      "event": "rename-root-replace-before-close",
+      "expected": "cleanup-error-preserve-new-root",
+      "may_leave_owned_stale_nodes": true
+    },
+    {
+      "id": "drop-best-effort",
+      "event": "drop-after-identity-mismatch",
+      "expected": "no-success-claim-preserve-replacement"
+    }
+  ],
+  "uid_proof_limit": "Wrong-UID rows exercise actual private ownership predicates against a mismatching expected UID without privileged chown; no actual other-UID or other-host claim."
+}

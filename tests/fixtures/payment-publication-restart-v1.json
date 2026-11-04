@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "basis": "Distinct explicit per-publication uncertainty/reopen matrix derived from initial frozen preparing/prepared states and accepted startup rule, before first execution. Initial literal bytes unchanged.",
+  "scope": "After callback performs real publication then reports uncertainty; actual post-rename directory-sync fault belongs existing disk tests. Reopen locked, decrypt/reconcile and same-key replay retain operation/preview/burned frontier without restoring live proof or lifetime.",
+  "cases": [
+    {
+      "network": 1,
+      "uncertain_publication": "preparing",
+      "disk_sequence": "45",
+      "disk_plaintext_path": "tests/fixtures/payment-mainnet-preparing-plaintext-v1.json",
+      "reopened_sequence": "46",
+      "reopened_restriction": "2",
+      "reopened_plaintext_path": "tests/fixtures/payment-mainnet-preparing-restart-plaintext-v1.json",
+      "new_marker": false,
+      "new_proof": false
+    },
+    {
+      "network": 1,
+      "uncertain_publication": "prepared",
+      "disk_sequence": "46",
+      "disk_plaintext_path": "tests/fixtures/payment-mainnet-prepared-plaintext-v1.json",
+      "reopened_sequence": "47",
+      "reopened_restriction": "3",
+      "reopened_plaintext_path": "tests/fixtures/payment-mainnet-restart-plaintext-v1.json",
+      "new_marker": false,
+      "new_proof": false
+    },
+    {
+      "network": 1,
+      "uncertain_publication": "cancel-from-preparing",
+      "disk_sequence": "46",
+      "disk_plaintext_path": "tests/fixtures/payment-mainnet-preparing-cancelled-plaintext-v1.json",
+      "reopened_sequence": "46",
+      "reopened_restriction": "2",
+      "reopened_plaintext_path": "tests/fixtures/payment-mainnet-preparing-cancelled-plaintext-v1.json",
+      "new_marker": false,
+      "new_proof": false
+    },
+    {
+      "network": 2,
+      "uncertain_publication": "preparing",
+      "disk_sequence": "45",
+      "disk_plaintext_path": "tests/fixtures/payment-chipnet-preparing-plaintext-v1.json",
+      "reopened_sequence": "46",
+      "reopened_restriction": "2",
+      "reopened_plaintext_path": "tests/fixtures/payment-chipnet-preparing-restart-plaintext-v1.json",
+      "new_marker": false,
+      "new_proof": false
+    },
+    {
+      "network": 2,
+      "uncertain_publication": "prepared",
+      "disk_sequence": "46",
+      "disk_plaintext_path": "tests/fixtures/payment-chipnet-prepared-plaintext-v1.json",
+      "reopened_sequence": "47",
+      "reopened_restriction": "3",
+      "reopened_plaintext_path": "tests/fixtures/payment-chipnet-restart-plaintext-v1.json",
+      "new_marker": false,
+      "new_proof": false
+    },
+    {
+      "network": 2,
+      "uncertain_publication": "cancel-from-preparing",
+      "disk_sequence": "46",
+      "disk_plaintext_path": "tests/fixtures/payment-chipnet-preparing-cancelled-plaintext-v1.json",
+      "reopened_sequence": "46",
+      "reopened_restriction": "2",
+      "reopened_plaintext_path": "tests/fixtures/payment-chipnet-preparing-cancelled-plaintext-v1.json",
+      "new_marker": false,
+      "new_proof": false
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+id	confirmations	coinbase	token	public_mature
+ordinary-one-confirmation	1	false	false	true
+coinbase99	99	true	false	false
+coinbase100	100	true	false	true
+token-one-confirmation	1	false	true	excluded

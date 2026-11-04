@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "generated_date": "2026-10-30",
+  "scope": "M3-E2 actual local endpoint/secret-input/locked-control substrate plus stateless client proof data; no persistent service, client connect, queue scheduler, CLI/MCP effect or M6 qualification.",
+  "preparation": "Python standard-library json/struct/hashlib/hmac independently packs179-byte transcripts and both directional MACs, first matching the immutable original answer. Complete outcome matrices and new MAC literals are frozen before production source/feedback. Runtime Cargo uses Rust/std/static fixtures only. No live key or operator environment was read.",
+  "reference_captures": [
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 46488,
+      "captured_file_sha256": "aed4f2477f83913e34abc0b96ce01cf8eee5d9388048e12c0f53b132eb2207db"
+    },
+    {
+      "path": "Documentation/Authority.md",
+      "captured_file_bytes": 7601,
+      "captured_file_sha256": "fa1ba1b676b4cd5688d2b13924e06e48759480ac2e7127c4bb03842c2bbb07cf"
+    },
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 41303,
+      "captured_file_sha256": "d19f8ab32b00854e32e2abcca37cb10a99c1f60dd85fd233a6dde824919bb519"
+    }
+  ],
+  "preexisting_immutable_inputs": [
+    {
+      "path": "tests/fixtures/local-wire-auth-v1.json",
+      "bytes": 103813,
+      "sha256": "9a270c9b200309719073785e89793792e319199d4a2bd9d0787cedb522501b02"
+    },
+    {
+      "path": "tests/fixtures/auth-context-v1.tsv",
+      "bytes": 13305,
+      "sha256": "d641d533db5562938843277060a83aa43ee8ab56cdcceb9fa9f4b6898a9cc1ec"
+    },
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "bytes": 19248,
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+    },
+    {
+      "path": "tests/fixtures/authority-mainnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "81afd795c3565d539de0a9036e6be5b55d09d973044e722278ccd38b34084748"
+    },
+    {
+      "path": "tests/fixtures/authority-chipnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "593cca027c6ba315295f2a010332d06a7a2237626b125fd3af09a0d0542963c9"
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/local-substrate-client-mac-v1.json",
+      "bytes": 202264,
+      "sha256": "333ea6d15a575e85c477444dfca1fba85798f53fd4d8eaa6a1340961df54d744"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-endpoints-v1.json",
+      "bytes": 7785,
+      "sha256": "144b51c6d05f0544f6d5352bf856ce62ad95011a1a5c94e148a042785e71e914"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-bootstrap-v1.json",
+      "bytes": 5085,
+      "sha256": "1c30d989a0aa1d123f0d9f44411fe59c8f979b25c41d66e2df86b976b7fca6b2"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-input-v1.json",
+      "bytes": 14668,
+      "sha256": "2f7511492eb126ce50b1622008c5f2a342e4cc1b67a1edfcc8c373a16d1805b0"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-controls-v1.json",
+      "bytes": 3999,
+      "sha256": "1800a410cb829107fa1b4eef3d2b1da53a5b1c39e9ffa9e0ce780abadbf062b0"
+    }
+  ],
+  "counts": {
+    "client_mac_vectors": 110,
+    "configured_client_vectors": 4,
+    "invalid_pin_factories": 12,
+    "endpoint_cases": 39,
+    "bootstrap_cases": 27,
+    "protected_input_cases": 13,
+    "environment_cases": 14,
+    "owner_control_cases": 20
+  },
+  "proof_limits": [
+    "Client MAC answering is stateless and untimed. Correct repeated answers, authenticated new epoch/server nonce and zero nonce/key positives prove no freshness, consumption or connection sequencing.",
+    "All keys/seeds/passphrases and MAC data are permanently exposed synthetic values. Never fund/reuse them. Real fixture unlock tests reuse existing qualified encryption rather than generate custody material.",
+    "Filesystem tests operate on deliberately short private test roots only. Wrong UID uses real private predicate mismatch, not privileged chown or other-user qualification.",
+    "A bounded owned-empty UID probe is the only permitted client filesystem write. The client reads no lock/snapshot and creates no missing credential.",
+    "Endpoint preflight sees both names: an already-existing agent name refuses before any owner bind. Partial-bind cleanup is a separate real-first-bind/second-fault boundary after successful preflight.",
+    "Socket pathname dev/inode is captured after owned bind; no socket-FD equality or hostile-same-user/atomic-ancestor immunity is claimed.",
+    "Server auth acceptance and the existing framer retain one-use/timer ownership. No client connect helper or timeout is introduced.",
+    "Actual reserved owner capacity, authenticated descriptor dispatch, guarded final unlock acknowledgment, stdin CLI workflow, Linux/macOS host qualification and M6 remain future work."
+  ],
+  "initial_oracle_freeze": "Initial complete matrices/client MAC answers frozen before new production implementation source existed or was inspected. Every later extension must be separately identified and preserve these answers.",
+  "development_oracle_sha256": "3b6d66b00ef94cffafc4cb1b5910e69cd1ff47267a2ec4a976a62dd5adfd7299",
+  "initial_data_captures": [
+    {
+      "path": "tests/fixtures/local-substrate-client-mac-v1.json",
+      "captured_file_bytes": 202264,
+      "captured_file_sha256": "333ea6d15a575e85c477444dfca1fba85798f53fd4d8eaa6a1340961df54d744"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-endpoints-v1.json",
+      "captured_file_bytes": 7785,
+      "captured_file_sha256": "144b51c6d05f0544f6d5352bf856ce62ad95011a1a5c94e148a042785e71e914"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-bootstrap-v1.json",
+      "captured_file_bytes": 5085,
+      "captured_file_sha256": "1c30d989a0aa1d123f0d9f44411fe59c8f979b25c41d66e2df86b976b7fca6b2"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-input-v1.json",
+      "captured_file_bytes": 14136,
+      "captured_file_sha256": "b2ed52656c92279dd1128e539d31b8364bdcedc16b6ec7e469f1e62b1c5306fd"
+    },
+    {
+      "path": "tests/fixtures/local-substrate-controls-v1.json",
+      "captured_file_bytes": 3999,
+      "captured_file_sha256": "1800a410cb829107fa1b4eef3d2b1da53a5b1c39e9ffa9e0ce780abadbf062b0"
+    }
+  ],
+  "pre_execution_extensions": [
+    {
+      "id": "wrong-key-source-with-valid-id-generation",
+      "basis": "Independent no-fallback contract refinement after production source existed, before first test execution; valid id/generation isolate missing supported key. No prior literal/answer changed."
+    }
+  ],
+  "initial_data_capture_note": "Historical identities at first complete pre-source oracle freeze. The one input-table extension appends only a distinct no-fallback case before first execution; other original answers are unchanged.",
+  "prior_manifest_metadata_refresh": {
+    "path": "tests/fixtures/local-wire-fixtures-v1.json",
+    "captured_file_bytes": 11327,
+    "captured_file_sha256": "fea8702ccf1129dddb87b7467515e67ea8526901d6c45180d7d4017d9804b66e",
+    "current_file_bytes": 11874,
+    "current_file_sha256": "5ed86664473e6235da8b7edf5313db3b5cffa413c002705294c68773d7735fbd",
+    "note": "Metadata-only historical classification of prior current-reference pins. All original wire, auth, MCP and other literal answers remain byte-unchanged."
+  },
+  "acceptance_tests": {
+    "status": "executed_bounded_synthetic_and_local_os",
+    "natural_children": [
+      "src/local_protocol/client_auth/conformance.rs",
+      "src/wallet/local_endpoints/conformance.rs",
+      "src/wallet_disk/conformance.rs",
+      "src/wallet/auth/control_conformance.rs",
+      "src/local_client/conformance.rs"
+    ],
+    "test_count": 11,
+    "limits": [
+      "Named FIFO credential-path refusal is represented by the actual shared nonregular predicate and real socket path; FIFO stdin uses actual held anonymous pipes. No external mkfifo or privileged PTY/chown runs.",
+      "The accepted-at delayed-setup boundary uses the actual private accepted-stream constructor with a past original Instant, not a sleeping real accept race.",
+      "Wrong UID uses actual metadata predicates with an intentionally different expected UID. Actual other-UID host qualification is pending."
+    ],
+    "full_locked_offline_suite_passed": 260,
+    "full_suite_failed": 0,
+    "full_suite_ignored": 0,
+    "test_entry_note": "Ten parent behavioral cases plus one necessary controlled subprocess test entrypoint across five natural owners. Matrix inventory counts are not a claim that every row is a direct OS scenario."
+  },
+  "closeout_reference_captures": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 41541,
+      "captured_file_sha256": "686ba65bce2c0cd1f1b1dab12eb2f967f07874859148f78964f58896de345f90"
+    },
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 46558,
+      "captured_file_sha256": "15ec56a988d36d5100e05b782699fd16cd0fc3b483a9b57e327360739251ab57"
+    },
+    {
+      "path": "Documentation/LocalBoundaries.md",
+      "captured_file_bytes": 6046,
+      "captured_file_sha256": "ee183e0d901b11fb3d271a4d0e6df39791c086f2515f69b4f2a9e7f4a28d3a07"
+    },
+    {
+      "path": "Documentation/Authority.md",
+      "captured_file_bytes": 7891,
+      "captured_file_sha256": "ac9af7e39d037adbff37b31b87a44b3ad52e6303a9607c38a1af802df912ad3c"
+    }
+  ],
+  "closeout_reference_capture_note": "Historical whole-document metadata at E2 closeout. Later foreground-runtime status prose legitimately changes these files; the E3 runtime fixture manifest owns current metadata. E2 literal data and expected answers are unchanged."
+}

@@ -1,0 +1,12 @@
+id	phase	post_admission_change	effect_or_receipt_committed	disclosure	credential_redelivered
+issue-clock-loss	issue	unavailable-clock	true	unavailable	false
+issue-expiry-boundary	issue	at-expiry	true	unavailable	false
+challenge-expiry-boundary	challenge	at-expiry	false	unavailable	false
+receive-expiry-boundary	receive	at-expiry	true	unavailable	false
+receive-rotation-after-commit	receive	rotate-before-disclosure	true	unavailable	false
+receive-wallet-source-change	receive	changed-wallet-source	true	unavailable	false
+receive-header-source-change	receive	changed-header-source	true	unavailable	false
+receive-receiveAdmission-expiry-before-publication	receiveAdmission	expiry-before-publication	false	unavailable	false
+receive-receiveAdmission-expiry-after-publication	receiveAdmission	expiry-after-publication	false	unavailable	false
+receive-receiveDisclosure-expiry-before-publication	receiveDisclosure	expiry-before-publication	true	unavailable	false
+receive-receiveDisclosure-expiry-after-publication	receiveDisclosure	expiry-after-publication	true	unavailable	false

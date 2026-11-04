@@ -1,0 +1,770 @@
+{
+ "schema_version": 1,
+ "kind": "Independent fresh initialization property reference",
+ "scope": "Permanently exposed disposable local fixture properties; static expected data is not actual execution or custody qualification.",
+ "acquisition_provenance": {
+  "meaning": "Frozen source/static support identities; compare with captured predecessor baseline, not edited future current files.",
+  "files": [
+   {
+    "path": "Documentation/WalletFormat.md",
+    "bytes": 37022,
+    "sha256": "aa7c6775f129cf9ff4d348618a819fb1c1caea59e7f3517893e2e23db6a7632a"
+   },
+   {
+    "path": "Documentation/ChainProfile.md",
+    "bytes": 26471,
+    "sha256": "5168fc59fa389e6a25bf65353265f25d6443dc58034c1d0fb04eb85ca4f1e2dd"
+   },
+   {
+    "path": "Documentation/Wallet.md",
+    "bytes": 15073,
+    "sha256": "b75c49012fe921ae301fc2ab70d8d22f2eaa61676c3ee6133bc71901e06d3ad2"
+   },
+   {
+    "path": "Documentation/LocalProtocol.md",
+    "bytes": 54773,
+    "sha256": "82e9059ba4603771652f69c73b846c6e65ce5dcacb6bd4c5e62ee3f9ddd68f24"
+   },
+   {
+    "path": "Documentation/ProtocolRecords.md",
+    "bytes": 37253,
+    "sha256": "05942db6574ebc221da585d7d20a644d65c2466ec00b25da2139d6c24bba3de6"
+   },
+   {
+    "path": "src/contextual.rs",
+    "bytes": 13794,
+    "sha256": "29d32bddb1bd02e0de8d65bd6a3c71a13f55b454da55885e48288c1291e0ceb1"
+   },
+   {
+    "path": "src/custody.rs",
+    "bytes": 13709,
+    "sha256": "846828ccad43bb0147065f275583f678348d89ab6811adb1cf455abbd46d4b98"
+   },
+   {
+    "path": "src/wallet.rs",
+    "bytes": 160886,
+    "sha256": "44db2a7ac4899cc74df85bd7de605397b0a5e31c8bc0bddf08dbb5475c32d82c"
+   },
+   {
+    "path": "src/wallet_disk.rs",
+    "bytes": 15658,
+    "sha256": "4a2f287f5a11de3ee46d643c1ba015f18dd79894c766298a0940c57b512b320a"
+   },
+   {
+    "path": "src/wallet_state.rs",
+    "bytes": 60122,
+    "sha256": "d85c93c5c09164e4bd3858e5e3efd4847f9906ab7d271ca45b6165497feec87d"
+   },
+   {
+    "path": "src/wallet_scan.rs",
+    "bytes": 29338,
+    "sha256": "d0ab4dff87d9efeb0067c8ab5d5abdb206d1c01912fa754e8e6d1e50bbdd1b4a"
+   },
+   {
+    "path": "src/wallet/reads.rs",
+    "bytes": 47513,
+    "sha256": "93657b7339bcebf510416fa32d97eb3b98197a2d12d9a08b43e83906018f104a"
+   },
+   {
+    "path": "src/local_protocol/reply.rs",
+    "bytes": 14552,
+    "sha256": "5c1c2a5a68ee60cb767093a9979e7cca1edab46a05ff3a30b5324cdf6199a27c"
+   },
+   {
+    "path": "src/runtime/authority.rs",
+    "bytes": 51069,
+    "sha256": "77df736d03a6f467906ba31840e750fd77549025c54223d3f09be88e6e54d304"
+   },
+   {
+    "path": "src/runtime_client.rs",
+    "bytes": 7550,
+    "sha256": "b908828e9690c4162157c17ea15b55c718654b35d36ed5f4b0c8413fa1625fef"
+   },
+   {
+    "path": "src/local_client.rs",
+    "bytes": 7246,
+    "sha256": "b32c41b37e141d9a6bb037bb1070c2d497373aa0b617fb466554f7eb13f6127f"
+   },
+   {
+    "path": "src/local_protocol/request.rs",
+    "bytes": 23496,
+    "sha256": "df7bdd4bb35828797d559115b45be63c7309d0073dbf428a99e2116da2106459"
+   },
+   {
+    "path": "tests/fixtures/local-substrate-input-v1.json",
+    "bytes": 14668,
+    "sha256": "2f7511492eb126ce50b1622008c5f2a342e4cc1b67a1edfcc8c373a16d1805b0"
+   },
+   {
+    "path": "tests/fixtures/bip32-raw.tsv",
+    "bytes": 7736,
+    "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+   },
+   {
+    "path": "tests/fixtures/custody-envelope-v1.tsv",
+    "bytes": 19248,
+    "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+   },
+   {
+    "path": "tests/fixtures/schema2-plaintext-v1.json",
+    "bytes": 4040,
+    "sha256": "b5dc6e8c125db3b826330d5bae0ba502bce0b050b3814d7f86ddf75e42f95531"
+   },
+   {
+    "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+    "bytes": 17099,
+    "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9"
+   },
+   {
+    "path": "tests/fixtures/mainnet-970882-970892.headers.hex",
+    "bytes": 1771,
+    "sha256": "fdeb6873a3f62704c234a752735800a2a62ec521e825efa9defa53f00a08220d"
+   },
+   {
+    "path": "tests/fixtures/chipnet-325617-325627.headers.hex",
+    "bytes": 1771,
+    "sha256": "c7ae9ac894b45df9416a2853295221a43e05ee5ec4a3b3be97f33c7d763905dd"
+   },
+   {
+    "path": "tests/fixtures/README.md",
+    "bytes": 98607,
+    "sha256": "9b7418b1359023476abcf4bb0514a47c098b996cfcbb25a124fc5e65bd26b210"
+   }
+  ]
+ },
+ "profiles": [
+  {
+   "id": "mainnet",
+   "network_tag": 1,
+   "checkpoint": {
+    "height": 970892,
+    "hash_wire_hex": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000",
+    "hash_display_hex": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8"
+   },
+   "stored_birthday": {
+    "height": "970892",
+    "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+   },
+   "account_path": "m/44'/145'/0'",
+   "receive_suffix": "/0/i",
+   "change_suffix": "/1/i",
+   "cashaddr_prefix": "bitcoincash",
+   "header_network_field": {
+    "offset": 12,
+    "bytes": 4,
+    "hex": "01000000"
+   },
+   "normal_cli_case_id": "initialize-mainnet-success",
+   "public_input_id": "raw-min16",
+   "old_input_case_id": "fifo-length-16",
+   "state_operand": "$STATE"
+  },
+  {
+   "id": "chipnet",
+   "network_tag": 2,
+   "checkpoint": {
+    "height": 325627,
+    "hash_wire_hex": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000",
+    "hash_display_hex": "000000002bb8a32bd6b1022e5370b10e7dc139770d626e1a0911e6b596cf3069"
+   },
+   "stored_birthday": {
+    "height": "325627",
+    "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+   },
+   "account_path": "m/44'/1'/0'",
+   "receive_suffix": "/0/i",
+   "change_suffix": "/1/i",
+   "cashaddr_prefix": "bchtest",
+   "header_network_field": {
+    "offset": 12,
+    "bytes": 4,
+    "hex": "02000000"
+   },
+   "normal_cli_case_id": "initialize-chipnet-success",
+   "public_input_id": "raw-max1024",
+   "old_input_case_id": "fifo-length-1024",
+   "state_operand": "$STATE_NONUTF8"
+  }
+ ],
+ "cli_linkage": {
+  "state_product": "runtime-cli-initialize-state-v1.json",
+  "cli_contract": "runtime-cli-initialize-contract-v1.json",
+  "success_case_ids": [
+   "initialize-mainnet-success",
+   "initialize-chipnet-success"
+  ],
+  "output_failure_case_id": "initialize-closed-stdout",
+  "shared_preservation_case_id": "initialize-existing-target",
+  "input_owner": "CLI contract owns exact public raw-min16/raw-max1024 bytes, syntax, HELP and fixed stdout/stderr/LF/exits; no phrase/ACK duplicate here"
+ },
+ "evidence_tiers": {
+  "actual_cli_public_owner": "New adapter proof through actual child, required nodes, later public Wallet/owner metadata, preservation and closed stdout; no raw state/seed getter.",
+  "format_only_header": "Read fixed bytes/widths/bounds only; unauthenticated header IDs never become authority before successful existing owner validation.",
+  "unchanged_owner_source": "Private initial schema/policy/material/collections/seed/commitment come from unchanged creator and normative format; not mandatory duplicate exhaustive plaintext inspection.",
+  "existing_private_owner_vectors": "Existing constructor/input/publication tests and independent BIP32/KDF/envelope vectors retain their actual owning coverage; do not claim every source cut was executed."
+ },
+ "header_format": {
+  "byte_order": "all multibyte header integers unsigned little-endian; raw block hashes stored/internal/wire order; displayed block hash reverses32 bytes",
+  "fixed_fields": [
+   {
+    "id": "magic",
+    "offset": 0,
+    "bytes": 8,
+    "hex": "4f4c495643535431"
+   },
+   {
+    "id": "envelope_version",
+    "offset": 8,
+    "bytes": 2,
+    "hex": "0100"
+   },
+   {
+    "id": "header_length",
+    "offset": 10,
+    "bytes": 2,
+    "hex": "8000"
+   },
+   {
+    "id": "cipher_id",
+    "offset": 48,
+    "bytes": 1,
+    "hex": "01"
+   },
+   {
+    "id": "kdf_id",
+    "offset": 49,
+    "bytes": 1,
+    "hex": "01"
+   },
+   {
+    "id": "argon2_version",
+    "offset": 50,
+    "bytes": 1,
+    "hex": "13"
+   },
+   {
+    "id": "purpose_kind",
+    "offset": 51,
+    "bytes": 1,
+    "hex": "01"
+   },
+   {
+    "id": "argon2_memory_kib",
+    "offset": 52,
+    "bytes": 4,
+    "hex": "00000100"
+   },
+   {
+    "id": "argon2_iterations",
+    "offset": 56,
+    "bytes": 4,
+    "hex": "03000000"
+   },
+   {
+    "id": "argon2_lanes",
+    "offset": 60,
+    "bytes": 4,
+    "hex": "04000000"
+   },
+   {
+    "id": "source_snapshot_sequence",
+    "offset": 104,
+    "bytes": 8,
+    "hex": "0100000000000000"
+   },
+   {
+    "id": "plaintext_schema",
+    "offset": 120,
+    "bytes": 4,
+    "hex": "02000000"
+   },
+   {
+    "id": "reserved",
+    "offset": 124,
+    "bytes": 4,
+    "hex": "00000000"
+   }
+  ],
+  "profile_field": "profiles[].header_network_field",
+  "observed_ranges": [
+   {
+    "id": "wallet_id",
+    "offset": 16,
+    "bytes": 16
+   },
+   {
+    "id": "recovery_generation",
+    "offset": 32,
+    "bytes": 16
+   },
+   {
+    "id": "kdf_salt",
+    "offset": 64,
+    "bytes": 16
+   },
+   {
+    "id": "snapshot_nonce",
+    "offset": 80,
+    "bytes": 24
+   },
+   {
+    "id": "ciphertext_length",
+    "offset": 112,
+    "bytes": 8,
+    "encoding": "u64LE"
+   }
+  ],
+  "header_bytes": 128,
+  "tag_bytes": 16,
+  "ciphertext_length_min": 1,
+  "ciphertext_length_max": 67108864,
+  "file_length_rule": "144 + N exactly, where N is observed ciphertext-length field and equals authenticated plaintext byte length; no fixed new N/envelope length golden"
+ },
+ "observed_operands": [
+  {
+   "id": "wallet_id",
+   "bytes": 16,
+   "nonzero": true,
+   "pairwise_distinct_group": [
+    "wallet_id",
+    "recovery_generation",
+    "account_id"
+   ],
+   "public_observation": "WalletInfo after explicit successful unlock; owner acknowledgment/recovery metadata where present",
+   "expected_value": "observed operand, never a fixed literal or cross-run uniqueness promise"
+  },
+  {
+   "id": "recovery_generation",
+   "bytes": 16,
+   "nonzero": true,
+   "pairwise_distinct_group": [
+    "wallet_id",
+    "recovery_generation",
+    "account_id"
+   ],
+   "public_observation": "WalletInfo after explicit successful unlock; owner acknowledgment/recovery metadata where present",
+   "expected_value": "observed operand, never a fixed literal or cross-run uniqueness promise"
+  },
+  {
+   "id": "account_id",
+   "bytes": 16,
+   "nonzero": true,
+   "pairwise_distinct_group": [
+    "wallet_id",
+    "recovery_generation",
+    "account_id"
+   ],
+   "public_observation": "WalletInfo after explicit successful unlock; owner acknowledgment/recovery metadata where present",
+   "expected_value": "observed operand, never a fixed literal or cross-run uniqueness promise"
+  },
+  {
+   "id": "seed",
+   "bytes": 32,
+   "linkage": "fixed profile BIP32 account0 receive/change branches must derive before publication",
+   "evidence": "unchanged creator source and existing private owner/independent BIP32 proof; no public seed getter required",
+   "value_policy": "observed bytes; no added nonzero, cross-run uniqueness, reroll or deterministic provider"
+  },
+  {
+   "id": "owner_bootstrap",
+   "bytes": 32,
+   "linkage": "owner_reference.key_commitment = SHA256(domain NUL || original raw32)",
+   "evidence": "created private file width and existing owner authentication; commitment internals stay at their owning proof",
+   "value_policy": "observed bytes; no added nonzero, cross-run uniqueness, reroll or deterministic provider"
+  },
+  {
+   "id": "kdf_salt",
+   "bytes": 16,
+   "linkage": "header64..80; existing Argon2id/HKDF epoch linkage",
+   "evidence": "format-only header observation and unchanged independent custody vectors",
+   "value_policy": "observed bytes; no added nonzero, cross-run uniqueness, reroll or deterministic provider"
+  },
+  {
+   "id": "snapshot_nonce",
+   "bytes": 24,
+   "linkage": "header80..104; existing snapshot AEAD linkage",
+   "evidence": "format-only header observation and unchanged independent custody vectors",
+   "value_policy": "observed bytes; no added nonzero, cross-run uniqueness, reroll or deterministic provider"
+  },
+  {
+   "id": "creation_utc",
+   "encoding": "canonical decimal u64 Unix seconds in authenticated wallet.last_effect_utc",
+   "value_policy": "existing actual SystemTime operand, no exact timestamp or clock-quality oracle",
+   "evidence": "unchanged creator source/private owner proof; not exposed by WalletInfo or initializer stdout"
+  }
+ ],
+ "public_wallet_info": {
+  "profile": "$profile",
+  "wallet_id": "$wallet_id",
+  "account_id": "$account_id",
+  "recovery_generation": "$recovery_generation",
+  "sequence": 1,
+  "birthday_height": "$profile.checkpoint.height",
+  "birthday_hash_wire_hex": "$profile.checkpoint.hash_wire_hex",
+  "receive_next": 0,
+  "change_next": 0,
+  "discovery_complete": true,
+  "authority_history_complete": true,
+  "restricted": false,
+  "scan_complete": false,
+  "availability": "unavailable"
+ },
+ "public_scan_view": {
+  "selected_tip": {
+   "height": "$profile.checkpoint.height",
+   "hash_wire_hex": "$profile.checkpoint.hash_wire_hex"
+  },
+  "scan_tip": null,
+  "scan_complete": false,
+  "discovery_complete": true,
+  "availability": "unavailable",
+  "observed_at_utc": null,
+  "spend_ready": false,
+  "blocker": "unavailable",
+  "confirmed_sat": null,
+  "immature_sat": null,
+  "eligible_plain_sat": null,
+  "unsupported_token_sat": null,
+  "unsupported_token_output_count": null,
+  "utxo_count": 0,
+  "transaction_count": 0
+ },
+ "public_recovery_status": {
+  "wallet_id": "$wallet_id",
+  "account_id": "$account_id",
+  "network": "$profile.network_tag",
+  "recovery_state": "enabled",
+  "authority_history_complete": true,
+  "discovery_complete": true,
+  "recovery_generation": "$recovery_generation",
+  "liability_operation_ids": [],
+  "blocker": null
+ },
+ "public_api_label_encoding": {
+  "profile": "Profile::name()",
+  "availability_unavailable": "ChainAvailability::Unavailable",
+  "blocker_unavailable": "Blocker::Unavailable",
+  "hash_wire_hex": "hex encoding of the existing raw32 byte field; no byte reversal"
+ },
+ "private_initial_state": {
+  "evidence_tier": "unchanged_owner_source with existing owner/vector support; no new public plaintext inspection requirement",
+  "snapshot_schema": 2,
+  "schema2_wallet_change_watch_next_field": "absent, not null",
+  "internal_change_watch_next": null,
+  "internal_effective_change_watch_end": 0,
+  "wallet_fixed": {
+   "derivation_profile": "bip44-v1",
+   "birthday": "$profile.stored_birthday",
+   "receive_next": "0",
+   "change_next": "0",
+   "discovery_complete": true,
+   "authority_history_complete": true,
+   "default_policy": "autonomous",
+   "policy_revision": "1",
+   "account_restriction_revision": "0",
+   "spending_gate": {
+    "unsubmitted_operation_id": null,
+    "liability_operation_ids": []
+   },
+   "recovery_state": "enabled"
+  },
+  "wallet_observed": {
+   "account_id": "$account_id",
+   "seed": "$seed",
+   "last_effect_utc": "$creation_utc"
+  },
+  "chain_view": {
+   "selected_tip": "$profile.stored_birthday",
+   "wallet_scan_tip": null,
+   "rule_profile_id": "olivine-bch-agent-chain-v1",
+   "last_peer_observation": null,
+   "scan_complete": false,
+   "availability": "unavailable"
+  },
+  "owner_reference": {
+   "credential_id": "00000000000000000000000000000000",
+   "generation": "1",
+   "key_commitment": "$owner_commitment"
+  },
+  "owner_commitment_rule": {
+   "algorithm": "SHA256",
+   "domain_ascii": "olivine/owner-bootstrap/v1",
+   "domain_terminator_hex": "00",
+   "suffix": "original32-byte owner_bootstrap",
+   "digest_bytes": 32
+  },
+  "empty_collections": [
+   "integrations",
+   "grants",
+   "request_bindings",
+   "address_allocations",
+   "utxos",
+   "operations",
+   "block_undo",
+   "transaction_history"
+  ],
+  "integer_encoding": "schema_version and record network tags are JSON integers; persisted unsigned revision/time/frontier/height values are canonical decimal strings",
+  "no_implicit_effects": [
+   "address allocation",
+   "integration/grant",
+   "recovery package",
+   "chain store/headers",
+   "peer observation",
+   "sync/freshness proof",
+   "service endpoints"
+  ]
+ },
+ "created_nodes": {
+  "owner_rule": "effective process UID using existing private-root checks; no actual-other-UID proof",
+  "required": [
+   {
+    "relative": ".",
+    "kind": "directory",
+    "mode": "0700"
+   },
+   {
+    "relative": "wallet.lock",
+    "kind": "regular",
+    "mode": "0600",
+    "bytes": 0
+   },
+   {
+    "relative": "owner.bootstrap",
+    "kind": "regular",
+    "mode": "0600",
+    "bytes": 32
+   },
+   {
+    "relative": "wallet.oliv",
+    "kind": "regular",
+    "mode": "0600",
+    "length_rule": "header_format.file_length_rule"
+   }
+  ],
+  "residual_rule": "only matching owned temps are eligible for best-effort cleanup; a cleanup failure can leave private residue. No blanket exact-three-child/no-temp/erasure guarantee.",
+  "writer_rule": "constructor returns locked holding exclusive writer; initializer must explicitly release it and input before ACK. Ordinary clients gain no writer capability."
+ },
+ "worlds": [
+  {
+   "id": "mainnet-success",
+   "profile": "mainnet",
+   "cli_case_id": "initialize-mainnet-success",
+   "public_input_id": "raw-min16",
+   "state_operand": "$STATE",
+   "fresh_root": true
+  },
+  {
+   "id": "chipnet-success",
+   "profile": "chipnet",
+   "cli_case_id": "initialize-chipnet-success",
+   "public_input_id": "raw-max1024",
+   "state_operand": "$STATE_NONUTF8",
+   "fresh_root": true
+  },
+  {
+   "id": "mainnet-closed-stdout",
+   "profile": "mainnet",
+   "cli_case_id": "initialize-closed-stdout",
+   "public_input_id": "raw-min16",
+   "state_operand": "$STATE",
+   "fresh_root": true,
+   "isolation": "a distinct third owned root; never the normal mainnet root",
+   "property_id": "closed-stdout-created-store"
+  }
+ ],
+ "public_sequence": [
+  {
+   "id": "initialize-completion",
+   "observation": "static CLI acknowledgment/error belongs to CLI contract; actual creator effects use this state reference",
+   "required": "a successful normal invocation completed creation and released locked Wallet/writer and input before first ACK write"
+  },
+  {
+   "id": "open-after-initializer",
+   "observation": "existing public Wallet::open on created fixture",
+   "expected": {
+    "is_locked": true,
+    "durability_uncertain": false,
+    "info": "Err(Locked)"
+   },
+   "limit": "opening after child exit proves later writer availability; exact before-ACK release is lexical lifetime/source proof"
+  },
+  {
+   "id": "unlock-public-info",
+   "observation": "existing public Wallet::unlock with exact selected public phrase; Wallet::info",
+   "expected_group": "public_wallet_info",
+   "limit": "test-owned inspection only, not initializer behavior or a new public accessor"
+  },
+  {
+   "id": "initial-public-scan",
+   "observation": "existing public Wallet::scan_view/scanned_utxos/scanned_transactions",
+   "expected_group": "public_scan_view",
+   "additional": {
+    "scanned_utxos": [],
+    "scanned_transactions": []
+   }
+  },
+  {
+   "id": "release-test-owner",
+   "observation": "drop the inspecting Wallet before another runtime acquires the same fixture",
+   "required": "single writer retained; no overlapping owner/read capability invented"
+  },
+  {
+   "id": "refuse-reinitialization",
+   "observation": "retry fresh initialize against existing complete fixture",
+   "preservation_id": "existing-complete-store"
+  },
+  {
+   "id": "cold-owner-start",
+   "observation": "separate actual owned runtime serve with no headers and only an owned loopback peer sentinel",
+   "required": "starts locked; no public peer/header acquisition; existing locked status/owner auth contract remains"
+  },
+  {
+   "id": "unlock-learn-pins",
+   "observation": "existing protected locked owner unlock over owned endpoint",
+   "required": "obtain only validated nonzero wallet/recovery IDs from successful existing acknowledgment, match observed fixture IDs; no raw-header-as-authority or accept-any/try-both discovery",
+   "limit": "no exact dynamic full reply/sequence golden; lost unlock ACK cannot discover pins through the zero-pair locked context"
+  },
+  {
+   "id": "recovery-account-link",
+   "observation": "new pinned owner connection, explicit wallet_id params, get_recovery_status with no headers",
+   "expected_group": "public_recovery_status",
+   "required": "observed account/wallet/recovery linkage agrees with prior public owner inspection"
+  },
+  {
+   "id": "owner-lock-shutdown-restart",
+   "observation": "existing explicit lock/shutdown and ordinary locked restart using retained validated pins as applicable",
+   "required": "locked restart and unchanged wallet identity; no automatic restart, pin discovery, synchronization or new dynamic publication-sequence golden"
+  }
+ ],
+ "existing_node_preservation": [
+  {
+   "id": "existing-complete-store",
+   "setup": "reuse a created normal fixture, with no live writer",
+   "capture": "entire observed tree: exact relative paths, node kinds, dev/ino/uid/mode, symlink targets and regular-file bytes/hashes",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  },
+  {
+   "id": "existing-empty-directory",
+   "setup": "owned empty existing private directory",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  },
+  {
+   "id": "existing-incomplete-directory",
+   "setup": "owned existing private directory with empty wallet.lock and a32-byte public bootstrap sentinel, no snapshot",
+   "bootstrap_sentinel_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  },
+  {
+   "id": "existing-regular-file",
+   "setup": "owned regular target leaf with public sentinel",
+   "sentinel_hex": "7072656578697374696e672d696e697469616c697a6174696f6e2d7461726765740a",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  },
+  {
+   "id": "existing-live-symlink",
+   "setup": "owned target symlink to another owned directory containing public sentinel; preserve link and referent",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  },
+  {
+   "id": "existing-dangling-symlink",
+   "setup": "owned dangling target symlink; preserve exact link text",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  },
+  {
+   "id": "existing-store-with-held-writer",
+   "setup": "reuse a created normal fixture while public Wallet::open holds its locked writer",
+   "expected": "refuse fresh initialization; preserve complete preexisting tree/node identities and bytes; no adoption/repair/retry",
+   "evidence": "selected shared actual CLI/filesystem case, not multiplied by profile",
+   "cli_case_id": "initialize-existing-target"
+  }
+ ],
+ "failure_cuts": [
+  {
+   "id": "input-before-creator",
+   "cut": "syntax or held input failure",
+   "state": "no creator invocation; absent fresh target remains absent",
+   "evidence": "pure dispatcher/source plus actual input failure; existing reader owns raw/type boundaries"
+  },
+  {
+   "id": "before-directory",
+   "cut": "creator phrase/time/entropy/derivation/KDF/state/encryption failure",
+   "state": "no destination created",
+   "evidence": "source ordering; existing private invalid-initialization tests cover phrase/clock/entropy; do not force real device/clock failure"
+  },
+  {
+   "id": "directory-or-lock",
+   "cut": "directory/lock creation or parent sync fails",
+   "state": "created root/lock may remain; no absence or safe retry inference",
+   "evidence": "existing directory owner and source ordering; not a natural actual-child failure claim"
+  },
+  {
+   "id": "bootstrap-before-link",
+   "cut": "bootstrap temp/write/file-sync/link fails",
+   "state": "root/lock and private temp may remain; no snapshot publication yet",
+   "evidence": "source ordering and existing publication owner; selected injection only at owning private seam if separately justified"
+  },
+  {
+   "id": "bootstrap-after-link",
+   "cut": "bootstrap parent sync/current-identity check fails",
+   "state": "bootstrap may be linked while snapshot absent; uncertainty preserved",
+   "evidence": "source ordering and component uncertainty owner; not an executed fresh two-file power-loss cut"
+  },
+  {
+   "id": "snapshot-before-link",
+   "cut": "snapshot temp/write/file-sync/link fails after bootstrap success",
+   "state": "root/lock/bootstrap and private temp may remain; no automatic regeneration",
+   "evidence": "source ordering and component owner"
+  },
+  {
+   "id": "snapshot-after-link",
+   "cut": "snapshot parent sync/current-identity check fails",
+   "state": "complete snapshot may remain with uncertain durability/path identity; no Wallet returned",
+   "evidence": "source ordering and component uncertainty owner"
+  },
+  {
+   "id": "closed-stdout-created-store",
+   "cut": "output fails after real creator success and explicit ownership/input release",
+   "state": "complete locked store persists; fresh retry refuses preserving it; no suffix/retry/rollback",
+   "evidence": "distinct actual mainnet closed-stdout child plus lifetime/no-suffix source inspection"
+  },
+  {
+   "id": "best-effort-temp-cleanup",
+   "cut": "owned temp unlink fails or a named node/parent is replaced",
+   "state": "private residue/replacement can remain; no erasure or blanket exact-three-child guarantee",
+   "evidence": "existing Temporary identity cleanup owner; not a new general initialization matrix"
+  }
+ ],
+ "limits": [
+  "No seed/key/ID/timestamp/full Snapshot golden is taken from a produced run. OS operands remain observed; independent existing vectors own unchanged algorithms.",
+  "No public custody codec/seed/state getter, entropy/clock provider, deterministic creator, opaque-input accessor or fake successful creator is required.",
+  "No actual operator wallet/credential/configuration, installation, public peer, funding, signing, broadcast or reuse is represented by these disposable public-phrase fixtures.",
+  "No natural disk/backpressure/power-loss, OS randomness/clock quality, real terminal/cross-user, selected Linux/macOS filesystem/entropy/custody or independent host qualification follows."
+ ],
+ "counts": {
+  "profiles": 2,
+  "fresh_creation_worlds": 3,
+  "normal_creation_worlds": 2,
+  "closed_stdout_creation_worlds": 1,
+  "observed_operand_slots": 8,
+  "fixed_header_fields": 13,
+  "required_nodes": 4,
+  "public_wallet_info_fields": 14,
+  "public_scan_view_fields": 15,
+  "public_recovery_status_fields": 9,
+  "public_sequence_steps": 10,
+  "preservation_setups": 7,
+  "failure_cuts": 9,
+  "source_acquisition_files": 25
+ }
+}

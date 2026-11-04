@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "scope": "Real existing locked/unlocked HMAC-derived owner sessions and narrow current-control gate, not process execution or final unlock response handoff.",
+  "cases": [
+    {
+      "id": "locked-status",
+      "state": "locked",
+      "control": "Status",
+      "expected": "ok",
+      "ordinary_owner_gate": "unavailable"
+    },
+    {
+      "id": "locked-unlock",
+      "state": "locked",
+      "control": "Unlock",
+      "expected": "ok",
+      "ordinary_owner_gate": "unavailable"
+    },
+    {
+      "id": "locked-lock",
+      "state": "locked",
+      "control": "Lock",
+      "expected": "unavailable",
+      "ordinary_owner_gate": "unavailable"
+    },
+    {
+      "id": "locked-shutdown",
+      "state": "locked",
+      "control": "Shutdown",
+      "expected": "ok",
+      "ordinary_owner_gate": "unavailable"
+    },
+    {
+      "id": "unlocked-status",
+      "state": "unlocked",
+      "control": "Status",
+      "expected": "ok",
+      "ordinary_owner_gate": "ok"
+    },
+    {
+      "id": "unlocked-unlock",
+      "state": "unlocked",
+      "control": "Unlock",
+      "expected": "ok",
+      "ordinary_owner_gate": "ok"
+    },
+    {
+      "id": "unlocked-lock",
+      "state": "unlocked",
+      "control": "Lock",
+      "expected": "ok",
+      "ordinary_owner_gate": "ok"
+    },
+    {
+      "id": "unlocked-shutdown",
+      "state": "unlocked",
+      "control": "Shutdown",
+      "expected": "ok",
+      "ordinary_owner_gate": "ok"
+    },
+    {
+      "id": "failed-unlock",
+      "event": "failed-unlock",
+      "expected": "same-locked-session-valid",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "successful-unlock",
+      "event": "successful-unlock",
+      "expected": "old-session-unavailable-new-owner-valid",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "lock",
+      "event": "lock",
+      "expected": "old-unlocked-session-unavailable-new-locked-allowlist",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "wrong-instance",
+      "event": "wrong-instance",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "bootstrap-replaced",
+      "event": "bootstrap-replaced",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "bootstrap-missing",
+      "event": "bootstrap-missing",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "snapshot-replaced",
+      "event": "snapshot-replaced",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "source-lock-replaced",
+      "event": "source-lock-replaced",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "durability-uncertain",
+      "event": "durability-uncertain",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "context-exhausted",
+      "event": "context-exhausted",
+      "expected": "unavailable",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "clock-unavailable",
+      "event": "clock-unavailable",
+      "expected": "control-gate-independent",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    },
+    {
+      "id": "header-store-absent",
+      "event": "header-store-absent",
+      "expected": "control-gate-independent",
+      "no_gate_publication": true,
+      "no_generic_owner_bypass": true
+    }
+  ],
+  "future_runtime": "A successful unlock allows only its specifically guarded final acknowledgment then retires the descriptor; this stage does not implement that handoff."
+}

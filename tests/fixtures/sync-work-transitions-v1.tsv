@@ -1,0 +1,15 @@
+id	event	outcome	allows_matching_public_progress	may_mint_proof_by_itself
+one-outstanding	next-next	Waiting	false	false
+foreign-run-completion	foreign-completion	InvalidWork	false	false
+same-step-after-consume	stale-step	InvalidWork	false	false
+header-cursor-changed	changed-cursor	StaleWork	false	false
+wallet-source-changed	changed-wallet-source	source-refusal	false	false
+header-source-changed	changed-header-source	source-refusal	false	false
+body-position-changed	next-header-scan-already-advanced	StaleWork	false	false
+same-body-current-new-frontier	frontier-expanded	accept-current-watch	true	false
+matching-header-metadata-change	authority-only-publication	accept	true	false
+old-selected-terminal	tip-changed-after-empty-response	no-old-terminal-proof	false	false
+expired-queue-deadline	worker-delayed-past-absolute-limit	Timeout	false	false
+one-wallet-active-lease	second-controller-while-work-held	Busy	false	false
+lease-held-by-completion	drop-run-keep-completion	Busy	false	false
+unlock-context-change	lock-then-unlock-before-accept	context-refusal	false	false

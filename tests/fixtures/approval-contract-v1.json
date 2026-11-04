@@ -1,0 +1,1178 @@
+{
+  "schema_version": 1,
+  "kind": "exact-owner-approval-reference-contract",
+  "qualification": "Independently derived conditional reference data; verification status is recorded separately. Logical State/action/header projections do not establish runtime, peer, clock, write or encrypted-envelope evidence.",
+  "approval_order": [
+    "owner_request_binding_digest",
+    "preview_digest",
+    "policy_revision",
+    "recovery_generation",
+    "origin_principal_id",
+    "origin_credential_generation",
+    "approved_at_utc",
+    "status"
+  ],
+  "accepted_full_cut_ids_per_profile": [
+    "R1",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "C2",
+    "C5",
+    "C7",
+    "A1",
+    "A3",
+    "Z_pending",
+    "Z_signed"
+  ],
+  "fresh_keys": {
+    "A": "4d34443242000000000000000000000000000000000000000000000000000001",
+    "A_alias": "4d34443242000000000000000000000000000000000000000000000000000002",
+    "J": "4d34443242000000000000000000000000000000000000000000000000000003",
+    "B": "4d34443242000000000000000000000000000000000000000000000000000004",
+    "C": "4d34443242000000000000000000000000000000000000000000000000000005",
+    "D": "4d34443242000000000000000000000000000000000000000000000000000006",
+    "E": "4d34443242000000000000000000000000000000000000000000000000000007",
+    "Z_prepared": "4d34443242000000000000000000000000000000000000000000000000000008",
+    "Z_pending": "4d34443242000000000000000000000000000000000000000000000000000009",
+    "Z_signed": "4d3444324200000000000000000000000000000000000000000000000000000a",
+    "Z_autonomous": "4d3444324200000000000000000000000000000000000000000000000000000b",
+    "Z_alias": "4d3444324200000000000000000000000000000000000000000000000000000c",
+    "stale": "4d3444324200000000000000000000000000000000000000000000000000000d",
+    "namespace": "4d3444324200000000000000000000000000000000000000000000000000000e",
+    "policy4": "4d3444324200000000000000000000000000000000000000000000000000000f",
+    "ABA_reject": "4d34443242000000000000000000000000000000000000000000000000000010",
+    "ABA_approve": "4d34443242000000000000000000000000000000000000000000000000000011",
+    "repeat_admitted_reject": "4d34443242000000000000000000000000000000000000000000000000000012",
+    "admitted_alias": "4d34443242000000000000000000000000000000000000000000000000000013",
+    "expiry_control": "4d34443242000000000000000000000000000000000000000000000000000014"
+  },
+  "root_inputs": [
+    {
+      "id": "mainnet/R0",
+      "source_file": "tests/fixtures/policy-states-v1.json",
+      "source_case_id": "mainnet/required-pending",
+      "State": {
+        "bytes": 82992,
+        "values": 2703,
+        "sha256": "ab1d2bbdfb225b83a8709d03b89e13002d2f2c056da0ed7c9381c8490b8ff883"
+      },
+      "logical_header": {
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "50",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "mainnet/P0",
+      "source_file": "tests/fixtures/policy-states-v1.json",
+      "source_case_id": "mainnet/required-prepared",
+      "State": {
+        "bytes": 82580,
+        "values": 2693,
+        "sha256": "35396bb754dc251a5b354835e3d411b60083d183f0bdc684787438f4014c600c"
+      },
+      "logical_header": {
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "50",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "mainnet/A0",
+      "source_file": "tests/fixtures/policy-states-v1.json",
+      "source_case_id": "mainnet/admitted-policy2-ended-nohandoff",
+      "State": {
+        "bytes": 84390,
+        "values": 2720,
+        "sha256": "395a8d31c66d56871ea6a4f36b4757e2bf5df84584064fb86339e207098bf236"
+      },
+      "logical_header": {
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "50",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "mainnet/U0",
+      "source_file": "tests/fixtures/submission-states-v1.json",
+      "source_case_id": "mainnet-change-ready-signed",
+      "State": {
+        "bytes": 83427,
+        "values": 2692,
+        "sha256": "539e8eb0b69e97113413afe08fac20b4227a15c68535c812efbddd70a92b55c9"
+      },
+      "logical_header": {
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "48",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "chipnet/R0",
+      "source_file": "tests/fixtures/policy-states-v1.json",
+      "source_case_id": "chipnet/required-pending",
+      "State": {
+        "bytes": 82988,
+        "values": 2703,
+        "sha256": "28ed079f49741983d814642416121369514cd39b68a4617f7acaf5791233c75b"
+      },
+      "logical_header": {
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "50",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "chipnet/P0",
+      "source_file": "tests/fixtures/policy-states-v1.json",
+      "source_case_id": "chipnet/required-prepared",
+      "State": {
+        "bytes": 82576,
+        "values": 2693,
+        "sha256": "d844aad5ea71fa3585533bc787992324c0be136999f8d6e95b15044ae60c2042"
+      },
+      "logical_header": {
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "50",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "chipnet/A0",
+      "source_file": "tests/fixtures/policy-states-v1.json",
+      "source_case_id": "chipnet/admitted-policy2-ended-nohandoff",
+      "State": {
+        "bytes": 84386,
+        "values": 2720,
+        "sha256": "bf92095bbf0d65b799db343e7a8abc13756098907737e2bce78ac55063f5b8cd"
+      },
+      "logical_header": {
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "50",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    },
+    {
+      "id": "chipnet/U0",
+      "source_file": "tests/fixtures/submission-states-v1.json",
+      "source_case_id": "chipnet-change-ready-signed",
+      "State": {
+        "bytes": 83423,
+        "values": 2692,
+        "sha256": "10cefec8d6c757648c55d40cbe0a98c450485f548600c3bc4d290c48f0337cc5"
+      },
+      "logical_header": {
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "48",
+        "plaintext_schema": 3
+      },
+      "root_anchor_qualification": "R0/P0/A0 anchor50 exactly matches the existing policy owning codec Header; U0 anchor48 is explicit old submission catalogue metadata. Policy plaintext leaves carry no header themselves, so50 is a declared arbitrary conditional branch anchor. New nodes increment one for each listed owned publication from that root. These are not recovered historical interleavings or full cumulative physical process counts; any extra real process publications must be separately recorded, never silently counted away."
+    }
+  ],
+  "ordinary_limit": 3,
+  "ordinary_delays": {
+    "2": 30,
+    "3": 120
+  },
+  "numeric_fold": "Existing mandatory byte fold+5 per active unresolved non-retired Approval; old sequence/material/slot/signing/closure/phase/one-End/restoration and stronger D1 preserved.",
+  "due_source_recipes": [
+    {
+      "source_node": "D_R2",
+      "admission_node": "R8",
+      "ordinary_delay_seconds": "30",
+      "anchor_premise": "actual retained admission1 accepted sample",
+      "values": {
+        "mainnet": {
+          "healthy_wait_anchor_utc": "1790796418",
+          "genuine_run_start_utc": "1790796713",
+          "terminal_utc": "1790796713",
+          "finish_utc": "1790796713",
+          "admission_utc": "1790796713",
+          "stored_peer_observed_utc": "1790796713",
+          "stored_effect_floor_utc": "1790796713",
+          "monotonic_elapsed_since_anchor_ns": "295000000000",
+          "terminal_header_sequence": "58",
+          "admission_header_sequence": "59",
+          "preserve_original_minimum_next_due": "1790796448"
+        },
+        "chipnet": {
+          "healthy_wait_anchor_utc": "1790719704",
+          "genuine_run_start_utc": "1790719999",
+          "terminal_utc": "1790719999",
+          "finish_utc": "1790719999",
+          "admission_utc": "1790719999",
+          "stored_peer_observed_utc": "1790719999",
+          "stored_effect_floor_utc": "1790719999",
+          "monotonic_elapsed_since_anchor_ns": "295000000000",
+          "terminal_header_sequence": "58",
+          "admission_header_sequence": "59",
+          "preserve_original_minimum_next_due": "1790719734"
+        }
+      },
+      "no_graft_permission": "Actual successful bounded due-start completion must be obtained through the existing real completion owner. Conditional UTC/source projection supplies neither live peer proof, clock continuity, elapsed wait nor authority. Preserve the entire actual predecessor Attempt prefix and use its own new terminal stamp, never an old template observation/floor."
+    },
+    {
+      "source_node": "D_R3",
+      "admission_node": "R12",
+      "ordinary_delay_seconds": "120",
+      "anchor_premise": "actual retained admission2 accepted sample",
+      "values": {
+        "mainnet": {
+          "healthy_wait_anchor_utc": "1790796713",
+          "genuine_run_start_utc": "1790796833",
+          "terminal_utc": "1790796833",
+          "finish_utc": "1790796833",
+          "admission_utc": "1790796833",
+          "stored_peer_observed_utc": "1790796833",
+          "stored_effect_floor_utc": "1790796833",
+          "monotonic_elapsed_since_anchor_ns": "120000000000",
+          "terminal_header_sequence": "63",
+          "admission_header_sequence": "64",
+          "preserve_original_minimum_next_due": "1790796833"
+        },
+        "chipnet": {
+          "healthy_wait_anchor_utc": "1790719999",
+          "genuine_run_start_utc": "1790720119",
+          "terminal_utc": "1790720119",
+          "finish_utc": "1790720119",
+          "admission_utc": "1790720119",
+          "stored_peer_observed_utc": "1790720119",
+          "stored_effect_floor_utc": "1790720119",
+          "monotonic_elapsed_since_anchor_ns": "120000000000",
+          "terminal_header_sequence": "63",
+          "admission_header_sequence": "64",
+          "preserve_original_minimum_next_due": "1790720119"
+        }
+      },
+      "no_graft_permission": "Actual successful bounded due-start completion must be obtained through the existing real completion owner. Conditional UTC/source projection supplies neither live peer proof, clock continuity, elapsed wait nor authority. Preserve the entire actual predecessor Attempt prefix and use its own new terminal stamp, never an old template observation/floor."
+    },
+    {
+      "source_node": "D_C2",
+      "admission_node": "C2",
+      "ordinary_delay_seconds": "30",
+      "anchor_premise": "same original admission1 sample; policy change does not reset it",
+      "values": {
+        "mainnet": {
+          "healthy_wait_anchor_utc": "1790796418",
+          "genuine_run_start_utc": "1790796713",
+          "terminal_utc": "1790796713",
+          "finish_utc": "1790796713",
+          "admission_utc": "1790796713",
+          "stored_peer_observed_utc": "1790796713",
+          "stored_effect_floor_utc": "1790796713",
+          "monotonic_elapsed_since_anchor_ns": "295000000000",
+          "terminal_header_sequence": "59",
+          "admission_header_sequence": "60",
+          "preserve_original_minimum_next_due": "1790796448"
+        },
+        "chipnet": {
+          "healthy_wait_anchor_utc": "1790719704",
+          "genuine_run_start_utc": "1790719999",
+          "terminal_utc": "1790719999",
+          "finish_utc": "1790719999",
+          "admission_utc": "1790719999",
+          "stored_peer_observed_utc": "1790719999",
+          "stored_effect_floor_utc": "1790719999",
+          "monotonic_elapsed_since_anchor_ns": "295000000000",
+          "terminal_header_sequence": "59",
+          "admission_header_sequence": "60",
+          "preserve_original_minimum_next_due": "1790719734"
+        }
+      },
+      "no_graft_permission": "Actual successful bounded due-start completion must be obtained through the existing real completion owner. Conditional UTC/source projection supplies neither live peer proof, clock continuity, elapsed wait nor authority. Preserve the entire actual predecessor Attempt prefix and use its own new terminal stamp, never an old template observation/floor."
+    },
+    {
+      "source_node": "D_C3",
+      "admission_node": "C6",
+      "ordinary_delay_seconds": "120",
+      "anchor_premise": "same actual autonomous admission2 sample; Required4 approval does not reset it",
+      "values": {
+        "mainnet": {
+          "healthy_wait_anchor_utc": "1790796713",
+          "genuine_run_start_utc": "1790796833",
+          "terminal_utc": "1790796833",
+          "finish_utc": "1790796833",
+          "admission_utc": "1790796833",
+          "stored_peer_observed_utc": "1790796833",
+          "stored_effect_floor_utc": "1790796833",
+          "monotonic_elapsed_since_anchor_ns": "120000000000",
+          "terminal_header_sequence": "64",
+          "admission_header_sequence": "65",
+          "preserve_original_minimum_next_due": "1790796833"
+        },
+        "chipnet": {
+          "healthy_wait_anchor_utc": "1790719999",
+          "genuine_run_start_utc": "1790720119",
+          "terminal_utc": "1790720119",
+          "finish_utc": "1790720119",
+          "admission_utc": "1790720119",
+          "stored_peer_observed_utc": "1790720119",
+          "stored_effect_floor_utc": "1790720119",
+          "monotonic_elapsed_since_anchor_ns": "120000000000",
+          "terminal_header_sequence": "64",
+          "admission_header_sequence": "65",
+          "preserve_original_minimum_next_due": "1790720119"
+        }
+      },
+      "no_graft_permission": "Actual successful bounded due-start completion must be obtained through the existing real completion owner. Conditional UTC/source projection supplies neither live peer proof, clock continuity, elapsed wait nor authority. Preserve the entire actual predecessor Attempt prefix and use its own new terminal stamp, never an old template observation/floor."
+    },
+    {
+      "source_node": "D_A2",
+      "admission_node": "A2",
+      "ordinary_delay_seconds": "30",
+      "anchor_premise": "NEW full healthy wait anchor established after loading ended A0, at E decision sample; old process sample is not restored",
+      "values": {
+        "mainnet": {
+          "healthy_wait_anchor_utc": "1790796418",
+          "genuine_run_start_utc": "1790796713",
+          "terminal_utc": "1790796713",
+          "finish_utc": "1790796713",
+          "admission_utc": "1790796713",
+          "stored_peer_observed_utc": "1790796713",
+          "stored_effect_floor_utc": "1790796713",
+          "monotonic_elapsed_since_anchor_ns": "295000000000",
+          "terminal_header_sequence": "52",
+          "admission_header_sequence": "53",
+          "preserve_original_minimum_next_due": "1790796446"
+        },
+        "chipnet": {
+          "healthy_wait_anchor_utc": "1790719704",
+          "genuine_run_start_utc": "1790719999",
+          "terminal_utc": "1790719999",
+          "finish_utc": "1790719999",
+          "admission_utc": "1790719999",
+          "stored_peer_observed_utc": "1790719999",
+          "stored_effect_floor_utc": "1790719999",
+          "monotonic_elapsed_since_anchor_ns": "295000000000",
+          "terminal_header_sequence": "52",
+          "admission_header_sequence": "53",
+          "preserve_original_minimum_next_due": "1790719732"
+        }
+      },
+      "no_graft_permission": "Actual successful bounded due-start completion must be obtained through the existing real completion owner. Conditional UTC/source projection supplies neither live peer proof, clock continuity, elapsed wait nor authority. Preserve the entire actual predecessor Attempt prefix and use its own new terminal stamp, never an old template observation/floor."
+    }
+  ],
+  "optional_families": [
+    {
+      "id": "mainnet/old-current2-tombstones",
+      "accepted_recipe": {
+        "id": "old-current2-tombstones",
+        "recipe": "Keep all four explicitly pinned old current2 unsupported transcript keys/payloads/digests/answers as historical upgrade controls. If an old matching refusal binding is retained, replay stays unsupportedData and changed payload conflicts; none is converted to a new fresh success or used as an approval installation."
+      },
+      "generated_effects": [],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/namespace",
+      "accepted_recipe": {
+        "id": "namespace",
+        "new_key": "4d3444324200000000000000000000000000000000000000000000000000000e",
+        "source": "R7",
+        "approve_tag": 32773,
+        "reject_tag": 32774,
+        "payload": "Same exact Required2 R0 owner72-byte recipe for both. First fresh approve is receipt-only B alias; fresh reject under distinct tag invalidates B, not a key conflict. It is a separate branch; material stays R7 and no Attempt/gate/count changes."
+      },
+      "generated_effects": [
+        "mainnet/O_namespace_alias",
+        "mainnet/O_namespace_reject"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R7",
+        "approve_alias_utc": "1790796421",
+        "alias_sequence": "58",
+        "reject_utc": "1790796422",
+        "reject_sequence": "59",
+        "material_revision": "6"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/fresh-stale-and-conflict",
+      "accepted_recipe": {
+        "id": "fresh-stale-and-conflict",
+        "fresh_key": "4d3444324200000000000000000000000000000000000000000000000000000d",
+        "fresh_stale": "R7 with exact R0 operation/preview/recovery but expected_policy_revision3 => retained staleState; one sequence, no material. Replay exact refusal adds none.",
+        "conflict": "Use old A namespace/key with otherwise exact A payload changed only to expected_policy_revision3 => requestConflict; no publication. Do not mistake it for a new stale receipt."
+      },
+      "generated_effects": [
+        "mainnet/O_stale"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R7",
+        "request_utc": "1790796421",
+        "expected_policy_revision": "3",
+        "actual_policy_revision": "2",
+        "candidate_sequence": "58",
+        "material_revision": "6"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/admitted-absent-invalid-repeat",
+      "accepted_recipe": {
+        "id": "admitted-absent-invalid-repeat",
+        "new_key": "4d34443242000000000000000000000000000000000000000000000000000012",
+        "recipe": "At whole old ended A0 (Required2/count1/Approval null), fresh exact32774 is receipt-only. At R6 (same A already invalidated), a fresh exact32774 is also receipt-only. Use decision at respective actual floor+1; no origin grant/peer proof needed, no closure/count refill/material. These are independent branches with the same newly assigned key absent in each input."
+      },
+      "generated_effects": [
+        "mainnet/O_repeat_absent",
+        "mainnet/O_repeat_invalid"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/ABA",
+      "accepted_recipe": {
+        "id": "ABA",
+        "reject_key": "4d34443242000000000000000000000000000000000000000000000000000010",
+        "replace_key": "4d34443242000000000000000000000000000000000000000000000000000011",
+        "recipe": "Fork from R4 and perform its legitimate ended/unknown End while A remains active (sequence55/material6/UTC+7), then a genuine terminal at+301 (sequence56). Obtain an old A due opportunity/candidate. At the SAME accepted+301 sample reject A (sequence57), then fresh approve replacement (sequence58) with policy2/G2/recovery/material still same. The old opportunity/candidate must fail subsequent admission because its precise approval capture is A. A pre-admission frame may be included only if its existing owner actually creates it. No admission occurs in this cut, so it creates no AdmissionTicket or active sender and cannot prove active-ticket FirstByte/Continuation invalidation. Entire ended Attempt1 stays exact. Fresh replacement key differs from core keys and old aliases. Active-ticket/write-phase proof is separately scoped below."
+      },
+      "generated_effects": [
+        "mainnet/O_ABA_end_active",
+        "mainnet/O_ABA_due",
+        "mainnet/O_ABA_reject",
+        "mainnet/O_ABA_replace"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "ended_active_A_source_utc": "1790796419",
+        "qualify_old_A_opportunity_utc": "1790796713",
+        "reject_utc": "1790796713",
+        "replace_utc": "1790796713",
+        "replay_utc": "1790796713"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/captured-ticket-write-phases",
+      "accepted_recipe": {
+        "id": "captured-ticket-write-phases",
+        "recipe": "FirstByte uses the actual R4 admitted ticket capturing A at policy2/G2/material6. R5 commits J and invalidates A before any positive write; reject the next FirstByte before egress, then allow its one historical End without requiring current approval. Continuation uses a separate branch from R4: an actual positive partial write with bytes remaining and the legitimate owned HandedOff checkpoint at T0+6 (sequence55/material6), A still active; reject J at T0+7 (sequence56/material6), then reject continuation before any further positive bytes. Its existing historical End records ended/transportError at T0+7 (sequence57/material6), with R6-equivalent rejection diagnostics and every capture/history retained. The actual partial Writing sender disarm returns TransportError; unknown is reserved for the separately declared lost/failed-End/reopen branch. Never use noHandoffProven for this positive-egress branch. These scalar/phase projections require the actual owning write/checkpoint premise; field edits alone supply no live frame or ticket. No new admission, wait reset, counter category or second End is introduced. An already-ended old ticket is not independent active-ticket proof."
+      },
+      "generated_effects": [
+        "mainnet/O_handedOff",
+        "mainnet/O_handedOff_reject",
+        "mainnet/O_handedOff_End"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "root": "R4",
+        "handoff": {
+          "accepted_utc": "1790796418",
+          "sequence": "55",
+          "material_revision": "6",
+          "approval": "A active",
+          "phase": "handedOff",
+          "premise": "Actual positive partial egress with bytes remaining and legitimate owned checkpoint"
+        },
+        "reject": {
+          "accepted_utc": "1790796419",
+          "sequence": "56",
+          "material_revision": "6",
+          "approval": "A invalidated",
+          "action": "J"
+        },
+        "End": {
+          "accepted_utc": "1790796419",
+          "sequence": "57",
+          "material_revision": "6",
+          "phase": "ended",
+          "transport_outcome": "transportError",
+          "one_existing_End_only": true
+        },
+        "qualification": "Separate conditional branch. FirstByte uses R4/R5; Continuation requires this actual handedOff cut, not an admitted/ended rejection or the no-admission ABA branch."
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/post-effect-End-failure",
+      "accepted_recipe": {
+        "id": "post-effect-End-failure",
+        "recipe": "R5 commits J and invalidates A. Existing mandatory End publisher fails afterward: no acknowledgement/rollback/new committed State. Reopen from exact R5 conservatively changes only latest phase/outcome to ended/unknown and uncertainty/blocker, one sequence/no material/floor increase. Replay J at+8 returns current retained operation. Never copy R6 noHandoffProven into this unknown branch."
+      },
+      "generated_effects": [
+        "mainnet/O_failedEnd_reopen"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "committed_R5_sequence": "55",
+        "committed_floor": "1790796419",
+        "reopen_sequence": "56",
+        "reopen_floor": "1790796419",
+        "replay_J_utc": "1790796420"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/restart-unsubmitted",
+      "accepted_recipe": {
+        "id": "restart-unsubmitted",
+        "recipe": "Reopen R3 with no compatible marker at its committed floor+5, before expiry: one normalization publication, closure restartInvalidated/blocker staleState, A present invalidated, same time/captures/signed/burn/binding history. It cannot reapprove closed work or recreate a deadline."
+      },
+      "generated_effects": [
+        "mainnet/O_restart_unsubmitted"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R3",
+        "normalized_sequence": "54",
+        "material_revision": "6",
+        "effect_floor": "1790796417",
+        "closure_reason": "restartInvalidated",
+        "blocker": "staleState"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/restart-admitted",
+      "accepted_recipe": {
+        "id": "restart-admitted",
+        "recipe": "Reopen R8: one normalization publication, latest Attempt2 ended/unknown, Approval B remains intact if context intact, older complete Attempt1 unchanged; no proof/wait restored. New healthy anchor+302 makes first new full120s due+422. This branch does not rejoin core due421 or reuse its terminal stamp."
+      },
+      "generated_effects": [
+        "mainnet/O_restart_admitted"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R8",
+        "normalized_sequence": "60",
+        "material_revision": "7",
+        "effect_floor": "1790796713",
+        "fresh_healthy_anchor_utc": "1790796714",
+        "first_possible_new_full120s_due_utc": "1790796834",
+        "core_due421_is_not_reused": true
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/intact-rekey",
+      "accepted_recipe": {
+        "id": "intact-rekey",
+        "recipe": "At R11 ended count2/G3/current activeC, rekey at+305 adds one sequence/no material, retains exact entire authority/payment/Approval/history, preserves observation+301. Reopen at+306 needs no synthetic second End because latest Attempt already ended. No live proof/wait restored; a new full120s wait would first allow+426. No encrypted bytes/KDF vectors are produced or claimed independent."
+      },
+      "generated_effects": [
+        "mainnet/O_rekey_inner"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R11",
+        "rekey_utc": "1790796717",
+        "rekey_sequence": "63",
+        "material_revision": "7",
+        "reopen_utc": "1790796718",
+        "reopen_extra_publications": "0 if no chain/accounting change and no unfinished Attempt",
+        "hypothetical_fresh_wait_anchor_utc": "1790796718",
+        "hypothetical_first_new_full120s_due_utc": "1790796838"
+      },
+      "source_R11_plaintext_identity": {
+        "bytes": 88522,
+        "values": 2807,
+        "sha256": "4b1119b03b03b84ca2029711b145129e0b1d173c28689a7369c2808b4c5446df"
+      },
+      "source_R11_logical_header": {
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "62",
+        "plaintext_schema": 3
+      },
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/restricted-recovery",
+      "accepted_recipe": {
+        "id": "restricted-recovery",
+        "recipe": "For an actual export from exact ended R11, preserve authenticated policy2/watch/frontiers and matching source sequence/hash relation, then restore under fresh generation into restricted authority_history_complete=false and entirely empty authority/payments/approvals/request/scans/observations/proof. Use existing four old recovery3 pairs only transitively for schema/envelope/KDF; no new ciphertext/hash/header package is proposed here. Recovery is a fresh constructor, never an intact-State permission to drop Some Approval."
+      },
+      "generated_effects": [],
+      "output_class": "premise-only, no new recovery/encrypted output",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": {
+        "bytes": 88522,
+        "values": 2807,
+        "sha256": "4b1119b03b03b84ca2029711b145129e0b1d173c28689a7369c2808b4c5446df"
+      },
+      "source_R11_logical_header": {
+        "network": 1,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "62",
+        "plaintext_schema": 3
+      },
+      "source_snapshot_encrypted_hash": "not generated; requires actual authenticated source blob",
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "mainnet/admitted-applicable-alias",
+      "accepted_recipe": {
+        "id": "admitted-applicable-alias",
+        "new_key": "4d34443242000000000000000000000000000000000000000000000000000013",
+        "source": "R7",
+        "tag": 32773,
+        "payload": "Exact Required2 R0 owner72-byte recipe, with this fresh key.",
+        "decision_offset_seconds": "9",
+        "sequence": "R7 sequence57 -> alias candidate58",
+        "material_revision": "6 unchanged",
+        "approval": "Exact B active with approved_at T0+8; append only Operation receipt, preserve primary B and all bytes/counts/due/Attempt history. This branch is independent of C1 and the namespace branch."
+      },
+      "generated_effects": [
+        "mainnet/O_admitted_alias"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/old-current2-tombstones",
+      "accepted_recipe": {
+        "id": "old-current2-tombstones",
+        "recipe": "Keep all four explicitly pinned old current2 unsupported transcript keys/payloads/digests/answers as historical upgrade controls. If an old matching refusal binding is retained, replay stays unsupportedData and changed payload conflicts; none is converted to a new fresh success or used as an approval installation."
+      },
+      "generated_effects": [],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/namespace",
+      "accepted_recipe": {
+        "id": "namespace",
+        "new_key": "4d3444324200000000000000000000000000000000000000000000000000000e",
+        "source": "R7",
+        "approve_tag": 32773,
+        "reject_tag": 32774,
+        "payload": "Same exact Required2 R0 owner72-byte recipe for both. First fresh approve is receipt-only B alias; fresh reject under distinct tag invalidates B, not a key conflict. It is a separate branch; material stays R7 and no Attempt/gate/count changes."
+      },
+      "generated_effects": [
+        "chipnet/O_namespace_alias",
+        "chipnet/O_namespace_reject"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R7",
+        "approve_alias_utc": "1790719707",
+        "alias_sequence": "58",
+        "reject_utc": "1790719708",
+        "reject_sequence": "59",
+        "material_revision": "6"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/fresh-stale-and-conflict",
+      "accepted_recipe": {
+        "id": "fresh-stale-and-conflict",
+        "fresh_key": "4d3444324200000000000000000000000000000000000000000000000000000d",
+        "fresh_stale": "R7 with exact R0 operation/preview/recovery but expected_policy_revision3 => retained staleState; one sequence, no material. Replay exact refusal adds none.",
+        "conflict": "Use old A namespace/key with otherwise exact A payload changed only to expected_policy_revision3 => requestConflict; no publication. Do not mistake it for a new stale receipt."
+      },
+      "generated_effects": [
+        "chipnet/O_stale"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R7",
+        "request_utc": "1790719707",
+        "expected_policy_revision": "3",
+        "actual_policy_revision": "2",
+        "candidate_sequence": "58",
+        "material_revision": "6"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/admitted-absent-invalid-repeat",
+      "accepted_recipe": {
+        "id": "admitted-absent-invalid-repeat",
+        "new_key": "4d34443242000000000000000000000000000000000000000000000000000012",
+        "recipe": "At whole old ended A0 (Required2/count1/Approval null), fresh exact32774 is receipt-only. At R6 (same A already invalidated), a fresh exact32774 is also receipt-only. Use decision at respective actual floor+1; no origin grant/peer proof needed, no closure/count refill/material. These are independent branches with the same newly assigned key absent in each input."
+      },
+      "generated_effects": [
+        "chipnet/O_repeat_absent",
+        "chipnet/O_repeat_invalid"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/ABA",
+      "accepted_recipe": {
+        "id": "ABA",
+        "reject_key": "4d34443242000000000000000000000000000000000000000000000000000010",
+        "replace_key": "4d34443242000000000000000000000000000000000000000000000000000011",
+        "recipe": "Fork from R4 and perform its legitimate ended/unknown End while A remains active (sequence55/material6/UTC+7), then a genuine terminal at+301 (sequence56). Obtain an old A due opportunity/candidate. At the SAME accepted+301 sample reject A (sequence57), then fresh approve replacement (sequence58) with policy2/G2/recovery/material still same. The old opportunity/candidate must fail subsequent admission because its precise approval capture is A. A pre-admission frame may be included only if its existing owner actually creates it. No admission occurs in this cut, so it creates no AdmissionTicket or active sender and cannot prove active-ticket FirstByte/Continuation invalidation. Entire ended Attempt1 stays exact. Fresh replacement key differs from core keys and old aliases. Active-ticket/write-phase proof is separately scoped below."
+      },
+      "generated_effects": [
+        "chipnet/O_ABA_end_active",
+        "chipnet/O_ABA_due",
+        "chipnet/O_ABA_reject",
+        "chipnet/O_ABA_replace"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "ended_active_A_source_utc": "1790719705",
+        "qualify_old_A_opportunity_utc": "1790719999",
+        "reject_utc": "1790719999",
+        "replace_utc": "1790719999",
+        "replay_utc": "1790719999"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/captured-ticket-write-phases",
+      "accepted_recipe": {
+        "id": "captured-ticket-write-phases",
+        "recipe": "FirstByte uses the actual R4 admitted ticket capturing A at policy2/G2/material6. R5 commits J and invalidates A before any positive write; reject the next FirstByte before egress, then allow its one historical End without requiring current approval. Continuation uses a separate branch from R4: an actual positive partial write with bytes remaining and the legitimate owned HandedOff checkpoint at T0+6 (sequence55/material6), A still active; reject J at T0+7 (sequence56/material6), then reject continuation before any further positive bytes. Its existing historical End records ended/transportError at T0+7 (sequence57/material6), with R6-equivalent rejection diagnostics and every capture/history retained. The actual partial Writing sender disarm returns TransportError; unknown is reserved for the separately declared lost/failed-End/reopen branch. Never use noHandoffProven for this positive-egress branch. These scalar/phase projections require the actual owning write/checkpoint premise; field edits alone supply no live frame or ticket. No new admission, wait reset, counter category or second End is introduced. An already-ended old ticket is not independent active-ticket proof."
+      },
+      "generated_effects": [
+        "chipnet/O_handedOff",
+        "chipnet/O_handedOff_reject",
+        "chipnet/O_handedOff_End"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "root": "R4",
+        "handoff": {
+          "accepted_utc": "1790719704",
+          "sequence": "55",
+          "material_revision": "6",
+          "approval": "A active",
+          "phase": "handedOff",
+          "premise": "Actual positive partial egress with bytes remaining and legitimate owned checkpoint"
+        },
+        "reject": {
+          "accepted_utc": "1790719705",
+          "sequence": "56",
+          "material_revision": "6",
+          "approval": "A invalidated",
+          "action": "J"
+        },
+        "End": {
+          "accepted_utc": "1790719705",
+          "sequence": "57",
+          "material_revision": "6",
+          "phase": "ended",
+          "transport_outcome": "transportError",
+          "one_existing_End_only": true
+        },
+        "qualification": "Separate conditional branch. FirstByte uses R4/R5; Continuation requires this actual handedOff cut, not an admitted/ended rejection or the no-admission ABA branch."
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/post-effect-End-failure",
+      "accepted_recipe": {
+        "id": "post-effect-End-failure",
+        "recipe": "R5 commits J and invalidates A. Existing mandatory End publisher fails afterward: no acknowledgement/rollback/new committed State. Reopen from exact R5 conservatively changes only latest phase/outcome to ended/unknown and uncertainty/blocker, one sequence/no material/floor increase. Replay J at+8 returns current retained operation. Never copy R6 noHandoffProven into this unknown branch."
+      },
+      "generated_effects": [
+        "chipnet/O_failedEnd_reopen"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "committed_R5_sequence": "55",
+        "committed_floor": "1790719705",
+        "reopen_sequence": "56",
+        "reopen_floor": "1790719705",
+        "replay_J_utc": "1790719706"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/restart-unsubmitted",
+      "accepted_recipe": {
+        "id": "restart-unsubmitted",
+        "recipe": "Reopen R3 with no compatible marker at its committed floor+5, before expiry: one normalization publication, closure restartInvalidated/blocker staleState, A present invalidated, same time/captures/signed/burn/binding history. It cannot reapprove closed work or recreate a deadline."
+      },
+      "generated_effects": [
+        "chipnet/O_restart_unsubmitted"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R3",
+        "normalized_sequence": "54",
+        "material_revision": "6",
+        "effect_floor": "1790719703",
+        "closure_reason": "restartInvalidated",
+        "blocker": "staleState"
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/restart-admitted",
+      "accepted_recipe": {
+        "id": "restart-admitted",
+        "recipe": "Reopen R8: one normalization publication, latest Attempt2 ended/unknown, Approval B remains intact if context intact, older complete Attempt1 unchanged; no proof/wait restored. New healthy anchor+302 makes first new full120s due+422. This branch does not rejoin core due421 or reuse its terminal stamp."
+      },
+      "generated_effects": [
+        "chipnet/O_restart_admitted"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R8",
+        "normalized_sequence": "60",
+        "material_revision": "7",
+        "effect_floor": "1790719999",
+        "fresh_healthy_anchor_utc": "1790720000",
+        "first_possible_new_full120s_due_utc": "1790720120",
+        "core_due421_is_not_reused": true
+      },
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/intact-rekey",
+      "accepted_recipe": {
+        "id": "intact-rekey",
+        "recipe": "At R11 ended count2/G3/current activeC, rekey at+305 adds one sequence/no material, retains exact entire authority/payment/Approval/history, preserves observation+301. Reopen at+306 needs no synthetic second End because latest Attempt already ended. No live proof/wait restored; a new full120s wait would first allow+426. No encrypted bytes/KDF vectors are produced or claimed independent."
+      },
+      "generated_effects": [
+        "chipnet/O_rekey_inner"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {
+        "source": "R11",
+        "rekey_utc": "1790720003",
+        "rekey_sequence": "63",
+        "material_revision": "7",
+        "reopen_utc": "1790720004",
+        "reopen_extra_publications": "0 if no chain/accounting change and no unfinished Attempt",
+        "hypothetical_fresh_wait_anchor_utc": "1790720004",
+        "hypothetical_first_new_full120s_due_utc": "1790720124"
+      },
+      "source_R11_plaintext_identity": {
+        "bytes": 88518,
+        "values": 2807,
+        "sha256": "add52d73e721da8757eae1a1d9ad04e1e303ffc308d52f753781d03e1576e845"
+      },
+      "source_R11_logical_header": {
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "62",
+        "plaintext_schema": 3
+      },
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/restricted-recovery",
+      "accepted_recipe": {
+        "id": "restricted-recovery",
+        "recipe": "For an actual export from exact ended R11, preserve authenticated policy2/watch/frontiers and matching source sequence/hash relation, then restore under fresh generation into restricted authority_history_complete=false and entirely empty authority/payments/approvals/request/scans/observations/proof. Use existing four old recovery3 pairs only transitively for schema/envelope/KDF; no new ciphertext/hash/header package is proposed here. Recovery is a fresh constructor, never an intact-State permission to drop Some Approval."
+      },
+      "generated_effects": [],
+      "output_class": "premise-only, no new recovery/encrypted output",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": {
+        "bytes": 88518,
+        "values": 2807,
+        "sha256": "add52d73e721da8757eae1a1d9ad04e1e303ffc308d52f753781d03e1576e845"
+      },
+      "source_R11_logical_header": {
+        "network": 2,
+        "wallet_id": "101112131415161718191a1b1c1d1e1f",
+        "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+        "snapshot_sequence": "62",
+        "plaintext_schema": 3
+      },
+      "source_snapshot_encrypted_hash": "not generated; requires actual authenticated source blob",
+      "runtime_premises_are_not_proof": true
+    },
+    {
+      "id": "chipnet/admitted-applicable-alias",
+      "accepted_recipe": {
+        "id": "admitted-applicable-alias",
+        "new_key": "4d34443242000000000000000000000000000000000000000000000000000013",
+        "source": "R7",
+        "tag": 32773,
+        "payload": "Exact Required2 R0 owner72-byte recipe, with this fresh key.",
+        "decision_offset_seconds": "9",
+        "sequence": "R7 sequence57 -> alias candidate58",
+        "material_revision": "6 unchanged",
+        "approval": "Exact B active with approved_at T0+8; append only Operation receipt, preserve primary B and all bytes/counts/due/Attempt history. This branch is independent of C1 and the namespace branch."
+      },
+      "generated_effects": [
+        "chipnet/O_admitted_alias"
+      ],
+      "output_class": "conditional canonical effect recipes plus separately named runtime premises",
+      "exact_optional_scalars": {},
+      "source_R11_plaintext_identity": null,
+      "source_R11_logical_header": null,
+      "source_snapshot_encrypted_hash": null,
+      "runtime_premises_are_not_proof": true
+    }
+  ],
+  "process_time_premises": {
+    "Required_origin": "T0 is actual immutable Preview.created_at from R0; original live preparation sample atT0 is monotonic0. R0 floorT0+2; A+3, alias+4, sign+5, admission1+6, reject/End1+7 and B+8. First sign/admission stored observation staysT0-1, so ages6/7s, within existing60s bound. Actual original process marker and original proof must come from owning preparation/completion; static grafts cannot supply them.",
+    "ordinary_retry_anchors": "Admission itself stores RelayWait.accepted=the actual accepted admission sample in old src/wallet/payments/relay.rs. D_R2/D_C2 retain sampleT0+6 and wait295s before due301; D_R3/D_C3 retain actual admission2 sampleT0+301 and wait exactly120s to421. Policy changes, reject/reapproval and G3 rotation preserve that sample; any loss/reset forces a new full wait and a separate branch rather than reuse421.",
+    "Autonomous_origin": "A0 independently derives actual old Preview1 T0, first admissionT0+4, next minimumT0+34, current floorT0+5, current Required2/G2 and immutable origin2. Entire already-ended Attempt1 remains byte-exact. Loading this old root supplies no original process clock; choose a NEW healthy wait anchor at E=T0+6. Due301 is295s later and exceeds stored minimum. Autonomous process monotonic0 is rooted at old floorT0+5, so E is1s and due296s after that process origin; no Required-origin marker is assumed.",
+    "R6_no_byte_premise": "Between actual admissionR4 atT0+6 and owner reject atT0+7, the sender has performed no successful FirstByte/Continuation write and no positive byte result or HandedOff checkpoint exists. Parsed actual owner Reject priority disarms it before the first syscall can emit bytes; the existing owning no-write retirement observation justifies NoHandoffProven. Any positive/uncertain egress, HandedOff phase, restart or missing observation uses the distinct unknown cut, never R6 noHandoffProven. This is a causal premise to be observed later, not evidence from fixture fields.",
+    "clock_floor": "All core proposed effects use healthy accepted integer-UTC samples at/above the actual prior floor and exact monotonic offsets shown. Every publication sets max(prior floor,accepted sample), which equals the frozen node event time here. Clock-uncertain reduction cuts preserve the prior floor. A replay samples later for owner/source/disclosure if required but changes neither committed floor nor sequence.",
+    "preparation_lifetime": "Fresh unsubmitted approval/signing/admission must preserve original marker and original expiryT0+300, strict UTC and monotonic elapsed<300s; equality is expired. Admitted B/C/D/E installs do not create preparation, refresh observation, extend deadline, reset delay or grant new count. R8/R12/C2/C6/A2 deliberately occur after original expiry.",
+    "Autonomous_origin_exact_mono_by_profile": {
+      "mainnet": {
+        "new_process_monotonic_zero_utc": "1790796417",
+        "E_monotonic_ns": "1000000000",
+        "due2_monotonic_ns": "296000000000",
+        "fresh_wait_elapsed_to_due2_ns": "295000000000"
+      },
+      "chipnet": {
+        "new_process_monotonic_zero_utc": "1790719703",
+        "E_monotonic_ns": "1000000000",
+        "due2_monotonic_ns": "296000000000",
+        "fresh_wait_elapsed_to_due2_ns": "295000000000"
+      }
+    }
+  },
+  "lifetime_controls": {
+    "mainnet": {
+      "source": "R0",
+      "before_utc": "1790796711",
+      "before_monotonic_ns": "299999999999",
+      "equality_utc": "1790796712",
+      "equality_monotonic_ns": "300000000000",
+      "lost_marker": "No clock assignment recreates it; approval must not become permission."
+    },
+    "chipnet": {
+      "source": "R0",
+      "before_utc": "1790719997",
+      "before_monotonic_ns": "299999999999",
+      "equality_utc": "1790719998",
+      "equality_monotonic_ns": "300000000000",
+      "lost_marker": "No clock assignment recreates it; approval must not become permission."
+    }
+  },
+  "recovery_scope": "Restricted recovery is a fresh-constructor premise only. No new generation, source snapshot encrypted hash, package header, ciphertext, KDF or proof is fabricated.",
+  "behavioral_coverage": [
+    {
+      "surface": "28 core plus5 due nodes per profile",
+      "status": "canonical static bodies and exact recipes generated",
+      "effects": 66,
+      "owning_runtime_behavior_proven": false
+    },
+    {
+      "surface": "12 optional recipe families per profile",
+      "status": "conditional effect bodies or explicit premise-only metadata",
+      "families": 24,
+      "owning_runtime_behavior_proven": false
+    },
+    {
+      "surface": "count3 fresh Approve with active applicable C",
+      "status": "exact normalized input and staleState refusal reference; no extra full State cut",
+      "input_ids": [
+        "mainnet/count3-fresh-approve-control",
+        "chipnet/count3-fresh-approve-control"
+      ],
+      "owning_runtime_behavior_proven": false
+    },
+    {
+      "surface": "strict original UTC/monotonic lifetime and lost marker",
+      "status": "allocated expiry_control normalized input and exact accepted scalar premises only",
+      "input_ids": [
+        "mainnet/original-lifetime-input-control",
+        "chipnet/original-lifetime-input-control"
+      ],
+      "new_output_or_marker_evidence_generated": false
+    },
+    {
+      "surface": "fresh currentness/due completion, accepted time, ABA opportunity and guarded write phases",
+      "status": "later owning behavioral matrix; static fields do not establish proof, ticket, process ordering or positive egress"
+    },
+    {
+      "surface": "encryption/KDF/rekey package/restricted recovery envelope",
+      "status": "not generated; prior qualification transitive only"
+    },
+    {
+      "surface": "source corpus",
+      "status": "exactly17 full new State cuts/profile; all other outputs are identities/lengths/header/action/edit recipes"
+    }
+  ],
+  "provenance": [
+    {
+      "path": "tests/fixtures/policy-states-v1.json",
+      "bytes": 2704752,
+      "sha256": "70c3a90947ed6cf2b216225f21728273a301e630fd02d2791724e0851c9440c8"
+    },
+    {
+      "path": "tests/fixtures/submission-states-v1.json",
+      "bytes": 98211,
+      "sha256": "a074ee744e1ff84a30df4e848b1883aaa2053c13f67c1ec5edc141728c39e522"
+    },
+    {
+      "path": "tests/fixtures/submission-signing-v1.json",
+      "bytes": 326446,
+      "sha256": "f35b3fe9ffbbfa20cc7cb889956a9747f4b18665047c2519756597f301234f40"
+    },
+    {
+      "path": "tests/fixtures/policy-transcripts-v1.json",
+      "bytes": 38791,
+      "sha256": "950d650205c1b146a40eb750f8f0c2b4b7b5203e1d96e05bd71915da184a2c9a"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-unsigned-plaintext-v1.json",
+      "bytes": 82585,
+      "sha256": "b0f540dc60fc34ffba1d99dec3c4e55a29270ab8c136a9f4b08e70c16ff29731"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83427,
+      "sha256": "539e8eb0b69e97113413afe08fac20b4227a15c68535c812efbddd70a92b55c9"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-closed-signed-plaintext-v1.json",
+      "bytes": 83750,
+      "sha256": "03ef3d55a28db1f97723b1e654e0f3ab78181e813fa4e0968e07af03d540b861"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-ready-unsigned-plaintext-v1.json",
+      "bytes": 79991,
+      "sha256": "0687a8a9f2b366ac3cdf51b0a592981273b193eae17352a444d605d3d145ce34"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-ready-signed-plaintext-v1.json",
+      "bytes": 80765,
+      "sha256": "67c401f2fbfb35f50c6649b3a6c0cfb9e6c19b1c9d031fc9f6eb35208c360342"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-closed-signed-plaintext-v1.json",
+      "bytes": 81088,
+      "sha256": "2c949b2ceb1b214ae8d957abd44ca8fbc613ad5e3d469e485f322ecf8149c0e5"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-unsigned-plaintext-v1.json",
+      "bytes": 82581,
+      "sha256": "9d73af02935a30e6408589048a7e613742d357c9a89ead3a07c7df5a1daf2219"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83423,
+      "sha256": "10cefec8d6c757648c55d40cbe0a98c450485f548600c3bc4d290c48f0337cc5"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-closed-signed-plaintext-v1.json",
+      "bytes": 83746,
+      "sha256": "03cb2973c527f432ce5a08f432fd12e7a56deb71f3ce74bf9dbac61cc7989399"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-ready-unsigned-plaintext-v1.json",
+      "bytes": 79987,
+      "sha256": "9dd0c553a885d50ad373a89248794703db8449d807dcd51f914b29b4a8c39d38"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-ready-signed-plaintext-v1.json",
+      "bytes": 80761,
+      "sha256": "eb954bc41984202836d4715b1ce660111658e9cb11eb658eaf4f327812268d2a"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-closed-signed-plaintext-v1.json",
+      "bytes": 81084,
+      "sha256": "4dc3203a0105e40fb0a9808b1b92732ea556c4a55dcf9d3fbd25441894bf5050"
+    },
+    {
+      "path": "tests/fixtures/relay-passive-mainnet-higher-generation-plaintext-v1.json",
+      "bytes": 85078,
+      "sha256": "e0d047424867d648685ff45c125e009e2495a603364be167f7ca271edf7a9b65"
+    },
+    {
+      "path": "tests/fixtures/relay-passive-chipnet-higher-generation-plaintext-v1.json",
+      "bytes": 85074,
+      "sha256": "39789fa23a7b4aaf99fd7f50e58fed9e2e971400aade4734dccf9e1364af5752"
+    }
+  ]
+}

@@ -1,0 +1,885 @@
+//! Durable synchronization identity with externally executed, keyless work.
+use super::*;
+use crate::{
+    authority::{BlockerCode, PublicErrorCode, SyncState},
+    runtime_clock::ClockMonitor,
+    synchronization::{self, Completion, RunPurpose, Step, SyncLimits, SyncRun, Work},
+};
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+type SyncResult<T> = std::result::Result<T, synchronization::Error>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SynchronizeRequest {
+    pub wallet_id: [u8; 16],
+    pub account_id: [u8; 16],
+    pub profile: Profile,
+    pub request_key: [u8; 32],
+}
+
+/// Runtime progress is for the trusted authority. Agent disclosure still uses
+/// the authenticated operation read/replay path.
+pub enum RetainedSyncStep {
+    Acquire(Work),
+    Waiting,
+    Progress(SyncOperationView),
+    Idle,
+}
+impl fmt::Debug for RetainedSyncStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Acquire(_) => f.write_str("Acquire(..)"),
+            Self::Waiting => f.write_str("Waiting"),
+            Self::Progress(view) => f.debug_tuple("Progress").field(view).finish(),
+            Self::Idle => f.write_str("Idle"),
+        }
+    }
+}
+
+struct Active {
+    purpose: RunPurpose,
+    run: Option<SyncRun>,
+}
+
+/// No connection, credential, wallet/store borrow, or reconstructed network call
+/// is retained here. One instance is explicitly attached after ordinary unlock.
+pub struct RetainedSynchronizer {
+    peer: SocketAddr,
+    spool: PathBuf,
+    limits: SyncLimits,
+    context: RuntimeContext,
+    _lease: Arc<()>,
+    active: Option<Active>,
+    passive_due: Instant,
+    evidence_cursor: Option<ChainPoint>,
+    reconciliation: Option<synchronization::ReconciliationEvidence>,
+    owner_relay_nudge: Option<[u8; 16]>,
+}
+
+fn point(store: &ChainStore) -> ChainPoint {
+    let tip = store.chain().selected_tip();
+    ChainPoint {
+        height: tip.height,
+        hash: tip.hash,
+    }
+}
+
+fn blocker(error: &synchronization::Error) -> BlockerCode {
+    let code = match error {
+        synchronization::Error::Clock(_) => PublicErrorCode::ClockUncertain,
+        synchronization::Error::Unsupported | synchronization::Error::Body(_) => {
+            PublicErrorCode::UnsupportedData
+        }
+        synchronization::Error::InvalidView
+        | synchronization::Error::InvalidWork
+        | synchronization::Error::StaleWork => PublicErrorCode::StaleState,
+        synchronization::Error::Wallet(Error::AuthorityUnavailable) => {
+            PublicErrorCode::AuthorizationInvalidated
+        }
+        synchronization::Error::Store(_)
+        | synchronization::Error::Wallet(Error::ExternalChange) => PublicErrorCode::StaleState,
+        _ => PublicErrorCode::NetworkUnavailable,
+    };
+    BlockerCode::Error(code)
+}
+
+impl Wallet {
+    fn synchronization_view(&self, id: [u8; 16]) -> Result<SyncOperationView> {
+        let state = &self.authority()?.state;
+        let operation = state
+            .authority
+            .operations
+            .iter()
+            .find(|operation| operation.operation_id == id)
+            .ok_or(Error::AuthorityUnavailable)?;
+        reads::sync_operation_view(state, operation)
+    }
+
+    fn request_sync_with(
+        &mut self,
+        origin: EffectOrigin,
+        command: SynchronizeRequest,
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<SyncOperationView> {
+        self.current_bytes()?;
+        let state = &self.authority()?.state;
+        if command.wallet_id != state.wallet_id
+            || command.account_id != state.account
+            || command.profile != state.profile
+        {
+            return Err(Error::AuthorityUnavailable);
+        }
+        let principal = origin.principal();
+        let payload = authority::account_payload(&command.account_id, command.profile).to_vec();
+        if let Some(binding) =
+            state
+                .authority
+                .find_binding(&principal, EffectTag::Synchronize, &command.request_key)
+        {
+            if binding.canonical_payload != payload {
+                return Err(Error::RequestConflict);
+            }
+            return match binding.result {
+                BindingResult::Operation { operation_id } => {
+                    self.synchronization_view(operation_id)
+                }
+                BindingResult::Refused { code } => Err(Error::RetainedRefusal(code)),
+                _ => Err(Error::InvalidState),
+            };
+        }
+        let now = effect_time(
+            sample.map_or(Clock::Unavailable, |s| Clock::Healthy(s.utc())),
+            state.last_effect,
+        )?;
+        let operation_id = identity(entropy, |id| {
+            [state.wallet_id, state.account, state.generation].contains(id)
+                || state.allocations.iter().any(|row| row.id == *id)
+                || state
+                    .authority
+                    .integrations
+                    .iter()
+                    .any(|row| row.integration_id == *id)
+                || state
+                    .authority
+                    .operations
+                    .iter()
+                    .any(|row| row.operation_id == *id)
+        })?;
+        let digest = authority::binding_digest(
+            &state.wallet_id,
+            &principal,
+            EffectTag::Synchronize,
+            &command.request_key,
+            authority::REQUEST_FORMAT,
+            &payload,
+        )
+        .map_err(|_| Error::InvalidArguments)?;
+        let mut authority = state.authority.clone();
+        authority.request_bindings.push(RequestBinding {
+            principal_id: principal,
+            effect_tag: EffectTag::Synchronize,
+            request_key: command.request_key,
+            request_format: authority::REQUEST_FORMAT,
+            canonical_payload: payload,
+            payload_digest: digest,
+            result: BindingResult::Operation { operation_id },
+        });
+        authority.operations.push(Operation {
+            operation_id,
+            origin_principal_id: principal,
+            origin_grant_id: (principal != [0; 16]).then_some(principal),
+            origin_credential_generation: origin.credential_generation(),
+            origin_recovery_generation: state.generation,
+            account_id: state.account,
+            request_binding_digest: digest,
+            detail: OperationDetail::Synchronize {
+                state: SyncState::Queued,
+                requested_from: state.scan.scan_tip,
+                target_tip: None,
+                completed_tip: None,
+                blocker: None,
+            },
+        });
+        self.commit_authority_candidate(authority, Some(now), entropy, publish)?;
+        self.synchronization_view(operation_id)
+    }
+
+    pub fn synchronize_authenticated(
+        &mut self,
+        session: &IntegrationSession,
+        command: SynchronizeRequest,
+        store: &ChainStore,
+        clock: &mut ClockMonitor,
+    ) -> Result<SyncOperationView> {
+        let sample = clock
+            .sample(
+                self.effect_floor()
+                    .map_err(|_| Error::AuthorityUnavailable)?,
+            )
+            .map_err(|_| Error::AuthorityUnavailable)?;
+        let outcome = self.synchronize_authenticated_with(
+            session,
+            command,
+            store,
+            &sample,
+            &mut OsEntropy,
+            ordinary_publish,
+        );
+        if matches!(
+            &outcome,
+            Err(Error::Storage(_) | Error::DurabilityUncertain(_) | Error::ExternalChange)
+        ) {
+            return outcome;
+        }
+        let after = clock
+            .sample(
+                self.effect_floor()
+                    .map_err(|_| Error::AuthorityUnavailable)?,
+            )
+            .map_err(|_| Error::AuthorityUnavailable)?;
+        self.finish_sync_disclosure(session, store, &after, &mut OsEntropy, ordinary_publish)?;
+        outcome
+    }
+
+    pub(super) fn synchronize_authenticated_with(
+        &mut self,
+        session: &IntegrationSession,
+        command: SynchronizeRequest,
+        store: &ChainStore,
+        sample: &Sample,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<SyncOperationView> {
+        self.maintain_expiry_with(sample, entropy, publish)
+            .map_err(authority_maintenance_error)?;
+        auth::validate_integration(self, store, session, sample, 2)?;
+        self.request_sync_with(
+            EffectOrigin::Integration {
+                principal: session.principal_id(),
+                credential_generation: session.credential_generation(),
+            },
+            command,
+            Some(sample),
+            entropy,
+            publish,
+        )
+    }
+
+    pub(super) fn finish_sync_disclosure(
+        &mut self,
+        session: &IntegrationSession,
+        store: &ChainStore,
+        sample: &Sample,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<()> {
+        self.maintain_expiry_with(sample, entropy, publish)
+            .map_err(authority_maintenance_error)?;
+        auth::validate_integration(self, store, session, sample, 2)
+    }
+
+    pub fn synchronize_owner(
+        &mut self,
+        session: &OwnerSession,
+        command: SynchronizeRequest,
+        store: &ChainStore,
+        clock: &mut ClockMonitor,
+    ) -> Result<SyncOperationView> {
+        let sample = clock.sample(self.effect_floor()?).ok();
+        let outcome = self.synchronize_owner_with(
+            session,
+            command,
+            store,
+            sample.as_ref(),
+            &mut OsEntropy,
+            ordinary_publish,
+        )?;
+        auth::validate_owner(self, session)?;
+        store.verify_current().map_err(Error::ChainStore)?;
+        Ok(outcome)
+    }
+
+    pub(super) fn synchronize_owner_with(
+        &mut self,
+        session: &OwnerSession,
+        command: SynchronizeRequest,
+        store: &ChainStore,
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<SyncOperationView> {
+        auth::validate_owner(self, session)?;
+        store.verify_current().map_err(Error::ChainStore)?;
+        if store.chain().profile() != self.profile {
+            return Err(Error::ProfileMismatch);
+        }
+        self.request_sync_with(EffectOrigin::Owner, command, sample, entropy, publish)
+    }
+
+    fn sync_origin_valid(&self, id: [u8; 16], sample: &Sample) -> Result<bool> {
+        self.current_bytes()?;
+        let state = &self.authority()?.state;
+        let operation = state
+            .authority
+            .operations
+            .iter()
+            .find(|o| o.operation_id == id)
+            .ok_or(Error::AuthorityUnavailable)?;
+        if !matches!(
+            operation.detail,
+            OperationDetail::Synchronize {
+                state: SyncState::Queued | SyncState::Running,
+                ..
+            }
+        ) || operation.account_id != state.account
+            || operation.origin_recovery_generation != state.generation
+            || sample.utc() < state.last_effect
+        {
+            return Ok(false);
+        }
+        if operation.origin_principal_id == [0; 16] {
+            let key = bootstrap(&self.directory)?;
+            return Ok(operation.origin_grant_id.is_none()
+                && operation.origin_credential_generation == 1
+                && wallet_state::owner_commitment(&key.0) == state.owner_commitment);
+        }
+        if operation.origin_grant_id != Some(operation.origin_principal_id) {
+            return Ok(false);
+        }
+        Ok(auth::validate_current_integration(
+            state,
+            operation.origin_principal_id,
+            operation.origin_credential_generation,
+            sample,
+            2,
+        )
+        .is_ok())
+    }
+
+    /// Called by the engine at each actual effect sample for a bound operation.
+    pub(crate) fn sync_operation_barrier(&mut self, id: [u8; 16], sample: &Sample) -> Result<()> {
+        self.maintain_expiry_with(sample, &mut OsEntropy, ordinary_publish)?;
+        let operation = self
+            .authority()?
+            .state
+            .authority
+            .operations
+            .iter()
+            .find(|o| o.operation_id == id)
+            .ok_or(Error::AuthorityUnavailable)?;
+        if !matches!(
+            operation.detail,
+            OperationDetail::Synchronize {
+                state: SyncState::Running,
+                ..
+            }
+        ) || !self.sync_origin_valid(id, sample)?
+        {
+            return Err(Error::AuthorityUnavailable);
+        }
+        Ok(())
+    }
+
+    fn sync_transition_with(
+        &mut self,
+        id: [u8; 16],
+        next: SyncState,
+        target: Option<ChainPoint>,
+        code: Option<BlockerCode>,
+        sample: Option<&Sample>,
+    ) -> Result<SyncOperationView> {
+        let state = &self.authority()?.state;
+        let mut authority = state.authority.clone();
+        let op = authority
+            .operations
+            .iter_mut()
+            .find(|o| o.operation_id == id)
+            .ok_or(Error::AuthorityUnavailable)?;
+        let OperationDetail::Synchronize {
+            state: previous,
+            requested_from,
+            target_tip,
+            ..
+        } = op.detail
+        else {
+            return Err(Error::UnsupportedData);
+        };
+        if matches!(previous, SyncState::Completed | SyncState::Failed) {
+            return self.synchronization_view(id);
+        }
+        let target = target.or(target_tip);
+        let detail = OperationDetail::Synchronize {
+            state: next,
+            requested_from,
+            target_tip: target,
+            completed_tip: (next == SyncState::Completed).then_some(target).flatten(),
+            blocker: code,
+        };
+        if op.detail != detail {
+            op.detail = detail;
+            let accepted = sample
+                .filter(|sample| sample.utc() >= state.last_effect)
+                .map(Sample::utc);
+            self.commit_authority_candidate(authority, accepted, &mut OsEntropy, ordinary_publish)?;
+        }
+        self.synchronization_view(id)
+    }
+
+    fn reconcile_unfinished_sync(&mut self) -> Result<()> {
+        self.current_bytes()?;
+        let state = &self.authority()?.state;
+        let mut authority = state.authority.clone();
+        let mut changed = false;
+        for op in &mut authority.operations {
+            if let OperationDetail::Synchronize {
+                state,
+                completed_tip,
+                blocker,
+                ..
+            } = &mut op.detail
+                && matches!(state, SyncState::Queued | SyncState::Running)
+            {
+                *state = SyncState::Failed;
+                *completed_tip = None;
+                *blocker = Some(BlockerCode::Error(PublicErrorCode::Unavailable));
+                changed = true;
+            }
+        }
+        if changed {
+            self.commit_authority_candidate(authority, None, &mut OsEntropy, ordinary_publish)?;
+        }
+        Ok(())
+    }
+}
+
+impl RetainedSynchronizer {
+    pub fn open(
+        wallet: &mut Wallet,
+        peer: SocketAddr,
+        spool: PathBuf,
+        limits: SyncLimits,
+    ) -> SyncResult<Self> {
+        if limits.max_blocks == 0 {
+            return Err(synchronization::Error::InvalidLimits);
+        }
+        // Validate all old limits without any acquisition or wallet effects.
+        drop(SyncRun::new(peer, spool.clone(), limits)?);
+        wallet.authority()?;
+        wallet.current_bytes()?;
+        if wallet.sync_controller_lease.upgrade().is_some()
+            || wallet.sync_work_lease.upgrade().is_some()
+        {
+            return Err(Error::Busy.into());
+        }
+        wallet.reconcile_unfinished_sync()?;
+        let context = wallet.capture_runtime_context()?;
+        let lease = Arc::new(());
+        wallet.sync_controller_lease = Arc::downgrade(&lease);
+        Ok(Self {
+            peer,
+            spool,
+            limits,
+            context,
+            _lease: lease,
+            active: None,
+            passive_due: Instant::now(),
+            evidence_cursor: None,
+            reconciliation: None,
+            owner_relay_nudge: None,
+        })
+    }
+
+    fn failed(
+        &mut self,
+        wallet: &mut Wallet,
+        error: synchronization::Error,
+    ) -> synchronization::Error {
+        self.reconciliation = None;
+        self.owner_relay_nudge = None;
+        let purpose = self.active.as_ref().map(|active| active.purpose);
+        self.remember_cursor();
+        self.active = None;
+        match purpose {
+            Some(RunPurpose::Requested(Some(id))) => {
+                if let Err(publication) = wallet.sync_transition_with(
+                    id,
+                    SyncState::Failed,
+                    None,
+                    Some(blocker(&error)),
+                    None,
+                ) {
+                    return error.status_failure(publication);
+                }
+            }
+            Some(RunPurpose::Passive { resume }) => {
+                self.end_passive(wallet, resume, Instant::now())
+            }
+            _ => {}
+        }
+        error
+    }
+
+    fn remember_cursor(&mut self) {
+        if let Some(run) = self.active.as_ref().and_then(|active| active.run.as_ref()) {
+            self.evidence_cursor = run.evidence_cursor();
+        }
+    }
+
+    fn running(wallet: &Wallet, id: [u8; 16]) -> bool {
+        wallet.authority().is_ok_and(|unlocked| {
+            unlocked.state.authority.operations.iter().any(|op| {
+                op.operation_id == id
+                    && matches!(
+                        op.detail,
+                        OperationDetail::Synchronize {
+                            state: SyncState::Running,
+                            ..
+                        }
+                    )
+            })
+        })
+    }
+
+    fn end_passive(&mut self, wallet: &Wallet, resume: Option<[u8; 16]>, ended: Instant) {
+        self.passive_due = ended + Duration::from_secs(30);
+        self.active = resume
+            .filter(|id| Self::running(wallet, *id))
+            .map(|id| Active {
+                purpose: RunPurpose::Requested(Some(id)),
+                run: None,
+            });
+    }
+
+    fn passive_due(&self, wallet: &Wallet, now: Instant) -> SyncResult<bool> {
+        Ok(now >= self.passive_due && wallet.has_reconciliation_history()?)
+    }
+
+    fn select(&mut self, wallet: &Wallet, now: Instant) -> SyncResult<()> {
+        if self.active.is_some() || wallet.sync_work_lease.upgrade().is_some() {
+            return Ok(());
+        }
+        if self.passive_due(wallet, now)? {
+            self.active = Some(Active {
+                purpose: RunPurpose::Passive { resume: None },
+                run: None,
+            });
+        } else if let Some(id) = wallet
+            .authority()?
+            .state
+            .authority
+            .operations
+            .iter()
+            .find_map(|op| {
+                matches!(
+                    op.detail,
+                    OperationDetail::Synchronize {
+                        state: SyncState::Queued,
+                        ..
+                    }
+                )
+                .then_some(op.operation_id)
+            })
+        {
+            self.active = Some(Active {
+                purpose: RunPurpose::Requested(Some(id)),
+                run: None,
+            });
+        }
+        Ok(())
+    }
+
+    fn current(&self, wallet: &Wallet, store: &ChainStore) -> SyncResult<()> {
+        wallet.current_bytes()?;
+        store.verify_current()?;
+        if store.chain().profile() != wallet.profile {
+            return Err(synchronization::Error::ProfileMismatch);
+        }
+        Ok(())
+    }
+
+    fn sample(wallet: &Wallet, clock: &mut ClockMonitor) -> SyncResult<Sample> {
+        Ok(clock.sample(wallet.effect_floor()?)?)
+    }
+
+    fn authorized(
+        &mut self,
+        wallet: &mut Wallet,
+        id: [u8; 16],
+        sample: &Sample,
+    ) -> SyncResult<bool> {
+        wallet.maintain_expiry_with(sample, &mut OsEntropy, ordinary_publish)?;
+        if !wallet.sync_origin_valid(id, sample)? {
+            self.remember_cursor();
+            self.active = None;
+            wallet.sync_transition_with(
+                id,
+                SyncState::Failed,
+                None,
+                Some(BlockerCode::Error(
+                    PublicErrorCode::AuthorizationInvalidated,
+                )),
+                Some(sample),
+            )?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn take_reconciliation(
+        &mut self,
+    ) -> Option<synchronization::ReconciliationEvidence> {
+        self.reconciliation.take()
+    }
+
+    /// Select only public factual work. No command, request key or owner
+    /// credential survives this temporary refusal.
+    pub(crate) fn nudge_owner_relay(&mut self, operation: [u8; 16]) {
+        self.owner_relay_nudge = Some(operation);
+        self.passive_due = Instant::now();
+    }
+
+    pub(crate) fn take_owner_relay_nudge(&mut self) -> Option<[u8; 16]> {
+        self.owner_relay_nudge.take()
+    }
+
+    pub fn next(
+        &mut self,
+        wallet: &mut Wallet,
+        store: &mut ChainStore,
+        clock: &mut ClockMonitor,
+    ) -> SyncResult<RetainedSyncStep> {
+        self.reconciliation = None;
+        wallet.validate_runtime_context(&self.context)?;
+        self.select(wallet, Instant::now())?;
+        let result = self
+            .current(wallet, store)
+            .and_then(|()| self.next_checked(wallet, store, clock));
+        self.remember_cursor();
+        result.map_err(|error| self.failed(wallet, error))
+    }
+
+    fn next_checked(
+        &mut self,
+        wallet: &mut Wallet,
+        store: &mut ChainStore,
+        clock: &mut ClockMonitor,
+    ) -> SyncResult<RetainedSyncStep> {
+        if self.active.is_none() {
+            return Ok(if wallet.sync_work_lease.upgrade().is_some() {
+                RetainedSyncStep::Waiting
+            } else {
+                RetainedSyncStep::Idle
+            });
+        }
+        let purpose = self
+            .active
+            .as_ref()
+            .expect("selected active purpose")
+            .purpose;
+        let sample = Self::sample(wallet, clock)?;
+        if let Some(id) = purpose.operation() {
+            if !self.authorized(wallet, id, &sample)? {
+                return Ok(RetainedSyncStep::Progress(wallet.synchronization_view(id)?));
+            }
+            wallet.sync_transition_with(
+                id,
+                SyncState::Running,
+                Some(point(store)),
+                None,
+                Some(&sample),
+            )?;
+        }
+        if self.active.as_ref().expect("active checked").run.is_none() {
+            if wallet.sync_work_lease.upgrade().is_some() {
+                return Ok(RetainedSyncStep::Waiting);
+            }
+            let run = SyncRun::for_purpose(
+                self.peer,
+                self.spool.clone(),
+                self.limits,
+                purpose,
+                self.evidence_cursor,
+                self.owner_relay_nudge,
+            )?;
+            self.active.as_mut().expect("active checked").run = Some(run);
+        }
+        let result = self
+            .active
+            .as_mut()
+            .expect("active checked")
+            .run
+            .as_mut()
+            .expect("run created")
+            .next(store, wallet, clock);
+        match result {
+            Ok(Step::Acquire(work)) => {
+                let after = Self::sample(wallet, clock)?;
+                if let Some(id) = purpose.operation()
+                    && !self.authorized(wallet, id, &after)?
+                {
+                    drop(work);
+                    return Ok(RetainedSyncStep::Progress(wallet.synchronization_view(id)?));
+                }
+                Ok(RetainedSyncStep::Acquire(work))
+            }
+            Ok(Step::Waiting) => Ok(RetainedSyncStep::Waiting),
+            Ok(Step::Complete(progress)) => {
+                let reconciliation = self.completed_reconciliation();
+                let after = Self::sample(wallet, clock)?;
+                self.bookkeep_completion(purpose, progress, reconciliation, wallet, store, &after)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn completed_reconciliation(&mut self) -> Option<synchronization::ReconciliationEvidence> {
+        self.remember_cursor();
+        let active = self.active.as_mut().expect("completed active run");
+        let reconciliation = active
+            .run
+            .as_mut()
+            .expect("completed run")
+            .take_reconciliation();
+        active.run = None;
+        reconciliation
+    }
+
+    fn bookkeep_completion(
+        &mut self,
+        purpose: RunPurpose,
+        progress: synchronization::SyncProgress,
+        reconciliation: Option<synchronization::ReconciliationEvidence>,
+        wallet: &mut Wallet,
+        store: &ChainStore,
+        after: &Sample,
+    ) -> SyncResult<RetainedSyncStep> {
+        self.reconciliation = None;
+        match purpose {
+            RunPurpose::Requested(Some(id)) => {
+                let step = self.finish_progress(id, progress, wallet, store, after)?;
+                // Only a completed bounded run can yield, after its
+                // bookkeeping and after the old lease has dropped.
+                if self.passive_due(wallet, Instant::now())? {
+                    let resume = Self::running(wallet, id).then_some(id);
+                    self.active = Some(Active {
+                        purpose: RunPurpose::Passive { resume },
+                        run: None,
+                    });
+                }
+                if matches!(&step, RetainedSyncStep::Progress(view) if view.state == SyncState::Completed)
+                {
+                    self.reconciliation = reconciliation;
+                }
+                Ok(step)
+            }
+            RunPurpose::Passive { resume } => {
+                self.end_passive(wallet, resume, Instant::now());
+                self.reconciliation = reconciliation;
+                Ok(RetainedSyncStep::Idle)
+            }
+            RunPurpose::Requested(None) => Err(synchronization::Error::InvalidWork),
+        }
+    }
+
+    fn finish_progress(
+        &mut self,
+        id: [u8; 16],
+        progress: synchronization::SyncProgress,
+        wallet: &mut Wallet,
+        store: &ChainStore,
+        sample: &Sample,
+    ) -> SyncResult<RetainedSyncStep> {
+        if !self.authorized(wallet, id, sample)? {
+            return Ok(RetainedSyncStep::Progress(wallet.synchronization_view(id)?));
+        }
+        let current = wallet.sync_view_sampled(store, sample)?;
+        let full = progress.header_complete && current.scan_complete;
+        if full && current.discovery_complete && current.availability == ChainAvailability::Current
+        {
+            self.active = None;
+            Ok(RetainedSyncStep::Progress(wallet.sync_transition_with(
+                id,
+                SyncState::Completed,
+                Some(point(store)),
+                None,
+                Some(sample),
+            )?))
+        } else if full {
+            self.active = None;
+            let code = current
+                .blocker
+                .and_then(|b| BlockerCode::try_from(b.as_str()).ok())
+                .unwrap_or(BlockerCode::Error(PublicErrorCode::RecoveryRequired));
+            Ok(RetainedSyncStep::Progress(wallet.sync_transition_with(
+                id,
+                SyncState::Failed,
+                Some(point(store)),
+                Some(code),
+                Some(sample),
+            )?))
+        } else {
+            Ok(RetainedSyncStep::Progress(wallet.sync_transition_with(
+                id,
+                SyncState::Running,
+                Some(point(store)),
+                None,
+                Some(sample),
+            )?))
+        }
+    }
+
+    pub fn accept(
+        &mut self,
+        completion: Completion,
+        wallet: &mut Wallet,
+        store: &mut ChainStore,
+        clock: &mut ClockMonitor,
+    ) -> SyncResult<()> {
+        self.reconciliation = None;
+        wallet.validate_runtime_context(&self.context)?;
+        let active = self
+            .active
+            .as_ref()
+            .ok_or(synchronization::Error::InvalidWork)?;
+        let run = active
+            .run
+            .as_ref()
+            .ok_or(synchronization::Error::InvalidWork)?;
+        if !run.is_expected_completion(&completion) {
+            return Err(synchronization::Error::InvalidWork);
+        }
+        let purpose = active.purpose;
+        let result = self
+            .current(wallet, store)
+            .and_then(|()| self.accept_checked(completion, purpose, wallet, store, clock));
+        self.remember_cursor();
+        result.map_err(|error| self.failed(wallet, error))
+    }
+
+    fn accept_checked(
+        &mut self,
+        completion: Completion,
+        purpose: RunPurpose,
+        wallet: &mut Wallet,
+        store: &mut ChainStore,
+        clock: &mut ClockMonitor,
+    ) -> SyncResult<()> {
+        let sample = Self::sample(wallet, clock)?;
+        if let Some(id) = purpose.operation()
+            && !self.authorized(wallet, id, &sample)?
+        {
+            return Err(Error::AuthorityUnavailable.into());
+        }
+        self.active
+            .as_mut()
+            .expect("active authorized")
+            .run
+            .as_mut()
+            .ok_or(synchronization::Error::InvalidWork)?
+            .accept(completion, store, wallet, clock)?;
+        let after = Self::sample(wallet, clock)?;
+        if let Some(id) = purpose.operation() {
+            if !self.authorized(wallet, id, &after)? {
+                return Err(Error::AuthorityUnavailable.into());
+            }
+            wallet.sync_transition_with(
+                id,
+                SyncState::Running,
+                Some(point(store)),
+                None,
+                Some(&after),
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod conformance;

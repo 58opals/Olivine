@@ -1,0 +1,35 @@
+# Independent exact Python integer policy arithmetic; no Olivine code called or inspected.
+# id clock_healthy now_utc tip_timestamp supported availability proof_present point_matches scan_matches range_matches observation_utc_age_ns observation_monotonic_age_ns scan_complete discovery_complete authority_complete restricted spending_gate_clear eligible_plain_sat expected_availability expected_spend_ready expected_blocker observation_present
+ready-min-positive	true	1000000	1000000	true	current	true	true	true	true	0	0	true	true	true	false	true	1	current	true	-	true
+observation-utc60	true	1000000	1000000	true	current	true	true	true	true	60000000000	0	true	true	true	false	true	1	current	true	-	true
+observation-utc60-plus1ns	true	1000000	1000000	true	current	true	true	true	true	60000000001	0	true	true	true	false	true	1	unavailable	false	staleState	true
+observation-monotonic60	true	1000000	1000000	true	current	true	true	true	true	0	60000000000	true	true	true	false	true	1	current	true	-	true
+observation-monotonic60-plus1ns	true	1000000	1000000	true	current	true	true	true	true	0	60000000001	true	true	true	false	true	1	unavailable	false	staleState	true
+both-observation60	true	1000000	1000000	true	current	true	true	true	true	60000000000	60000000000	true	true	true	false	true	1	current	true	-	true
+negative-utc-observation	true	1000000	1000000	true	current	true	true	true	true	-	0	true	true	true	false	true	1	unavailable	false	staleState	true
+negative-monotonic-observation	true	1000000	1000000	true	current	true	true	true	true	0	-	true	true	true	false	true	1	unavailable	false	staleState	true
+tip-old7200	true	1000000	992800	true	current	true	true	true	true	0	0	true	true	true	false	true	1	current	true	-	true
+tip-old7201	true	1000000	992799	true	current	true	true	true	true	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+tip-future7200	true	1000000	1007200	true	current	true	true	true	true	0	0	true	true	true	false	true	1	current	true	-	true
+tip-future7201	true	1000000	1007201	true	current	true	true	true	true	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+clock-unhealthy	false	1000000	1000000	true	current	true	true	true	true	0	0	true	true	true	false	true	1	clockUncertain	false	clockUncertain	true
+rule-interval-unsupported	true	1000000	1000000	false	current	true	true	true	true	0	0	true	true	true	false	true	1	unsupported	false	unsupportedData	true
+scan-incomplete	true	1000000	1000000	true	current	true	true	true	true	0	0	false	true	true	false	true	1	catchingUp	false	scanIncomplete	true
+discovery-incomplete	true	1000000	1000000	true	current	true	true	true	true	0	0	true	false	true	false	true	1	unavailable	false	recoveryRequired	true
+cold-current-proof-lost	true	1000000	1000000	true	current	false	true	true	true	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+unavailable-no-proof	true	1000000	1000000	true	unavailable	false	true	true	true	0	0	true	true	true	false	true	1	unavailable	false	unavailable	false
+catching-up-no-proof	true	1000000	1000000	true	catchingUp	false	true	true	true	0	0	true	true	true	false	true	1	catchingUp	false	scanIncomplete	false
+selected-point-mismatch	true	1000000	1000000	true	current	true	false	true	true	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+scan-point-mismatch	true	1000000	1000000	true	current	true	true	false	true	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+watch-range-mismatch	true	1000000	1000000	true	current	true	true	true	false	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+authority-incomplete	true	1000000	1000000	true	current	true	true	true	true	0	0	true	true	false	false	true	1	current	false	recoveryRequired	true
+restricted	true	1000000	1000000	true	current	true	true	true	true	0	0	true	true	true	true	true	1	current	false	accountRestricted	true
+spending-gate-held	true	1000000	1000000	true	current	true	true	true	true	0	0	true	true	true	false	false	1	current	false	pendingReconciliation	true
+no-eligible-plain-value	true	1000000	1000000	true	current	true	true	true	true	0	0	true	true	true	false	true	0	current	false	insufficientFunds	true
+eligible-one-with-retained-large-supply	true	1000000	1000000	true	current	true	true	true	true	0	0	true	true	true	false	true	2100000000000000	current	true	-	true
+clock-before-other-gates	false	1000000	1000000	false	current	true	true	true	true	0	0	false	true	true	false	true	1	clockUncertain	false	clockUncertain	true
+unsupported-before-incomplete	true	1000000	1000000	false	current	true	true	true	true	0	0	false	true	true	false	true	1	unsupported	false	unsupportedData	true
+persisted-clock-uncertain-before-incomplete-scan	true	1000000	1000000	true	clockUncertain	false	true	true	true	0	0	false	true	true	false	true	1	clockUncertain	false	clockUncertain	false
+historical-observation-proof-lost	true	1000000	1000000	true	unavailable	false	true	true	true	0	0	true	true	true	false	true	1	unavailable	false	staleState	true
+unavailable-partial-never-observed	true	1000000	1000000	true	unavailable	false	true	true	true	0	0	false	true	true	false	true	1	unavailable	false	unavailable	false
+unsupported-partial-no-proof	true	1000000	1000000	true	unsupported	false	true	true	true	0	0	false	true	true	false	true	1	unsupported	false	unsupportedData	false

@@ -1,0 +1,4 @@
+# Independent source-review-motivated causal-history extension, fixed before first execution/correction; original30 recipe bytes unchanged.
+id	positive_source	mutation	expected
+active-successful-cancel	prepared	append exact valid successful tag5 receipt from cancelled literal, retain active payment	reject
+cancelled-missing-cause	cancelled	delete successful tag5 receipt only, retain complete authority flag and original prepare	reject

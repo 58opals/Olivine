@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "scope": "Independent unmined two-transaction C1 body for private positive-spend reducer, never contextual/header-chain admission or script/consensus validity. Dummy2-byte unlocking script is deliberately not a wallet signature.",
+  "block_path": "tests/fixtures/payment-selected-spend-v1.block.hex",
+  "text_bytes": 511,
+  "text_sha256": "71618ce93d381774e4209f6c77b2cfbb4c0d3cf10d9eece1c55f48c35ad5f108",
+  "decoded_bytes": 255,
+  "decoded_sha256": "feb9e4a2b41e4b2c74c26c37f4b3034d17eecddb19f6114d7a6a5b6c846c6768",
+  "header_hex": "04000000c244f51f07438e892562f44cc19a695ed13e14416e4b400100000000000000002bea8885579139697bc32b4db04edde193bd5ee0840dd6c9adc514e4f9acb4bfd264bd6ac125021800000000",
+  "header_hash_internal": "62a17700c5e20ecb70439bc96061d22417beb2e9cad99c36b80bc287d7723e78",
+  "merkle_root_internal": "2bea8885579139697bc32b4db04edde193bd5ee0840dd6c9adc514e4f9acb4bf",
+  "coinbase_bytes": 87,
+  "coinbase_txid_internal": "4d2d6ed94925c71d05c4323b23b4da11a5587f9350609a88102c28a417b1d711",
+  "spend_bytes": 87,
+  "spend_txid_internal": "3cb0f3977f8f91ebbcda1e7eb228f6e28bf7b76197f1051bcf2ad6128475a52e",
+  "spent_outpoint": {
+    "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+    "index": "0"
+  },
+  "previous_amount_from_independent_wallet_fixture": "1000",
+  "output_sat": "900",
+  "locking_script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+  "no_signing_claim": "No ECDSA/Schnorr call, private key or valid spend authorization produced."
+}

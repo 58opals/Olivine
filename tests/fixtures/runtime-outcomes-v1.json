@@ -1,0 +1,551 @@
+{
+  "schema_version": 1,
+  "scope": "Independent causal process/descriptor/storage/output assertions before implementation; not a claim every row is a direct real-host test.",
+  "limits": {
+    "agent_connections": 8,
+    "owner_connections": 2,
+    "pending_agent_maximum": 32,
+    "pending_owner_maximum": 8,
+    "actual_slot_pending_agent": 8,
+    "actual_slot_pending_owner": 2,
+    "auth_seconds": 5,
+    "frame_seconds": 30,
+    "idle_sleep_ms": 5,
+    "acquisitions": 1
+  },
+  "groups": {
+    "startup_restart": [
+      {
+        "id": "locked-startup",
+        "event": "spawn-existing-exposed-snapshot",
+        "expected": "locked-null-status; integrations-unavailable",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "writer-before-bind",
+        "event": "second-runtime-at-same-root",
+        "expected": "fixed-foreground-error; original-endpoints-unchanged",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "existing-endpoint",
+        "event": "preexisting-live-stale-or-symlink-name",
+        "expected": "no-stale-removal; no-runtime",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "cold-header-none",
+        "event": "omit-or-corrupt-existing-context-store",
+        "expected": "owner-controls-and-metadata; no-replacement; integrations-unavailable",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "initial-clock-unavailable",
+        "event": "initial-anchor-has-never-succeeded",
+        "expected": "owner-controls-and-inspection; no-new-authority",
+        "proof_tier": "private-exact-clock-kernel"
+      },
+      {
+        "id": "rejected-existing-clock",
+        "event": "existing-anchor-rejects-wall-or-floor",
+        "expected": "never-reset-existing-anchor",
+        "proof_tier": "private-exact-clock-kernel"
+      },
+      {
+        "id": "active-source-replaced",
+        "event": "replace-wallet-bootstrap-endpoint-or-open-header-source",
+        "expected": "no-further-protected-output; drain-public-work; failure-reopen",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "peer-bad-data",
+        "event": "malformed-new-peer-response-with-intact-stores",
+        "expected": "operation-fails; runtime-stays-usable",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "graceful-cleanup",
+        "event": "authorized-shutdown-and-drained-output-work",
+        "expected": "owned-sockets-removed; writer-released-last",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "abrupt-kill",
+        "event": "kill-owned-disposable-runtime",
+        "expected": "stale-nodes-may-remain; restart-refuses-unchanged",
+        "proof_tier": "actual-process-socket"
+      }
+    ],
+    "authentication": [
+      {
+        "id": "cross-descriptor-proof",
+        "event": "proof-for-challenge-A-on-descriptor-B",
+        "expected": "unavailable-close; no-command",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "cross-process-proof",
+        "event": "restart-runtime-and-replay-old-proof",
+        "expected": "unavailable-close; no-session-restored",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "wrong-role",
+        "event": "owner-hello-or-proof-on-agent-listener",
+        "expected": "unavailable-close",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "wrong-complete-pins",
+        "event": "valid-HMAC-with-wrong-expected-wallet-recovery-network",
+        "expected": "client-unavailable; no-authenticate-command",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "repeat-proof",
+        "event": "second-authenticate-after-ready",
+        "expected": "close; no-second-session",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "request-before-auth",
+        "event": "request-object-where-hello-or-proof-required",
+        "expected": "unavailable-close",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "ready-write-incomplete",
+        "event": "application-frame-buffered-before-ready-complete",
+        "expected": "no-application-dispatch-before-full-ready-and-phase-switch",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "auth-idle-total-window",
+        "event": "accept-and-wait-then-fragment-hello-proof-ready",
+        "expected": "all-auth-IO-under-original-strict5s; no-progress-reset",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "unknown-revoked-expired",
+        "event": "known-shaped-ineligible-integration-hello",
+        "expected": "identical-unavailable-close",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "malformed-auth-json",
+        "event": "bad-root-duplicate-or-truncated-auth",
+        "expected": "close-without-auth-reply",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "syntax-recoverable",
+        "event": "readable-id-invalid-schema-or-version-then-valid-request",
+        "expected": "fixed-error-and-next-request-allowed",
+        "proof_tier": "actual-process-socket"
+      }
+    ],
+    "capacity_ordering": [
+      {
+        "id": "agent-eight-counts-all",
+        "event": "eight-incomplete-or-output-blocked-agent-slots",
+        "expected": "ninth-excess-closes; owner-slots-reserved",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "owner-two-counts-all",
+        "event": "two-owned-owner-slots",
+        "expected": "third-excess-closes",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "owner-priority",
+        "event": "parsed-owner-revoke-lock-shutdown-and-agent-or-background-publish-ready",
+        "expected": "queued-safety-selected-first; no-unsafe-preemption",
+        "proof_tier": "private-ordered-kernel"
+      },
+      {
+        "id": "ordinary-fair-rotation",
+        "event": "multiple-ordinary-ready-slots",
+        "expected": "no-one-connection-loop-starvation",
+        "proof_tier": "private-ordered-kernel"
+      },
+      {
+        "id": "one-pending-per-slot",
+        "event": "pipeline-later-request-while-current-response-pending",
+        "expected": "later-frame-remains-unread-unadmitted",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "real-output-backpressure",
+        "event": "fill-real-socket-until-partial-or-WouldBlock-observed",
+        "expected": "owner-control-completes-while-pressure-remains",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "no-read-is-not-proof",
+        "event": "peer-merely-stops-reading-small-reply",
+        "expected": "not-counted-as-blocked-output-witness",
+        "proof_tier": "actual-process-socket"
+      }
+    ],
+    "guarded_output": [
+      {
+        "id": "revoke-unsent",
+        "event": "queued-result-then-revoke",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "revoke-started",
+        "event": "queued-result-then-revoke",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "rotation-unsent",
+        "event": "queued-result-then-rotation",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "rotation-started",
+        "event": "queued-result-then-rotation",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "observed-expiry-unsent",
+        "event": "queued-result-then-observed-expiry",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "observed-expiry-started",
+        "event": "queued-result-then-observed-expiry",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "lock-unsent",
+        "event": "queued-result-then-lock",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "lock-started",
+        "event": "queued-result-then-lock",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "source-change-unsent",
+        "event": "queued-result-then-source-change",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "source-change-started",
+        "event": "queued-result-then-source-change",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "snapshot-sequence-unsent",
+        "event": "queued-result-then-snapshot-sequence",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "snapshot-sequence-started",
+        "event": "queued-result-then-snapshot-sequence",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "freshness-only-with-same-sequence-unsent",
+        "event": "queued-result-then-freshness-only-with-same-sequence",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": false,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "freshness-only-with-same-sequence-started",
+        "event": "queued-result-then-freshness-only-with-same-sequence",
+        "expected": "close-and-drop; zero-further-write-attempts; no-error-suffix",
+        "proof_tier": "private-exact-IO-time-kernel",
+        "started": true,
+        "does_not_redispatch_effect": true
+      },
+      {
+        "id": "original-write-deadline",
+        "event": "short-WouldBlock-Interrupted-output-and-revalidation",
+        "expected": "same-original30s-deadline",
+        "proof_tier": "private-exact-IO-time-kernel"
+      },
+      {
+        "id": "credential-lost-delivery",
+        "event": "fixed-entropy-issue-committed-before-failed-output",
+        "expected": "receipt-consumed; no-key-on-replay; rotate-required",
+        "proof_tier": "private-issuer-actual-socket-kernel"
+      },
+      {
+        "id": "read-reprojection",
+        "event": "time-only-stale-view-before-write",
+        "expected": "canonical-queued-response-mismatch-closes; no-cached-ready",
+        "proof_tier": "private-exact-IO-time-kernel"
+      }
+    ],
+    "controls": [
+      {
+        "id": "failed-unlock-reuse",
+        "event": "wrong-exposed-passphrase-over-valid-locked-session",
+        "expected": "keyUnavailable; same-connection-status-valid",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "successful-unlock-terminal",
+        "event": "unlock-then-buffered-second-wallet-command",
+        "expected": "specific-unlocked-or-unlocking-ack-only; descriptor-retires",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "idempotent-unlocked-unlock",
+        "event": "unlock-on-valid-unlocked-owner-context",
+        "expected": "no-KDF-or-context-change; terminal-control-ack",
+        "proof_tier": "private-actual-controller-socket-kernel"
+      },
+      {
+        "id": "locked-lock-denied",
+        "event": "lock-on-locked-owner-context",
+        "expected": "unavailable; no-idempotent-allowlist-expansion",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "lock-terminal",
+        "event": "valid-owner-lock",
+        "expected": "locked-null-ack-only; old-contexts-invalid",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "unlocking-validated",
+        "event": "old-public-work-held-across-lock-and-reunlock",
+        "expected": "validated-unlocking-pair; only-four-owner-controls; no-integration",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "unlocking-repeat",
+        "event": "repeat-unlock-while-work-lease-held",
+        "expected": "no-decrypt-again; no-lease-reset; still-unlocking",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "unlocking-owner-pins",
+        "event": "fresh-owner-auth-after-decrypt-while-unlocking",
+        "expected": "nonzero-trusted-pins; zero-context-rejected",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "control-intervening-change",
+        "event": "lock-or-source-change-before-queued-unlock-ack",
+        "expected": "stale-ack-closes-no-suffix",
+        "proof_tier": "private-actual-controller-socket-kernel"
+      },
+      {
+        "id": "stopping-null",
+        "event": "shutdown-from-locked-or-unlocked",
+        "expected": "contexts-keys-controller-retired; stopping-null-ack",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "stopping-two-drains",
+        "event": "worker-finished-but-ack-still-pending-or-reverse",
+        "expected": "exit-only-after-ack-terminal-and-worker-drained",
+        "proof_tier": "private-actual-controller-socket-kernel"
+      },
+      {
+        "id": "stop-no-more-admissions",
+        "event": "authenticated-shutdown-selected",
+        "expected": "other-connections-closed; no-new-command-or-work",
+        "proof_tier": "actual-process-socket"
+      }
+    ],
+    "durable_work": [
+      {
+        "id": "lost-receive-reply",
+        "event": "durable-receive-then-disconnect-restart-same-key",
+        "expected": "same-operation-allocation-script-address; one-frontier-advance",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "lost-sync-reply",
+        "event": "durable-queued-sync-then-client-disconnect",
+        "expected": "authority-owned-work-not-cancelled",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "restart-sync",
+        "event": "restart-with-queued-running-records",
+        "expected": "locked-startup; reconcile-to-failed-unavailable-before-integration-admission",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "held-work-owner-safety",
+        "event": "hold-actual-loopback-acquisition-open",
+        "expected": "owner-revoke-or-lock-ack-before-peer-release",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "late-revoked-completion",
+        "event": "completion-arrives-after-revocation",
+        "expected": "no-header-or-wallet-publish-under-old-origin",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "late-locked-completion",
+        "event": "completion-arrives-after-lock-reunlock",
+        "expected": "drop-without-apply; release-old-lease-then-reconcile",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "shutdown-held-work",
+        "event": "shutdown-while-loopback-peer-held",
+        "expected": "stopping-ack-while-held; process-and-writer-remain-until-drain",
+        "proof_tier": "actual-process-held-loopback"
+      },
+      {
+        "id": "receipt-not-renewed",
+        "event": "terminal-receipt-delayed-in-worker-or-queue",
+        "expected": "original-receipt-time-point; no-completion-freshness-renewal",
+        "proof_tier": "private-exact-receipt-kernel"
+      },
+      {
+        "id": "partial-bounded-progress",
+        "event": "more-than-default-batch-block-budget",
+        "expected": "running-and-yield; next-run-fresh-probe; preserve-durable-cursor",
+        "proof_tier": "actual-process-held-loopback"
+      }
+    ],
+    "unsupported_binding": [
+      {
+        "id": "new-prepare",
+        "event": "new-owner-or-prepare-capable-known-account",
+        "expected": "Refused-unsupportedData-before-ack; no-payment-op-gate",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": true
+      },
+      {
+        "id": "new-policy",
+        "event": "new-owner-known-wallet-policy-revision1",
+        "expected": "Refused-unsupportedData-before-ack; policy-remains-autonomous1",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": true
+      },
+      {
+        "id": "new-enable",
+        "event": "new-owner-known-wallet-current-recovery",
+        "expected": "Refused-unsupportedData-before-ack; no-enable-effect",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": true
+      },
+      {
+        "id": "new-operation-target",
+        "event": "new-submit-cancel-approve-reject-relay-with-no-visible-payment",
+        "expected": "generic-unavailable; no-binding",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": false
+      },
+      {
+        "id": "historical-same",
+        "event": "same-canonical-key-with-now-missing-target-or-old-version",
+        "expected": "original-refusal-replayed-before-new-validation",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": false
+      },
+      {
+        "id": "historical-changed",
+        "event": "same-namespace-key-changed-payload",
+        "expected": "RequestConflict; original-retained",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": false
+      },
+      {
+        "id": "wrong-scope",
+        "event": "foreign-wallet-account-principal-or-capability",
+        "expected": "unavailable-before-binding-lookup; no-existence-leak",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": false
+      },
+      {
+        "id": "temporary-blocker",
+        "event": "unhealthy-time-or-temporary-pre-admission",
+        "expected": "no-new-binding; no-authority",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": false
+      },
+      {
+        "id": "refused-never-permission",
+        "event": "later-effect-implementation-after-existing-tombstone",
+        "expected": "same-refusal-not-payment-permission",
+        "proof_tier": "private-canonical-binding-and-public-socket",
+        "new_binding": false
+      }
+    ],
+    "cli_isolation": [
+      {
+        "id": "no-store-reader",
+        "event": "CLI-runs-while-service-writer-held",
+        "expected": "only-bootstrap-or-three-env-plus-bounded-UID-probe; no-wallet-header-lock-open",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "protected-stdin",
+        "event": "FIFO-raw-bytes-before-connect",
+        "expected": "16..1024-unchanged-including-NUL-invalidUTF8-newline;1025-no-EOF-wait",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "syntax-first",
+        "event": "bad-flags-pins-schema-and-bad-env-or-stdin",
+        "expected": "usage-exit2-before-input-credential-file-access",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "no-tracing",
+        "event": "all-success-and-failure-paths",
+        "expected": "no-seed-bootstrap-key-integration-key-passphrase-raw-request-or-SDK-OS-detail-in-diagnostics",
+        "proof_tier": "actual-process-socket"
+      },
+      {
+        "id": "legacy-retained",
+        "event": "all-prior-headers-and-verify-modes",
+        "expected": "same-existing-CLI-and-store-contract",
+        "proof_tier": "actual-process-socket"
+      }
+    ]
+  }
+}

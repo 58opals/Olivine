@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "basis": "Source-review-motivated independent extension fixed before first execution/correction. Active selected input is already positively spent in retained undo, even though replay is incomplete.",
+  "proof_limit": "Codec-only coherent synthetic selected-tipCP+9/hash44 metadata over existing historical scanCP+8. No header/PoW admission or mined ownership claim. Closed control preserves all immutable evidence and removes derived reservations.",
+  "cases": [
+    {
+      "network": 1,
+      "active_path": "tests/fixtures/payment-mainnet-active-spent-undo-v1.json",
+      "active_sequence": "46",
+      "expected_active_valid": false,
+      "closed_control_path": "tests/fixtures/payment-mainnet-closed-spent-undo-v1.json",
+      "closed_sequence": "47",
+      "expected_closed_valid": true,
+      "selected_input": {
+        "outpoint": {
+          "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+          "index": "1"
+        },
+        "amount_sat": "5000",
+        "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+        "chain": "receive",
+        "child_index": "0",
+        "creation_point": {
+          "height": "970892",
+          "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+        },
+        "coinbase": false
+      },
+      "preview_digest": "d1a39c0943bb86a13df290bc55e84b2c6f2de28756778bc23c55c553ddbb9b68"
+    },
+    {
+      "network": 2,
+      "active_path": "tests/fixtures/payment-chipnet-active-spent-undo-v1.json",
+      "active_sequence": "46",
+      "expected_active_valid": false,
+      "closed_control_path": "tests/fixtures/payment-chipnet-closed-spent-undo-v1.json",
+      "closed_sequence": "47",
+      "expected_closed_valid": true,
+      "selected_input": {
+        "outpoint": {
+          "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+          "index": "1"
+        },
+        "amount_sat": "5000",
+        "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+        "chain": "receive",
+        "child_index": "0",
+        "creation_point": {
+          "height": "325627",
+          "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+        },
+        "coinbase": false
+      },
+      "preview_digest": "b7f83bc66fc0090fdcd959b6d0d8b2e46505fc7524f268c3e82727866e56333e"
+    }
+  ]
+}

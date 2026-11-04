@@ -80,14 +80,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> io::Result<()> {
         headers: headers.ok_or_else(|| input("--headers is required"))?,
         format: format.unwrap_or(Format::Hex),
     };
-    let mut reader = BufReader::new(open_regular(&args.context)?);
-    let mut context = Vec::with_capacity(11);
-    while let Some(header) = read_hex_header(&mut reader)? {
-        if context.len() == 11 {
-            return Err(invalid("context must contain exactly eleven headers"));
-        }
-        context.push(header);
-    }
+    let context = load_context(&args.context)?;
     let mut validator = Validator::new(args.profile, &context).map_err(invalid)?;
     let count = verify(&args, &mut validator)?;
     let mut displayed_hash = validator.tip_hash();
@@ -178,6 +171,18 @@ fn push(batch: &mut Vec<[u8; 80]>, validator: &mut Validator, header: [u8; 80]) 
         batch.clear();
     }
     Ok(())
+}
+
+pub(super) fn load_context(path: &Path) -> io::Result<Vec<[u8; 80]>> {
+    let mut reader = BufReader::new(open_regular(path)?);
+    let mut context = Vec::with_capacity(11);
+    while let Some(header) = read_hex_header(&mut reader)? {
+        if context.len() == 11 {
+            return Err(invalid("context must contain exactly eleven headers"));
+        }
+        context.push(header);
+    }
+    Ok(context)
 }
 
 fn read_hex_header(reader: &mut impl BufRead) -> io::Result<Option<[u8; 80]>> {

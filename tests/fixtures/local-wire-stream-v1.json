@@ -1,0 +1,561 @@
+{
+  "schema_version": 1,
+  "scope": "Actual Unix pair tests and private production Read/Write+Instant kernels will consume this matrix. ok is transport-only, never authentication or disclosure authority.",
+  "cases": [
+    {
+      "id": "authentication-length-0",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 0,
+      "prefix_hex": "00000000",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-0",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 0,
+      "prefix_hex": "00000000",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-length-1",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "body-pending",
+      "poisoned": false,
+      "advertised": 1,
+      "prefix_hex": "00000001",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-1",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "body-pending",
+      "poisoned": false,
+      "advertised": 1,
+      "prefix_hex": "00000001",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-length-4096",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "body-pending",
+      "poisoned": false,
+      "advertised": 4096,
+      "prefix_hex": "00001000",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-4096",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "body-pending",
+      "poisoned": false,
+      "advertised": 4096,
+      "prefix_hex": "00001000",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-length-4097",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 4097,
+      "prefix_hex": "00001001",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-4097",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "body-pending",
+      "poisoned": false,
+      "advertised": 4097,
+      "prefix_hex": "00001001",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-length-262144",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 262144,
+      "prefix_hex": "00040000",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-262144",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "body-pending",
+      "poisoned": false,
+      "advertised": 262144,
+      "prefix_hex": "00040000",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-length-262145",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 262145,
+      "prefix_hex": "00040001",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-262145",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 262145,
+      "prefix_hex": "00040001",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-length-4294967295",
+      "phase": "authentication",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 4294967295,
+      "prefix_hex": "ffffffff",
+      "body_reads": 0
+    },
+    {
+      "id": "application-length-4294967295",
+      "phase": "application",
+      "event": "read-prefix",
+      "outcome": "invalid-length",
+      "poisoned": true,
+      "advertised": 4294967295,
+      "prefix_hex": "ffffffff",
+      "body_reads": 0
+    },
+    {
+      "id": "authentication-boundary-eof",
+      "phase": "authentication",
+      "event": "eof-at-empty-prefix",
+      "outcome": "Closed",
+      "poisoned": true
+    },
+    {
+      "id": "authentication-partial-prefix-eof",
+      "phase": "authentication",
+      "event": "two-prefix-bytes-then-eof",
+      "outcome": "truncated",
+      "poisoned": true
+    },
+    {
+      "id": "authentication-partial-body-eof",
+      "phase": "authentication",
+      "event": "valid-prefix-and-one-body-byte-then-eof",
+      "outcome": "truncated",
+      "poisoned": true
+    },
+    {
+      "id": "authentication-interrupted",
+      "phase": "authentication",
+      "event": "Interrupted-with-no-bytes",
+      "outcome": "Pending",
+      "poisoned": false,
+      "underlying_calls": 1
+    },
+    {
+      "id": "authentication-wouldblock",
+      "phase": "authentication",
+      "event": "WouldBlock-with-no-bytes",
+      "outcome": "Pending",
+      "poisoned": false,
+      "underlying_calls": 1
+    },
+    {
+      "id": "authentication-io-failure",
+      "phase": "authentication",
+      "event": "nonretryable-IO-error",
+      "outcome": "io-error",
+      "poisoned": true
+    },
+    {
+      "id": "application-boundary-eof",
+      "phase": "application",
+      "event": "eof-at-empty-prefix",
+      "outcome": "Closed",
+      "poisoned": true
+    },
+    {
+      "id": "application-partial-prefix-eof",
+      "phase": "application",
+      "event": "two-prefix-bytes-then-eof",
+      "outcome": "truncated",
+      "poisoned": true
+    },
+    {
+      "id": "application-partial-body-eof",
+      "phase": "application",
+      "event": "valid-prefix-and-one-body-byte-then-eof",
+      "outcome": "truncated",
+      "poisoned": true
+    },
+    {
+      "id": "application-interrupted",
+      "phase": "application",
+      "event": "Interrupted-with-no-bytes",
+      "outcome": "Pending",
+      "poisoned": false,
+      "underlying_calls": 1
+    },
+    {
+      "id": "application-wouldblock",
+      "phase": "application",
+      "event": "WouldBlock-with-no-bytes",
+      "outcome": "Pending",
+      "poisoned": false,
+      "underlying_calls": 1
+    },
+    {
+      "id": "application-io-failure",
+      "phase": "application",
+      "event": "nonretryable-IO-error",
+      "outcome": "io-error",
+      "poisoned": true
+    },
+    {
+      "id": "auth-idle-read-minus1ns",
+      "phase": "authentication",
+      "event": "idle-read",
+      "outcome": "Pending",
+      "poisoned": false,
+      "elapsed_ns": 4999999999,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-finish-read-minus1ns",
+      "phase": "authentication",
+      "event": "finish-read",
+      "outcome": "Frame",
+      "poisoned": false,
+      "elapsed_ns": 4999999999,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-finish-write-minus1ns",
+      "phase": "authentication",
+      "event": "finish-write",
+      "outcome": "Complete",
+      "poisoned": false,
+      "elapsed_ns": 4999999999,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-switch-minus1ns",
+      "phase": "authentication",
+      "event": "switch",
+      "outcome": "ok",
+      "poisoned": false,
+      "elapsed_ns": 4999999999,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-idle-read-exact",
+      "phase": "authentication",
+      "event": "idle-read",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000000,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-finish-read-exact",
+      "phase": "authentication",
+      "event": "finish-read",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000000,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-finish-write-exact",
+      "phase": "authentication",
+      "event": "finish-write",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000000,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-switch-exact",
+      "phase": "authentication",
+      "event": "switch",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000000,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-idle-read-plus1ns",
+      "phase": "authentication",
+      "event": "idle-read",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000001,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-finish-read-plus1ns",
+      "phase": "authentication",
+      "event": "finish-read",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000001,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-finish-write-plus1ns",
+      "phase": "authentication",
+      "event": "finish-write",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000001,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-switch-plus1ns",
+      "phase": "authentication",
+      "event": "switch",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_ns": 5000000001,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "auth-no-progress-no-renewal",
+      "phase": "authentication",
+      "event": "prefix-short-read-at0; Interrupted-at2s; WouldBlock-at4s; finish-at5s",
+      "outcome": "timeout",
+      "poisoned": true,
+      "original_deadline_ns": 5000000000
+    },
+    {
+      "id": "normal-idle-no-body",
+      "phase": "application",
+      "event": "WouldBlock-at100s-before-first-prefix",
+      "outcome": "Pending",
+      "poisoned": false,
+      "body_allocations": 0
+    },
+    {
+      "id": "application-read-minus1ns",
+      "phase": "application",
+      "event": "finish-read",
+      "outcome": "Frame",
+      "poisoned": false,
+      "elapsed_since_start_ns": 29999999999,
+      "original_deadline_ns": 30000000000
+    },
+    {
+      "id": "application-read-exact",
+      "phase": "application",
+      "event": "finish-read",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_since_start_ns": 30000000000,
+      "original_deadline_ns": 30000000000
+    },
+    {
+      "id": "application-read-plus1ns",
+      "phase": "application",
+      "event": "finish-read",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_since_start_ns": 30000000001,
+      "original_deadline_ns": 30000000000
+    },
+    {
+      "id": "application-read-no-renewal",
+      "phase": "application",
+      "event": "short-at0; Interrupted-at10s; WouldBlock-at20s; finish-at30s",
+      "outcome": "timeout",
+      "poisoned": true
+    },
+    {
+      "id": "application-write-minus1ns",
+      "phase": "application",
+      "event": "finish-write",
+      "outcome": "Complete",
+      "poisoned": false,
+      "elapsed_since_start_ns": 29999999999,
+      "original_deadline_ns": 30000000000
+    },
+    {
+      "id": "application-write-exact",
+      "phase": "application",
+      "event": "finish-write",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_since_start_ns": 30000000000,
+      "original_deadline_ns": 30000000000
+    },
+    {
+      "id": "application-write-plus1ns",
+      "phase": "application",
+      "event": "finish-write",
+      "outcome": "timeout",
+      "poisoned": true,
+      "elapsed_since_start_ns": 30000000001,
+      "original_deadline_ns": 30000000000
+    },
+    {
+      "id": "application-write-no-renewal",
+      "phase": "application",
+      "event": "short-at0; Interrupted-at10s; WouldBlock-at20s; finish-at30s",
+      "outcome": "timeout",
+      "poisoned": true
+    },
+    {
+      "id": "first-prefix-after-sample-exact-deadline",
+      "phase": "application",
+      "event": "first-prefix-before100s-after130s",
+      "outcome": "timeout",
+      "poisoned": true,
+      "first_successful_prefix_before_ns": 100000000000,
+      "after_ns": 130000000000,
+      "deadline_ns": 130000000000
+    },
+    {
+      "id": "coalesced-two-frames",
+      "phase": "application",
+      "event": "two-ready-frames-already-queued",
+      "outcome": "one-frame-per-completion",
+      "poisoned": false,
+      "read_request_never_exceeds_remaining": true,
+      "frame_hex": "0000001c7b2276657273696f6e223a312c2274797065223a227265616479227d"
+    },
+    {
+      "id": "fragmented-single-byte",
+      "phase": "application",
+      "event": "one-prefix-or-body-byte-per-poll",
+      "outcome": "Frame",
+      "poisoned": false,
+      "underlying_calls_per_poll": 1
+    },
+    {
+      "id": "write-first-wouldblock",
+      "phase": "application",
+      "event": "start-write-first-attempt-WouldBlock",
+      "outcome": "Pending",
+      "poisoned": false,
+      "started": false
+    },
+    {
+      "id": "write-prefix-progress",
+      "phase": "application",
+      "event": "one-prefix-byte-written",
+      "outcome": "Pending",
+      "poisoned": false,
+      "started": true
+    },
+    {
+      "id": "write-body-progress",
+      "phase": "application",
+      "event": "prefix-complete-one-body-byte-written",
+      "outcome": "Pending",
+      "poisoned": false,
+      "started": true
+    },
+    {
+      "id": "write-second-start-busy",
+      "phase": "application",
+      "event": "start-write-during-pending-output",
+      "outcome": "Busy",
+      "poisoned": false,
+      "pending_output_unchanged": true
+    },
+    {
+      "id": "write-zero-progress",
+      "phase": "application",
+      "event": "Write-Ok0-before-bytes",
+      "outcome": "io-error",
+      "poisoned": true,
+      "started": false
+    },
+    {
+      "id": "write-zero-after-progress",
+      "phase": "application",
+      "event": "Write-Ok0-after-prefix-byte",
+      "outcome": "io-error",
+      "poisoned": true,
+      "started": true
+    },
+    {
+      "id": "invalid-outgoing-empty",
+      "phase": "application",
+      "event": "Frame-new-empty",
+      "outcome": "invalid-length",
+      "poisoned": false,
+      "no_bytes": true,
+      "pending_output_unchanged": true
+    },
+    {
+      "id": "invalid-outgoing-over",
+      "phase": "application",
+      "event": "Frame-new-262145",
+      "outcome": "invalid-length",
+      "poisoned": false,
+      "no_bytes": true,
+      "pending_output_unchanged": true
+    },
+    {
+      "id": "auth-outgoing-over",
+      "phase": "authentication",
+      "event": "start-valid-global-4097-byte-frame",
+      "outcome": "invalid-length",
+      "poisoned": false,
+      "no_bytes": true,
+      "pending_output_unchanged": true
+    },
+    {
+      "id": "switch-partial-input",
+      "phase": "authentication",
+      "event": "switch-with-prefix-partial",
+      "outcome": "refuse",
+      "poisoned": false,
+      "input_and_output_unchanged": true
+    },
+    {
+      "id": "switch-pending-output",
+      "phase": "authentication",
+      "event": "switch-with-output-pending",
+      "outcome": "refuse",
+      "poisoned": false,
+      "input_and_output_unchanged": true
+    },
+    {
+      "id": "read-completes-after-deadline",
+      "phase": "application",
+      "event": "beforeIO29s-afterIO30s",
+      "outcome": "timeout",
+      "poisoned": true,
+      "no_frame_disclosed": true
+    },
+    {
+      "id": "write-completes-after-deadline",
+      "phase": "application",
+      "event": "beforeIO29s-afterIO30s",
+      "outcome": "timeout",
+      "poisoned": true,
+      "no_complete_claim": true
+    }
+  ],
+  "allocation_failure_limit": "No actual OOM is forced. Required fallible allocation path remains a source-review obligation; validated-length/no-advertised-body-allocation is measured independently."
+}

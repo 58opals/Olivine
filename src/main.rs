@@ -1,5 +1,7 @@
+#![forbid(unsafe_code)]
 mod client;
 mod protocol;
+mod runtime_cli;
 mod store;
 mod verify;
 
@@ -25,6 +27,7 @@ Usage:
           [--timeout-seconds SECONDS]
   olivine verify-headers --profile mainnet|chipnet --context PATH --headers PATH
           [--format hex|raw|olivhdr1]
+  olivine runtime --help
 
 Connect to one trusted peer, complete version/verack, and request one batch
 of up to 2,000 headers extending the checkpoint. HASH is the 64-character
@@ -352,6 +355,9 @@ fn store_error(error: io::Error) -> io::Error {
 }
 
 fn main() -> ExitCode {
+    if env::args_os().nth(1).is_some_and(|arg| arg == "runtime") {
+        return runtime_cli::run(env::args_os().skip(2));
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_clock_and_freshness_policy_reference",
+  "method": "Python standard-library exact integer arithmetic from the fixed5/60/7200contract, frozen before inspecting new runtime_clock/wallet_freshness implementation. No Rust code/codec/provider invoked and no host clock fabricated.",
+  "files": [
+    {
+      "path": "tests/fixtures/clock-health-v1.tsv",
+      "rows": 32,
+      "bytes": 2524,
+      "sha256": "82ce4a878733d2e2ef3412f098fc4e838d2f07ecdc481a58bfe666a09ed7797c"
+    },
+    {
+      "path": "tests/fixtures/freshness-policy-v1.tsv",
+      "rows": 33,
+      "bytes": 5273,
+      "sha256": "f7b7588e61dcf31e8e54bd77d1c11639fb63ccdb85c36ada2f6a4785e9ff5049"
+    },
+    {
+      "path": "tests/fixtures/freshness-observation-timing-v1.tsv",
+      "rows": 3,
+      "bytes": 597,
+      "sha256": "4ecb467e9891541d736a09aa32033a6f5a8b5f153f67eef2ef3dd27837f96768"
+    }
+  ],
+  "clock_semantics": {
+    "reset": "each id starts with no anchor/high-water",
+    "wall": "absolute nonnegative Unix nanoseconds; dash is pre-Unix/unavailable",
+    "mono": "private pure transition offset nanoseconds, never a public fake Instant",
+    "floor": "whole Unix seconds, wallet effect watermark",
+    "accepted": "greatest accepted precise wall sample and caller floor; unhealthy never changes either; caller floor cannot regress",
+    "drift": "absolute wall-elapsed minus monotonic-elapsed<=5000000000ns, exactinclusive; preserve originalanchor after rejection"
+  },
+  "freshness_semantics": {
+    "observation_age": "dash is negative/unavailable age; valid at60000000000ns, invalidone nanosecondlater in eitherclock",
+    "tip": "integerUnixsecond difference must lie[-7200,+7200]inclusive",
+    "proof_binding": "point/scan/range flags combine only inside owning private actual evaluator; testdata doesnot supply a productionready object",
+    "current_vs_ready": "authority/restrictions/gate/funds affectspendeligibility after currentcoverage; currentitself confersnoauthority"
+  },
+  "limits": [
+    "Internal pure-policy known answers only; no public fake-clock/provider interface or mockedready result.",
+    "Positive current/eligibility literals do not qualify productiontime/peer/funds, opaqueproof minting or hostlifecycle. Owning tests derive results atactualpurekernel.",
+    "No-eligible plainvalue is one distinct predicate; token-only/immature-only/no-funds actual accounting retains its separate owner/model tests rather than duplicatingidentical scalar rows.",
+    "Public synchronization with the actual historical checkpoint cannot forceCurrent underrealOStime; its tests protect as-ofscan/store/clock/progresscomposition only."
+  ],
+  "observation_timing": "The terminal-empty accepted Sample is the observation instant. Later body completion/publication advances the effect watermark but never renews that instant; age60s is inclusive,61s or60s+1ns in eitherclock isexpired.",
+  "appended_regression": "A persisted clockUncertain condition with no liveproof mustremain clockUncertain evenwhen scan coverage isincomplete; a default healthy pureinput cannot erase known retained status. Existing29expected rows are unchanged.",
+  "observation_presence_regressions": "Trailing observation_present is a real persisted Option fact. All previous30 expectedanswers remainunchanged. Retained historical observation/no proof reports staleState; neverobserved unavailable or retained unsupported states retain their truthful blockers evenwhen coverage ispartial."
+}

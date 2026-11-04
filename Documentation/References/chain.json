@@ -499,6 +499,97 @@
       "sha256": "99214a7cfa38d652693ba707c86ebc43add47eb056b22e9fe859e650a0398f37",
       "bytes": 16712,
       "role": "specification_reference"
+    },
+    {
+      "path": "src/primitives/transaction.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/primitives/transaction.h",
+      "sha256": "9a2a514b3426ea3aa0ea9e7ca59f75f5402dcbef2c6dec08d4db1a5557b3b433",
+      "bytes": 15433,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/primitives/block.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/primitives/block.h",
+      "sha256": "b15708943d1571c1cf51385fa332ac88a9567a0ac7dfef1d6571a3930d401e62",
+      "bytes": 2887,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/primitives/token.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/primitives/token.h",
+      "sha256": "5e77bc41c24e4995a1c9299512c1131a3dd9a1c8dcda1be7bab60c7cb367ad70",
+      "bytes": 14172,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/primitives/token.cpp",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/primitives/token.cpp",
+      "sha256": "20fc50c36c58a8bcc93ca0c5b40b6f96b541e7a3593f87a3b70b8a0752d690fb",
+      "bytes": 3746,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/tokens.cpp",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/tokens.cpp",
+      "sha256": "af0ee7463ac0b74cfaa15d1e770dbf579c8306137b5b7a62d669796bca845377",
+      "bytes": 16175,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/serialize.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/serialize.h",
+      "sha256": "084d36c6ab85e841d38fcd736ef89d1aa47e4707c65f540cb43d2d7e09bece8b",
+      "bytes": 39064,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/script/script.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/script/script.h",
+      "sha256": "13df3f1d292cd185d05a089b513fda14174248ae292257ec9b5f84b5253e6e91",
+      "bytes": 46844,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/consensus/tx_check.cpp",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/consensus/tx_check.cpp",
+      "sha256": "20b383ea3ca1e30841ec3ffae569815c2ceaa5700e2ce8f7edde6c61894fcfd1",
+      "bytes": 4309,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/uint256.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/uint256.h",
+      "sha256": "9c8d966f2421771e778db3a4ed3b4a49d4d51e36a45064f4da994a03a7855481",
+      "bytes": 5892,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/protocol.cpp",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/protocol.cpp",
+      "sha256": "d8ffd1ddf59a5d719d157b8ccdcdd927dbfc6b24615dd90cdb200599d30a6ac8",
+      "bytes": 8085,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/net_processing.cpp",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/net_processing.cpp",
+      "sha256": "3914ffa91786b918070091cd74d697deab1ac56bf49a6b149c737190ed6d0aae",
+      "bytes": 217099,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/version.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/version.h",
+      "sha256": "c89a91123a628944c7e19f09f5a0c7b51d774bae2cacf893facfd41a95e06080",
+      "bytes": 1969,
+      "role": "reference_only_not_vendored_or_executed"
+    },
+    {
+      "path": "src/netaddress.h",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/netaddress.h",
+      "sha256": "146c6cda3cb01d173b07b5506a5e24a02e8b60cf4f8101283fecbd40ea0ec63c",
+      "bytes": 19644,
+      "role": "reference_only_not_vendored_or_executed"
     }
   ],
   "asert_vector_inventory": [
@@ -667,5 +758,242 @@
     "initial_cost": "download and scan every complete block from checkpoint through selected tip, including blocks before key creation; bandwidth/processing grows as checkpoint ages",
     "ordinary_restart": "resume retained coherent scan; never advance birthday to skip missing coverage",
     "header_interval_boundary": "checkpoint body is authenticated by fixed trust root; scanning it does not admit a pre-checkpoint header or expand the supported descendant interval"
-  }
+  },
+  "body_integrity_fixtures": [
+    {
+      "path": "tests/fixtures/mainnet-970892-parser-v1.tsv",
+      "bytes": 42257,
+      "sha256": "4e5bdac4a6f415f431044c2f3908c46967a030472a1638f5898f686bdc719526",
+      "purpose": "Executed independent exact transaction/input/output/token spans, fields and script hashes over the unchanged public checkpoint body."
+    },
+    {
+      "path": "tests/fixtures/mainnet-970892-parser-v1.json",
+      "bytes": 8418,
+      "sha256": "5c52aa53822d14deefa1ca3acf08e78852974a10def65cff8ea62081d09a2cc1",
+      "purpose": "Historical-body and independent-oracle provenance/counts, including six same-block references; not a wallet scan receipt."
+    },
+    {
+      "path": "tests/fixtures/block-boundaries-v1.tsv",
+      "bytes": 120913,
+      "sha256": "932590e3b0c461ff56df761a7931a75dff34d3765bfb7034bbea5b62ce0cb2cf",
+      "purpose": "Executed independent synthetic patterned bodies and expected acceptance for348cases; exact bytes/header/hash recipes include47acceptedforms and all256tokenbitfields."
+    },
+    {
+      "path": "tests/fixtures/block-boundaries-v1.json",
+      "bytes": 2475,
+      "sha256": "2104ad19583d3e3dca6f405b24606d397c8fa3588d0edc8a201c4a6cb9b52d79",
+      "purpose": "Independent boundary recipe provenance/verdicts, unchanged-root odd-duplicate trap and explicit unmined-header/transport/scanner/full-consensus limits."
+    }
+  ],
+  "body_integrity_api_document": "Documentation/Blocks.md identifies the executed offline subset and its separate transport/scanner/qualification limits; original preparation-status fields remain historical.",
+  "block_acquisition_fixtures": [
+    {
+      "path": "tests/fixtures/transport-frames-v1.tsv",
+      "bytes": 7113,
+      "sha256": "bfa645c76fa34e403085e1d927538c85b8d4628f0ad84c9e25e4a20361e9517e",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/transport-blocks-v1.tsv",
+      "bytes": 4135,
+      "sha256": "ff9ec319061109da77b7d0bcf6cd74d26efe1f0a0cec33d9ee1804902e92cd62",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/transport-controls-v1.tsv",
+      "bytes": 8518,
+      "sha256": "a4c1185f76f457677d92b9fd3224b2e3ead88e76e592a554f78556d6878dacfd",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/transport-negative-headers-v1.tsv",
+      "bytes": 2552,
+      "sha256": "2b34b3c43fe6d23e85e4a95f03a43fa21a844ea1b4f643b65d57aeb51aeaded6",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/transport-fixtures-v1.json",
+      "bytes": 7549,
+      "sha256": "0b9ffbad1cb08830085c5495a9554e26476580e80497f63707b825f8cda61298",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    }
+  ],
+  "block_acquisition_api_document": "Documentation/BlockDownload.md records the executed one-shot framing/transport subset, selected peer policy, explicit separate C1 parse, and pending background scheduling/authority-client/host/live qualification. Earlier capture-status fields remain historical.",
+  "wallet_scan_fixtures": [
+    {
+      "path": "tests/fixtures/scanner-historical-effects-v1.json",
+      "bytes": 44041,
+      "sha256": "79dae03617dce637634aa095160176de643f451acd78d44626416f2d47ac2d57",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/scanner-synthetic-effects-v1.json",
+      "bytes": 133986,
+      "sha256": "64ed57fa2384d5e9929ef1e5c94da65f71bde12068263307b4807b15a059493c",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    }
+  ],
+  "wallet_scan_api_document": "Documentation/Scanning.md records the executed offline selected-chain accounting/undo subset, gross native flows and nullable fees, coverage reset, schema2 publication and distinct synthetic/contextual proof limits. Explicit bounded synchronization is implemented; authority/client exposure, host/live qualification and payment authority remain pending; earlier capture-status fields remain historical.",
+  "header_acquisition_fixtures": [
+    {
+      "path": "tests/fixtures/headers-wire-v1.tsv",
+      "bytes": 30589,
+      "sha256": "325854bdfca4be723c2328760fccf914fd52cec3f0a43a9533edc5323cb27c6c",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/headers-locators-v1.tsv",
+      "bytes": 21131,
+      "sha256": "67256d892fbabc18471ab341cd6526fd896ab2635d605f0b8532607de3bc2a81",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/headers-large-v1.tsv",
+      "bytes": 1558,
+      "sha256": "ed86cd73705bb3c6e5139be8b95201077797b580061ec724e433feeb27b7ae7b",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/header-fixtures-v1.json",
+      "bytes": 4946,
+      "sha256": "eff3645e175516c5a0684d6cfa82aa6205812c171ec749db351fd3679a620f3a",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    }
+  ],
+  "header_acquisition_api_document": "Documentation/HeaderDownload.md records one-shot Chain/profile-bound getheaders/headers acquisition using the shared concrete peer transport, canonical exponential locators, independent framing/linkage/resource/deadline evidence and separate actual-header store admission. It does not coordinate wallet/header stores or certify live readiness; earlier inventory capture-status fields remain historical.",
+  "synchronization_fixtures": [
+    {
+      "path": "tests/fixtures/clock-floor-plaintext-v1.json",
+      "bytes": 4050,
+      "sha256": "17238387f42c8181d0e27399b4a748efd0c97d628cafe02b1449bec42ffea1b4",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/clock-freshness-fixtures-v1.json",
+      "bytes": 3523,
+      "sha256": "ad30e61c29827facad030619d8369122599ba2506ea40e91368bdaac4e4ddd30",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/clock-health-v1.tsv",
+      "bytes": 2524,
+      "sha256": "82ce4a878733d2e2ef3412f098fc4e838d2f07ecdc481a58bfe666a09ed7797c",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/freshness-current-plaintext-v1.json",
+      "bytes": 4161,
+      "sha256": "e2ec8dac0755df4ea1e34b7d06415266be30601288e520016b4a6716d11cb054",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/freshness-custody-envelope-v1.tsv",
+      "bytes": 34396,
+      "sha256": "a7e2912ccf722b9d84d72f74183d25cd1ca0e3736cb69c6ddaa466b05c301ec1",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/freshness-observation-timing-v1.tsv",
+      "bytes": 597,
+      "sha256": "4ecb467e9891541d736a09aa32033a6f5a8b5f153f67eef2ef3dd27837f96768",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/freshness-policy-v1.tsv",
+      "bytes": 5273,
+      "sha256": "f7b7588e61dcf31e8e54bd77d1c11639fb63ccdb85c36ada2f6a4785e9ff5049",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/freshness-state-fixtures-v1.json",
+      "bytes": 3911,
+      "sha256": "1caf76a1bb2093fff879940c80f7f855a9c3cf00b5b946a9cb208fd1db92003e",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-checkpoint-malformed-body-v1.tsv",
+      "bytes": 615,
+      "sha256": "1315321531132609eb6a48add93799018f3af49e407a2d78a2421554e1942484",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-chipnet-create-v2.hex",
+      "bytes": 2033,
+      "sha256": "315718343c3f626d54806c7b6b0de7a28d06e780cf83fa0c836c70c0c598c032",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-chipnet-eight-v2.hex",
+      "bytes": 3313,
+      "sha256": "14f7ea8d125600e6108377a350d66e3fdcca8a6feb9602f9624fa4034e32a0c7",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-chipnet-known-cursor2-v2.hex",
+      "bytes": 3313,
+      "sha256": "98a7c7a8c86a9c032455b9145c1ec6bc94c1fa3313dd6c0423f4e68404e32089",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-mainnet-create-v2.hex",
+      "bytes": 2033,
+      "sha256": "e072063b4c138fa909dfcec45e224e00bdc8e895aee55d119ef4856d0f11d234",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-mainnet-eight-v2.hex",
+      "bytes": 3313,
+      "sha256": "f81bd6e0bb2a34282811b8daed3a29e6a03359c7da15a5245e8b6aa8cc3bf5f4",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-mainnet-known-cursor2-v2.hex",
+      "bytes": 3313,
+      "sha256": "ef70dd2df41c497c444779aad61fa4cf6a9f52dca8b2625ad4381c620aa731b2",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-contextual-v2-refusals.tsv",
+      "bytes": 27470,
+      "sha256": "1987ac78627ff2170bb81a941759ba0958317a4ffdee71e79a6dbee945878a63",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-cursor-paths-v1.tsv",
+      "bytes": 7768,
+      "sha256": "a1e8325593cd830365dac2294af1ed6a63666c6a718d586949085571b4628941",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-cursor-transitions-v1.tsv",
+      "bytes": 5108,
+      "sha256": "157600fc41a6030672b697e951f8cc9b33e39cb6c4b006db8dfd54799f48bf1b",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-fixtures-v1.json",
+      "bytes": 6426,
+      "sha256": "199fbf272fe22463d170b595ca182174127aff8565ac47374ee4776679a32cd7",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-mainnet-block-requests-v1.tsv",
+      "bytes": 3941,
+      "sha256": "419b3bacf9109ab925640b8245d4758dd19bd3a127c45e7ba93cac0d032a6a74",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-mainnet-header-requests-v1.tsv",
+      "bytes": 773,
+      "sha256": "de52b4ab4629bdcf44b5cbcec87dd3fdc06ca130f361dba12fc47ce76d3966c0",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    },
+    {
+      "path": "tests/fixtures/sync-store-format2-fixtures-v1.json",
+      "bytes": 5247,
+      "sha256": "9292da8dc367c52181f4ae5a24d744c3a555595437027e8d41e1d745fff7b8c6",
+      "role": "independent_static_reference_data_no_runtime_or_build_dependency"
+    }
+  ],
+  "synchronization_api_document": "Documentation/Synchronization.md records the implemented bounded owner coordinator, clock/freshness source profile, durable header format2 cursor with strict legacy1 reads, graph-before-wallet ordering, process-local proof and separate authority/client/live qualification. Explicit coordinator logic is implemented; protocol operations, CLI/service/payment authority and exact M6 qualification remain pending."
 }

@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "scope": "Closed capability inventories and parsed-owner scheduling classification; static admission is not authentication.",
+  "ordinary_unlocked_owner": [
+    "list_wallets",
+    "list_accounts",
+    "get_balance",
+    "list_transactions",
+    "list_utxos",
+    "get_sync_status",
+    "get_operation",
+    "list_integrations",
+    "get_recovery_status",
+    "get_owner_status",
+    "unlock",
+    "lock",
+    "shutdown",
+    "create_receive_request",
+    "synchronize_account",
+    "cancel_operation",
+    "revoke_integration",
+    "set_payment_policy",
+    "approve_payment",
+    "reject_payment",
+    "enable_wallet",
+    "authorize_payment_relay",
+    "export_recovery"
+  ],
+  "conditional_credential_owner": [
+    "enroll_integration",
+    "rotate_integration"
+  ],
+  "locked_owner": [
+    "get_owner_status",
+    "unlock",
+    "shutdown"
+  ],
+  "agent_and_mcp": [
+    "list_wallets",
+    "list_accounts",
+    "get_balance",
+    "list_transactions",
+    "list_utxos",
+    "get_sync_status",
+    "get_operation",
+    "create_receive_request",
+    "synchronize_account",
+    "prepare_payment",
+    "submit_payment",
+    "cancel_operation"
+  ],
+  "owner_safety_priority": [
+    "lock",
+    "shutdown",
+    "revoke_integration",
+    "cancel_operation",
+    "set_payment_policy",
+    "reject_payment"
+  ],
+  "counts": {
+    "ordinary_unlocked_owner": 23,
+    "conditional_credential_owner": 2,
+    "owner_union": 25,
+    "locked_owner": 3,
+    "agent_and_mcp": 12,
+    "wire_methods": 27
+  },
+  "rows": [
+    {
+      "method": "list_wallets",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "list_accounts",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "get_balance",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "list_transactions",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "list_utxos",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "get_sync_status",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "get_operation",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "create_receive_request",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "synchronize_account",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "get_owner_status",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": true,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "unlock",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": true,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "lock",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": true
+    },
+    {
+      "method": "shutdown",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": true,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": true
+    },
+    {
+      "method": "list_integrations",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "get_recovery_status",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "enroll_integration",
+      "ordinary_unlocked_owner": false,
+      "conditional_credential_owner": true,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "rotate_integration",
+      "ordinary_unlocked_owner": false,
+      "conditional_credential_owner": true,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "revoke_integration",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": true
+    },
+    {
+      "method": "prepare_payment",
+      "ordinary_unlocked_owner": false,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "submit_payment",
+      "ordinary_unlocked_owner": false,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "cancel_operation",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": true,
+      "parsed_owner_safety_priority": true
+    },
+    {
+      "method": "set_payment_policy",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": true
+    },
+    {
+      "method": "approve_payment",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "reject_payment",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": true
+    },
+    {
+      "method": "enable_wallet",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "authorize_payment_relay",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    },
+    {
+      "method": "export_recovery",
+      "ordinary_unlocked_owner": true,
+      "conditional_credential_owner": false,
+      "locked_owner": false,
+      "agent_and_mcp": false,
+      "parsed_owner_safety_priority": false
+    }
+  ],
+  "new_normalized_effect": null,
+  "new_request_key": false
+}

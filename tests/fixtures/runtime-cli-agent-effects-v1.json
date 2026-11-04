@@ -1,0 +1,533 @@
+{
+  "schema_version": 1,
+  "scope": "Fixed agent-effect executable admission and exact diagnostics over public synthetic inputs. Clear the environment and use null stdin; replace only the complete $STATE argument with a disposable owned directory. These cases do not prove positive authenticated effects.",
+  "source_references": [
+    {
+      "path": "tests/fixtures/local-wire-requests-v1.json",
+      "bytes": 318421,
+      "sha256": "dc331f65775863a4a44876ecab7ef01ed973647793a89c858d64525eacb3294f"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-v1.json",
+      "bytes": 605228,
+      "sha256": "f3456ef9f52fa7f0427679e0635f574a689c88bdbbc53f2cbd56f7e24cf13215"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-cases-v1.tsv",
+      "bytes": 30835,
+      "sha256": "6e875e2cd73d7ea360c31fd5b1a7bc22bd722f7acfbdbb89954af90f4e8e8018"
+    }
+  ],
+  "fixed_expected_agent_methods": [
+    "list_wallets",
+    "list_accounts",
+    "get_balance",
+    "list_transactions",
+    "list_utxos",
+    "get_sync_status",
+    "get_operation",
+    "create_receive_request",
+    "synchronize_account",
+    "prepare_payment",
+    "submit_payment",
+    "cancel_operation"
+  ],
+  "cases": [
+    {
+      "id": "agent-receive-valid-missing-credential",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "create_receive_request",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-create_receive_request",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "local-client-unavailable",
+      "expected": {
+        "stdout": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr": "",
+        "exit_code": 1
+      },
+      "reason": "Closed valid receive params reach missing credential input."
+    },
+    {
+      "id": "agent-synchronize-valid-missing-credential",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "synchronize_account",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-synchronize_account",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "local-client-unavailable",
+      "expected": {
+        "stdout": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr": "",
+        "exit_code": 1
+      },
+      "reason": "Closed valid synchronize params reach missing credential input."
+    },
+    {
+      "id": "agent-prepare-valid-missing-credential",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "prepare_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a\",\"amount_sat\":\"1000\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-prepare_payment",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "local-client-unavailable",
+      "expected": {
+        "stdout": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr": "",
+        "exit_code": 1
+      },
+      "reason": "Valid mainnet recipient and decimal-string amount reach missing credential input."
+    },
+    {
+      "id": "agent-submit-valid-missing-credential",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "submit_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-submit_payment",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "local-client-unavailable",
+      "expected": {
+        "stdout": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr": "",
+        "exit_code": 1
+      },
+      "reason": "Closed valid operation params reach missing credential input."
+    },
+    {
+      "id": "agent-cancel-valid-missing-credential",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "cancel_operation",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-cancel_operation",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "local-client-unavailable",
+      "expected": {
+        "stdout": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr": "",
+        "exit_code": 1
+      },
+      "reason": "Closed valid cancellation params reach missing credential input."
+    },
+    {
+      "id": "agent-chipnet-prepare-valid-missing-credential",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "prepare_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap\",\"amount_sat\":\"1000\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "chipnet-prepare_payment",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "local-client-unavailable",
+      "expected": {
+        "stdout": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr": "",
+        "exit_code": 1
+      },
+      "reason": "Valid independently frozen chipnet recipient reaches missing credential input."
+    },
+    {
+      "id": "owner-receive-still-disallowed",
+      "argv": [
+        "runtime",
+        "owner",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "create_receive_request",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-create_receive_request",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Agent whitelist expansion must not expand owner CLI admission."
+    },
+    {
+      "id": "owner-synchronize-still-disallowed",
+      "argv": [
+        "runtime",
+        "owner",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "synchronize_account",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-synchronize_account",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Agent whitelist expansion must not expand owner CLI admission."
+    },
+    {
+      "id": "owner-prepare-still-disallowed",
+      "argv": [
+        "runtime",
+        "owner",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "prepare_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a\",\"amount_sat\":\"1000\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-prepare_payment",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Agent whitelist expansion must not expand owner CLI admission."
+    },
+    {
+      "id": "owner-submit-still-disallowed",
+      "argv": [
+        "runtime",
+        "owner",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "submit_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-submit_payment",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Agent whitelist expansion must not expand owner CLI admission."
+    },
+    {
+      "id": "owner-cancel-still-disallowed",
+      "argv": [
+        "runtime",
+        "owner",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "cancel_operation",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-cancel_operation",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Agent whitelist expansion must not expand owner CLI admission."
+    },
+    {
+      "id": "agent-synchronize-missing-request-key",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "synchronize_account",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "synchronize_account-missing-request_key",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Required request_key remains absent; CLI must not generate one."
+    },
+    {
+      "id": "agent-prepare-number-amount",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "prepare_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a\",\"amount_sat\":1000}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "amount-json-number",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Amount must remain a canonical decimal string rather than a JSON number."
+    },
+    {
+      "id": "agent-submit-forged-owner-field",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "submit_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"owner\":true}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "submit_payment-unknown-field",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Closed parameter object rejects caller-supplied owner authority."
+    },
+    {
+      "id": "agent-cancel-missing-operation",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "cancel_operation",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "cancel_operation-missing-operation_id",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Required operation_id must not be populated implicitly."
+    },
+    {
+      "id": "agent-chipnet-mainnet-recipient",
+      "argv": [
+        "runtime",
+        "agent",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE",
+        "--wallet-id",
+        "000102030405060708090a0b0c0d0e0f",
+        "--recovery-generation",
+        "303132333435363738393a3b3c3d3e3f",
+        "--method",
+        "prepare_payment",
+        "--params",
+        "{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a\",\"amount_sat\":\"1000\"}"
+      ],
+      "params_reference": {
+        "path": "tests/fixtures/local-wire-requests-v1.json",
+        "case_id": "method-prepare_payment",
+        "note": "Literal params copied from reference; case profile/kind changes are explicit in argv."
+      },
+      "expected_outcome": "usage",
+      "expected": {
+        "stdout": "",
+        "stderr": "invalid runtime arguments; use 'olivine runtime --help'\n",
+        "exit_code": 2
+      },
+      "reason": "Literal mainnet CashAddr is invalid under explicit chipnet profile."
+    }
+  ]
+}

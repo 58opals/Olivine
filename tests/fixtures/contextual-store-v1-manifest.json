@@ -1,0 +1,33 @@
+{
+  "format_version": 1,
+  "construction": "Independent Python struct serialization and hashlib SHA-256d over fixed public fixture headers; work uses Python arbitrary-precision integer division. No runtime external oracle dependency.",
+  "reference_commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+  "reference_work_path": "src/chain.cpp:GetBlockProof",
+  "files": [
+    {
+      "path": "contextual-mainnet-eight-v1.hex",
+      "text_sha256": "a38ab0befb434b6d4201f1af54afe735ebef410fa67479ff8b134c1d3f0726b1",
+      "decoded_sha256": "7022d53d44c641d4a3fdd1d6d513b389c4c9122bde9b71a97491ef552ae15a64",
+      "decoded_bytes": 1624,
+      "relative_work_hex": "0000000000000000000000000000000000000000000003b7eac217eba0399738",
+      "sequence": 2,
+      "descendant_count": 8
+    },
+    {
+      "path": "contextual-chipnet-eight-v1.hex",
+      "text_sha256": "64baa611d17b91c3b46e783e42bb442f8a541445229c052a9eec82ff797f0bba",
+      "decoded_sha256": "985062b58586cbffae1c0b3de9b161bb0e604d83a5e08d6cbfb4051c6329a910",
+      "decoded_bytes": 1624,
+      "relative_work_hex": "0000000000000000000000000000000000000000000000000000001d7f0121c7",
+      "sequence": 2,
+      "descendant_count": 8
+    },
+    {
+      "path": "chainwork-v1.tsv",
+      "sha256": "57f2b034cdcfca83b7b893ababc3ac0ae13b9478bf7d7e4081257418f37b6e7f",
+      "bytes": 761,
+      "cases": 9
+    }
+  ],
+  "proof_boundary": "Golden snapshot fixtures use actual mined linear descendants. Competing-branch selection is separately exercised with private synthetic branch-core nodes, not accepted synthetic PoW headers."
+}

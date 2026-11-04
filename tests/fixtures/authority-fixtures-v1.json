@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "scope": "Canonical non-payment authority logical-state and thirteen-tag request payload/digest conformance only.",
+  "generated_date": "2026-10-29",
+  "oracle": "Independent Python standard-library struct, hashlib, hmac, JSON and secp256k1 arbitrary-integer point arithmetic; no Olivine source or encoder called to establish expected bytes. All 25 existing raw BIP32 known answers matched before deriving receive0/1 for each network. Digest transcript and all 13 exact primary interface vectors matched independently before additional namespace/tag/context cases.",
+  "original_interface_inventory_capture": {
+    "path": "Documentation/References/interfaces.json",
+    "captured_date": "2026-10-29",
+    "captured_file_bytes": 40468,
+    "captured_file_sha256": "11eebfdf7548db216c6e2dd6f7848b055c5753533427bbe7a4b09eb94e633952",
+    "note": "Captured before implementation; only metadata changed later. Original13 interface-vector values remain identical and are compared by the owning conformance test."
+  },
+  "reference_sources": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "note": "Historical interface inventory capture at M1-D3 closeout. Later implementation-scope metadata may change without changing the original13 request vector values; the owning conformance test compares their complete fields semantically. This is not a current-file checksum.",
+      "captured_file_bytes": 40908,
+      "captured_file_sha256": "2c45fa777671d088ab3319b8cceaf74ac02a4b4ccf479cece86c50259b5f6196"
+    },
+    {
+      "path": "tests/fixtures/bip32-raw.tsv",
+      "bytes": 7736,
+      "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/authority-request-digests-v1.tsv",
+      "bytes": 11489,
+      "sha256": "1e0929741e89d4065c553748bb65a818570c10c0e05ba67415ffe83bed971fe6",
+      "rows": 21
+    },
+    {
+      "path": "tests/fixtures/authority-payloads-v1.tsv",
+      "bytes": 7001,
+      "sha256": "2a4d6273141f0e12b29b10cb1bf59e873d1e83998b196c76f9773e869f9618d5",
+      "rows": 60
+    },
+    {
+      "path": "tests/fixtures/authority-state-refusals-v1.tsv",
+      "bytes": 7224,
+      "sha256": "0aeb80d09fd680cc4dffc11136915d4a24a81abc9dadbcf4fd841d32929a67b8",
+      "rows": 70
+    },
+    {
+      "path": "tests/fixtures/authority-refused-results-v1.tsv",
+      "bytes": 11986,
+      "sha256": "7905a4c461b32f4d687d13ca662ec013d69c6ae6bb23cc0d21dc42c0bc954cc4",
+      "rows": 26
+    },
+    {
+      "path": "tests/fixtures/authority-unobserved-expiry-v1.tsv",
+      "bytes": 1149,
+      "sha256": "5fefdf96d2c8fe7122bde4bb23857e1d0b6862a4b8cfc918bacc891ee70b5398",
+      "rows": 2
+    },
+    {
+      "path": "tests/fixtures/authority-mainnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "81afd795c3565d539de0a9036e6be5b55d09d973044e722278ccd38b34084748",
+      "network": 1,
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "sequence": 9,
+      "plaintext_schema": 2,
+      "integrations": 2,
+      "grants": 2,
+      "bindings": 13,
+      "allocations": 3,
+      "operations": 7,
+      "sync_states": [
+        "queued",
+        "running",
+        "completed",
+        "failed"
+      ],
+      "request_key": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "public_disposable_bootstrap_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "source_case": "mainnet-snapshot"
+    },
+    {
+      "path": "tests/fixtures/authority-chipnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "593cca027c6ba315295f2a010332d06a7a2237626b125fd3af09a0d0542963c9",
+      "network": 2,
+      "wallet_id": "101112131415161718191a1b1c1d1e1f",
+      "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+      "sequence": 9,
+      "plaintext_schema": 2,
+      "integrations": 2,
+      "grants": 2,
+      "bindings": 13,
+      "allocations": 3,
+      "operations": 7,
+      "sync_states": [
+        "queued",
+        "running",
+        "completed",
+        "failed"
+      ],
+      "request_key": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "public_disposable_bootstrap_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "source_case": "chipnet-snapshot"
+    }
+  ],
+  "immutable_preexisting_fixtures": [
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "bytes": 19248,
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194"
+    },
+    {
+      "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+      "bytes": 17099,
+      "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9"
+    },
+    {
+      "path": "tests/fixtures/schema2-plaintext-v1.json",
+      "bytes": 4040,
+      "sha256": "b5dc6e8c125db3b826330d5bae0ba502bce0b050b3814d7f86ddf75e42f95531"
+    },
+    {
+      "path": "tests/fixtures/freshness-custody-envelope-v1.tsv",
+      "bytes": 34396,
+      "sha256": "a7e2912ccf722b9d84d72f74183d25cd1ca0e3736cb69c6ddaa466b05c301ec1"
+    },
+    {
+      "path": "tests/fixtures/freshness-current-plaintext-v1.json",
+      "bytes": 4161,
+      "sha256": "e2ec8dac0755df4ea1e34b7d06415266be30601288e520016b4a6716d11cb054"
+    },
+    {
+      "path": "tests/fixtures/clock-floor-plaintext-v1.json",
+      "bytes": 4050,
+      "sha256": "17238387f42c8181d0e27399b4a748efd0c97d628cafe02b1449bec42ffea1b4"
+    },
+    {
+      "path": "tests/fixtures/bip32-raw.tsv",
+      "bytes": 7736,
+      "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+    }
+  ],
+  "counts": {
+    "request_digest_rows": 21,
+    "payload_grammar_rows": 60,
+    "canonical_states": 2,
+    "state_refusal_recipes": 70,
+    "state_refusal_applications": 140,
+    "all_tag_refused_rows": 26,
+    "unobserved_expiry_positive_rows": 2
+  },
+  "logical_state": {
+    "current_schema": 2,
+    "envelope_header_sequence": 9,
+    "integrations": 2,
+    "grants": 2,
+    "bindings": 13,
+    "operations": 7,
+    "allocations": 3,
+    "live_scan": false,
+    "synchronization_details": [
+      "queued",
+      "running",
+      "completed",
+      "failed"
+    ],
+    "active_integration": "11111111111111111111111111111111",
+    "retired_integration": "22222222222222222222222222222222",
+    "current_credential_generation": 2,
+    "historical_operation_generation": 1,
+    "consumed_delivery_receipts": 4,
+    "binding_result_variants": [
+      "operation",
+      "credentialIssued",
+      "acknowledged",
+      "refused"
+    ],
+    "same_request_key": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "request_namespace_proofs": [
+      "Owner receive and integration receive share one key but preserve separate operations/allocations.",
+      "Integration receive child2 has foreign-only key82*32; a new owner request with that key must allocate child3 rather than replay the integration operation.",
+      "Owner synchronize and receive share one key across tags1/2.",
+      "Active integration synchronize and receive share that key across tags1/2.",
+      "Current generation2 preserves historical generation1 origin and consumed enrollment/rotation receipts."
+    ]
+  },
+  "mutation_method": "Static JSON replacement/removal/duplication/swap recipes act on the independent literal root; expected outcome is refusal, without asserting incidental error precedence. Most cases isolate a named field; linked corruption may necessarily violate more than one invariant. Correctly recomputed wrong-context digest rows were calculated independently, not via the implementation.",
+  "limits": [
+    "Every seed, private derivation, bootstrap and MAC key is permanently exposed synthetic data; never fund, reuse or describe it as confidential.",
+    "Logical plaintext goldens are independent; tests may use the already-qualified Olivine custody primitives only to wrap these logical bytes for publication/reopen composition. Such wrappers are not new independent encryption known answers.",
+    "All thirteen tags have payload/digest coverage and definitive no-effect Refused coverage; this does not implement any payment operation or ownerRelay result.",
+    "Stored records alone grant no access. No handshake, HMAC session, authentication endpoint, expiry maintenance, client, service, CLI, MCP, payment, signing, relay or peer effect is exercised.",
+    "Historical synchronization detail points do not establish live freshness, valid chain membership, scan coverage or readiness. Both positive stores have unavailable accounting and no live proof.",
+    "The two new positive plaintexts were extended before any Cargo feedback, by explicit approval, with integration child2/key82 to expose foreign-namespace replay. Prior expectations were not relaxed.",
+    "Active unobserved expiry remains recorded active even when expiry is less than last_effect_utc; pure decode must not invent an expiry transition.",
+    "Original schema1/schema2/recovery and freshness vectors stay byte-identical. No third-party dependency, external reference program or Python is invoked by Cargo or the shipped library."
+  ],
+  "development_generator_receipts": [
+    {
+      "name": "digests.py",
+      "bytes": 1468,
+      "sha256": "b5219fdfde79a3836fb10dbf49f91f0bb108b415f10f32a2e47c6810dcecb12b"
+    },
+    {
+      "name": "payloads.py",
+      "bytes": 2122,
+      "sha256": "5552d5ac6e2c689d203ef8978eb10032b4cb3c90f2b36c30e7b619c869ee2652"
+    },
+    {
+      "name": "states.py",
+      "bytes": 6525,
+      "sha256": "3be6b7048e01938016900077e6c3d0c62c3fe25e927e249fd879cf6c203f3ed7"
+    },
+    {
+      "name": "refusals.py",
+      "bytes": 6993,
+      "sha256": "8c61ce2fc07ae159110d2124ec80c06c23c9e45b7753beb9a06a4f380660a1e8"
+    },
+    {
+      "name": "refused_results.py",
+      "bytes": 1611,
+      "sha256": "22003d4770c12de1b12995b85dc0a297abfb676630e774fd77be7bc1780ee360"
+    },
+    {
+      "name": "time_maintenance.py",
+      "bytes": 1021,
+      "sha256": "bf4e21abe551a23fbf24eb656ce9b891b11a5202a9143cbbded5b48777e4c511"
+    }
+  ]
+}

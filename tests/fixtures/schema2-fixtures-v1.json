@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "method": "Independent Python JSON construction, hashlib/hmac BIP32/HKDF/SHA, cryptography Argon2id and reference ChaCha20Poly1305 plus independently implemented HChaCha20. No Olivine state/envelope/curve/hash/scan code called. All published raw BIP32 cases and the original mainnet schema1 full envelope were matched first.",
+  "cryptography_version": "50.0.2",
+  "bip32_known_answers_matched": 25,
+  "source_v1_fixture_sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194",
+  "source_case": "mainnet-snapshot",
+  "generator_sha256": "c39e66c32873065f4f846973956aea0f2752320c86f7e464e21ac510d2b48fc0",
+  "fixture": {
+    "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+    "cases": 1,
+    "bytes": 17099,
+    "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9"
+  },
+  "plaintext_file": {
+    "path": "tests/fixtures/schema2-plaintext-v1.json",
+    "bytes": 4040,
+    "sha256": "b5dc6e8c125db3b826330d5bae0ba502bce0b050b3814d7f86ddf75e42f95531",
+    "envelope_plaintext_sha256": "555db72ab4729d0b8830ad9a69bdd3f6ede333a6169e63bb101800876e120038",
+    "note": "File has final LF; authenticated compact plaintext excludes that LF."
+  },
+  "envelope_sha256": "30532b2742a76f8bc07bc9c30d1592884e818f9fd82fa571f71529f486e83689",
+  "header_hex": "4f4c4956435354310100800001000000101112131415161718191a1b1c1d1e1f303132333435363738393a3b3c3d3e3f01011301000001000300000004000000000102030405060708090a0b0c0d0e0fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b70300000000000000c70f0000000000000200000000000000",
+  "derived_receive_child0_public_key": "02639c3528b682137e6f955a0b53424bfc34d962767409117423ce05e9167754af",
+  "derived_receive_child0_script": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+  "public_disposable_bootstrap_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+  "expected": {
+    "schema": 2,
+    "sequence": 3,
+    "utxos": 2,
+    "plain_native_sat": 100000,
+    "token_native_sat": 800,
+    "history_rows": 1,
+    "undo_rows": 1,
+    "gross_incoming_sat": 100800,
+    "gross_outgoing_sat": 0,
+    "fee_sat": null,
+    "scan_complete": true,
+    "availability": "unavailable"
+  },
+  "limits": [
+    "All seed/passphrase/bootstrap/derived private material is permanently exposed synthetic fixture data. No wallet is created and nothing may be funded or reused.",
+    "The two outputs at txid44*32 are hypothetical authenticated-storage state, not outputs present in the real checkpoint block; this is codec/custody composition, not chain-membership/ownership/funding evidence.",
+    "Snapshot logicalschema2 binds AAD bytes120..124; envelope/version/KDF/HKDF/AEAD unchanged. Original schema1/recovery fixtures remain byte-identical.",
+    "Epoch salt/root are reused with a fresh deterministic nonce not present in any v1 fixture.",
+    "No tool/package/foreign implementation is called by Cargo or the shipped library. No side-channel, host entropy/storage, production custody, live chain or spend readiness qualification."
+  ]
+}

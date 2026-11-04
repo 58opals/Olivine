@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "scope": "Explicit offline fresh-only encrypted-package recovery; portable product expectations, not executed behavior or deployment evidence.",
+  "grammar": "olivine runtime recover --profile PROFILE --state-dir NEW_DIR --recovery-package PATH",
+  "profile": [
+    "mainnet",
+    "chipnet"
+  ],
+  "paths": "Nonempty native OsString bytes, passed unchanged; parser admission does not prove filesystem creatability. Unknown/duplicate/missing/extra operands are usage2 before all IO.",
+  "protected_input": {
+    "reader": "local_client::read_recovery_stdin",
+    "material": "Two existing zeroizing UnlockMaterial values; raw bytes, no public constructor or normalization.",
+    "format": "[u16LE recovery_length][recovery16..1024][u16LE new_length][new16..1024], exact EOF",
+    "equal_phrase_contents_allowed": true,
+    "old_modes": "Initialize/unlock/export_recovery/rotate_passphrase keep their original single raw FIFO until EOF format; no --unlock-stdin or password flag."
+  },
+  "package": {
+    "max_bytes": 67109008,
+    "rule": "After complete FIFO input only: read unchanged bytes once from a held regular file with bounded max+1 read, named/held identity checks and no symlink/special final name. No source Wallet/Directory writer, repair or public-header identity inference."
+  },
+  "creator": "Call existing Wallet::recover once. SDK authenticates Recovery kind/network/schema/body before new-directory publication. No extra unlock/info/export/enable/service/endpoint or alternate writer. Preserve SDK OS entropy/time and existing two-file publication.",
+  "result": "Locked restricted new store; preserve seed/account/wallet/birthday/known frontiers/watch/discovery and policy/revision; fresh generation/bootstrap, source_sequence+1; empty/incomplete authority and scan/history/proof. Cannot revoke a separate original or infer missing history.",
+  "output_lifetime": "Drop returned locked Wallet/writer, both phrase values, framing and package buffers on EVERY outcome before ANY stdout, including unavailable. Clearing is practical cleanup, not guaranteed erasure.",
+  "outputs": {
+    "usage": {
+      "stdout_hex": "",
+      "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+      "exit_code": 2
+    },
+    "unavailable": {
+      "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+      "stderr_hex": "",
+      "exit_code": 1
+    },
+    "recovered": {
+      "stdout_hex": "7b226f6b223a747275652c2264617461223a7b227265636f7665726564223a747275657d7d0a",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "help": {
+      "stdout_file": "tests/fixtures/runtime-recover-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    }
+  },
+  "stdout_failure": "For every proper accepted prefix of recovered stdout, failed subsequent write exits1 with exactly that prefix, empty stderr and no appended response/creator retry/target rollback. Zero accepted bytes means empty stdout. A failure never proves target absence.",
+  "preservation": "Existing/partial/occupied targets and source package remain unchanged. Later constructor/publication failure may leave partial or complete uncertain state. No cleanup, overwrite/adoption, repair, fallback, reopen, automatic retry or original-store revocation.",
+  "catalogs_unchanged": {
+    "server": 28,
+    "ordinary_owner": 24,
+    "conditional_owner_credential": 2,
+    "agent": 12,
+    "locked_owner": 3
+  },
+  "help": {
+    "base": {
+      "path": "tests/fixtures/runtime-owner-passphrase-help-v1.txt",
+      "bytes": 863,
+      "sha256": "651b961a05c1467958b9131d67e1de54c5e3568f7640c70d0cb6724074e085cc"
+    },
+    "insert_after_hex": "20206f6c6976696e652072756e74696d6520696e697469616c697a65202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a",
+    "inserted_line_hex": "20206f6c6976696e652072756e74696d65207265636f766572202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204e45575f444952202d2d7265636f766572792d7061636b61676520504154480a",
+    "appended_line_hex": "5265636f7665722072657175697265732061206e6577207374617465206469726563746f727920616e64204649464f20737464696e20776974682074776f207261772031362e2e313032342d6279746520706872617365733a207531364c45207265636f76657279206c656e6774682f62797465732c207531364c45206e6577206c656e6774682f62797465732c207468656e20454f462e0a",
+    "current_path": "tests/fixtures/runtime-recover-help-v1.txt",
+    "current_bytes": 1104,
+    "current_sha256": "16e3141ee4282f1af6f464f80eb0ff0f3145781d48cf9b11d0db8203327fd911",
+    "legacy_chain_rows": 8,
+    "qualification_file": "tests/fixtures/runtime-recover-help-current-qualifications-v1.tsv",
+    "initialize_help_successor": {
+      "corpus": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "case_id": "initialize-help",
+      "condition": "help-no-io",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d68656c70",
+      "prior_record": "tests/fixtures/runtime-owner-passphrase-contract-v1.json#/help/initialize_help_successor",
+      "prior_current_stdout_sha256": "651b961a05c1467958b9131d67e1de54c5e3568f7640c70d0cb6724074e085cc",
+      "current_stdout_file": "tests/fixtures/runtime-recover-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "diagnostic_successor": {
+      "record": "tests/fixtures/runtime-cli-v1.json#/diagnostics/3",
+      "record_id": "help",
+      "prior_record": "tests/fixtures/runtime-owner-passphrase-contract-v1.json#/help/diagnostic_successor",
+      "prior_current_stdout_sha256": "651b961a05c1467958b9131d67e1de54c5e3568f7640c70d0cb6724074e085cc",
+      "current_stdout_file": "tests/fixtures/runtime-recover-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "preserve": "Only the eight exact listed corpus/id/argv selectors plus separate initialize-help and diagnostics[3]/id=help are qualified. Preserve all prior capture bytes, answers, complete provenance/qualification chains and unchanged diagnostics in their pinned Source files; follow each prior_record/qualification exactly. All non-HELP answers remain unchanged; no prefix-based blanket overlay."
+  },
+  "source_reference_inputs": [
+    {
+      "path": "tests/fixtures/runtime-owner-passphrase-help-v1.txt",
+      "bytes": 863,
+      "sha256": "651b961a05c1467958b9131d67e1de54c5e3568f7640c70d0cb6724074e085cc"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-passphrase-help-current-qualifications-v1.tsv",
+      "bytes": 38051,
+      "sha256": "74e3980241a3f6ab00c32c643e7f36a22582973fbd435723b43fde61fb682274"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-passphrase-contract-v1.json",
+      "bytes": 19246,
+      "sha256": "aceb718e1df749a35c5bf445218f0e584b899851db74580b8b19baff16fc0a05"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-help-v1.txt",
+      "bytes": 844,
+      "sha256": "26cf9f58c84f19b9b83cf919d76060fac8505f8a812a4ff720315941aa3dc630"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-help-current-qualifications-v1.tsv",
+      "bytes": 37459,
+      "sha256": "992f44b7b6395abbf3ca34a5da077d292d5d8dd00454fd35314bad63fa54d73b"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-export-contract-v1.json",
+      "bytes": 48401,
+      "sha256": "fab44ceda051d4888b2d785da4f481d169e8a893fb41ca7d5f5fcd037bffd4a3"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-help-v1.txt",
+      "bytes": 825,
+      "sha256": "756ce31f2c1407005bae6463a21035b985cbcf145b5d13f10a442d6315a1e58c"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-help-current-qualifications-v1.tsv",
+      "bytes": 34213,
+      "sha256": "6e078f44f6f0f5bc48c88b078ba7c1db5656c33bc5271da0cb87dd15be8148ce"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-contract-v1.json",
+      "bytes": 24222,
+      "sha256": "d5831aceec1f01905c5a4aeedc1768c176a355636b7efd9aedb2a8ddf18bd417"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "bytes": 15622,
+      "sha256": "95af6e8d3484c15127a3d1336fd0353550144480d897e4467cf6a87026985e6b"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-help-v1.txt",
+      "bytes": 664,
+      "sha256": "ddc4da81c1d988f9e27d175a6055172c17423532864a3d7b7f9adf35e2c12ed4"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-help-current-qualifications-v1.tsv",
+      "bytes": 9388,
+      "sha256": "e5f4e6ad463e807ce20f0b3aa1a2fec98e4f2809c9694e0463dbfcc5a8773627"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
+      "bytes": 81529,
+      "sha256": "ff703b97b19f1e2764d24c1567f6ae902590b45db866c0d5249d1c3d543e6fbc"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-cases-v1.tsv",
+      "bytes": 30835,
+      "sha256": "6e875e2cd73d7ea360c31fd5b1a7bc22bd722f7acfbdbb89954af90f4e8e8018"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-v1.json",
+      "bytes": 605228,
+      "sha256": "f3456ef9f52fa7f0427679e0635f574a689c88bdbbc53f2cbd56f7e24cf13215"
+    }
+  ],
+  "evidence_limits": "Static references only. Native grammar/reader tests, actual public/header/key-usability/restart observations and full authenticated SDK/Rust state conformance retain separate tiers. No full random-epoch independent plaintext decode, missing-frontier/history proof, lost-unlock-ACK pin repair or independent-host/platform/custody/network/value qualification."
+}

@@ -304,6 +304,19 @@
       "git_commit": "fd304d1612a8495631cc1cfc118119c4e19a4175",
       "pin_basis": "Git commit and path.",
       "selection": "Digest algorithm and full-u32 sighash serialization; first profile selects ALL|FORKID0x00000041 with non-token inputs, fork ID zero and known nonzero selected input amount."
+    },
+    {
+      "id": "bchn07576013-money-range",
+      "algorithms": [
+        "BCH-MoneyRange"
+      ],
+      "role": "consensus-parameter",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/amount.h",
+      "size_bytes": 4807,
+      "sha256": "e19a7a2152e7e6ff2608d1af162c7f7b2a45d596eb13567eb88cd5635b20d5bc",
+      "git_commit": "07576013c91ff4a3a74acd85f189c69121cdad1b",
+      "pin_basis": "Git commit and path; exact source bytes independently retrieved and verified.",
+      "selection": "COIN=100000000, MAX_MONEY=21000000*COIN; MoneyRange includes zero and the maximum. Only constants/contract are references; no C++ implementation is copied or linked."
     }
   ],
   "coverage_limits": [
@@ -325,6 +338,245 @@
       ],
       "provenance": "Independently generated public synthetic no-key serialization and hashlib double-SHA256 expected results; not upstream BCHN execution.",
       "selection": "Five exact full-u32 non-token0x00000041 vectors: both selected inputs, selected-amount mutation, selected-script mutation and output rebalancing; complete preimages and raw/display digests."
+    },
+    {
+      "id": "transaction-sighash-v1",
+      "path": "tests/fixtures/transaction-sighash-v1.tsv",
+      "size_bytes": 7374,
+      "sha256": "a6dc0e21be819fd29dd522c2772a5c65737854ddfb959aa23f8b6df91ea449d8",
+      "source_ids": [
+        "replay-protected-sighash",
+        "bchn07576013-interpreter"
+      ],
+      "provenance": "Five executed exact full-u320x00000041 cases normalized and independently reserialized/rehashed from bch-sighash-v1.json; source and normalized bytes are hash-bound in tests."
+    },
+    {
+      "id": "transaction-signed-v1",
+      "path": "tests/fixtures/transaction-signed-v1.tsv",
+      "size_bytes": 7902,
+      "sha256": "2e869e9151226e9aac0d75154399b59b3ad4267a69c705ed1cd4aeb5995f3ce7",
+      "source_ids": [
+        "bch-schnorr-spec",
+        "replay-protected-sighash",
+        "bchn07576013-interpreter"
+      ],
+      "provenance": "Three independently generated complete synthetic BCH Schnorr transactions; exact preimages, signatures, unsigned/signed bytes, fees and raw/display txids. Not upstream BCHN execution or authentic UTXOs."
+    },
+    {
+      "id": "transaction-fixtures-v1",
+      "path": "tests/fixtures/transaction-fixtures-v1.json",
+      "size_bytes": 6125,
+      "sha256": "546128d3448d1e4da06a4a7bd39e2bd6b19a1f59727034108eb210e74eb0990d",
+      "source_ids": [
+        "bch-schnorr-spec",
+        "replay-protected-sighash"
+      ],
+      "provenance": "Provenance and proof limits for executed transaction fixtures; optional development-time Python/reference EC was verified against pinned published signing answers and never becomes a Cargo/runtime dependency."
+    },
+    {
+      "id": "schema2-custody-envelope-v1",
+      "path": "tests/fixtures/schema2-custody-envelope-v1.tsv",
+      "size_bytes": 17099,
+      "sha256": "5f7969d85e0f5b61f2094e0613a2693a7c51b69803850b606276e68200b52bf9",
+      "provenance": "Independent public synthetic schema2 storage/envelope composition; original schema1 vectors remain unchanged. See schema2-fixtures-v1.json for method and limits; no runtime/build dependency."
+    },
+    {
+      "id": "schema2-plaintext-v1",
+      "path": "tests/fixtures/schema2-plaintext-v1.json",
+      "size_bytes": 4040,
+      "sha256": "b5dc6e8c125db3b826330d5bae0ba502bce0b050b3814d7f86ddf75e42f95531",
+      "provenance": "Independent public synthetic schema2 storage/envelope composition; original schema1 vectors remain unchanged. See schema2-fixtures-v1.json for method and limits; no runtime/build dependency."
+    },
+    {
+      "id": "schema2-fixtures-v1",
+      "path": "tests/fixtures/schema2-fixtures-v1.json",
+      "size_bytes": 3112,
+      "sha256": "d292ba9e1869fb3a89eae3153b6057d24751a094c9e981540143f5773d23f139",
+      "provenance": "Independent public synthetic schema2 storage/envelope composition; original schema1 vectors remain unchanged. See schema2-fixtures-v1.json for method and limits; no runtime/build dependency."
+    },
+    {
+      "id": "clock-floor-plaintext-v1",
+      "path": "tests/fixtures/clock-floor-plaintext-v1.json",
+      "size_bytes": 4050,
+      "sha256": "17238387f42c8181d0e27399b4a748efd0c97d628cafe02b1449bec42ffea1b4",
+      "provenance": "Independent exposed schema2 observation/current-label and maximum effect-floor envelope/state composition; no live proof is serialized or restored. Existing custody/schema1/schema2/recovery fixtures remain unchanged. See freshness-state-fixtures-v1.json."
+    },
+    {
+      "id": "freshness-current-plaintext-v1",
+      "path": "tests/fixtures/freshness-current-plaintext-v1.json",
+      "size_bytes": 4161,
+      "sha256": "e2ec8dac0755df4ea1e34b7d06415266be30601288e520016b4a6716d11cb054",
+      "provenance": "Independent exposed schema2 observation/current-label and maximum effect-floor envelope/state composition; no live proof is serialized or restored. Existing custody/schema1/schema2/recovery fixtures remain unchanged. See freshness-state-fixtures-v1.json."
+    },
+    {
+      "id": "freshness-custody-envelope-v1",
+      "path": "tests/fixtures/freshness-custody-envelope-v1.tsv",
+      "size_bytes": 34396,
+      "sha256": "a7e2912ccf722b9d84d72f74183d25cd1ca0e3736cb69c6ddaa466b05c301ec1",
+      "provenance": "Independent exposed schema2 observation/current-label and maximum effect-floor envelope/state composition; no live proof is serialized or restored. Existing custody/schema1/schema2/recovery fixtures remain unchanged. See freshness-state-fixtures-v1.json."
+    },
+    {
+      "id": "freshness-state-fixtures-v1",
+      "path": "tests/fixtures/freshness-state-fixtures-v1.json",
+      "size_bytes": 3911,
+      "sha256": "1caf76a1bb2093fff879940c80f7f855a9c3cf00b5b946a9cb208fd1db92003e",
+      "provenance": "Independent exposed schema2 observation/current-label and maximum effect-floor envelope/state composition; no live proof is serialized or restored. Existing custody/schema1/schema2/recovery fixtures remain unchanged. See freshness-state-fixtures-v1.json."
+    },
+    {
+      "id": "submission-signing-v1",
+      "path": "tests/fixtures/submission-signing-v1.json",
+      "size_bytes": 326446,
+      "sha256": "f35b3fe9ffbbfa20cc7cb889956a9747f4b18665047c2519756597f301234f40",
+      "source_ids": [
+        "bip32",
+        "bch-schnorr-spec",
+        "bchn-schnorr-signing-vectors",
+        "replay-protected-sighash"
+      ],
+      "provenance": "Six independently computed exposed-key BCH transaction/signature/preimage/hash/txid answers across both profiles: change, no-change and81-input mixed receive/prewatched unallocated change. Python std integer/HMAC/SHA reference first reproduced25 BIP32,2 published BCHN signing,5 sighash and3 complete signed-transaction controls; no Olivine output or runtime/build reference dependency."
+    },
+    {
+      "id": "submission-owned-paths-v1",
+      "path": "tests/fixtures/submission-owned-paths-v1.tsv",
+      "size_bytes": 5888,
+      "sha256": "ce6a4538b9d65f496c50fc80fb3224ba6fe7b36e9a701341495c4cf62626cf71",
+      "source_ids": [
+        "bip32",
+        "bch-schnorr-spec",
+        "bchn-schnorr-signing-vectors",
+        "replay-protected-sighash"
+      ],
+      "provenance": "Twelve separately named independently computed receive0/1/2 and change0/1/63 BIP32 path/key/script/signature answers across both profiles. Permanently exposed synthetic material, never funded or reusable. Functional answers do not qualify machine-code timing, host custody, live peers, admission or relay."
+    },
+    {
+      "id": "relay-tx-frames-v1",
+      "path": "tests/fixtures/relay-tx-frames-v1.json",
+      "size_bytes": 101023,
+      "sha256": "56c14750b51bbe7bab83bf484bd8adfb225afdf4b7f6f1cd247c5cd94680e9ae",
+      "source_ids": [
+        "bip32",
+        "bch-schnorr-spec",
+        "bchn-schnorr-signing-vectors",
+        "replay-protected-sighash"
+      ],
+      "provenance": "Six independently serialized both-profile P2P tx headers/checksums/complete frames reuse the unchanged qualified submission signing bodies. The independent std reference first rechecks twenty-one bindings, all six signing cases/170 inputs, twelve canonical signing states and twenty-two existing P2P controls. Synthetic public bytes do not establish peer acceptance, payment or selected-host/network qualification."
+    },
+    {
+      "id": "confirmation-states-v1",
+      "path": "tests/fixtures/confirmation-states-v1.json",
+      "size_bytes": 386985,
+      "sha256": "2db490085b998401f4b226d3a4d5110d03b5f14636d0e761fd8dd1c5d6107cde",
+      "provenance": "Forty-two independently computed initial complete logical snapshots/public projections over conditional complete accounting, including zero-current-funds, overlaps, restricted/incomplete authority and explicit no-Chain versus runtime-known-Chain startup knowledge. No actual mined inclusion or winning-fork qualification."
+    },
+    {
+      "id": "confirmation-growth-v1",
+      "path": "tests/fixtures/confirmation-growth-v1.json",
+      "size_bytes": 22332,
+      "sha256": "02bf21f7a99a8e39d751eb78f205b2a6db4e1f7e8ac19da435611dd75379ed38",
+      "provenance": "Historical C1 confirmed-only exact canonical byte/value recipes and whole-state restoration proof. Its supported valid/invalidated confirmed rows444/538 bytes and null/null Undo105 bytes remain unchanged; R(n)=204+30*n includes actual UTC/material width and view margins. Mandatory reconciliation retains/removes peer observation rather than refreshing it. The191-byte populated-prior shape was unsupported at that capture phase; current complete-prior/conflicted support is separately revalidated by reconciliation-growth-v1.json."
+    },
+    {
+      "id": "confirmation-accounting-signing-v1",
+      "path": "tests/fixtures/confirmation-accounting-signing-v1.json",
+      "size_bytes": 274769,
+      "sha256": "0378e00d414490604ef6ea43fb89d32b44f3c9a8214eb343b3af7fe41be11ba5",
+      "provenance": "Independent exposed self-payment and100-input signatures. The two original max100 transactions are cryptographically valid but their six full snapshots violate frozen amount/raw-txid/index selection order and remain explicit current rejection controls. confirmation-max100-order-erratum-v1.json maps separate re-signed corrected positives; no original literal is rewritten."
+    },
+    {
+      "id": "confirmation-watched-recipient-signing-v1",
+      "path": "tests/fixtures/confirmation-watched-recipient-signing-v1.json",
+      "size_bytes": 18948,
+      "sha256": "7589ec4613dedfa54518c3681f6b9a8ddb68fcf093fb4e9297fe9ac7de3cc7ff",
+      "provenance": "Four separately captured both-profile exposed-key cases include a watched unallocated change recipient and repeated owned output scripts. Reference derives the complete current 67-script scope; incoming gross credit counts every matching output. No allocation/frontier or spending authority is invented."
+    },
+    {
+      "id": "confirmation-max100-corrected-signing-v1",
+      "path": "tests/fixtures/confirmation-max100-corrected-signing-v1.json",
+      "size_bytes": 261688,
+      "sha256": "e9af6eeae7b67e89e7da4a17db276824ef24d12fd168a5bf980dc1a56d805f13",
+      "provenance": "Two independently re-signed 100-input cases preserve frozen ascending amount/raw-txid/index selection ; 200 inputs/signatures qualify six corrected positive snapshots separately from the six original rejection controls. Prior25 HD/two published Schnorr/five sighash/three signed controls and all six B1 cases/170 inputs were requalified before this extension executed."
+    },
+    {
+      "id": "confirmation-legacy-scope-recipes-v1",
+      "path": "tests/fixtures/confirmation-legacy-scope-recipes-v1.json",
+      "size_bytes": 5018,
+      "sha256": "43ea0ac48f064fe05073358858814bab6a90388df3fe2dfc6619c09dce010e21",
+      "provenance": "Two exact causal recipes use genuine legacy2 frontier0/no-change authority and retain unrelated native/token/immature accounting rows. A new 1000-satoshi prepare selects 1003+1005, fee360/change648; first change resets accounting and restores the old confirmed liability while preserving the new preparation. Conditional accounting/private accepted-proof evidence, not actual mined funding or fabricated allocation history."
+    },
+    {
+      "id": "reconciliation-states-v1",
+      "path": "tests/fixtures/reconciliation-states-v1.json",
+      "size_bytes": 1724552,
+      "sha256": "ee6ed7ddb1160fa19f1f94d4b4751ec4a252ac091492757a037f94867e9ac493",
+      "provenance": "132 independently fixed canonical controls preserve conflict/confirmation precedence, exact immutable inputs, supported/lost history, pending startup cuts and meaningful later priors. These logical conditional states are not all complete legal process timelines; explicit owning comparisons distinguish clockless effects and fresh peer receipts. No actual mined ownership or selected-host qualification."
+    },
+    {
+      "id": "reconciliation-signing-v1",
+      "path": "tests/fixtures/reconciliation-signing-v1.json",
+      "size_bytes": 46440,
+      "sha256": "99372df20da3b7815e5873a8b7acd72713adf27a3c4f7f0728e334b2750a4daa",
+      "provenance": "Eleven new exposed-key original-payment cases with22 inputs are independently serialized/signed against the qualified BCH digest/key rules. Previous HD/published Schnorr/sighash/signed controls and literal transaction answers remain unchanged. Synthetic signing never establishes actual funding or relay."
+    },
+    {
+      "id": "reconciliation-bodies-v1",
+      "path": "tests/fixtures/reconciliation-bodies-v1.json",
+      "size_bytes": 89832,
+      "sha256": "bb34dbe26637c5f3abac9505e2e66b132b94a131bc17f114e1d8eaa735c1a0c3",
+      "provenance": "37 complete-body controls fix raw transaction IDs, CTOR/Merkle/header/parent commitments and P2P identities. Only mainnet970892 is an authentic historical body. Synthetic headers establish no contextual PoW/work or winning fork. A conditional owned-coin claim at a really spent outpoint proves matching, not ownership of a mined coin; no authentic chipnet body is relabeled."
+    },
+    {
+      "id": "reconciliation-growth-v1",
+      "path": "tests/fixtures/reconciliation-growth-v1.json",
+      "size_bytes": 154794,
+      "sha256": "4c697df0392d438fe0d597d3e0ac16055fa84f50035df2d3802d918c8deeca1e",
+      "provenance": "Independent full confirmed/conflicted/prior canonical grammar revalidation: valid/invalidated conflict rows537/631 bytes; prior191 bytes/5 values; populated observation292 bytes/8 values and the existing scan-record slot. Combined invalidation/re-settlement with conservative refresh/checkpoint growth is at most944 bytes within1,024. Mandatory R(n)=204+30*n, pending phase128 and at most4,356 future first-admission bytes remain sufficient, with117 mandatory and40 optional boundary recipes. These are exact grammar/algebra controls, not maximum-sized funded or reachable current-chain states."
+    },
+    {
+      "id": "reconciliation-scheduling-v1",
+      "path": "tests/fixtures/reconciliation-scheduling-v1.json",
+      "size_bytes": 110253,
+      "sha256": "a5a58e0de183d49234512289f308a90c2a8a4ff9edc8689a4208ee12b6664b9a",
+      "provenance": "126 paired-profile logical cases cover explicit requested/passive purpose, original terminal age, shared budgets, rotating cursor, ID-only suspension/resumption and actor barriers. Case count is not an execution count; the separate pre-execution ordering erratum qualifies only two completed-step bookkeeping projections."
+    },
+    {
+      "id": "reconciliation-scheduling-errata-v1",
+      "path": "tests/fixtures/reconciliation-scheduling-errata-v1.json",
+      "size_bytes": 6677,
+      "sha256": "1f028b68fc7f74b470fa44e2dbaa091b79893c7b1119ace7bfa1db544e8e057f",
+      "provenance": "Separate explicit pre-execution erratum preserves the frozen scheduling base and changes only two Running-request/passive-resume partial orders. Bookmark/drop may occur before return in either order; completed source/sample/disarm/checkpoint still precedes every new run/work/effect/output, and fresh validation precedes original-request reconstruction."
+    },
+    {
+      "id": "retry-contract-v1",
+      "path": "tests/fixtures/retry-contract-v1.json",
+      "size_bytes": 4312,
+      "sha256": "6a44b1c10bd7726d9bde427d4af6bea6994ffc7a52d57759fe0f000fc2339333",
+      "manifest": "tests/fixtures/retry-fixtures-v1.json",
+      "provenance": "Frozen independent same-byte ordinary-retry contract and path-only index to its state/timing/authorization/restart/capacity/causal/wire data. Complete signed transactions, previews, prior signatures and sighash transcripts are reused by exact-byte bindings; no new EC/HD/Schnorr equation qualification or actual clock/retry/peer-acceptance claim follows."
+    },
+    {
+      "id": "policy-contract-v1",
+      "path": "tests/fixtures/policy-contract-v1.json",
+      "size_bytes": 4441,
+      "sha256": "55dc0e2109f8624672223bafeb7945320e4fae0a6a3af64a985fc0781fd68c95",
+      "manifest": "tests/fixtures/policy-fixtures-v1.json",
+      "provenance": "Frozen policy/pending/recovery3 contract with a path-only index to its master. Static serialization, hashes and selected numeric answers reuse old signing/derivation controls; no new key/signature/transaction or new EC/HD/Schnorr equation qualification."
+    },
+    {
+      "id": "policy-recovery3-v1",
+      "path": "tests/fixtures/policy-recovery3-v1.json",
+      "size_bytes": 677221,
+      "sha256": "9ddade5ec3f99faa0227aa4c71d7fe850c7931fba958188968519a876c2dc829",
+      "manifest": "tests/fixtures/policy-fixtures-v1.json",
+      "provenance": "Four independent matching encrypted source/recovery3 pairs under the unchanged 128-byte envelope and purpose-separated keys, with eight distinct new fixed nonce inputs. HKDF/HChaCha/ChaCha20-Poly1305/header/hash answers were independently recomputed and checked against pinned older controls. Production-parameter Argon roots are reused only for the exact known passphrase/salt inputs; no new Argon2 equation, physical entropy, latest-ever state or complete authority-history proof follows."
+    },
+    {
+      "id": "enable-wallet-v1",
+      "path": "tests/fixtures/enable-wallet-v1/manifest.json",
+      "size_bytes": 18608,
+      "sha256": "8eb5bb2bb47b4386f5ffd939782d45dbade725df4d41c9ee9f9040a7c2f986b1",
+      "provenance": "Independent static canonical recovery DATA/domain-length preimages/digests and unchanged Enable request transcripts for 23 selected both-profile cases;104 data files include 100 raw assets, complete restricted authenticated inputs and negative writer bodies. Two disjoint preparations and complete comparison retain 18 explicitly unspecified operand differences as nonidentical inputs checked by full equations. Known production-parameter Argon roots are reused only for their exact exposed passphrase/salt inputs; no new primitive equation, recognized restore producer, latest-ever history, live chain or physical durability qualification follows."
     }
-  ]
+  ],
+  "wallet_snapshot_schema_document": "Documentation/WalletFormat.md defines supported snapshot1/2/3 and recovery1/2 header binding under unchanged envelope version1. Legacy state retains exact schema2 writes; explicit requested/direct-owner synchronization without active payment work upgrades to snapshot3 and its separate requested change watch bound, preserved by recovery2. Passive known-payment reconciliation preserves the exact existing schema/watch representation and frontiers. Submit intent, verified signed bytes, ordinary attempt/liability and confirmed/conflicted Resolution history populate frozen fields without a new schema. Exact Current accounting may release known liability independently of spend readiness/original grant; support loss restores it with append-only history, permanent ordinary retirement and mandatory aggregate reopening reserves. Null/null settlement anchors remain; later confirmed/conflicted prior tuples require actual pre-block spent witnesses and canonical retained support, never row reactivation. The full current grammar revalidates537/631-byte conflict rows,191-byte/5-value priors and292-byte/8-value observations while preserving R(n)=204+30*n, phase128 and maximum 4,356 future bytes for a first ordinary admission. Finite ordinary admissions1..3 are implemented under bounded qualification, with same immutable bytes, current originating-principal generations,30/120 UTC-plus-monotonic delays, full post-restart wait, actual successful due-time bounded reconciliation and original proof-age/source/currentness guards. Admissions are durable before transaction bytes; count3 retains liability/exhaustion and later passive resolution. This uses the existing frozen schema and adds no crypto primitive. Exact approval and deliberate consumed owner relay are implemented using the existing frozen fields and unchanged cryptography. Recovery enablement, complete CLI/MCP and actual winning-fork/selected Linux/macOS/host/authorized-network/M6 qualification remain pending. Documentation/Wallet.md, Payments.md, Runtime.md, Scanning.md and ReadsAndSync.md distinguish implemented reducers/pure SDK inspection from explicit trusted reconciliation and deployment proof. tests/fixtures/retry-fixtures-v1.json owns current product/reference metadata; reconciliation-fixtures-v1.json, confirmation-fixtures-v1.json and earlier manifests preserve historical closeout captures. Original inventory preparation status and upstream vector data remain historical and unchanged.",
+  "policy_fixture_metadata_updated_on": "2026-10-31"
 }

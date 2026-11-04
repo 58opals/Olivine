@@ -1,0 +1,6 @@
+# Independently encoded public CashAddr negatives with recomputed valid checksums, following pinned CashAddr bit/polymod rules.
+# Fields: case, address.
+nonzero-padding	bitcoincash:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqp6swafeus
+reserved-version	bitcoincash:sqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc3zsmrpy
+wrong-size-version	bitcoincash:qyqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqx2jnhvj3
+token-aware-type	bitcoincash:zqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqweyg7usz

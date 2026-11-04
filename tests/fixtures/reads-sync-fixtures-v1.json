@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "generated_date": "2026-10-29",
+  "scope": "Library authorized reads and retained synchronization only. Synthetic logical ledgers use authenticated real header points; their hypothetical outputs/history are not facts from those block bodies. No wire/server/payment, live-peer, valuable key, host or M6 qualification.",
+  "preparation": "Independent development-only Python standard-library json/struct/hashlib/hmac and previously qualified arbitrary-integer CashAddr/BIP32 reference facts specified ordered JSON, cursor bytes, binding digests and lifecycle/receipt answers before test execution. No Olivine encoder/projector established expected answers. Initial read models were frozen before source review; later source review motivated distinct cold-open and work-boundary cases before first execution, without changing their literal answers. Development scripts are not runtime/build dependencies.",
+  "reference_sources": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "note": "Captured M3-D closeout whole-inventory identity before the later metadata-only M3-E1 library-scope update. This is historical provenance, not a claim about current bytes. Original selector/cursor/request/auth/MCP vectors remain unchanged and semantically guarded.",
+      "captured_file_bytes": 41253,
+      "captured_file_sha256": "63d261dc8d93b4b1cd0a1aeabe96f5ee54505b890a7c49cd2177f07bd24c591c"
+    }
+  ],
+  "historical_metadata_receipts": [
+    {
+      "path": "tests/fixtures/authority-library-fixtures-v1.json",
+      "captured_file_bytes": 10662,
+      "captured_file_sha256": "d9ee9a36ffea83222baeea0f8fe08d48253d29835e0aa9953ca31960f97af89c",
+      "current_file_bytes": 10750,
+      "current_file_sha256": "9191e1f4e13909fc4325ad7f6ba2b5dcdcee8c69c88c6407ad35f2c27dbaa942",
+      "note": "Metadata-only historical receipt classification refresh. The M3-C JSON/TSV answers and source authentication vector are byte-unchanged."
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/reads-chipnet-complete-plaintext-v1.json",
+      "bytes": 76530,
+      "sha256": "34c6753f2b0f95a8180e940864aa8af8fa65ae140b19d51a9df0a648fc9b7628"
+    },
+    {
+      "path": "tests/fixtures/reads-chipnet-partial-plaintext-v1.json",
+      "bytes": 48652,
+      "sha256": "9ffd73e13899a5f6f0209c6704cdd9adcdb8cc7712b9334dd6cb3410740c9b19"
+    },
+    {
+      "path": "tests/fixtures/reads-chipnet-refused-plaintext-v1.json",
+      "bytes": 81641,
+      "sha256": "6fe669254533ce75a566b90deee48265d99bac14c02d270599281f31a505b40a"
+    },
+    {
+      "path": "tests/fixtures/reads-chipnet-zero-plaintext-v1.json",
+      "bytes": 15063,
+      "sha256": "023e051d6e7bfe399e018f76d18d7dd9cf251aaa062c983ad365e5b40283301f"
+    },
+    {
+      "path": "tests/fixtures/reads-cursors-v1.tsv",
+      "bytes": 6942,
+      "sha256": "5c884df56561c6134c135e73f56eda50af2eeffb86ac7aec9423374053d8f048",
+      "rows": 34
+    },
+    {
+      "path": "tests/fixtures/reads-effect-only-operations-v1.tsv",
+      "bytes": 1754,
+      "sha256": "05b4dae5655eee195939c4a250f609c0c1cc818946c5eee95fbb378208b16806",
+      "rows": 4
+    },
+    {
+      "path": "tests/fixtures/reads-mainnet-complete-plaintext-v1.json",
+      "bytes": 76530,
+      "sha256": "164fe78430566eab3152109503cf836b2ccd06712b93f34138a1c5de85fa3a90"
+    },
+    {
+      "path": "tests/fixtures/reads-mainnet-partial-plaintext-v1.json",
+      "bytes": 48652,
+      "sha256": "672c6ebf7dafcff8b8f78e9acd290f34bfa21f6a3640f8f971ad704f68a25af8"
+    },
+    {
+      "path": "tests/fixtures/reads-mainnet-refused-plaintext-v1.json",
+      "bytes": 81641,
+      "sha256": "147a0086e3d2954e93efb8d656d073d122a902d703c541758241938a7aade133"
+    },
+    {
+      "path": "tests/fixtures/reads-mainnet-zero-plaintext-v1.json",
+      "bytes": 15063,
+      "sha256": "2fa59dd71b33bba5ad936872f6931f0b36b1ed4535d936d9ec6a593abe4cbea9"
+    },
+    {
+      "path": "tests/fixtures/reads-maturity-v1.tsv",
+      "bytes": 199,
+      "sha256": "102d312de2f46e34a858fd08e252c8a3d308f61c02ff4b487f92be879030a763",
+      "rows": 4
+    },
+    {
+      "path": "tests/fixtures/reads-operations-v1.tsv",
+      "bytes": 13231,
+      "sha256": "98a5fa8b824bc92bf80a6a09ca0d40ad670d1b54e99560cb90d84e03fd371209",
+      "rows": 22
+    },
+    {
+      "path": "tests/fixtures/reads-owner-inspection-v1.tsv",
+      "bytes": 4087,
+      "sha256": "8e9ce9eaeaf5bbe29d4698fa8158c90584e5615dd03cd7ce7ff9235d2d1302e3",
+      "rows": 10
+    },
+    {
+      "path": "tests/fixtures/reads-public-json-v1.tsv",
+      "bytes": 459641,
+      "sha256": "52d18c17855bc3fd7ff9afa05a4e8d3a9424239e4a1a7331b6f16f8e0ccf161d",
+      "rows": 80
+    },
+    {
+      "path": "tests/fixtures/reads-refused-lookups-v1.tsv",
+      "bytes": 3828,
+      "sha256": "dfb12d084acfd8d67c57625a13cb3ee28ce324f0b6994221fe5e63824ae0da22",
+      "rows": 20
+    },
+    {
+      "path": "tests/fixtures/reads-zero-json-v1.tsv",
+      "bytes": 4051,
+      "sha256": "324ea2efa6ffa537ecbfd08f403ae76128674bb88c9286c1478a519f0556c098",
+      "rows": 8
+    },
+    {
+      "path": "tests/fixtures/sync-retained-transitions-v1.tsv",
+      "bytes": 1435,
+      "sha256": "712ee6d67d55548fb43447cf6e4b2d6f5534a166e3a7ce120890e9ef123f7d7d",
+      "rows": 19
+    },
+    {
+      "path": "tests/fixtures/sync-work-transitions-v1.tsv",
+      "bytes": 1072,
+      "sha256": "1614dbd0018c9c5aa25f2a67c7568ddee6eb339de1f735c36513e9e336ee2369",
+      "rows": 14
+    },
+    {
+      "path": "tests/fixtures/sync-receipt-observations-v1.tsv",
+      "bytes": 606,
+      "sha256": "7a9ce6321fedc04a86167acc98b6b9f8b2ea63cf2f85cb010c308eca03c2d036",
+      "rows": 6
+    }
+  ],
+  "preexisting_immutable_inputs": [
+    {
+      "path": "tests/fixtures/authority-mainnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "81afd795c3565d539de0a9036e6be5b55d09d973044e722278ccd38b34084748"
+    },
+    {
+      "path": "tests/fixtures/authority-chipnet-plaintext-v1.json",
+      "bytes": 13428,
+      "sha256": "593cca027c6ba315295f2a010332d06a7a2237626b125fd3af09a0d0542963c9"
+    },
+    {
+      "path": "tests/fixtures/custody-envelope-v1.tsv",
+      "bytes": 19248,
+      "sha256": "dc3e13d8b82951e7d005fde935f1faa5d610d2d9785dde6ac7e4ad7f50558194",
+      "rows": 4
+    },
+    {
+      "path": "tests/fixtures/credential-receive-paths-v1.tsv",
+      "bytes": 774,
+      "sha256": "49b8fa4ffc00452d832d494724f7d0f71e013450cbb84f8a8aead7859afa3fad",
+      "rows": 6
+    },
+    {
+      "path": "tests/fixtures/mainnet-970882-970892.headers.hex",
+      "bytes": 1771,
+      "sha256": "fdeb6873a3f62704c234a752735800a2a62ec521e825efa9defa53f00a08220d"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970893-970900.hex",
+      "bytes": 1288,
+      "sha256": "e0156dde52a555718a66e42b5e6a647e23db80a14a019930b7ec679d5c5f4c7d"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325617-325627.headers.hex",
+      "bytes": 1771,
+      "sha256": "c7ae9ac894b45df9416a2853295221a43e05ee5ec4a3b3be97f33c7d763905dd"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325628-325635.headers.hex",
+      "bytes": 1288,
+      "sha256": "757af0c386e5403c68f7ea9d2769ede74580219e31dbea6a45d154e82218bb92"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970892.block.hex",
+      "bytes": 37511,
+      "sha256": "fda3a7f3d3d02da69e242c8939eadba9e9c8b0b838c49159049ddf17d8b322e8"
+    },
+    {
+      "path": "tests/fixtures/headers-wire-v1.tsv",
+      "bytes": 30589,
+      "sha256": "325854bdfca4be723c2328760fccf914fd52cec3f0a43a9533edc5323cb27c6c",
+      "rows": 34
+    },
+    {
+      "path": "tests/fixtures/transport-frames-v1.tsv",
+      "bytes": 7113,
+      "sha256": "bfa645c76fa34e403085e1d927538c85b8d4628f0ad84c9e25e4a20361e9517e",
+      "rows": 22
+    }
+  ],
+  "fixture_model": {
+    "source_sequence": 42,
+    "current_observation_sequence": 43,
+    "bootstrap_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "passphrase_utf8": "olivine synthetic passphrase",
+    "wallet_id": "101112131415161718191a1b1c1d1e1f",
+    "account_id": "202122232425262728292a2b2c2d2e2f",
+    "active_principal": "11111111111111111111111111111111",
+    "active_generation": 2,
+    "active_key_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+    "capabilities": 7,
+    "complete": {
+      "selected_and_scanned_descendants": 8,
+      "utxo_count": 83,
+      "transaction_count": 83,
+      "undo_count": 9,
+      "plain_utxo_count": 81,
+      "confirmed_sat": 87543,
+      "immature_sat": 1001,
+      "unsupported_token_sat": 2048,
+      "unsupported_token_output_count": 2,
+      "eligible_plain_sat": 84494,
+      "reserved_sat": 0,
+      "plain_page_lengths": [
+        40,
+        40,
+        1
+      ],
+      "history_page_lengths": [
+        40,
+        40,
+        3
+      ]
+    },
+    "partial": {
+      "selected_descendants": 8,
+      "scanned_descendants": 4,
+      "utxo_count": 47,
+      "plain_utxo_count": 46,
+      "transaction_count": 46,
+      "undo_count": 5,
+      "known_aggregates": null
+    },
+    "zero": {
+      "utxo_count": 0,
+      "history_count": 0,
+      "undo_count": 9,
+      "current_aggregates": 0,
+      "current_spend_ready": false,
+      "blocker": "insufficientFunds"
+    },
+    "sorting": "Internal/raw transaction ID bytes, never display order; repeated raw transaction ID with distinct output indexes protects secondary sorting. History descending height, then raw txid.",
+    "ledger_recipe": "Creating transaction index i=0..81, creation group i mod9, raw txid byte i +29 zero bytes+byte(255-i)+00. Index80 has output indexes0/1. Transaction0 index1 amount5000 is spent by transaction82 at group8 with unknown external inputs; fees remain null. Token rows4/44 preserve native1004/1044 and full serialized wrapper. Coinbase row1 is eight confirmations old at selected descendant8. Partial ledger ends group4 while retaining selected descendant8.",
+    "chipnet_timestamps": "Only the NEW logical chipnet corpus aligns existing publication timestamps down to its accepted tip+1 clock. Old immutable authority fixtures are unchanged. This permits legitimate private policy evidence rather than a contradictory future effect floor.",
+    "owner_recovery": "Incomplete authority/discovery flags explicitly retain unknown liability limits. Empty liability arrays describe only the current supported subset.",
+    "request_scope": "One real supported account/profile. Wrong public scope refuses before replay. The different-payload RequestConflict model row is a generic canonical binding invariant, not evidence that a second public account/profile is reachable. The owning private kernel additionally uses other-account payload fe repeated16 plus network1/2 LE, with independent SHA256 digests 063c4944232e737328ebd658a2dcf1748e55a3ae1156f04325dd6c0a41a099f1 / 86aed5981220ba7cc0bb1b2d1fa346edcdce6459b1fb2cf461f9073b31785203. Its linked hypothetical state is explicitly rejected by State::decode, never published, and restored after the RequestConflict branch proof."
+  },
+  "consumers": {
+    "src/wallet/read_sync_conformance.rs": "Exact ordered public data, current/no-proof/expired/partial/zero, owner/integration namespaces and capability subsets, all five refused selectors, fresh final read, metadata cursor invalidation, cold source absence, actual held-loopback Work.execute, revoke/lock/disconnect and matching metadata.",
+    "src/wallet/reads/conformance.rs": "34 literal cursor cases, four private maturity/token cases, exact owner inspection/recovery projections.",
+    "src/synchronization/engine/conformance.rs": "Six original receipt/effect-floor/anchor rows at actual production kernels; stale cursor/body position, ticket identity, one-outstanding and completion lease, queued deadline, lock/unlock context, concrete source corruption, obsolete terminal evidence, full historical body after new receive frontier.",
+    "src/wallet/sync_operations/conformance.rs": "Read-only ordinary reopen versus explicit startup failure, exact retained admission/from/target provenance, key replay, new intention after failure, current-zero/stale/partial actual completion policy, rotation/expiry origin invalidation."
+  },
+  "proof_limits": [
+    "Historical headers are actually admitted by the production ChainStore. Synthetic UTXOs/history at those points prove codec/projection/accounting behavior, not historical ownership or funds.",
+    "Current-positive and elapsed-clock cases use private production kernels with accepted ClockMonitor evidence, never public fake clock/PoW/ready outcomes. Public real-OS historical runs terminate stale.",
+    "The full-body case scans the existing 18,755-byte historical checkpoint after an exposed-seed receive frontier advances. Public identity/nonce entropy is not a new wallet/credential key. No output is asserted funded.",
+    "Loopback peer is intentionally held after exact request. Owner revoke/lock returns before release. This proves the bounded detached API path and does not establish starvation/host scheduling safety for a future server.",
+    "Transition/work TSV rows are independent conformance models; not every row implies a separate end-to-end public run. Metadata status writes are not equated to exact overall snapshot publication counts.",
+    "No persistent descriptor service, framing dispatcher, client/CLI/MCP authority, durable payments, live peer, or platform qualification is included."
+  ]
+}

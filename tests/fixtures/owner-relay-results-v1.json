@@ -1,0 +1,2548 @@
+[
+  {
+    "id": "mainnet/ownerA",
+    "admission_node": "mainnet/ownerA/admitted",
+    "request_key": "d301011000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "ef9d91f005a72e73f8977f15f4f5dd769350994d88f8ef20be2e57a7e30f5ada",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3010120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796446",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000001"
+    }
+  },
+  {
+    "id": "mainnet/ownerB",
+    "admission_node": "mainnet/ownerB/admitted",
+    "request_key": "d301011000000000000000000000000000000000000000000000000000000002",
+    "binding_digest": "9735a5a6e02b108cd8cf2f8d04862374821156eb72aab3085c80c516694cf12c",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0700000000000000",
+    "consumed_attempt_id": "d3010120000000000000000000000003",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "2",
+        "owner_admissions": "2",
+        "next_ordinary_relay_at_utc": "1790796578",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000003"
+    }
+  },
+  {
+    "id": "mainnet/ownerC",
+    "admission_node": "mainnet/ownerC/admitted",
+    "request_key": "d301011000000000000000000000000000000000000000000000000000000003",
+    "binding_digest": "629cf33b960349a15467ef9c9abfcccbeb6395983342d3036dd4e63c8d3408b9",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0900000000000000",
+    "consumed_attempt_id": "d3010120000000000000000000000005",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "3",
+        "owner_admissions": "3",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000005"
+    }
+  },
+  {
+    "id": "mainnet/ownerD",
+    "admission_node": "mainnet/ownerD/admitted",
+    "request_key": "d301011000000000000000000000000000000000000000000000000000000004",
+    "binding_digest": "58caf48c6addbf8394586418b86868f3198acd87ab06c9391efc4562507b35b4",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0a00000000000000",
+    "consumed_attempt_id": "d3010120000000000000000000000006",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "3",
+        "owner_admissions": "4",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000006"
+    }
+  },
+  {
+    "id": "mainnet/required_active",
+    "admission_node": "mainnet/required_active/admitted",
+    "request_key": "d301021000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "be43f511f6a467b5b8762052ffc12cc936004daf96020e6d5d18b79a4c565c1c",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0200000000000000303132333435363738393a3b3c3d3e3f0700000000000000",
+    "consumed_attempt_id": "d3010220000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "2"
+        },
+        "preview_digest": "955a77b8ad8d435ec2726714b12375b54bef9c23824ca6f606cac05810098b45",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "2",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796833",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010220000000000000000000000001"
+    }
+  },
+  {
+    "id": "mainnet/required_invalid",
+    "admission_node": "mainnet/required_invalid/admitted",
+    "request_key": "d301031000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "9e1fb07c825904602ca55031691ff98d1cdaa8ed9766bdbe2e81e4fdb7983692",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0200000000000000303132333435363738393a3b3c3d3e3f0600000000000000",
+    "consumed_attempt_id": "d3010320000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "2"
+        },
+        "preview_digest": "955a77b8ad8d435ec2726714b12375b54bef9c23824ca6f606cac05810098b45",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796448",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010320000000000000000000000001"
+    }
+  },
+  {
+    "id": "mainnet/revoked",
+    "admission_node": "mainnet/revoked/admitted",
+    "request_key": "d301041000000000000000000000000000000000000000000000000000000002",
+    "binding_digest": "f478dd4c366eb48e7e41442b1821937c0fb4284820cb60f6c88ef9c029c114b7",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3010420000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796446",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010420000000000000000000000001"
+    }
+  },
+  {
+    "id": "mainnet/finite_expired",
+    "admission_node": "mainnet/finite_expired/admitted",
+    "request_key": "d301061000000000000000000000000000000000000000000000000000000005",
+    "binding_digest": "786cfd37658a51c39d68bcaf1879931c211bd6c16280bc08441ba2802c223961",
+    "canonical_payload_hex": "d3010620000000000000000000000003222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3010620000000000000000000000006",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "d3010620000000000000000000000003",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d301061000000000000000000000000000000000000000000000000000000003",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "d3010620000000000000000000000003",
+          "network": 1,
+          "origin_principal_id": "d3010620000000000000000000000001",
+          "origin_credential_generation": "1",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796424",
+          "expires_at_utc": "1790796724",
+          "policy_revision": "1"
+        },
+        "preview_digest": "7d9540c57f292cf52cdd1319e7966b0873feab2f5ac57be1b115aefb16d0431c",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796458",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010620000000000000000000000006"
+    }
+  },
+  {
+    "id": "mainnet/retired_owner",
+    "admission_node": "mainnet/retired_owner/admitted",
+    "request_key": "d301071000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "9cbe2b500a40d8642cd4a5b2dddcb4c47feeca0c9941c584a4a0304ad64a6ad3",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0700000000000000",
+    "consumed_attempt_id": "d3010720000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010720000000000000000000000001"
+    }
+  },
+  {
+    "id": "mainnet/survival_owner",
+    "admission_node": "mainnet/survival_owner/admitted",
+    "request_key": "d301051000000000000000000000000000000000000000000000000000000002",
+    "binding_digest": "ee05951d3b03c439ad00119c44b445a10b233b4cb47b2f0064d0051a31b374b3",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3010520000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796446",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010520000000000000000000000001"
+    }
+  },
+  {
+    "id": "mainnet/replay/ownerA/admitted",
+    "parent": "mainnet/ownerA/admitted",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d301011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3010120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796446",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "mainnet/replay/ownerA/ended",
+    "parent": "mainnet/ownerA/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d301011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3010120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796446",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "mainnet/replay/ordinary2/ended",
+    "parent": "mainnet/ordinary2/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d301011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3010120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "2",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796578",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "mainnet/replay/ownerD/ended",
+    "parent": "mainnet/ownerD/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d301011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3010120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "3",
+        "owner_admissions": "4",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "relayBudgetExhausted"
+      },
+      "attempt_id": "d3010120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "mainnet/replay/after_origin_metadata",
+    "parent": "mainnet/survival/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d301051000000000000000000000000000000000000000000000000000000002",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3010520000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790796446",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010520000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "mainnet/changed_same_key",
+    "parent": "mainnet/ownerA/ended",
+    "request_key": "d301011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0200000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "public_error": "requestConflict",
+    "W": 0,
+    "M": 0,
+    "new_binding": false,
+    "new_attempt": false,
+    "command_error": {
+      "code": "requestConflict",
+      "message": "Request key conflicts.",
+      "operation_id": null
+    }
+  },
+  {
+    "id": "mainnet/capacity_owner",
+    "admission_node": "mainnet/capacity_owner/admitted",
+    "request_key": "d301081000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "a9cf5289ee6df31535c6cb131dbc0095f5a2e7bfae95221783d52f2ed2ab58a5",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e0100000000000000303132333435363738393a3b3c3d3e3f0800000000000000",
+    "consumed_attempt_id": "d3010820000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 1,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 1,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970892",
+                "hash": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+              "creation_point": {
+                "height": "970894",
+                "hash": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790796412",
+          "expires_at_utc": "1790796712",
+          "policy_revision": "1"
+        },
+        "preview_digest": "f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41",
+        "txid": "180ce68b614e8d8e6efc2fb75f2570e981b15e6388eef9c899235b4ca26445b6",
+        "ordinary_admissions": "2",
+        "owner_admissions": "3",
+        "next_ordinary_relay_at_utc": "1790796578",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3010820000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/ownerA",
+    "admission_node": "chipnet/ownerA/admitted",
+    "request_key": "d302011000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "166ed256319a497664a33e2a506e085178b7163e28d534d0cc8857e029f1af51",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3020120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719732",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/ownerB",
+    "admission_node": "chipnet/ownerB/admitted",
+    "request_key": "d302011000000000000000000000000000000000000000000000000000000002",
+    "binding_digest": "b7342374941095f40d5c02939cfdc6ffc1018500766d810a69beb41d9a3c2ab0",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0700000000000000",
+    "consumed_attempt_id": "d3020120000000000000000000000003",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "2",
+        "owner_admissions": "2",
+        "next_ordinary_relay_at_utc": "1790719864",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000003"
+    }
+  },
+  {
+    "id": "chipnet/ownerC",
+    "admission_node": "chipnet/ownerC/admitted",
+    "request_key": "d302011000000000000000000000000000000000000000000000000000000003",
+    "binding_digest": "3be5c735a325d8891e33013569c33472505e5d2f14eeca4e76a3f39781b51b89",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0900000000000000",
+    "consumed_attempt_id": "d3020120000000000000000000000005",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "3",
+        "owner_admissions": "3",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000005"
+    }
+  },
+  {
+    "id": "chipnet/ownerD",
+    "admission_node": "chipnet/ownerD/admitted",
+    "request_key": "d302011000000000000000000000000000000000000000000000000000000004",
+    "binding_digest": "e013045dfbc6742e2adaf002b988319df4df0de2fe4b48202fb90b1a0f317652",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0a00000000000000",
+    "consumed_attempt_id": "d3020120000000000000000000000006",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "3",
+        "owner_admissions": "4",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000006"
+    }
+  },
+  {
+    "id": "chipnet/required_active",
+    "admission_node": "chipnet/required_active/admitted",
+    "request_key": "d302021000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "c76a3360c4a160d7c01688d1fecd2f1617bdf70919eae7d71efaa08892f1dbf8",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830200000000000000303132333435363738393a3b3c3d3e3f0700000000000000",
+    "consumed_attempt_id": "d3020220000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "2"
+        },
+        "preview_digest": "7959b3144a849b5d960dee7a8a873ad91f98a9bc0ebf38cdbda00a43e7fe6481",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "2",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790720119",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020220000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/required_invalid",
+    "admission_node": "chipnet/required_invalid/admitted",
+    "request_key": "d302031000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "7edc6fba007b332a73c0c4fa641668c7b27eded86de9224050848c73250748b8",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830200000000000000303132333435363738393a3b3c3d3e3f0600000000000000",
+    "consumed_attempt_id": "d3020320000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "2"
+        },
+        "preview_digest": "7959b3144a849b5d960dee7a8a873ad91f98a9bc0ebf38cdbda00a43e7fe6481",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719734",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020320000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/revoked",
+    "admission_node": "chipnet/revoked/admitted",
+    "request_key": "d302041000000000000000000000000000000000000000000000000000000002",
+    "binding_digest": "1e633bc9851ceda821cdaad3df3b9bf485dd1957adcbcba4013eb754efa7feae",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3020420000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719732",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020420000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/finite_expired",
+    "admission_node": "chipnet/finite_expired/admitted",
+    "request_key": "d302061000000000000000000000000000000000000000000000000000000005",
+    "binding_digest": "adfa8a04b8896353d9edc4c9764b38fe553614b3c1bfecdcea3dec082909179f",
+    "canonical_payload_hex": "d3020620000000000000000000000003f34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3020620000000000000000000000006",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "d3020620000000000000000000000003",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d302061000000000000000000000000000000000000000000000000000000003",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "d3020620000000000000000000000003",
+          "network": 2,
+          "origin_principal_id": "d3020620000000000000000000000001",
+          "origin_credential_generation": "1",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719710",
+          "expires_at_utc": "1790720010",
+          "policy_revision": "1"
+        },
+        "preview_digest": "0b3a0ea88112d68e9d04a225838bb3bac328772f1d5354aedb57687327a51eb4",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719744",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020620000000000000000000000006"
+    }
+  },
+  {
+    "id": "chipnet/retired_owner",
+    "admission_node": "chipnet/retired_owner/admitted",
+    "request_key": "d302071000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "72eb9d666ef2f3290d5b0da8f39faa05db9179fc605e316273e811aebe9d9886",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0700000000000000",
+    "consumed_attempt_id": "d3020720000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020720000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/survival_owner",
+    "admission_node": "chipnet/survival_owner/admitted",
+    "request_key": "d302051000000000000000000000000000000000000000000000000000000002",
+    "binding_digest": "7354170aa28a1b5905a45d53c77b4e55a52880ab3c37cadb0f47fa1cc0d9043a",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "consumed_attempt_id": "d3020520000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719732",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020520000000000000000000000001"
+    }
+  },
+  {
+    "id": "chipnet/replay/ownerA/admitted",
+    "parent": "chipnet/ownerA/admitted",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d302011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3020120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719732",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "chipnet/replay/ownerA/ended",
+    "parent": "chipnet/ownerA/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d302011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3020120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719732",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "chipnet/replay/ordinary2/ended",
+    "parent": "chipnet/ordinary2/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d302011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3020120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "2",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719864",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "chipnet/replay/ownerD/ended",
+    "parent": "chipnet/ownerD/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d302011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3020120000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "3",
+        "owner_admissions": "4",
+        "next_ordinary_relay_at_utc": null,
+        "liability_held": true,
+        "blocker": "relayBudgetExhausted"
+      },
+      "attempt_id": "d3020120000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "chipnet/replay/after_origin_metadata",
+    "parent": "chipnet/survival/ended",
+    "W": 0,
+    "M": 0,
+    "H": 0,
+    "same_key": "d302051000000000000000000000000000000000000000000000000000000002",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "same_consumed_attempt_id": "d3020520000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "uncertain",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "1",
+        "owner_admissions": "1",
+        "next_ordinary_relay_at_utc": "1790719732",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020520000000000000000000000001"
+    },
+    "new_binding": false,
+    "new_attempt": false,
+    "sender_invocations": 0
+  },
+  {
+    "id": "chipnet/changed_same_key",
+    "parent": "chipnet/ownerA/ended",
+    "request_key": "d302011000000000000000000000000000000000000000000000000000000001",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830200000000000000303132333435363738393a3b3c3d3e3f0500000000000000",
+    "public_error": "requestConflict",
+    "W": 0,
+    "M": 0,
+    "new_binding": false,
+    "new_attempt": false,
+    "command_error": {
+      "code": "requestConflict",
+      "message": "Request key conflicts.",
+      "operation_id": null
+    }
+  },
+  {
+    "id": "chipnet/capacity_owner",
+    "admission_node": "chipnet/capacity_owner/admitted",
+    "request_key": "d302081000000000000000000000000000000000000000000000000000000001",
+    "binding_digest": "ed368140b12902f2060112331ba0af9caccb33f401c37e6b8e4406368a73ed3e",
+    "canonical_payload_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaff34259b4f15caeb3d046984cae2ac88bb3e6d868a8e93246e6d7b61cb4ff34830100000000000000303132333435363738393a3b3c3d3e3f0800000000000000",
+    "consumed_attempt_id": "d3020820000000000000000000000001",
+    "owner_result_DATA": {
+      "operation": {
+        "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kind": "payment",
+        "account_id": "202122232425262728292a2b2c2d2e2f",
+        "network": 2,
+        "request_key": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "state": "submitting",
+        "closure_reason": null,
+        "preview": {
+          "wallet_id": "101112131415161718191a1b1c1d1e1f",
+          "account_id": "202122232425262728292a2b2c2d2e2f",
+          "operation_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "network": 2,
+          "origin_principal_id": "11111111111111111111111111111111",
+          "origin_credential_generation": "2",
+          "recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "recipient_script_hex": "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+          "amount_sat": "1000",
+          "inputs": [
+            {
+              "outpoint": {
+                "txid": "000000000000000000000000000000000000000000000000000000000000ff00",
+                "index": "0"
+              },
+              "amount_sat": "1000",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325627",
+                "hash": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+              },
+              "coinbase": false
+            },
+            {
+              "outpoint": {
+                "txid": "020000000000000000000000000000000000000000000000000000000000fd00",
+                "index": "0"
+              },
+              "amount_sat": "1002",
+              "script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+              "creation_point": {
+                "height": "325629",
+                "hash": "46834e41792bc8935c6fd951991236d4c7b7e92fdb13fef7e983370b00000000"
+              },
+              "coinbase": false
+            }
+          ],
+          "change": {
+            "script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac",
+            "amount_sat": "642"
+          },
+          "fee_sat": "360",
+          "serialized_size": "360",
+          "target_fee_rate_sat_per_byte": "1",
+          "created_at_utc": "1790719698",
+          "expires_at_utc": "1790719998",
+          "policy_revision": "1"
+        },
+        "preview_digest": "e0c7e3dc2ff321186951a5efd6ece1c4daf1f905cc90c6bd67c4f826e7bc5e72",
+        "txid": "3d9bde5dc665df954593a933dba60773bc5a7b5a0e4bcf158c1d8f26733c6f3e",
+        "ordinary_admissions": "2",
+        "owner_admissions": "3",
+        "next_ordinary_relay_at_utc": "1790719864",
+        "liability_held": true,
+        "blocker": "pendingReconciliation"
+      },
+      "attempt_id": "d3020820000000000000000000000001"
+    }
+  }
+]

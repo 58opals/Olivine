@@ -1,0 +1,278 @@
+{
+  "schema_version": 1,
+  "scope": "Existing fixed WIRE JSON parser boundaries; generic JSON acceptance is separate from local root/schema admission.",
+  "recipes": [
+    {
+      "id": "depth-32",
+      "recipe": "root_object_nested_arrays",
+      "arguments": {
+        "containers": 32
+      },
+      "bytes": 69,
+      "sha256": "66127138ac40d1e7fa020297e40542f107c170f7b99b0a48498bf210bbc3d49d",
+      "json_accepted": true
+    },
+    {
+      "id": "depth-33",
+      "recipe": "root_object_nested_arrays",
+      "arguments": {
+        "containers": 33
+      },
+      "bytes": 71,
+      "sha256": "7fdd9adb29b4ec84c38749f4e08d6ac0a4f9bd359cc88526bf81e5d4d5a3aac7",
+      "json_accepted": false
+    },
+    {
+      "id": "members-128",
+      "recipe": "numbered_null_members",
+      "arguments": {
+        "count": 128
+      },
+      "bytes": 1299,
+      "sha256": "5ee0ebcc5ebeb67da285c65a77d9ae7494584f31fdf3be65b5a54a0e3ca2de94",
+      "json_accepted": true
+    },
+    {
+      "id": "members-129",
+      "recipe": "numbered_null_members",
+      "arguments": {
+        "count": 129
+      },
+      "bytes": 1310,
+      "sha256": "3f53a9a1b253474414e5ab446ee14c63379bd45f72d28ad40bb8c69525293c10",
+      "json_accepted": false
+    },
+    {
+      "id": "array-1024",
+      "recipe": "null_array",
+      "arguments": {
+        "count": 1024
+      },
+      "bytes": 5127,
+      "sha256": "e162bb78979e4ea610ab3c81d4e9fc203ae5c9f0a6ff55754c1b1979ef006e2c",
+      "json_accepted": true
+    },
+    {
+      "id": "array-1025",
+      "recipe": "null_array",
+      "arguments": {
+        "count": 1025
+      },
+      "bytes": 5132,
+      "sha256": "86bcddb3a8c638c61e0935d205312d31df4e79387cabb34c695f3087b0b79d30",
+      "json_accepted": false
+    },
+    {
+      "id": "key-utf8-128",
+      "recipe": "multibyte_key",
+      "arguments": {
+        "copies_of_e_acute": 64,
+        "ascii_suffix": ""
+      },
+      "bytes": 137,
+      "sha256": "1db9c47115d75231bf9d6979238e8ce6c00f7f84804d8b9cd04a4aa5d3b9db19",
+      "json_accepted": true
+    },
+    {
+      "id": "key-utf8-129",
+      "recipe": "multibyte_key",
+      "arguments": {
+        "copies_of_e_acute": 64,
+        "ascii_suffix": "a"
+      },
+      "bytes": 138,
+      "sha256": "3f7ddb081a9a521d3efbf420f6d288b8c416a08404056990fa1855b58ab0b4a2",
+      "json_accepted": false
+    },
+    {
+      "id": "string-utf8-65536",
+      "recipe": "multibyte_string",
+      "arguments": {
+        "copies_of_e_acute": 32768,
+        "ascii_suffix": ""
+      },
+      "bytes": 65544,
+      "sha256": "89c7f1d59a3fc3dd5e68092c193dcf55b9cf57b472e2260e9a92e4f868b9a15c",
+      "json_accepted": true
+    },
+    {
+      "id": "string-utf8-65537",
+      "recipe": "multibyte_string",
+      "arguments": {
+        "copies_of_e_acute": 32768,
+        "ascii_suffix": "a"
+      },
+      "bytes": 65545,
+      "sha256": "7ab0812e2e6abbafa42351cd83e810cf7436e3c44eb2da9bce3ae5c5b98f90c7",
+      "json_accepted": false
+    },
+    {
+      "id": "number-64",
+      "recipe": "integer_token",
+      "arguments": {
+        "ones": 64
+      },
+      "bytes": 70,
+      "sha256": "68af8b76d4b8ccee6f3b4b410f82cd6b99383b5d4061a30d38524b6b9c2d08dd",
+      "json_accepted": true
+    },
+    {
+      "id": "number-65",
+      "recipe": "integer_token",
+      "arguments": {
+        "ones": 65
+      },
+      "bytes": 71,
+      "sha256": "afc0b9e8f184eeaf3c34284a90ff23be7f212e31b6b280171034274f037e3a33",
+      "json_accepted": false
+    },
+    {
+      "id": "values-16384",
+      "recipe": "sixteen_arrays",
+      "arguments": {
+        "first15_lengths": 1024,
+        "last_length": 1007,
+        "total_values": 16384
+      },
+      "bytes": 81938,
+      "sha256": "540a810ccf36104c283a60639d9c56d8c8c31935109845687192ac7272158527",
+      "json_accepted": true
+    },
+    {
+      "id": "values-16385",
+      "recipe": "sixteen_arrays",
+      "arguments": {
+        "first15_lengths": 1024,
+        "last_length": 1008,
+        "total_values": 16385
+      },
+      "bytes": 81943,
+      "sha256": "55adfd4debf1a07276029d52028cd5d0b4237121f1c8d0c1347514e2cb195606",
+      "json_accepted": false
+    }
+  ],
+  "literals": [
+    {
+      "id": "bad-utf8",
+      "hex": "7b2276223a22ff227d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "overlong-utf8",
+      "hex": "7b2276223a22c0af227d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "bom",
+      "hex": "efbbbf7b7d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "unescaped-control",
+      "hex": "7b2276223a2201227d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "valid-surrogates",
+      "hex": "7b2276223a225c75443833345c7544443145227d",
+      "json_accepted": true,
+      "wire_object": true
+    },
+    {
+      "id": "unpaired-high",
+      "hex": "7b2276223a225c7544383334227d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "unpaired-low",
+      "hex": "7b2276223a225c7544443145227d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "duplicate-nested",
+      "hex": "7b2276223a7b2261223a312c225c7530303631223a327d7d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "trailing-object",
+      "hex": "7b7d7b7d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "trailing-whitespace",
+      "hex": "7b7d200d0a09",
+      "json_accepted": true,
+      "wire_object": true
+    },
+    {
+      "id": "leading-zero",
+      "hex": "7b2276223a30317d",
+      "json_accepted": false,
+      "wire_object": false
+    },
+    {
+      "id": "valid-number-exponent",
+      "hex": "7b2276223a3165307d",
+      "json_accepted": true,
+      "wire_object": true
+    },
+    {
+      "id": "root-array",
+      "hex": "5b5d",
+      "json_accepted": true,
+      "wire_object": false
+    },
+    {
+      "id": "root-string",
+      "hex": "227822",
+      "json_accepted": true,
+      "wire_object": false
+    },
+    {
+      "id": "root-number",
+      "hex": "31",
+      "json_accepted": true,
+      "wire_object": false
+    },
+    {
+      "id": "root-null",
+      "hex": "6e756c6c",
+      "json_accepted": true,
+      "wire_object": false
+    }
+  ],
+  "output_recipes": [
+    {
+      "id": "output-262144",
+      "string_lengths": [
+        65536,
+        65536,
+        65536,
+        65475
+      ],
+      "payload_bytes": 262144,
+      "payload_sha256": "3e89b2c48a9eb17c75fe2fdba337caa9e2ddb04389a5c29a144fdc7e44173a96",
+      "expected": "ok"
+    },
+    {
+      "id": "output-262145",
+      "string_lengths": [
+        65536,
+        65536,
+        65536,
+        65476
+      ],
+      "payload_bytes": 262145,
+      "payload_sha256": "e64315a9db78c074387bae8961dea0c6fa3abe8ed6a209c78d12738e91dc2278",
+      "expected": "unsupportedData"
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "kind": "runtime-owner-inspect-contract-v1",
+  "scope": "Static independently selected explicit owner-bootstrap-trusted inspection expectations; not executed behavior or deployment evidence. All referenced material is public disposable fixture data.",
+  "grammar": "olivine runtime inspect-owner --profile PROFILE --state-dir DIR",
+  "profile": [
+    "mainnet",
+    "chipnet"
+  ],
+  "paths": "Nonempty native OsString bytes passed unchanged; parser admission does not establish checked-key/socket availability or filesystem behavior. No stdin is read.",
+  "request": {
+    "correlation_id": "inspect-owner",
+    "method": "get_owner_status",
+    "params": {}
+  },
+  "fixed_purpose": "Only this fixed GetOwnerStatus may use the private owner-inspection credential path. Keep public OwnerContext, ExpectedServer and old locked/pinned/integration APIs and checks unchanged; no general unpinned context or method passthrough.",
+  "trust": "The checked explicitly selected fixed owner.bootstrap key under the existing trusted local OS/account/endpoint boundary authenticates the reported challenge context; no header identity, implicit fallback, latest-ever or antirollback inference.",
+  "authentication": "Original owner hello has principal zero/generation1 and a fresh OS-backed nonce. Require owner role, explicit profile, challenge generation1, echoed original nonce, and both-zero or both-nonzero identity. Reconstruct principal from the original hello; verify the unchanged179-byte server-labelled MAC before authenticated identity use/client-labelled proof. Complete Ready precedes the fixed request. Stateless proof supplies no session, one-use/freshness or deadline witness.",
+  "status_binding": {
+    "type": "OwnerStatus",
+    "profile": "Equal the explicitly selected profile and authenticated challenge profile.",
+    "identity_pair": "Equal the authenticated challenge pair: zero maps to null/null, nonzero to the same wallet/recovery IDs; mixed or unequal pairs refuse.",
+    "validity": {
+      "locked": "absent",
+      "unlocking": "absent-or-present",
+      "unlocked": "present",
+      "locking": "present",
+      "stopping": "absent-or-present"
+    },
+    "present": "Both nullable IDs are nonzero when present; no partial pair.",
+    "fields": [
+      "process_state",
+      "network",
+      "wallet_id",
+      "recovery_generation"
+    ],
+    "observation_limit": "Five-state typed observation only, never readiness or authority for a later effect. Existing source/session/final-delivery guards may close/refuse during transition; do not force every phase to be observable."
+  },
+  "outputs": {
+    "usage": {
+      "stdout_hex": "",
+      "stderr_hex": "696e76616c69642072756e74696d6520617267756d656e74733b2075736520276f6c6976696e652072756e74696d65202d2d68656c70270a",
+      "exit_code": 2
+    },
+    "unavailable": {
+      "stdout_hex": "7b226f6b223a66616c73652c226572726f72223a7b22636f6465223a22756e617661696c61626c65222c226d657373616765223a22556e617661696c61626c652e222c226f7065726174696f6e5f6964223a6e756c6c7d7d0a",
+      "stderr_hex": "",
+      "exit_code": 1
+    },
+    "help": {
+      "stdout_file": "tests/fixtures/runtime-owner-inspect-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    }
+  },
+  "success_output": "Only after complete correlated successful closed OwnerStatus/profile/pair validation, format the existing canonical ok:true/data OwnerStatus plus LF; exit0/empty stderr. All key and socket owners end before first stdout. No path/key or wire correlation is added to public DATA.",
+  "error_output": "Every local/schema/transport/auth/input failure and safe remote error collapses to outputs.unavailable for this explicit action. Ordinary clients preserve their existing error mappings. Pure syntax errors use outputs.usage before all input/environment/key/file/socket IO.",
+  "stdout_delivery": {
+    "rule": "A failed write after a proper accepted prefix of validated success output exits1 with only that prefix, no appended error/retry/effect/repair. Zero accepted bytes means empty stdout only when an actual receiver captured it. Only a complete validated delivered result is adoptable by the caller.",
+    "closed_stdout_receiver": "If stdout is actually closed there is no receiver to capture raw stdout. Record the real descriptor setup and terminal status; do not manufacture an empty raw-stdout capture or borrow discarded/header identity pins. Distinguish CLI stdout loss from actual socket-reply loss."
+  },
+  "filesystem_and_runtime": "The checked bootstrap/key/endpoint readers may create/remove their owned empty UID probe; no wallet/header writer or requested wallet effect. Existing normal runtime maintenance may publish due bookkeeping. Trusted std/OS checks do not promise hostile-path atomicity, total connect/backlog/kernel latency or guaranteed erasure.",
+  "preservation": "One exchange, no retry, fallback, arbitrary request, pin persistence, key export, service restart or endpoint cleanup/repair. Later ordinary controls require explicit pins from a complete authenticated inspection result.",
+  "catalogs_unchanged": {
+    "server": 28,
+    "ordinary_owner": 24,
+    "conditional_owner_credential": 2,
+    "agent": 12,
+    "locked_owner": 3
+  },
+  "actual_process": {
+    "observed_phases": [
+      "locked",
+      "unlocked"
+    ],
+    "profiles": [
+      "mainnet",
+      "chipnet"
+    ],
+    "required": "Both-profile explicit no-prior-pin inspection, owner-visible lost unlock-ACK delivery with authoritative server-unlocked proof, later ordinary pinned control/restart, and old locked-context refusal against an unlocked server. No actual all-phase claim.",
+    "loss_scope": "Minimal owner-visible loss may be closed CLI stdout; a true socket-reply-loss claim requires its own disconnected wire evidence. Never invent a readable stdout receiver."
+  },
+  "help": {
+    "base": {
+      "path": "tests/fixtures/runtime-recover-help-v1.txt",
+      "bytes": 1104,
+      "sha256": "16e3141ee4282f1af6f464f80eb0ff0f3145781d48cf9b11d0db8203327fd911"
+    },
+    "insert_before_hex": "20206f6c6976696e652072756e74696d65206f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d6469722044495220282d2d6c6f636b6564207c202d2d77616c6c65742d6964204944202d2d7265636f766572792d67656e65726174696f6e20494429202d2d6d6574686f64204d4554484f44205b2d2d706172616d73204a534f4e5d205b2d2d63726564656e7469616c2d64697220444952202d2d63726564656e7469616c2d6e616d65204e414d455d0a",
+    "inserted_line_hex": "20206f6c6976696e652072756e74696d6520696e73706563742d6f776e6572202d2d70726f66696c652050524f46494c45202d2d73746174652d646972204449520a",
+    "appended_line_hex": "496e73706563742d6f776e65722061757468656e74696361746573207468652073656c6563746564206c6f63616c206f776e65722d626f6f747374726170206b657920616e642072656164732063757272656e74206f776e65722073746174757320776974686f7574207072696f722077616c6c6574206964656e746974792070696e732e0a",
+    "current_path": "tests/fixtures/runtime-owner-inspect-help-v1.txt",
+    "current_bytes": 1304,
+    "current_sha256": "9b208af228c6d46e1a0526f2b101fba3f058b270d38c8c01b654fe3e3b3e4f90",
+    "legacy_chain_rows": 8,
+    "qualification_file": "tests/fixtures/runtime-owner-inspect-help-current-qualifications-v1.tsv",
+    "initialize_help_successor": {
+      "corpus": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "case_id": "initialize-help",
+      "condition": "help-no-io",
+      "argv_hex": "72756e74696d651f696e697469616c697a651f2d2d68656c70",
+      "prior_record": "tests/fixtures/runtime-recover-contract-v1.json#/help/initialize_help_successor",
+      "prior_current_stdout_sha256": "16e3141ee4282f1af6f464f80eb0ff0f3145781d48cf9b11d0db8203327fd911",
+      "current_stdout_file": "tests/fixtures/runtime-owner-inspect-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "diagnostic_successor": {
+      "record": "tests/fixtures/runtime-cli-v1.json#/diagnostics/3",
+      "record_id": "help",
+      "prior_record": "tests/fixtures/runtime-recover-contract-v1.json#/help/diagnostic_successor",
+      "prior_current_stdout_sha256": "16e3141ee4282f1af6f464f80eb0ff0f3145781d48cf9b11d0db8203327fd911",
+      "current_stdout_file": "tests/fixtures/runtime-owner-inspect-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "recover_help_successor": {
+      "corpus": "tests/fixtures/runtime-recover-argv-v1.json",
+      "case_id": "recover-help",
+      "argv_hex": "72756e74696d651f7265636f7665721f2d2d68656c70",
+      "prior_record": "tests/fixtures/runtime-recover-argv-v1.json#/cases/5",
+      "prior_current_stdout_sha256": "16e3141ee4282f1af6f464f80eb0ff0f3145781d48cf9b11d0db8203327fd911",
+      "current_stdout_file": "tests/fixtures/runtime-owner-inspect-help-v1.txt",
+      "stderr_hex": "",
+      "exit_code": 0
+    },
+    "preserve": "Qualify exactly the eight listed corpus/id/argv chains plus the separate initializer, diagnostic and recover-help edges. Preserve every old capture/prior chain/non-HELP answer. No prefix-based blanket overlay or mutable/self hash cycle."
+  },
+  "source_reference_inputs": [
+    {
+      "path": "tests/fixtures/runtime-recover-help-v1.txt",
+      "bytes": 1104,
+      "sha256": "16e3141ee4282f1af6f464f80eb0ff0f3145781d48cf9b11d0db8203327fd911"
+    },
+    {
+      "path": "tests/fixtures/runtime-recover-help-current-qualifications-v1.tsv",
+      "bytes": 2515,
+      "sha256": "fd47601130210fee97f11e4e878e1f1ed8cb297244987a00178e38859289dfdc"
+    },
+    {
+      "path": "tests/fixtures/runtime-recover-contract-v1.json",
+      "bytes": 9566,
+      "sha256": "b50e0b5ca51269fea25dacb40eda5ae05def46f4096a90b2ee816567849ef94b"
+    },
+    {
+      "path": "tests/fixtures/runtime-recover-argv-v1.json",
+      "bytes": 23678,
+      "sha256": "0ac538fbadbd054c1f8e42df852bc3936299e0b7395ebffbfc41c30ce17723a6"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-initialize-argv-v1.tsv",
+      "bytes": 15622,
+      "sha256": "95af6e8d3484c15127a3d1336fd0353550144480d897e4467cf6a87026985e6b"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-v1.json",
+      "bytes": 605228,
+      "sha256": "f3456ef9f52fa7f0427679e0635f574a689c88bdbbc53f2cbd56f7e24cf13215"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-cases-v1.tsv",
+      "bytes": 30835,
+      "sha256": "6e875e2cd73d7ea360c31fd5b1a7bc22bd722f7acfbdbb89954af90f4e8e8018"
+    },
+    {
+      "path": "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
+      "bytes": 81529,
+      "sha256": "ff703b97b19f1e2764d24c1567f6ae902590b45db866c0d5249d1c3d543e6fbc"
+    }
+  ],
+  "evidence_limits": "Static argv/HELP contract data are separate from independently frozen MAC/reply verdicts, owning client/descriptor conformance and actual public inspection/lost-ACK/ordinary-pinned-restart observations. No complete hidden State/floor/session, missing-frontier/history reconstruction, restored completeness, original-store revocation, entropy/erasure/power-loss/host/platform/custody/network/value/M6/Goal qualification. Original action gates persist.",
+  "implementation_principle": "Own pure safe Rust/std; zero third-party normal/build/dev/target dependencies; no unsafe/FFI/vendor substitute."
+}

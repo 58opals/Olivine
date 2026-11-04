@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_static_reference_data",
+  "profile": "version2-locktime0-finalsequence-plain-bch-p2pkh-schnorr-full-sighash-0x00000041",
+  "prepared_on": "2026-10-29",
+  "construction": {
+    "method": "Independent Python struct serialization and hashlib SHA256d; HMAC-SHA256 modified RFC6979 with exact Schnorr+SHA256 followed by two ASCII spaces and raw 32-byte message; quadratic-residue nonce adjustment; compressed public keys and nonce-point multiplication from cryptography SECP256K1; signature verification equation also reconstructed with independent Python bigint affine arithmetic. No Olivine hashing, serialization, key, signing or verification code was called.",
+    "python": "3.12.14",
+    "cryptography": "50.0.2",
+    "openssl": "OpenSSL 4.0.3 29 Sep 2026",
+    "generator_sha256": "fbf691a7653edafa0b30d941067cc113b02b408f05b5616728e004dad3038563",
+    "published_signing_vectors_matched_before_generation": 2,
+    "additional_pinned_boundary_vectors_matched": 4,
+    "nonce_quadratic_residue_adjustments_in_all_checks": 7
+  },
+  "sources": [
+    {
+      "id": "bch-schnorr-spec",
+      "url": "https://raw.githubusercontent.com/bitcoincashorg/bitcoincash.org/45125e49e835046f4cbe4b9595c2d58ff19638b6/spec/2019-05-15-schnorr.md",
+      "sha256": "86cecdbf7e08876c53479d2d3eca85568a49783c5dcd9c77605912b8443b5dbd",
+      "git_commit": "45125e49e835046f4cbe4b9595c2d58ff19638b6"
+    },
+    {
+      "id": "bchn-schnorr-signing-vectors",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/0a5fa6246387c3a9498898ee5257ee6950c1b635/src/test/key_tests.cpp",
+      "sha256": "c2621753874b793b47aa7dda8929a730c2332aa3d59f9baa968b2832c8dcfb42",
+      "git_commit": "0a5fa6246387c3a9498898ee5257ee6950c1b635"
+    },
+    {
+      "id": "bchn07576013-interpreter",
+      "url": "https://raw.githubusercontent.com/bitcoin-cash-node/bitcoin-cash-node/07576013c91ff4a3a74acd85f189c69121cdad1b/src/script/interpreter.cpp",
+      "sha256": "bee53a4f2d7a02010dacc3bdfc3341eee65e221b2e282f00fa46bf07cab454a2",
+      "git_commit": "07576013c91ff4a3a74acd85f189c69121cdad1b"
+    },
+    {
+      "id": "replay-protected-sighash",
+      "url": "https://raw.githubusercontent.com/bitcoincashorg/bitcoincash.org/fd304d1612a8495631cc1cfc118119c4e19a4175/spec/replay-protected-sighash.md",
+      "sha256": "c7709c541efcda9d4475530ac7beb25488a1995793a19925a1db6ce0ca85c34f",
+      "git_commit": "fd304d1612a8495631cc1cfc118119c4e19a4175"
+    }
+  ],
+  "source_fixture": {
+    "path": "tests/fixtures/bch-sighash-v1.json",
+    "size_bytes": 10962,
+    "sha256": "78b6591afa697b2566c93e0ddb4b931362eda36803bdc545d080ed43430dc6d4",
+    "case_count": 5
+  },
+  "signing_check_fixture": {
+    "path": "tests/fixtures/bch-schnorr-sign-v1.tsv",
+    "size_bytes": 915,
+    "sha256": "8fe5a9172e6fd3d86c1c6ee77ed5ac108c3df09283f1fd2c3c8c22bdb6466182",
+    "case_count": 2
+  },
+  "boundary_check_fixture": {
+    "path": "tests/fixtures/bch-schnorr-sign-boundaries-v1.tsv",
+    "size_bytes": 1515,
+    "sha256": "9c5d33de5fdc3bd44c2a8d06df7dc695dc0b2a4674cac991aa7a290c1d295789",
+    "case_count": 4
+  },
+  "fixtures": [
+    {
+      "path": "tests/fixtures/transaction-sighash-v1.tsv",
+      "size_bytes": 7374,
+      "sha256": "a6dc0e21be819fd29dd522c2772a5c65737854ddfb959aa23f8b6df91ea449d8",
+      "case_count": 5
+    },
+    {
+      "path": "tests/fixtures/transaction-signed-v1.tsv",
+      "size_bytes": 7902,
+      "sha256": "2e869e9151226e9aac0d75154399b59b3ad4267a69c705ed1cd4aeb5995f3ce7",
+      "case_count": 3
+    }
+  ],
+  "signed_cases": [
+    {
+      "id": "one-input-one-output",
+      "inputs": 1,
+      "outputs": 1,
+      "unsigned_size": 85,
+      "signed_size": 185,
+      "fee_sat": 185,
+      "txid_wire_hex": "c94bada3357b3bca008adc6a221e886080ab0213c1eb11a121d40191b2c096c2",
+      "txid_display_hex": "c296c0b29101d421a111ebc11302ab8060881e226adc8a00ca3b7b35a3ad4bc9"
+    },
+    {
+      "id": "one-input-two-outputs",
+      "inputs": 1,
+      "outputs": 2,
+      "unsigned_size": 119,
+      "signed_size": 219,
+      "fee_sat": 219,
+      "txid_wire_hex": "43b740cc4dfd65a4615637c8678c69d41d94c600230810239ec139f51404dc6d",
+      "txid_display_hex": "6ddc0414f539c19e2310082300c6941dd4698c67c8375661a465fd4dcc40b743"
+    },
+    {
+      "id": "three-inputs-two-outputs",
+      "inputs": 3,
+      "outputs": 2,
+      "unsigned_size": 201,
+      "signed_size": 501,
+      "fee_sat": 501,
+      "txid_wire_hex": "c986926ef1c0cee36ca8721bca3fb4a6fc3c2dab5ae782fbb60ae81ce6f7ad05",
+      "txid_display_hex": "05adf7e61ce80ab6fb82e75aab2d3cfca6b43fca1b72a86ce3cec0f16e9286c9"
+    }
+  ],
+  "encoding": {
+    "txid_wire": "Raw SHA256d output bytes, also the outpoint internal/wire order.",
+    "txid_display": "The same 32 bytes reversed for conventional displayed txid.",
+    "unlocking_script": "0x41 || signature64 || sighash_byte0x41 || 0x21 || compressed_public_key33, exactly 100 bytes.",
+    "digests": "Raw SHA256d preimage outputs, not display-reversed; full preimage hash type is little-endian u32 0x00000041.",
+    "input_and_output_lists": "Semicolon-separated records; fields separated with colons. All hex is lowercase."
+  },
+  "limits": [
+    "All keys are fixed, exposed synthetic data and all outpoints are fabricated. Never fund or reuse these keys.",
+    "Three complete transaction fixtures and five digest-source records cover the bounded non-token P2PKH mechanism, not UTXO authenticity, chain availability, network relay, general Script evaluation or funded custody.",
+    "The independent construction is not an upstream BCHN execution receipt.",
+    "The one-satoshi-per-byte fees in the signed samples are input choices, not a transaction-constructor policy requirement. Dust/fee selection belongs to the separate planner.",
+    "Typed fixed-size signature/public-key arrays exclude truncated encodings at this API boundary; malformed contents still require rejection.",
+    "No token prefix, SIGHASH_UTXOS, legacy, ANYONECANPAY, NONE, SINGLE, nonzero fork ID, arbitrary sequence, version or locktime is generated by this profile."
+  ]
+}

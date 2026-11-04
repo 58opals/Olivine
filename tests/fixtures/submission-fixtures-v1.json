@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_unsubmitted_signing_reference",
+  "initial_capture": "Sealed independently before M4-B1 production consumers; prior literal data unchanged.",
+  "preparation": "Python standard library hashlib/hmac/JSON/struct and separately written secp256k1 integer equations; no Olivine executable, Rust output or third-party Python module supplies expected answers.",
+  "exposed_material": "Seed00..1f, all derived secret keys, original bootstrap and integration keys, and fabricated outpoints are permanently exposed. Never fund or reuse.",
+  "qualification": {
+    "bip32_raw": 25,
+    "published_bch_schnorr_signing": 2,
+    "bch_sighash": 5,
+    "complete_signed_transactions": 3
+  },
+  "source_inputs": [
+    {
+      "path": "tests/fixtures/bip32-raw.tsv",
+      "bytes": 7736,
+      "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+    },
+    {
+      "path": "tests/fixtures/bch-schnorr-sign-v1.tsv",
+      "bytes": 915,
+      "sha256": "8fe5a9172e6fd3d86c1c6ee77ed5ac108c3df09283f1fd2c3c8c22bdb6466182"
+    },
+    {
+      "path": "tests/fixtures/transaction-sighash-v1.tsv",
+      "bytes": 7374,
+      "sha256": "a6dc0e21be819fd29dd522c2772a5c65737854ddfb959aa23f8b6df91ea449d8"
+    },
+    {
+      "path": "tests/fixtures/transaction-signed-v1.tsv",
+      "bytes": 7902,
+      "sha256": "2e869e9151226e9aac0d75154399b59b3ad4267a69c705ed1cd4aeb5995f3ce7"
+    },
+    {
+      "path": "tests/fixtures/coverage-selected-input-v1.json",
+      "bytes": 353548,
+      "sha256": "4d2ad4b208912a3a2ec3fcbbae3157b70794586579e71e48ba52ef83f1728a2d"
+    },
+    {
+      "path": "tests/fixtures/coverage-mainnet-prepared-plaintext-v1.json",
+      "bytes": 82196,
+      "sha256": "0fded6b825c8f4c32138761a6058ba3f18a2e1958b932f95b8ca8c9069f07c37"
+    },
+    {
+      "path": "tests/fixtures/payment-mainnet-prepared-nochange-plaintext-v1.json",
+      "bytes": 79602,
+      "sha256": "c944329207359e25e2875de3dd6c7d5f461bca7576f78e388535367daa915238"
+    },
+    {
+      "path": "tests/fixtures/coverage-chipnet-prepared-plaintext-v1.json",
+      "bytes": 82192,
+      "sha256": "1f05d5831438258900a566e16adab2f1c82a5d4d3898d1d7de2059418a1c4422"
+    },
+    {
+      "path": "tests/fixtures/payment-chipnet-prepared-nochange-plaintext-v1.json",
+      "bytes": 79598,
+      "sha256": "02c4cdd09835f43d8dfbbb726e6edadcb49dc0818ea7fdffa701c8f00e1144e6"
+    }
+  ],
+  "files": [
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-unsigned-plaintext-v1.json",
+      "bytes": 82585,
+      "sha256": "b0f540dc60fc34ffba1d99dec3c4e55a29270ab8c136a9f4b08e70c16ff29731"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83427,
+      "sha256": "539e8eb0b69e97113413afe08fac20b4227a15c68535c812efbddd70a92b55c9"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-change-closed-signed-plaintext-v1.json",
+      "bytes": 83750,
+      "sha256": "03ef3d55a28db1f97723b1e654e0f3ab78181e813fa4e0968e07af03d540b861"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-ready-unsigned-plaintext-v1.json",
+      "bytes": 79991,
+      "sha256": "0687a8a9f2b366ac3cdf51b0a592981273b193eae17352a444d605d3d145ce34"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-ready-signed-plaintext-v1.json",
+      "bytes": 80765,
+      "sha256": "67c401f2fbfb35f50c6649b3a6c0cfb9e6c19b1c9d031fc9f6eb35208c360342"
+    },
+    {
+      "path": "tests/fixtures/submission-mainnet-nochange-closed-signed-plaintext-v1.json",
+      "bytes": 81088,
+      "sha256": "2c949b2ceb1b214ae8d957abd44ca8fbc613ad5e3d469e485f322ecf8149c0e5"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-unsigned-plaintext-v1.json",
+      "bytes": 82581,
+      "sha256": "9d73af02935a30e6408589048a7e613742d357c9a89ead3a07c7df5a1daf2219"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-ready-signed-plaintext-v1.json",
+      "bytes": 83423,
+      "sha256": "10cefec8d6c757648c55d40cbe0a98c450485f548600c3bc4d290c48f0337cc5"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-change-closed-signed-plaintext-v1.json",
+      "bytes": 83746,
+      "sha256": "03cb2973c527f432ce5a08f432fd12e7a56deb71f3ce74bf9dbac61cc7989399"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-ready-unsigned-plaintext-v1.json",
+      "bytes": 79987,
+      "sha256": "9dd0c553a885d50ad373a89248794703db8449d807dcd51f914b29b4a8c39d38"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-ready-signed-plaintext-v1.json",
+      "bytes": 80761,
+      "sha256": "eb954bc41984202836d4715b1ce660111658e9cb11eb658eaf4f327812268d2a"
+    },
+    {
+      "path": "tests/fixtures/submission-chipnet-nochange-closed-signed-plaintext-v1.json",
+      "bytes": 81084,
+      "sha256": "4dc3203a0105e40fb0a9808b1b92732ea556c4a55dcf9d3fbd25441894bf5050"
+    },
+    {
+      "path": "tests/fixtures/submission-signing-v1.json",
+      "bytes": 326446,
+      "sha256": "f35b3fe9ffbbfa20cc7cb889956a9747f4b18665047c2519756597f301234f40"
+    },
+    {
+      "path": "tests/fixtures/submission-states-v1.json",
+      "bytes": 98211,
+      "sha256": "a074ee744e1ff84a30df4e848b1883aaa2053c13f67c1ec5edc141728c39e522"
+    },
+    {
+      "path": "tests/fixtures/submission-negatives-v1.json",
+      "bytes": 14766,
+      "sha256": "f3c722798e5cfe359e781187e149cbedd015d87586b49b078bda56531ad8d574"
+    },
+    {
+      "path": "tests/fixtures/submission-headroom-v1.json",
+      "bytes": 8538,
+      "sha256": "f1a77bf6394edd671ca4c7b7afe13f37fbb5c68b54064064d5f7eaa1b46c40d6"
+    }
+  ],
+  "counts": {
+    "transaction_cases": 6,
+    "canonical_snapshot_files": 12,
+    "state_projection_cases": 12,
+    "negative_mutations": 29,
+    "headroom_rows": 30
+  },
+  "limits": "Conditional ledger/signing bytes only; no mined funding, live peer proof, admission/attempt/relay/liability, host custody/timing/power-loss or M6 qualification is established. No runtime is permitted to transmit these bytes.",
+  "metadata_owner_note": "This manifest owns immutable signing answers and initial source captures. Product contract metadata may be refreshed separately after implementation without rewriting any answer.",
+  "initial_manifest_capture": {
+    "captured_file_bytes": 5310,
+    "captured_file_sha256": "857f772a9e3a84bc0bf649a3918ec4878dad073daf94b08f0c4707c66335a0b1"
+  },
+  "owned_path_and_transition_extension": {
+    "basis": "Separately named independently computed data after the initial oracle seal; prior 16 literal files remain unchanged. The path/signing data use the same reference equations already qualified against all35 external controls. Transition rows derive from frozen action/lifetime/authority rules, not implementation observations.",
+    "owned_paths": 12,
+    "transition_rows": 37,
+    "files": [
+      {
+        "path": "tests/fixtures/submission-owned-paths-v1.tsv",
+        "bytes": 5888,
+        "sha256": "ce6a4538b9d65f496c50fc80fb3224ba6fe7b36e9a701341495c4cf62626cf71"
+      },
+      {
+        "path": "tests/fixtures/submission-transitions-v1.tsv",
+        "bytes": 3964,
+        "sha256": "45979f453b0683d82d6b9018fdcd30238bc9dd34ac8abee06c7a393c7f2f6d2e"
+      }
+    ],
+    "growth_check": "All four independent state branches have exact signed growth2*N+122 (842 or774 bytes) and signed-to-cancelled plus receipt growth323 bytes, below conservative521."
+  },
+  "retained_binding_extension": {
+    "basis": "Separate independent expected-answer extension after initial signing consumers started, before these owning cases execute. Request transcript reference first reproduces every21 prior request-preimage/digest control. Historical refusal is installed as historical metadata through the existing canonical publisher, never manufactured by the new successful submit handler. All prior literals stay unchanged.",
+    "qualified_request_binding_controls": 21,
+    "cases": 4,
+    "files": [
+      {
+        "path": "tests/fixtures/submission-retained-bindings-v1.json",
+        "bytes": 4818,
+        "sha256": "702ab23950eee07e7c25ff98bc5e0bf54b9319d06207dbc888b143f407c9cdfb"
+      }
+    ]
+  },
+  "transition_inventory_erratum": {
+    "basis": "Final independent audit found one wrong non-authoritative annotation after owning timing tests had already exercised the correct frozen inclusive contract. All earlier data bytes remain unchanged; this correction is neither an initial pre-source oracle nor an execution claim for the transition table. Exact public replies and timing policy keep their owning contracts.",
+    "source_path": "tests/fixtures/submission-transitions-v1.tsv",
+    "row_id": "sign-peer-age-exact60",
+    "superseded_event_annotation": "postWorkPeerAge60Seconds",
+    "superseded_result_annotation": "discardEphemeralNoRenewal",
+    "correct_rule": "Exactly60seconds in UTC and monotonic age remains eligible; the first extra monotonic nanosecond is stale even while integral UTC age remains60seconds. The original discard annotation applies only after the inclusive limit.",
+    "current_source_of_truth": "Documentation/Synchronization.md freshness contract; existing frozen freshness-policy-v1.tsv; owning payment_current/finish-sign and runtime final-time witnesses.",
+    "new_boundary_rows": 2,
+    "execution_scope": "Owning wallet and runtime tests separately assert exact60 eligibility and60seconds+1monotonic-nanosecond rejection. The new table records their frozen contract; it is not itself loaded by a Cargo test. UTC-only and other directions retain their original freshness corpus evidence rather than new execution claims.",
+    "result_column_note": "Transition-result labels are descriptive outcomes, not literal PublicErrorCode strings. In particular submit-no-cap16 describes permission denial; the actual safe wire code is unavailable, as LocalProtocol and the runtime denial test require.",
+    "files": [
+      {
+        "path": "tests/fixtures/submission-time-boundaries-v1.tsv",
+        "bytes": 446,
+        "sha256": "0a41f7afce9b351bf7290dbb58310d3f88636cdc2e9976aae58ac0c576d2f825"
+      }
+    ]
+  },
+  "M4B1_closeout_reference_captures": [
+    {
+      "path": "Documentation/References/interfaces.json",
+      "captured_file_bytes": 42582,
+      "captured_file_sha256": "b6b8a247902d2a60b2bf9fc5a5a39718509b35ff0a7279d3939de5f74ca92acd"
+    },
+    {
+      "path": "Documentation/References/cryptography.json",
+      "captured_file_bytes": 24444,
+      "captured_file_sha256": "abec175e107357c2e61b5a3a803862337c3e368c5037220dda1be3f6a72b7ccb"
+    },
+    {
+      "path": "Documentation/References/README.md",
+      "captured_file_bytes": 14544,
+      "captured_file_sha256": "f7059811b91539b1582257292441c590ffbd7375c6d75275e7263aa1fb0795b5"
+    },
+    {
+      "path": "Documentation/WalletFormat.md",
+      "captured_file_bytes": 31319,
+      "captured_file_sha256": "0dfe99bf3ce6d42ebfb3027510a1046692629a9a6d28ed4ea3b28bcf23a80e15"
+    },
+    {
+      "path": "Documentation/Payments.md",
+      "captured_file_bytes": 12945,
+      "captured_file_sha256": "7e8b6b948e93735843c9e9671d5781f6d02231b0d19b56b2ffe017214ced2100"
+    },
+    {
+      "path": "Documentation/Scanning.md",
+      "captured_file_bytes": 8161,
+      "captured_file_sha256": "c87281d238656e8e3bf7f9739cc3e61ed1e04023a13acffb992e71221732d8a2"
+    },
+    {
+      "path": "Documentation/Synchronization.md",
+      "captured_file_bytes": 10064,
+      "captured_file_sha256": "56dd8864a03655f93d690f61a0bb2098d516662c8785eba41761a490ddc8f452"
+    },
+    {
+      "path": "Documentation/ChainProfile.md",
+      "captured_file_bytes": 26471,
+      "captured_file_sha256": "5168fc59fa389e6a25bf65353265f25d6443dc58034c1d0fb04eb85ca4f1e2dd"
+    },
+    {
+      "path": "Documentation/Wallet.md",
+      "captured_file_bytes": 11535,
+      "captured_file_sha256": "b35c67f7b26d454121e66fc22d466ccb94dbb3c9abfc1b1f96ea3f083c3fbdc8"
+    },
+    {
+      "path": "Documentation/ProtocolRecords.md",
+      "captured_file_bytes": 31272,
+      "captured_file_sha256": "aa7f6d3bbab8c3a9a16948314220d15f0f0f1a8d937f2c413b796ee77c3adecd"
+    },
+    {
+      "path": "Documentation/Authority.md",
+      "captured_file_bytes": 8352,
+      "captured_file_sha256": "a680133bf625ed1cbea2be749ce118c5b62cdfcb2977a619ccd3bfb8b8f4689a"
+    },
+    {
+      "path": "Documentation/LocalProtocol.md",
+      "captured_file_bytes": 47722,
+      "captured_file_sha256": "82af150f4809a36d7d525679764a0f678f0ab80a0603e778ea46edeffd3c2555"
+    },
+    {
+      "path": "Documentation/ReadsAndSync.md",
+      "captured_file_bytes": 10193,
+      "captured_file_sha256": "5c36660bb729abee205d3bfcbda11db5f230a49ab61e3b09a411499ccfdea556"
+    },
+    {
+      "path": "Documentation/Runtime.md",
+      "captured_file_bytes": 13613,
+      "captured_file_sha256": "321e09d17f166dff1c2ddef85ea87348aa1877a3f03e682b207aa2a2a719d99b"
+    },
+    {
+      "path": "Documentation/AgentRuntime.md",
+      "captured_file_bytes": 15262,
+      "captured_file_sha256": "976f9baf0aa279e4e9ec291d374ec29b4633578834f647bdb9e0f58d06688067"
+    },
+    {
+      "path": "README.md",
+      "captured_file_bytes": 15245,
+      "captured_file_sha256": "822269dc95a092c66d9b9c30e516e4e7943c7d5345192a66cfaefa17d9c21db6"
+    },
+    {
+      "path": "tests/fixtures/README.md",
+      "captured_file_bytes": 57294,
+      "captured_file_sha256": "f733378a83ef3c0ce4cc15d5a8bec26aa402853694142bbd86bbe87cae8da26b"
+    },
+    {
+      "path": "tests/fixtures/payment-fixtures-v1.json",
+      "captured_file_bytes": 27077,
+      "captured_file_sha256": "7634a9e44f2989636c9679bd1e7d3aac8143c09430234c93b6c9e3b9c623bc49"
+    },
+    {
+      "path": "Documentation/Transactions.md",
+      "captured_file_bytes": 6639,
+      "captured_file_sha256": "e40a0e1c2ad015d6b3ba6a3579d7192b99aa712dc5a136aea3a0d2016c786f67"
+    },
+    {
+      "path": "Documentation/Primitives.md",
+      "captured_file_bytes": 6535,
+      "captured_file_sha256": "68809a3086c651644ab408b4a63896bc14f184a07b11e6b6770516365ddae474"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "captured_file_bytes": 7405,
+      "captured_file_sha256": "1d268ccec6f1e93e3f9333b297dfcd0d04b94d3f6d8ff579b8426cd6c739ec48"
+    },
+    {
+      "path": "tests/fixtures/coverage-fixtures-v1.json",
+      "captured_file_bytes": 22392,
+      "captured_file_sha256": "53f5bdbda7cfa1c37b2a3992a09e5118f0d105133de2f3ee58bf5e87248e75d0"
+    }
+  ],
+  "reference_metadata_note": "These 22 unchanged captured_file_* rows are historical M4-B1 signing-closeout identities, not live whole-file equality claims. confirmation-fixtures-v1.json now owns current product/reference metadata. Initial and later literal bytes/signatures/hashes/rows and all original capture identities remain unchanged; no checksum cycle is introduced."
+}

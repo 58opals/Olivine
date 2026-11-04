@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "status": "independent_synthetic_static_parser_boundary_data",
+  "construction": "Python3 standard-library byte packing/CompactSize recipes and hashlib SHA256/SHA256d, frozen before reading the Rust block/token parser. Exact header literals commit each constructed body; these synthetic headers are unmined and are never chain-admitted. Large cases store recipes and independent hashes rather than megabytes of fixture data. No Olivine code or external tools are invoked by Cargo.",
+  "generator_sha256": "6dd426e4c3b1625ad216a7b79cbec2a59517bb636e2007f9c183d168772c28d1",
+  "fixture": {
+    "path": "tests/fixtures/block-boundaries-v1.tsv",
+    "bytes": 120913,
+    "sha256": "932590e3b0c461ff56df761a7931a75dff34d3765bfb7034bbea5b62ce0cb2cf",
+    "cases": 348
+  },
+  "verdict_counts": {
+    "Coinbase": 3,
+    "DuplicateInput": 1,
+    "HeaderMismatch": 1,
+    "InputCount": 1,
+    "MerkleRoot": 1,
+    "MoneyRange": 4,
+    "NoncanonicalCompactSize": 5,
+    "NullOutpoint": 1,
+    "OutputCount": 1,
+    "TokenPrefix": 260,
+    "TrailingData": 1,
+    "TransactionCount": 1,
+    "TransactionOrder": 1,
+    "TransactionSize": 1,
+    "TransactionVersion": 3,
+    "Truncated": 5,
+    "invalid": 11,
+    "ok": 47
+  },
+  "valid_token_flag_values": [
+    "10",
+    "20",
+    "21",
+    "22",
+    "30",
+    "31",
+    "32",
+    "60",
+    "61",
+    "62",
+    "70",
+    "71",
+    "72"
+  ],
+  "historical_odd_duplicate": {
+    "recipe": "Keep original80-byte header; replace offset80 transaction count0x1d with0x1e; append original bytes[18128,18755).",
+    "bytes": 19382,
+    "sha256": "e04d52ac7d400fd979887be4d18391b3953abf1e7ad5565c1e3b963d0dc34797",
+    "merkle_root_wire": "2242db1fb7a742e2eda70b2b0ab0a290ca59dae31bda9f4cb938a4f8c5452ce8",
+    "expected": "refuse despite unchanged authentic header and matching Merkle root; real duplicate leaf/transaction"
+  },
+  "limits": [
+    "The expected acceptance table is the bounded M2-C1 syntax/integrity contract, not full BCH consensus or Script/UTXO/token conservation validity.",
+    "No network frame, bounded transport/spooling, contextual header, chain selection, scan, wallet, secret, funding or relay qualification.",
+    "The2GB absolute ceiling is not materialized as a multi-gigabyte test allocation; local byte/record budgets are tested separately.",
+    "Token malformed-prefix errors are normalized to TokenPrefix. Error precedence is not fixed when a mutation violates multiple rules."
+  ]
+}

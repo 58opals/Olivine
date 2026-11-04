@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "scope": "Pure filename-only CLI params parser; no FIFO/filesystem/endpoint or secret construction.",
+  "grammar": {
+    "min_bytes": 1,
+    "max_bytes": 128,
+    "first": "ASCII alphanumeric",
+    "rest": "ASCII alphanumeric or ._-",
+    "reserved": [
+      "wallet.oliv",
+      "owner.bootstrap",
+      "wallet.lock"
+    ],
+    "params_keys": [
+      "filename"
+    ]
+  },
+  "cases": [
+    {
+      "id": "backup",
+      "params_hex": "7b2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "expected": "ok",
+      "filename": "backup.oliv"
+    },
+    {
+      "id": "letter",
+      "params_hex": "7b2266696c656e616d65223a2241227d",
+      "expected": "ok",
+      "filename": "A"
+    },
+    {
+      "id": "digit",
+      "params_hex": "7b2266696c656e616d65223a2230227d",
+      "expected": "ok",
+      "filename": "0"
+    },
+    {
+      "id": "punctuation",
+      "params_hex": "7b2266696c656e616d65223a22612e5f2d39227d",
+      "expected": "ok",
+      "filename": "a._-9"
+    },
+    {
+      "id": "max128",
+      "params_hex": "7b2266696c656e616d65223a224141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141227d",
+      "expected": "ok",
+      "filename": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "id": "reserved-case-sensitive",
+      "params_hex": "7b2266696c656e616d65223a2257616c6c65742e6f6c6976227d",
+      "expected": "ok",
+      "filename": "Wallet.oliv"
+    },
+    {
+      "id": "json-escaped-ascii",
+      "params_hex": "7b2266696c656e616d65223a22625c7530303631636b75702e6f6c6976227d",
+      "expected": "ok",
+      "filename": "backup.oliv"
+    },
+    {
+      "id": "invalid-name-1",
+      "params_hex": "7b2266696c656e616d65223a22227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-2",
+      "params_hex": "7b2266696c656e616d65223a22414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-3",
+      "params_hex": "7b2266696c656e616d65223a222e227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-4",
+      "params_hex": "7b2266696c656e616d65223a222e2e227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-5",
+      "params_hex": "7b2266696c656e616d65223a222e6261636b7570227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-6",
+      "params_hex": "7b2266696c656e616d65223a222d6261636b7570227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-7",
+      "params_hex": "7b2266696c656e616d65223a225f6261636b7570227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-8",
+      "params_hex": "7b2266696c656e616d65223a22612f62227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-9",
+      "params_hex": "7b2266696c656e616d65223a222e2e2f61227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-10",
+      "params_hex": "7b2266696c656e616d65223a222f61227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-11",
+      "params_hex": "7b2266696c656e616d65223a22615c5c62227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-12",
+      "params_hex": "7b2266696c656e616d65223a22612062227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-13",
+      "params_hex": "7b2266696c656e616d65223a22613a62227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-14",
+      "params_hex": "7b2266696c656e616d65223a22c3a9227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-15",
+      "params_hex": "7b2266696c656e616d65223a22615c6e227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-16",
+      "params_hex": "7b2266696c656e616d65223a22615c7530303030227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-17",
+      "params_hex": "7b2266696c656e616d65223a2277616c6c65742e6f6c6976227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-18",
+      "params_hex": "7b2266696c656e616d65223a226f776e65722e626f6f747374726170227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-name-19",
+      "params_hex": "7b2266696c656e616d65223a2277616c6c65742e6c6f636b227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "missing",
+      "params_hex": "7b7d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "null",
+      "params_hex": "6e756c6c",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "array",
+      "params_hex": "5b5d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "number",
+      "params_hex": "31",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "filename-number",
+      "params_hex": "7b2266696c656e616d65223a317d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "filename-null",
+      "params_hex": "7b2266696c656e616d65223a6e756c6c7d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "secret-in-params",
+      "params_hex": "7b2266696c656e616d65223a226261636b75702e6f6c6976222c22706173737068726173655f686578223a223030306138306666303130323033303430353036303730383039306230633064227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "request-key",
+      "params_hex": "7b2266696c656e616d65223a226261636b75702e6f6c6976222c22726571756573745f6b6579223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "extra",
+      "params_hex": "7b2266696c656e616d65223a226261636b75702e6f6c6976222c2278223a317d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "duplicate",
+      "params_hex": "7b2266696c656e616d65223a226261636b75702e6f6c6976222c2266696c656e616d65223a226261636b75702e6f6c6976227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "truncated",
+      "params_hex": "7b2266696c656e616d65223a226261636b75702e6f6c697622",
+      "expected": "invalid_arguments",
+      "filename": null
+    },
+    {
+      "id": "invalid-utf8",
+      "params_hex": "7b2266696c656e616d65223a22ff227d",
+      "expected": "invalid_arguments",
+      "filename": null
+    }
+  ]
+}

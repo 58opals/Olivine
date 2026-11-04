@@ -1,0 +1,1354 @@
+{
+  "schema_version": 1,
+  "scope": "Exact new cli correlation envelope over unchanged closed method/payload oracles. These schema-only IDs are separate from actual protected process fixtures. No request is executed by generation.",
+  "methods": {
+    "implemented_server": [
+      "list_wallets",
+      "list_accounts",
+      "get_balance",
+      "list_transactions",
+      "list_utxos",
+      "get_sync_status",
+      "get_operation",
+      "create_receive_request",
+      "synchronize_account",
+      "get_owner_status",
+      "unlock",
+      "lock",
+      "shutdown",
+      "list_integrations",
+      "get_recovery_status",
+      "enroll_integration",
+      "rotate_integration",
+      "revoke_integration"
+    ],
+    "disabled_server": [
+      "prepare_payment",
+      "submit_payment",
+      "cancel_operation",
+      "set_payment_policy",
+      "approve_payment",
+      "reject_payment",
+      "enable_wallet",
+      "authorize_payment_relay"
+    ],
+    "agent_cli": [
+      "list_wallets",
+      "list_accounts",
+      "get_balance",
+      "list_transactions",
+      "list_utxos",
+      "get_sync_status",
+      "get_operation"
+    ],
+    "owner_cli": [
+      "list_wallets",
+      "list_accounts",
+      "get_balance",
+      "list_transactions",
+      "list_utxos",
+      "get_sync_status",
+      "get_operation",
+      "list_integrations",
+      "get_recovery_status",
+      "get_owner_status",
+      "unlock",
+      "lock",
+      "shutdown"
+    ]
+  },
+  "rows": [
+    {
+      "id": "1-list_wallets",
+      "network": 1,
+      "method": "list_wallets",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_wallets",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_wallets\",\"params\":{}}",
+      "payload_bytes": 60,
+      "frame_hex": "0000003c7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f77616c6c657473222c22706172616d73223a7b7d7d",
+      "frame_sha256": "a7b5d8eb4ecde824d1f1080f0f48a0716239fa3e795dcb910e0c09228acc409a"
+    },
+    {
+      "id": "1-list_accounts",
+      "network": 1,
+      "method": "list_accounts",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_accounts",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_accounts\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 107,
+      "frame_hex": "0000006b7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f6163636f756e7473222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "26f94cba3cbd1511e484feb8a9644fad4d58945d4d40b8eedb99257d752857d9"
+    },
+    {
+      "id": "1-get_balance",
+      "network": 1,
+      "method": "get_balance",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_balance",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_balance\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 153,
+      "frame_hex": "000000997b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f62616c616e6365222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "944198e58e780cfd9de858186c5e12fdffb65a9b0fef01118aed7a6214ec34d9"
+    },
+    {
+      "id": "1-list_transactions",
+      "network": 1,
+      "method": "list_transactions",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_transactions",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_transactions\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 159,
+      "frame_hex": "0000009f7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f7472616e73616374696f6e73222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "1443670ffa43219fd16f495fc9bfa98b9a18f09d1b09df9507ae712ec9cc2ed2"
+    },
+    {
+      "id": "1-list_utxos",
+      "network": 1,
+      "method": "list_utxos",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_utxos",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_utxos\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 152,
+      "frame_hex": "000000987b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f7574786f73222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "3b5371d560fe8ea6847aa085b5b7a610ae44a025020793dc879a5d5987db41aa"
+    },
+    {
+      "id": "1-get_sync_status",
+      "network": 1,
+      "method": "get_sync_status",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_sync_status",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_sync_status\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 157,
+      "frame_hex": "0000009d7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f73796e635f737461747573222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "e6be3f63637f714f7dae3b5399b291a92faebfcd3ca54794cd5486cc92c1dad7"
+    },
+    {
+      "id": "1-get_operation",
+      "network": 1,
+      "method": "get_operation",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_operation",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "operation_id": "404142434445464748494a4b4c4d4e4f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_operation\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 157,
+      "frame_hex": "0000009d7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f6f7065726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "70c2b29b07b577c6ea62aac81e837384705c36a4c4a82797e7006c2a5ad8ffed"
+    },
+    {
+      "id": "1-create_receive_request",
+      "network": 1,
+      "method": "create_receive_request",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "create_receive_request",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"create_receive_request\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 245,
+      "frame_hex": "000000f57b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226372656174655f726563656976655f72657175657374222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "c88f1b10e8ded53a6d0aba6413c9b94973826524ba9abac88c60d13089f15c62",
+      "effect_tag": 2,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f01000000",
+      "binding_digest": "1313cbc2f84ab24bfca4986d7231ef7e31222e1fcbdb41d9dc1872ea427945e4"
+    },
+    {
+      "id": "1-synchronize_account",
+      "network": 1,
+      "method": "synchronize_account",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "synchronize_account",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"synchronize_account\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 242,
+      "frame_hex": "000000f27b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2273796e6368726f6e697a655f6163636f756e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "9fc356b68a208d52aa3c94ead4c4d8c64f25e856b20a62f53cd2db1bd0ea597a",
+      "effect_tag": 1,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f01000000",
+      "binding_digest": "ee6535cf0acc05347d5ab15c1b4fd1de8c65a57edc68a35a1816127c61748084"
+    },
+    {
+      "id": "1-get_owner_status",
+      "network": 1,
+      "method": "get_owner_status",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_owner_status",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_owner_status\",\"params\":{}}",
+      "payload_bytes": 64,
+      "frame_hex": "000000407b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f6f776e65725f737461747573222c22706172616d73223a7b7d7d",
+      "frame_sha256": "70965aa02b9309481345175146169aaf0f10ef6f9e4a9cb339f55a660e0e3927"
+    },
+    {
+      "id": "1-unlock",
+      "network": 1,
+      "method": "unlock",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "unlock",
+        "params": {
+          "passphrase_hex": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"unlock\",\"params\":{\"passphrase_hex\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 105,
+      "frame_hex": "000000697b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22756e6c6f636b222c22706172616d73223a7b22706173737068726173655f686578223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "1566ada8c9abb3e5e0e7e7d1c94243c800e312c63968d80dffd12827a66a244a"
+    },
+    {
+      "id": "1-lock",
+      "network": 1,
+      "method": "lock",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "lock",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"lock\",\"params\":{}}",
+      "payload_bytes": 52,
+      "frame_hex": "000000347b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6f636b222c22706172616d73223a7b7d7d",
+      "frame_sha256": "378266226788c7c3308186fd913d0104fffc2b8d9c552fc38d914a6ca172ddab"
+    },
+    {
+      "id": "1-shutdown",
+      "network": 1,
+      "method": "shutdown",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "shutdown",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"shutdown\",\"params\":{}}",
+      "payload_bytes": 56,
+      "frame_hex": "000000387b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2273687574646f776e222c22706172616d73223a7b7d7d",
+      "frame_sha256": "2cb9d341c6e2aca7dbbc917f73747142a7f32571538fa8cc05f9764abc261ce9"
+    },
+    {
+      "id": "1-list_integrations",
+      "network": 1,
+      "method": "list_integrations",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_integrations",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_integrations\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 111,
+      "frame_hex": "0000006f7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f696e746567726174696f6e73222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "1545549ec4f3cc4f84a0fe91d6597af6671363abd1a057c14f74fa7e4bf4aa87"
+    },
+    {
+      "id": "1-get_recovery_status",
+      "network": 1,
+      "method": "get_recovery_status",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_recovery_status",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_recovery_status\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 113,
+      "frame_hex": "000000717b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f7265636f766572795f737461747573222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "a991ee750e78968a57262cbc4e2eb64fbfa974c7b9f64fad1f29b51d2c28cae4"
+    },
+    {
+      "id": "1-enroll_integration",
+      "network": 1,
+      "method": "enroll_integration",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "enroll_integration",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f",
+          "network": 1,
+          "capabilities": [
+            "read",
+            "synchronize",
+            "receive",
+            "prepare",
+            "submit",
+            "cancel"
+          ],
+          "expires_at": null
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"enroll_integration\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"network\":1,\"capabilities\":[\"read\",\"synchronize\",\"receive\",\"prepare\",\"submit\",\"cancel\"],\"expires_at\":null}}",
+      "payload_bytes": 347,
+      "frame_hex": "0000015b7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22656e726f6c6c5f696e746567726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226e6574776f726b223a312c226361706162696c6974696573223a5b2272656164222c2273796e6368726f6e697a65222c2272656365697665222c2270726570617265222c227375626d6974222c2263616e63656c225d2c22657870697265735f6174223a6e756c6c7d7d",
+      "frame_sha256": "b7c12c6359dddb724fd1d71b1dd6964e55ea150e96413cc5211429fd499d8017",
+      "effect_tag": 32769,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f010000003f000000000000000000000000",
+      "binding_digest": "b345b826786e54eb349a7c245c44538cfd8e7782be0a1d0061d12edb62ff843c"
+    },
+    {
+      "id": "1-rotate_integration",
+      "network": 1,
+      "method": "rotate_integration",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "rotate_integration",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "integration_id": "202122232425262728292a2b2c2d2e2f",
+          "expected_credential_generation": "7"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"rotate_integration\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"expected_credential_generation\":\"7\"}}",
+      "payload_bytes": 282,
+      "frame_hex": "0000011a7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22726f746174655f696e746567726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266222c2265787065637465645f63726564656e7469616c5f67656e65726174696f6e223a2237227d7d",
+      "frame_sha256": "07e80024fdc43c2a0c03f7654f9c3754a620fc1cafeb093e1e81abee5c22d02e",
+      "effect_tag": 32770,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f0700000000000000",
+      "binding_digest": "9801cf6d5705d398ee027433426877b491098d7a4e781a8407a2ec5b6a2bfda2"
+    },
+    {
+      "id": "1-revoke_integration",
+      "network": 1,
+      "method": "revoke_integration",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "revoke_integration",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "integration_id": "202122232425262728292a2b2c2d2e2f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"revoke_integration\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"integration_id\":\"202122232425262728292a2b2c2d2e2f\"}}",
+      "payload_bytes": 245,
+      "frame_hex": "000000f57b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a227265766f6b655f696e746567726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266227d7d",
+      "frame_sha256": "05158d22ebc654373acf336a264d95dd82cc203204d829f2ac64fc4af433cfae",
+      "effect_tag": 32771,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f",
+      "binding_digest": "14fc2b0f4052e347d0360c343fed07a7731f3ffb4b0ca0b3dcaeef318c3cf47d"
+    },
+    {
+      "id": "1-prepare_payment",
+      "network": 1,
+      "method": "prepare_payment",
+      "server_handler": "new-definitive-unsupported",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "prepare_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f",
+          "recipient": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+          "amount_sat": "1000"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"prepare_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a\",\"amount_sat\":\"1000\"}}",
+      "payload_bytes": 327,
+      "frame_hex": "000001477b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22707265706172655f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c22726563697069656e74223a22626974636f696e636173683a71706d3271737a6e686b7332337a373632396d6d73367334637765663734766377767932326764783661222c22616d6f756e745f736174223a2231303030227d7d",
+      "frame_sha256": "e5e0f371bee685403c3a085850605ed7461dd1964d7ebbcb39e44d268f248786",
+      "effect_tag": 3,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f010000001900000076a91476a04053bda0a88bda5177b86a15c3b29f55987388ace80300000000000001000000000000002c010000",
+      "binding_digest": "8d320837da953a217705cb028d967c674a1ef9cbe7ea0f5593a50c3ad80604ba"
+    },
+    {
+      "id": "1-submit_payment",
+      "network": 1,
+      "method": "submit_payment",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "submit_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"submit_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 239,
+      "frame_hex": "000000ef7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a227375626d69745f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "886c121daa8926c357f844b47c33f9b13a469b38aa6ad0c80e62b82c59197643",
+      "effect_tag": 4,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+      "binding_digest": "14f60961b21f35b401d6773dd386240c56c3b14435e5849ab30a64f7eac7f599"
+    },
+    {
+      "id": "1-cancel_operation",
+      "network": 1,
+      "method": "cancel_operation",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "cancel_operation",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"cancel_operation\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 241,
+      "frame_hex": "000000f17b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2263616e63656c5f6f7065726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "6030d7c78b2bd0fb322fee86e0eccc9f7cfc123f8cd4ea466a181810ec93fb00",
+      "effect_tag": 5,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+      "binding_digest": "3e1cdc563652db3fecd2f35ebd1494ef854279e867b95297f79a21e0e373b9c1"
+    },
+    {
+      "id": "1-set_payment_policy",
+      "network": 1,
+      "method": "set_payment_policy",
+      "server_handler": "new-definitive-unsupported",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "set_payment_policy",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "expected_policy_revision": "9",
+          "policy": "approvalRequired"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"set_payment_policy\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"expected_policy_revision\":\"9\",\"policy\":\"approvalRequired\"}}",
+      "payload_bytes": 252,
+      "frame_hex": "000000fc7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a227365745f7061796d656e745f706f6c696379222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c22706f6c696379223a22617070726f76616c5265717569726564227d7d",
+      "frame_sha256": "e50c498a14cb856579b3511988d613efcad031b2b7dec4f9a02ae5f330146d99",
+      "effect_tag": 32772,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "090000000000000001",
+      "binding_digest": "6a344ceafd097daf970259ab2cad73bd7a13686406994dc1a89bae3aa679c6f3"
+    },
+    {
+      "id": "1-approve_payment",
+      "network": 1,
+      "method": "approve_payment",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "approve_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f",
+          "preview_digest": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+          "expected_policy_revision": "9",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"approve_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"preview_digest\":\"d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef\",\"expected_policy_revision\":\"9\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 421,
+      "frame_hex": "000001a57b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22617070726f76655f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466222c22707265766965775f646967657374223a2264306431643264336434643564366437643864396461646264636464646564666530653165326533653465356536653765386539656165626563656465656566222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "cd15f40b45e5da862c6261ce80ed7a9de96861ca5f5223145dc6e9d97a18198d",
+      "effect_tag": 32773,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_digest": "fcb3436568e8d80cdbe3e50135b3f50880cfa8cf035e9ef5cfbac7a68019b703"
+    },
+    {
+      "id": "1-reject_payment",
+      "network": 1,
+      "method": "reject_payment",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "reject_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f",
+          "preview_digest": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+          "expected_policy_revision": "9",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"reject_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"preview_digest\":\"d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef\",\"expected_policy_revision\":\"9\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 420,
+      "frame_hex": "000001a47b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2272656a6563745f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466222c22707265766965775f646967657374223a2264306431643264336434643564366437643864396461646264636464646564666530653165326533653465356536653765386539656165626563656465656566222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "e7901d3157ab9e97bd31a7d7e18ed4add1c671bee181af7d70df7d32a340e2a9",
+      "effect_tag": 32774,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_digest": "4a4bb6fc1802b3cd15681b3b146f49a648bb3b8b19363b72aa454e378546749a"
+    },
+    {
+      "id": "1-enable_wallet",
+      "network": 1,
+      "method": "enable_wallet",
+      "server_handler": "new-definitive-unsupported",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "enable_wallet",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "expected_state_commitment": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"enable_wallet\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\",\"expected_state_commitment\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\"}}",
+      "payload_bytes": 349,
+      "frame_hex": "0000015d7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22656e61626c655f77616c6c6574222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366222c2265787065637465645f73746174655f636f6d6d69746d656e74223a2265306531653265336534653565366537653865396561656265636564656565666630663166326633663466356636663766386639666166626663666466656666227d7d",
+      "frame_sha256": "43f48fb18ad756c332573ef7f9fc278f13f7fdb300cb9326a8cf19c1fdf0be93",
+      "effect_tag": 32775,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "303132333435363738393a3b3c3d3e3fe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "binding_digest": "ed0dacdb226d2009480731ebfe59b3b0a59ef9baae0639bf9c8d28e9014ed3b4"
+    },
+    {
+      "id": "1-authorize_payment_relay",
+      "network": 1,
+      "method": "authorize_payment_relay",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "authorize_payment_relay",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f",
+          "transaction_digest": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "expected_policy_revision": "9",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "expected_account_restriction_revision": "11"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"authorize_payment_relay\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"transaction_digest\":\"c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf\",\"expected_policy_revision\":\"9\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\",\"expected_account_restriction_revision\":\"11\"}}",
+      "payload_bytes": 478,
+      "frame_hex": "000001de7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22617574686f72697a655f7061796d656e745f72656c6179222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466222c227472616e73616374696f6e5f646967657374223a2263306331633263336334633563366337633863396361636263636364636563666430643164326433643464356436643764386439646164626463646464656466222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366222c2265787065637465645f6163636f756e745f7265737472696374696f6e5f7265766973696f6e223a223131227d7d",
+      "frame_sha256": "31ee09360a4948bef13c167c50f505657872d9be24f2f01f9fda2a50528ef109",
+      "effect_tag": 32776,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+      "binding_digest": "a36fb4a5220c82c4c8d9d997fb15903be25d723742f77cd63a49ea83ea0e23a7"
+    },
+    {
+      "id": "2-list_wallets",
+      "network": 2,
+      "method": "list_wallets",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_wallets",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_wallets\",\"params\":{}}",
+      "payload_bytes": 60,
+      "frame_hex": "0000003c7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f77616c6c657473222c22706172616d73223a7b7d7d",
+      "frame_sha256": "a7b5d8eb4ecde824d1f1080f0f48a0716239fa3e795dcb910e0c09228acc409a"
+    },
+    {
+      "id": "2-list_accounts",
+      "network": 2,
+      "method": "list_accounts",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_accounts",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_accounts\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 107,
+      "frame_hex": "0000006b7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f6163636f756e7473222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "26f94cba3cbd1511e484feb8a9644fad4d58945d4d40b8eedb99257d752857d9"
+    },
+    {
+      "id": "2-get_balance",
+      "network": 2,
+      "method": "get_balance",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_balance",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_balance\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 153,
+      "frame_hex": "000000997b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f62616c616e6365222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "944198e58e780cfd9de858186c5e12fdffb65a9b0fef01118aed7a6214ec34d9"
+    },
+    {
+      "id": "2-list_transactions",
+      "network": 2,
+      "method": "list_transactions",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_transactions",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_transactions\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 159,
+      "frame_hex": "0000009f7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f7472616e73616374696f6e73222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "1443670ffa43219fd16f495fc9bfa98b9a18f09d1b09df9507ae712ec9cc2ed2"
+    },
+    {
+      "id": "2-list_utxos",
+      "network": 2,
+      "method": "list_utxos",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_utxos",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_utxos\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 152,
+      "frame_hex": "000000987b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f7574786f73222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "3b5371d560fe8ea6847aa085b5b7a610ae44a025020793dc879a5d5987db41aa"
+    },
+    {
+      "id": "2-get_sync_status",
+      "network": 2,
+      "method": "get_sync_status",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_sync_status",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_sync_status\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 157,
+      "frame_hex": "0000009d7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f73796e635f737461747573222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "e6be3f63637f714f7dae3b5399b291a92faebfcd3ca54794cd5486cc92c1dad7"
+    },
+    {
+      "id": "2-get_operation",
+      "network": 2,
+      "method": "get_operation",
+      "server_handler": "implemented",
+      "agent_cli": true,
+      "owner_cli": true,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_operation",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "operation_id": "404142434445464748494a4b4c4d4e4f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_operation\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 157,
+      "frame_hex": "0000009d7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f6f7065726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "70c2b29b07b577c6ea62aac81e837384705c36a4c4a82797e7006c2a5ad8ffed"
+    },
+    {
+      "id": "2-create_receive_request",
+      "network": 2,
+      "method": "create_receive_request",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "create_receive_request",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"create_receive_request\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 245,
+      "frame_hex": "000000f57b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226372656174655f726563656976655f72657175657374222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "c88f1b10e8ded53a6d0aba6413c9b94973826524ba9abac88c60d13089f15c62",
+      "effect_tag": 2,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f02000000",
+      "binding_digest": "4a62da58621e225b19aa548722f57deceddb72ce819dced024edb78894a0b9fc"
+    },
+    {
+      "id": "2-synchronize_account",
+      "network": 2,
+      "method": "synchronize_account",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "synchronize_account",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"synchronize_account\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "payload_bytes": 242,
+      "frame_hex": "000000f27b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2273796e6368726f6e697a655f6163636f756e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166227d7d",
+      "frame_sha256": "9fc356b68a208d52aa3c94ead4c4d8c64f25e856b20a62f53cd2db1bd0ea597a",
+      "effect_tag": 1,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f02000000",
+      "binding_digest": "d64c5cdea5ad2f8caf8de7b385b7439b9eed33a4b67d18c454765392e064c17c"
+    },
+    {
+      "id": "2-get_owner_status",
+      "network": 2,
+      "method": "get_owner_status",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_owner_status",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_owner_status\",\"params\":{}}",
+      "payload_bytes": 64,
+      "frame_hex": "000000407b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f6f776e65725f737461747573222c22706172616d73223a7b7d7d",
+      "frame_sha256": "70965aa02b9309481345175146169aaf0f10ef6f9e4a9cb339f55a660e0e3927"
+    },
+    {
+      "id": "2-unlock",
+      "network": 2,
+      "method": "unlock",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "unlock",
+        "params": {
+          "passphrase_hex": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"unlock\",\"params\":{\"passphrase_hex\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 105,
+      "frame_hex": "000000697b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22756e6c6f636b222c22706172616d73223a7b22706173737068726173655f686578223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "1566ada8c9abb3e5e0e7e7d1c94243c800e312c63968d80dffd12827a66a244a"
+    },
+    {
+      "id": "2-lock",
+      "network": 2,
+      "method": "lock",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "lock",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"lock\",\"params\":{}}",
+      "payload_bytes": 52,
+      "frame_hex": "000000347b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6f636b222c22706172616d73223a7b7d7d",
+      "frame_sha256": "378266226788c7c3308186fd913d0104fffc2b8d9c552fc38d914a6ca172ddab"
+    },
+    {
+      "id": "2-shutdown",
+      "network": 2,
+      "method": "shutdown",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "shutdown",
+        "params": {}
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"shutdown\",\"params\":{}}",
+      "payload_bytes": 56,
+      "frame_hex": "000000387b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2273687574646f776e222c22706172616d73223a7b7d7d",
+      "frame_sha256": "2cb9d341c6e2aca7dbbc917f73747142a7f32571538fa8cc05f9764abc261ce9"
+    },
+    {
+      "id": "2-list_integrations",
+      "network": 2,
+      "method": "list_integrations",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "list_integrations",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"list_integrations\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 111,
+      "frame_hex": "0000006f7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226c6973745f696e746567726174696f6e73222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "1545549ec4f3cc4f84a0fe91d6597af6671363abd1a057c14f74fa7e4bf4aa87"
+    },
+    {
+      "id": "2-get_recovery_status",
+      "network": 2,
+      "method": "get_recovery_status",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": true,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "get_recovery_status",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_recovery_status\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\"}}",
+      "payload_bytes": 113,
+      "frame_hex": "000000717b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a226765745f7265636f766572795f737461747573222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066227d7d",
+      "frame_sha256": "a991ee750e78968a57262cbc4e2eb64fbfa974c7b9f64fad1f29b51d2c28cae4"
+    },
+    {
+      "id": "2-enroll_integration",
+      "network": 2,
+      "method": "enroll_integration",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "enroll_integration",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f",
+          "network": 2,
+          "capabilities": [
+            "read",
+            "synchronize",
+            "receive",
+            "prepare",
+            "submit",
+            "cancel"
+          ],
+          "expires_at": null
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"enroll_integration\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"network\":2,\"capabilities\":[\"read\",\"synchronize\",\"receive\",\"prepare\",\"submit\",\"cancel\"],\"expires_at\":null}}",
+      "payload_bytes": 347,
+      "frame_hex": "0000015b7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22656e726f6c6c5f696e746567726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c226e6574776f726b223a322c226361706162696c6974696573223a5b2272656164222c2273796e6368726f6e697a65222c2272656365697665222c2270726570617265222c227375626d6974222c2263616e63656c225d2c22657870697265735f6174223a6e756c6c7d7d",
+      "frame_sha256": "b1667bcf688217111cdc2e06f57e0547355a2822c99d38d4a9a72484faf892e6",
+      "effect_tag": 32769,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f020000003f000000000000000000000000",
+      "binding_digest": "c5c5d7b20121a76206adbb28ca4e96389eea1fcdc298da328103aac24fc42fbf"
+    },
+    {
+      "id": "2-rotate_integration",
+      "network": 2,
+      "method": "rotate_integration",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "rotate_integration",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "integration_id": "202122232425262728292a2b2c2d2e2f",
+          "expected_credential_generation": "7"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"rotate_integration\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"integration_id\":\"202122232425262728292a2b2c2d2e2f\",\"expected_credential_generation\":\"7\"}}",
+      "payload_bytes": 282,
+      "frame_hex": "0000011a7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22726f746174655f696e746567726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266222c2265787065637465645f63726564656e7469616c5f67656e65726174696f6e223a2237227d7d",
+      "frame_sha256": "07e80024fdc43c2a0c03f7654f9c3754a620fc1cafeb093e1e81abee5c22d02e",
+      "effect_tag": 32770,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f0700000000000000",
+      "binding_digest": "9801cf6d5705d398ee027433426877b491098d7a4e781a8407a2ec5b6a2bfda2"
+    },
+    {
+      "id": "2-revoke_integration",
+      "network": 2,
+      "method": "revoke_integration",
+      "server_handler": "implemented",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "revoke_integration",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "integration_id": "202122232425262728292a2b2c2d2e2f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"revoke_integration\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"integration_id\":\"202122232425262728292a2b2c2d2e2f\"}}",
+      "payload_bytes": 245,
+      "frame_hex": "000000f57b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a227265766f6b655f696e746567726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c22696e746567726174696f6e5f6964223a223230323132323233323432353236323732383239326132623263326432653266227d7d",
+      "frame_sha256": "05158d22ebc654373acf336a264d95dd82cc203204d829f2ac64fc4af433cfae",
+      "effect_tag": 32771,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "202122232425262728292a2b2c2d2e2f",
+      "binding_digest": "14fc2b0f4052e347d0360c343fed07a7731f3ffb4b0ca0b3dcaeef318c3cf47d"
+    },
+    {
+      "id": "2-prepare_payment",
+      "network": 2,
+      "method": "prepare_payment",
+      "server_handler": "new-definitive-unsupported",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "prepare_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "account_id": "101112131415161718191a1b1c1d1e1f",
+          "recipient": "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+          "amount_sat": "1000"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"prepare_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"account_id\":\"101112131415161718191a1b1c1d1e1f\",\"recipient\":\"bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap\",\"amount_sat\":\"1000\"}}",
+      "payload_bytes": 323,
+      "frame_hex": "000001437b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22707265706172655f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226163636f756e745f6964223a223130313131323133313431353136313731383139316131623163316431653166222c22726563697069656e74223a22626368746573743a71706d3271737a6e686b7332337a373632396d6d73367334637765663734766377767163773030336170222c22616d6f756e745f736174223a2231303030227d7d",
+      "frame_sha256": "2f1009c1c0620dc3ca85d843bf8fa42d63628eac791d614e68ac4f99289cc1ec",
+      "effect_tag": 3,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "101112131415161718191a1b1c1d1e1f020000001900000076a91476a04053bda0a88bda5177b86a15c3b29f55987388ace80300000000000001000000000000002c010000",
+      "binding_digest": "66e9352f362fa887f1f37db3b4c553bd5c850790a7d6f3a5225686f153c2a3cc"
+    },
+    {
+      "id": "2-submit_payment",
+      "network": 2,
+      "method": "submit_payment",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "submit_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"submit_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 239,
+      "frame_hex": "000000ef7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a227375626d69745f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "886c121daa8926c357f844b47c33f9b13a469b38aa6ad0c80e62b82c59197643",
+      "effect_tag": 4,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+      "binding_digest": "14f60961b21f35b401d6773dd386240c56c3b14435e5849ab30a64f7eac7f599"
+    },
+    {
+      "id": "2-cancel_operation",
+      "network": 2,
+      "method": "cancel_operation",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": false,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "cancel_operation",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"cancel_operation\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\"}}",
+      "payload_bytes": 241,
+      "frame_hex": "000000f17b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2263616e63656c5f6f7065726174696f6e222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466227d7d",
+      "frame_sha256": "6030d7c78b2bd0fb322fee86e0eccc9f7cfc123f8cd4ea466a181810ec93fb00",
+      "effect_tag": 5,
+      "principal_id": "202122232425262728292a2b2c2d2e2f",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4f",
+      "binding_digest": "3e1cdc563652db3fecd2f35ebd1494ef854279e867b95297f79a21e0e373b9c1"
+    },
+    {
+      "id": "2-set_payment_policy",
+      "network": 2,
+      "method": "set_payment_policy",
+      "server_handler": "new-definitive-unsupported",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "set_payment_policy",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "expected_policy_revision": "9",
+          "policy": "approvalRequired"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"set_payment_policy\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"expected_policy_revision\":\"9\",\"policy\":\"approvalRequired\"}}",
+      "payload_bytes": 252,
+      "frame_hex": "000000fc7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a227365745f7061796d656e745f706f6c696379222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c22706f6c696379223a22617070726f76616c5265717569726564227d7d",
+      "frame_sha256": "e50c498a14cb856579b3511988d613efcad031b2b7dec4f9a02ae5f330146d99",
+      "effect_tag": 32772,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "090000000000000001",
+      "binding_digest": "6a344ceafd097daf970259ab2cad73bd7a13686406994dc1a89bae3aa679c6f3"
+    },
+    {
+      "id": "2-approve_payment",
+      "network": 2,
+      "method": "approve_payment",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "approve_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f",
+          "preview_digest": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+          "expected_policy_revision": "9",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"approve_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"preview_digest\":\"d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef\",\"expected_policy_revision\":\"9\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 421,
+      "frame_hex": "000001a57b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22617070726f76655f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466222c22707265766965775f646967657374223a2264306431643264336434643564366437643864396461646264636464646564666530653165326533653465356536653765386539656165626563656465656566222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "cd15f40b45e5da862c6261ce80ed7a9de96861ca5f5223145dc6e9d97a18198d",
+      "effect_tag": 32773,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_digest": "fcb3436568e8d80cdbe3e50135b3f50880cfa8cf035e9ef5cfbac7a68019b703"
+    },
+    {
+      "id": "2-reject_payment",
+      "network": 2,
+      "method": "reject_payment",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "reject_payment",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f",
+          "preview_digest": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+          "expected_policy_revision": "9",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"reject_payment\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"preview_digest\":\"d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef\",\"expected_policy_revision\":\"9\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\"}}",
+      "payload_bytes": 420,
+      "frame_hex": "000001a47b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a2272656a6563745f7061796d656e74222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466222c22707265766965775f646967657374223a2264306431643264336434643564366437643864396461646264636464646564666530653165326533653465356536653765386539656165626563656465656566222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366227d7d",
+      "frame_sha256": "e7901d3157ab9e97bd31a7d7e18ed4add1c671bee181af7d70df7d32a340e2a9",
+      "effect_tag": 32774,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef0900000000000000303132333435363738393a3b3c3d3e3f",
+      "binding_digest": "4a4bb6fc1802b3cd15681b3b146f49a648bb3b8b19363b72aa454e378546749a"
+    },
+    {
+      "id": "2-enable_wallet",
+      "network": 2,
+      "method": "enable_wallet",
+      "server_handler": "new-definitive-unsupported",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "enable_wallet",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "expected_state_commitment": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"enable_wallet\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\",\"expected_state_commitment\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\"}}",
+      "payload_bytes": 349,
+      "frame_hex": "0000015d7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22656e61626c655f77616c6c6574222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366222c2265787065637465645f73746174655f636f6d6d69746d656e74223a2265306531653265336534653565366537653865396561656265636564656565666630663166326633663466356636663766386639666166626663666466656666227d7d",
+      "frame_sha256": "43f48fb18ad756c332573ef7f9fc278f13f7fdb300cb9326a8cf19c1fdf0be93",
+      "effect_tag": 32775,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "303132333435363738393a3b3c3d3e3fe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "binding_digest": "ed0dacdb226d2009480731ebfe59b3b0a59ef9baae0639bf9c8d28e9014ed3b4"
+    },
+    {
+      "id": "2-authorize_payment_relay",
+      "network": 2,
+      "method": "authorize_payment_relay",
+      "server_handler": "new-visible-payment-required",
+      "agent_cli": false,
+      "owner_cli": false,
+      "owner_only": true,
+      "request": {
+        "version": 1,
+        "id": "cli",
+        "method": "authorize_payment_relay",
+        "params": {
+          "wallet_id": "000102030405060708090a0b0c0d0e0f",
+          "request_key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+          "operation_id": "404142434445464748494a4b4c4d4e4f",
+          "transaction_digest": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "expected_policy_revision": "9",
+          "expected_recovery_generation": "303132333435363738393a3b3c3d3e3f",
+          "expected_account_restriction_revision": "11"
+        }
+      },
+      "json": "{\"version\":1,\"id\":\"cli\",\"method\":\"authorize_payment_relay\",\"params\":{\"wallet_id\":\"000102030405060708090a0b0c0d0e0f\",\"request_key\":\"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\",\"operation_id\":\"404142434445464748494a4b4c4d4e4f\",\"transaction_digest\":\"c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf\",\"expected_policy_revision\":\"9\",\"expected_recovery_generation\":\"303132333435363738393a3b3c3d3e3f\",\"expected_account_restriction_revision\":\"11\"}}",
+      "payload_bytes": 478,
+      "frame_hex": "000001de7b2276657273696f6e223a312c226964223a22636c69222c226d6574686f64223a22617574686f72697a655f7061796d656e745f72656c6179222c22706172616d73223a7b2277616c6c65745f6964223a223030303130323033303430353036303730383039306130623063306430653066222c22726571756573745f6b6579223a2261306131613261336134613561366137613861396161616261636164616561666230623162326233623462356236623762386239626162626263626462656266222c226f7065726174696f6e5f6964223a223430343134323433343434353436343734383439346134623463346434653466222c227472616e73616374696f6e5f646967657374223a2263306331633263336334633563366337633863396361636263636364636563666430643164326433643464356436643764386439646164626463646464656466222c2265787065637465645f706f6c6963795f7265766973696f6e223a2239222c2265787065637465645f7265636f766572795f67656e65726174696f6e223a223330333133323333333433353336333733383339336133623363336433653366222c2265787065637465645f6163636f756e745f7265737472696374696f6e5f7265766973696f6e223a223131227d7d",
+      "frame_sha256": "31ee09360a4948bef13c167c50f505657872d9be24f2f01f9fda2a50528ef109",
+      "effect_tag": 32776,
+      "principal_id": "00000000000000000000000000000000",
+      "canonical_payload_hex": "404142434445464748494a4b4c4d4e4fc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0900000000000000303132333435363738393a3b3c3d3e3f0b00000000000000",
+      "binding_digest": "a36fb4a5220c82c4c8d9d997fb15903be25d723742f77cd63a49ea83ea0e23a7"
+    }
+  ]
+}

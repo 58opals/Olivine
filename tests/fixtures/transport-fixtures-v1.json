@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "status": "public_synthetic_and_historical_static_reference_data",
+  "prepared_on": "2026-10-29",
+  "method": "Independent Python standard-library struct/hashlib construction from the frozen M2-C2 field contract. Literal bytes were prepared without calling or reading an Olivine transport/wire implementation. No external generator/library is a Cargo or runtime dependency.",
+  "files": [
+    {
+      "path": "tests/fixtures/transport-blocks-v1.tsv",
+      "bytes": 4135,
+      "sha256": "ff9ec319061109da77b7d0bcf6cd74d26efe1f0a0cec33d9ee1804902e92cd62",
+      "rows": 6
+    },
+    {
+      "path": "tests/fixtures/transport-controls-v1.tsv",
+      "bytes": 8518,
+      "sha256": "a4c1185f76f457677d92b9fd3224b2e3ead88e76e592a554f78556d6878dacfd",
+      "rows": 19
+    },
+    {
+      "path": "tests/fixtures/transport-negative-headers-v1.tsv",
+      "bytes": 2552,
+      "sha256": "2b34b3c43fe6d23e85e4a95f03a43fa21a844ea1b4f643b65d57aeb51aeaded6",
+      "rows": 16
+    },
+    {
+      "path": "tests/fixtures/transport-frames-v1.tsv",
+      "bytes": 7113,
+      "sha256": "bfa645c76fa34e403085e1d927538c85b8d4628f0ad84c9e25e4a20361e9517e",
+      "rows": 22
+    }
+  ],
+  "version": {
+    "protocol": 70016,
+    "local_services": 0,
+    "peer_services": 1,
+    "timestamp": 1790790309,
+    "local_nonce_hex_u64": "0102030405060708",
+    "peer_nonce_hex_u64": "1112131415161718",
+    "user_agent": "/Olivine:0.1.0/",
+    "start_height_local": 0,
+    "start_height_peer": "selected checkpoint+8, informational only",
+    "relay": false,
+    "addresses": "two entirely zero26-byte address records",
+    "selected_peer_minimum": 70016,
+    "bchn_reference_minimum_distinct": 31800
+  },
+  "large_body_recipe": {
+    "transaction_bytes": 900000,
+    "generic_transaction_count": 3,
+    "coinbase_hex": "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff020101ffffffff0101000000000000000351515100000000",
+    "generic_transaction_indices_in_ctor_order": [
+      0,
+      2,
+      1
+    ],
+    "generic_transaction_recipe": "version2;1input with txid[0x40+index;32],vout=index,empty unlocking,sequence0xffffffff;1output native1sat,locking[0x51+index;899936];locktime=index; canonical CompactSize. Each serialized transaction is900000 bytes.",
+    "transaction_id_wire": {
+      "0": "1ebc278542b786ce9082d4b1b88cbab8efee9b37182a191eda595301f52f6398",
+      "1": "1a8a77a0bcf45825d35f35e040abdf2fe5897fa97030cb92fa41de5bc0d3c2f8",
+      "2": "65d6188f50b8be76a86ffa28e1a1d42305f98ad7591065a2038d9683ff60909a"
+    },
+    "transaction_id_display": {
+      "0": "98632ff5015359da1e192a18379beeefb8ba8cb8b1d48290ce86b7428527bc1e",
+      "1": "f8c2d3c05bde41fa92cb3070a97f89e52fdfab40e0355fd32558f4bca0778a1a",
+      "2": "9a9060ff83968d03a2651059d78af90523d4a1e128fa6fa876beb8508f18d665"
+    },
+    "merkle_root_wire": "35567aab5ea458efdc33cf2a72385656d386162dd03ab7ff5595ca17fd7d5c04",
+    "body_bytes": 2700146,
+    "body_sha256": "10a8ceca887cfa3b3c9b6bfc7136e96bd10a6a1d79d0a9d06dd909eb29cde2a6",
+    "body_sha256d": "03a47ca18a250d5cb5295fa28ecf6395c91c35448837f434b9806febeaf97bc9",
+    "body_header_hex": "04000000555555555555555555555555555555555555555555555555555555555555555535567aab5ea458efdc33cf2a72385656d386162dd03ab7ff5595ca17fd7d5c04a54abd6afc26021800000000",
+    "stream_test_proposal": "Scripted reader emits literal prefixes and repeated-script segments lazily. Record largest requested read slice and reject requests beyond the frozen chunk cap; never allocate a response Vec from advertised length. Independently expected frame checksum and SHA apply to the whole stream."
+  },
+  "large_independent_parse_receipt": {
+    "status": "independent_stdlib_recipe_parse_check",
+    "body_bytes": 2700146,
+    "body_sha256": "10a8ceca887cfa3b3c9b6bfc7136e96bd10a6a1d79d0a9d06dd909eb29cde2a6",
+    "exact_eof": 2700146,
+    "transaction_count": 4,
+    "combined_record_count": 12,
+    "transactions": [
+      {
+        "index": 0,
+        "start": 81,
+        "end": 146,
+        "bytes": 65,
+        "version": 1,
+        "inputs": 1,
+        "outputs": 1,
+        "coinbase": true,
+        "locktime": 0,
+        "txid_wire": "49e32379296f62ac230b65c15182e09964c296dc41d21a904627a734224cb2c6"
+      },
+      {
+        "index": 1,
+        "start": 146,
+        "end": 900146,
+        "bytes": 900000,
+        "version": 2,
+        "inputs": 1,
+        "outputs": 1,
+        "coinbase": false,
+        "locktime": 0,
+        "txid_wire": "1ebc278542b786ce9082d4b1b88cbab8efee9b37182a191eda595301f52f6398"
+      },
+      {
+        "index": 2,
+        "start": 900146,
+        "end": 1800146,
+        "bytes": 900000,
+        "version": 2,
+        "inputs": 1,
+        "outputs": 1,
+        "coinbase": false,
+        "locktime": 2,
+        "txid_wire": "65d6188f50b8be76a86ffa28e1a1d42305f98ad7591065a2038d9683ff60909a"
+      },
+      {
+        "index": 3,
+        "start": 1800146,
+        "end": 2700146,
+        "bytes": 900000,
+        "version": 2,
+        "inputs": 1,
+        "outputs": 1,
+        "coinbase": false,
+        "locktime": 1,
+        "txid_wire": "1a8a77a0bcf45825d35f35e040abdf2fe5897fa97030cb92fa41de5bc0d3c2f8"
+      }
+    ],
+    "merkle_matches": true,
+    "ctor_display_sorted": true,
+    "limits": "Synthetic headers are unmined; no Olivine parser, peer, Script or header-admission check was invoked."
+  },
+  "source_historical_body": {
+    "path": "tests/fixtures/mainnet-970892.block.hex",
+    "text_sha256": "fda3a7f3d3d02da69e242c8939eadba9e9c8b0b838c49159049ddf17d8b322e8",
+    "decoded_sha256": "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f"
+  },
+  "generator_sha256": "c926d30bd24e5c1a3697cc4e5dafe470282bb534d10d99baae6bf417ded53193",
+  "limits": [
+    "Historical mainnet body is unchanged. Chipnet positive bodies are synthetic unmined framing/body-mechanism fixtures, not chipnet chain evidence.",
+    "Fixed time/nonce version literals are private codec data; public acquire uses OS-generated public nonce and SystemTime and loopback tests compare static fields while returning a distinct nonce.",
+    "Frame/checksum/expected-header acquisition and explicit C1 parsing are separate: a checksummed malformed body may acquire successfully then parse fails, without a parsed block or wallet effect.",
+    "Silent missing blocks, disconnect and timeout are unavailable evidence, never proof of nonexistent/invalid blocks or zero balance.",
+    "The large fixture is reconstructed from short literals/repeated-byte segments; no multi-megabyte expected file or external tool is invoked by Cargo.",
+    "Synthetic headers are unmined and never admitted to a chain. No Script, input/token conservation, live peer, bounded real-host latency, wallet entropy/custody, scan or spend readiness follows.",
+    "Unlink-before-data means process death leaves no named partial payload; a tiny create/unlink gap can leave an empty scratch name. This is not a durable cache/fsync/power-loss qualification.",
+    "The killed-child loopback proof observes completed handshake/exact request, partial socket delivery, a still-running child before kill, no named payload and a fresh full reconnect. It does not independently witness anonymous-spool writes at the moment of kill; unlink-before-data is a separate source/private-spool proof.",
+    "A canonical optional relay byte may be followed by bounded version extension bytes, which are accepted without granting authority. Consumed notfound inventory remains canonical and exact-length checked."
+  ]
+}

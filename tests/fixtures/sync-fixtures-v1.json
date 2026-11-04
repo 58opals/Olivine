@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "status": "independent_static_synchronization_asof_reference",
+  "files": [
+    {
+      "path": "tests/fixtures/sync-mainnet-block-requests-v1.tsv",
+      "rows": 9,
+      "bytes": 3941,
+      "sha256": "419b3bacf9109ab925640b8245d4758dd19bd3a127c45e7ba93cac0d032a6a74"
+    },
+    {
+      "path": "tests/fixtures/sync-checkpoint-malformed-body-v1.tsv",
+      "rows": 1,
+      "bytes": 615,
+      "sha256": "1315321531132609eb6a48add93799018f3af49e407a2d78a2421554e1942484"
+    },
+    {
+      "path": "tests/fixtures/sync-cursor-transitions-v1.tsv",
+      "rows": 12,
+      "bytes": 5108,
+      "sha256": "157600fc41a6030672b697e951f8cc9b33e39cb6c4b006db8dfd54799f48bf1b"
+    },
+    {
+      "path": "tests/fixtures/sync-cursor-paths-v1.tsv",
+      "rows": 10,
+      "bytes": 7768,
+      "sha256": "a1e8325593cd830365dac2294af1ed6a63666c6a718d586949085571b4628941"
+    },
+    {
+      "path": "tests/fixtures/sync-mainnet-header-requests-v1.tsv",
+      "rows": 1,
+      "bytes": 773,
+      "sha256": "de52b4ab4629bdcf44b5cbcec87dd3fdc06ca130f361dba12fc47ce76d3966c0"
+    }
+  ],
+  "method": "Python stdlibstruct/hashlib exact MSG_BLOCK2/internal-order request packing over existing checkpoint and eight mined descendants; no new synchronization source or peer codec invoked.",
+  "expected_progress": [
+    {
+      "id": "checkpoint-block-budget0",
+      "admitted_headers": 0,
+      "scanned_blocks": 0,
+      "header_complete": true,
+      "selected_height": 970892,
+      "scan_height": null,
+      "totals": "unknown",
+      "current": false
+    },
+    {
+      "id": "checkpoint-complete-asof",
+      "admitted_headers": 0,
+      "scanned_blocks": 1,
+      "header_complete": true,
+      "selected_height": 970892,
+      "scan_height": 970892,
+      "confirmed_sat": 0,
+      "current": false
+    },
+    {
+      "id": "one-header-batch-without-terminal-empty",
+      "admitted_headers": 8,
+      "scanned_blocks": 0,
+      "header_complete": false,
+      "selected_height": 970900,
+      "scan_height": null,
+      "totals": "unknown",
+      "current": false
+    },
+    {
+      "id": "eight-headers-body-missing",
+      "durable_headers": 8,
+      "selected_height": 970900,
+      "scan_height": null,
+      "current": false
+    },
+    {
+      "id": "reopen-birthday-body-budget1",
+      "admitted_headers": 0,
+      "scanned_blocks": 1,
+      "header_complete": true,
+      "selected_height": 970900,
+      "scan_height": 970892,
+      "totals": "unknown",
+      "current": false
+    },
+    {
+      "id": "reopen-next-missing-body",
+      "next_request_height": 970893,
+      "selected_height": 970900,
+      "scan_height": 970892,
+      "current": false
+    },
+    {
+      "id": "format2-known-only-bounded-reopen",
+      "initial_graph_headers": 8,
+      "initial_selected_height": 970900,
+      "initial_download_height": 970894,
+      "initial_sequence": 3,
+      "run1_admitted": 0,
+      "run1_header_complete": false,
+      "run1_download_height": 970900,
+      "run1_sequence": 4,
+      "reopened_run2_header_complete": true,
+      "scan_complete": false,
+      "current": false
+    }
+  ],
+  "limits": [
+    "Public tests use only actualhistorical CP/fullbody andeightmined descendants; no descendantfullbodies are packaged, so the advancedtipcannotreach fullcoverage.",
+    "Only the CP-only casecanprove complete as-ofconvergence; tipageunderactualOStime remainsstale andmustnot beforcedCurrent.",
+    "Exposedstaticenvelopes/bootstrap/passphrases arepublicdisposable; no OS-generated walletkey, actualwallet/funds, realpeer or publictest-clock/PoW/readiness bypass.",
+    "Headerstore andwallet reopen/partial-progress proof remainsseparate from physicalpowerloss, real-hostqualification or atomic cross-filetransaction."
+  ],
+  "total_deadline_recipe": {
+    "run_timeout_ms": 2000,
+    "header_response_delay_ms": 1200,
+    "body_response_delay_ms": 1200,
+    "fact": "Each delay is below total; combined2400ms exceedsit. Actualscriptmustobserve both requests andfailuremustnotcommitcheckpointscan; no fakeclock/provider."
+  },
+  "cursor_core": {
+    "method": "Independent Python stdlib labeled-parent graph traversal and raw hash packing, prepared without reading new cursor/path implementation.",
+    "nodes": [
+      {
+        "label": "checkpoint",
+        "hash": "b789b3bd186b00ddc815f034a6dfe1a361536d07655505d2b160a165eee29b54",
+        "parent": null,
+        "relative_work": 0
+      },
+      {
+        "label": "main1",
+        "hash": "b6fdee89fc918dca6af378547a18e67074f76d3f65c7191c711139355c79263f",
+        "parent": "b789b3bd186b00ddc815f034a6dfe1a361536d07655505d2b160a165eee29b54",
+        "relative_work": 10
+      },
+      {
+        "label": "main2",
+        "hash": "179494ef344058d58a0fffd32c1fb983dd2ce0757da528a473e4ec23ed80f215",
+        "parent": "b6fdee89fc918dca6af378547a18e67074f76d3f65c7191c711139355c79263f",
+        "relative_work": 20
+      },
+      {
+        "label": "side1",
+        "hash": "c79732fec903593577cf36239153c59dcf303a54738d41eb4361717ada264c3d",
+        "parent": "b789b3bd186b00ddc815f034a6dfe1a361536d07655505d2b160a165eee29b54",
+        "relative_work": 3
+      },
+      {
+        "label": "side2",
+        "hash": "289deaf70e5e254cf94a5eab1f45c8ab7a1acc704d59b543db4405463fc1d02d",
+        "parent": "c79732fec903593577cf36239153c59dcf303a54738d41eb4361717ada264c3d",
+        "relative_work": 6
+      }
+    ],
+    "insertion_order": [
+      "main1",
+      "main2",
+      "side1",
+      "side2"
+    ],
+    "selected": "main2",
+    "limits": "Synthetic hashes/relative work are only private already-validated graph-core mechanism inputs, not valid headers, actual PoW or a production admission path. Actual-prefix rows separately use unchanged known historical headers. Empty at a side/ancestor cursor never proves selected-peer freshness.",
+    "legacy1_restart_cursor": "side2",
+    "format2_restart_cursor": "exact persisted known cursor, evenwheninterior/differentfromselected/latestinsertion",
+    "bounded_restart_trace": [
+      "known-only-tail-advances",
+      "format2-restart-retained-main1",
+      "known-only-advance-to-selected",
+      "format2-restart-retained-selected",
+      "selected-empty-terminal"
+    ]
+  },
+  "format2_store_manifest": {
+    "path": "tests/fixtures/sync-store-format2-fixtures-v1.json",
+    "bytes": 5247,
+    "sha256": "9292da8dc367c52181f4ae5a24d744c3a555595437027e8d41e1d745fff7b8c6"
+  }
+}

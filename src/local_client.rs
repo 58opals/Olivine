@@ -1,0 +1,286 @@
+//! Fixed owner/integration client inputs and role-specific proof convenience.
+//! No function opens a wallet snapshot, acquires its writer or connects a peer.
+use crate::{
+    contextual::Profile,
+    local_protocol::{self, ExpectedServer, Hello, UnlockMaterial, WireChallenge},
+    wallet::{CredentialKey, Secret},
+    wallet_disk, wallet_state,
+};
+use std::{
+    env,
+    ffi::OsString,
+    fmt,
+    fs::File,
+    io::{self, Read},
+    os::{fd::AsFd, unix::fs::FileTypeExt},
+    path::Path,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientError;
+impl fmt::Display for ClientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("local client input or credential unavailable")
+    }
+}
+impl std::error::Error for ClientError {}
+type Result<T> = std::result::Result<T, ClientError>;
+
+/// Role-specific owner material. It has no public key-byte getter or conversion
+/// into integration configuration. Clearing has the existing software limits.
+pub struct OwnerBootstrapKey(Secret<32>);
+impl fmt::Debug for OwnerBootstrapKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OwnerBootstrapKey([REDACTED])")
+    }
+}
+pub fn read_owner_bootstrap(state_directory: &Path) -> Result<OwnerBootstrapKey> {
+    wallet_disk::read_owner_bootstrap(state_directory)
+        .map(Secret::from_bytes)
+        .map(OwnerBootstrapKey)
+        .map_err(|_| ClientError)
+}
+impl OwnerBootstrapKey {
+    pub fn hello(&self) -> Result<Hello> {
+        hello([0; 16], 1)
+    }
+    pub fn answer_locked_owner(
+        &self,
+        profile: Profile,
+        original_hello: &Hello,
+        challenge: &WireChallenge,
+    ) -> Result<[u8; 32]> {
+        local_protocol::answer_challenge(
+            self.0.as_bytes(),
+            original_hello,
+            &ExpectedServer::locked_owner(profile),
+            challenge,
+        )
+        .map_err(|_| ClientError)
+    }
+    pub fn answer_unlocked_owner(
+        &self,
+        profile: Profile,
+        wallet_id: [u8; 16],
+        recovery_generation: [u8; 16],
+        original_hello: &Hello,
+        challenge: &WireChallenge,
+    ) -> Result<[u8; 32]> {
+        let expected = ExpectedServer::unlocked_owner(profile, wallet_id, recovery_generation)
+            .map_err(|_| ClientError)?;
+        local_protocol::answer_challenge(self.0.as_bytes(), original_hello, &expected, challenge)
+            .map_err(|_| ClientError)
+    }
+    /// Only the fixed runtime status inspection may learn the reported owner
+    /// identity here. The returned context and proof retain no bootstrap key.
+    pub(crate) fn answer_owner_inspection(
+        &self,
+        profile: Profile,
+        original_hello: &Hello,
+        challenge: &WireChallenge,
+    ) -> Result<(local_protocol::AuthenticatedOwner, [u8; 32])> {
+        local_protocol::answer_owner_inspection(
+            self.0.as_bytes(),
+            profile,
+            original_hello,
+            challenge,
+        )
+        .map_err(|_| ClientError)
+    }
+}
+
+pub struct IntegrationCredentials {
+    principal_id: [u8; 16],
+    credential_generation: u64,
+    key: CredentialKey,
+}
+impl fmt::Debug for IntegrationCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("IntegrationCredentials([REDACTED])")
+    }
+}
+/// Only these three configured integration values are read. There is no owner
+/// credential, directory or arbitrary-key lookup fallback.
+pub fn integration_credentials() -> Result<IntegrationCredentials> {
+    IntegrationCredentials::from_values(
+        env::var_os("OLIVINE_INTEGRATION_ID"),
+        env::var_os("OLIVINE_CREDENTIAL_GENERATION"),
+        env::var_os("OLIVINE_CREDENTIAL_KEY"),
+    )
+}
+impl IntegrationCredentials {
+    pub(crate) fn from_values(
+        principal_id: Option<OsString>,
+        credential_generation: Option<OsString>,
+        key: Option<OsString>,
+    ) -> Result<Self> {
+        // Validate/clear the owned key representation even if another configured
+        // value is unavailable; never retain it as an error or Debug payload.
+        let key = configured_key(key.ok_or(ClientError)?)?;
+        let id = principal_id
+            .ok_or(ClientError)?
+            .into_string()
+            .map_err(|_| ClientError)?;
+        let principal_id = wallet_state::unhex(&id).map_err(|_| ClientError)?;
+        if principal_id == [0; 16] {
+            return Err(ClientError);
+        }
+        let generation = credential_generation
+            .ok_or(ClientError)?
+            .into_string()
+            .map_err(|_| ClientError)?;
+        if !generation
+            .as_bytes()
+            .first()
+            .is_some_and(|b| (b'1'..=b'9').contains(b))
+            || !generation.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(ClientError);
+        }
+        let credential_generation = generation.parse().map_err(|_| ClientError)?;
+        Ok(Self {
+            principal_id,
+            credential_generation,
+            key,
+        })
+    }
+    pub fn principal_id(&self) -> [u8; 16] {
+        self.principal_id
+    }
+    pub fn credential_generation(&self) -> u64 {
+        self.credential_generation
+    }
+    pub fn hello(&self) -> Result<Hello> {
+        hello(self.principal_id, self.credential_generation)
+    }
+    pub fn answer_server(
+        &self,
+        profile: Profile,
+        wallet_id: [u8; 16],
+        recovery_generation: [u8; 16],
+        original_hello: &Hello,
+        challenge: &WireChallenge,
+    ) -> Result<[u8; 32]> {
+        if original_hello.principal_id != self.principal_id
+            || original_hello.credential_generation != self.credential_generation
+        {
+            return Err(ClientError);
+        }
+        let expected = ExpectedServer::integration(profile, wallet_id, recovery_generation)
+            .map_err(|_| ClientError)?;
+        local_protocol::answer_challenge(self.key.as_bytes(), original_hello, &expected, challenge)
+            .map_err(|_| ClientError)
+    }
+}
+fn configured_key(value: OsString) -> Result<CredentialKey> {
+    let mut bytes = value.into_encoded_bytes();
+    let key = (|| {
+        let text = std::str::from_utf8(&bytes).map_err(|_| ClientError)?;
+        wallet_state::unhex(text).map_err(|_| ClientError)
+    })();
+    bytes.fill(0);
+    key.map(CredentialKey::from_wire_bytes)
+}
+fn hello(principal_id: [u8; 16], credential_generation: u64) -> Result<Hello> {
+    Ok(Hello {
+        principal_id,
+        credential_generation,
+        client_nonce: crate::wallet::fresh_client_nonce().map_err(|_| ClientError)?,
+    })
+}
+
+/// The owner CLI must be stdin's sole consumer. Waiting for pipe EOF happens in
+/// that client, never while serialized authority ownership is held.
+pub fn read_unlock_stdin() -> Result<UnlockMaterial> {
+    read_unlock_file(stdin_file()?)
+}
+
+/// Recover alone reads two length-prefixed raw phrases through exact FIFO EOF.
+/// The existing single-phrase input modes retain their raw-until-EOF format.
+pub fn read_recovery_stdin() -> Result<(UnlockMaterial, UnlockMaterial)> {
+    read_recovery_file(stdin_file()?)
+}
+
+fn stdin_file() -> Result<File> {
+    let stdin = io::stdin();
+    let descriptor = stdin
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|_| ClientError)?;
+    Ok(File::from(descriptor))
+}
+
+fn fifo_file(file: File) -> Result<File> {
+    if !file
+        .metadata()
+        .map_err(|_| ClientError)?
+        .file_type()
+        .is_fifo()
+    {
+        return Err(ClientError);
+    }
+    Ok(file)
+}
+
+fn read_unlock_file(file: File) -> Result<UnlockMaterial> {
+    read_unlock_bytes(&mut fifo_file(file)?)
+}
+
+fn read_recovery_file(file: File) -> Result<(UnlockMaterial, UnlockMaterial)> {
+    read_recovery_bytes(&mut fifo_file(file)?)
+}
+
+fn read_unlock_bytes(reader: &mut impl Read) -> Result<UnlockMaterial> {
+    let mut bytes = Secret::<1025>::from_bytes([0; 1025]);
+    let mut used = 0;
+    while used < 1025 {
+        match reader.read(&mut bytes.as_mut_bytes()[used..]) {
+            Ok(0) => break,
+            Ok(count) => used += count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(ClientError),
+        }
+    }
+    UnlockMaterial::from_raw(bytes.as_bytes()[..used].to_vec()).map_err(|_| ClientError)
+}
+
+fn read_recovery_bytes(reader: &mut impl Read) -> Result<(UnlockMaterial, UnlockMaterial)> {
+    let mut bytes = Secret::<2053>::from_bytes([0; 2053]);
+    let mut used = 0;
+    while used < 2053 {
+        match reader.read(&mut bytes.as_mut_bytes()[used..]) {
+            Ok(0) => break,
+            Ok(count) => used += count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(ClientError),
+        }
+    }
+    let bytes = &bytes.as_bytes()[..used];
+    let prefix = bytes.get(..2).ok_or(ClientError)?;
+    let recovery_length = usize::from(u16::from_le_bytes([prefix[0], prefix[1]]));
+    if !(16..=1024).contains(&recovery_length) {
+        return Err(ClientError);
+    }
+    let recovery_end = 2 + recovery_length;
+    let prefix = bytes
+        .get(recovery_end..recovery_end + 2)
+        .ok_or(ClientError)?;
+    let new_length = usize::from(u16::from_le_bytes([prefix[0], prefix[1]]));
+    let new_start = recovery_end + 2;
+    if !(16..=1024).contains(&new_length) || new_start + new_length != bytes.len() {
+        return Err(ClientError);
+    }
+    let recovery =
+        UnlockMaterial::from_raw(bytes[2..recovery_end].to_vec()).map_err(|_| ClientError)?;
+    let new = UnlockMaterial::from_raw(bytes[new_start..].to_vec()).map_err(|_| ClientError)?;
+    Ok((recovery, new))
+}
+
+#[cfg(test)]
+mod conformance;
+
+#[cfg(test)]
+mod recovery_conformance;
+
+#[cfg(test)]
+mod inspection_conformance;
