@@ -15,6 +15,8 @@ pub use crate::wallet::{AuthRole, RefusalCode};
 
 mod auth;
 mod client_auth;
+mod discovery;
+pub mod mcp;
 mod reply;
 mod request;
 mod request_encode;
@@ -23,6 +25,8 @@ mod stream;
 pub use auth::*;
 pub(crate) use client_auth::{AuthenticatedOwner, answer_owner_inspection};
 pub use client_auth::{ExpectedServer, answer_challenge};
+pub(crate) use discovery::{MAX_RECOVERY_DISCOVERY_ROWS, encode_recovery_discovery_request};
+pub use discovery::{RecoveryDiscoveryRequest, recovery_discovery_from_params};
 pub use reply::*;
 pub use request::*;
 pub use request_encode::{encode_request, export_filename_from_params, request_from_params};
@@ -102,7 +106,10 @@ fn text(value: Value) -> Result<String> {
 }
 fn decimal(value: Value) -> Result<u64> {
     let value = text(value)?;
-    if !unsigned(&value) {
+    decimal_text(&value)
+}
+fn decimal_text(value: &str) -> Result<u64> {
+    if !unsigned(value) {
         return Err(CodecError::InvalidArguments);
     }
     value.parse().map_err(|_| CodecError::InvalidArguments)

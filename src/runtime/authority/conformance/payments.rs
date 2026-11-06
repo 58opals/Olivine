@@ -7,6 +7,7 @@ use crate::wallet::payments::conformance as pc;
 mod approval;
 mod cli;
 mod confirmation;
+mod m4e;
 mod relay;
 mod retry;
 

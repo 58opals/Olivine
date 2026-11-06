@@ -7,6 +7,7 @@ use crate::{
     local_protocol::conformance::{array, field, text_field},
 };
 use std::{
+    cell::Cell,
     fs,
     io::{Read, Write},
     os::unix::{
@@ -14,25 +15,36 @@ use std::{
         net::UnixListener,
     },
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf);
 impl Root {
-    fn new() -> Self {
+    fn empty() -> Self {
         let p = PathBuf::from(format!(
             "/tmp/o-e3c-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::DirBuilder::new().mode(0o700).create(&p).unwrap();
+        Self(p)
+    }
+    fn new() -> Self {
+        let root = Self::empty();
         fs::write(
-            p.join("owner.bootstrap"),
+            root.0.join("owner.bootstrap"),
             std::array::from_fn::<_, 32, _>(|i| i as u8),
         )
         .unwrap();
-        fs::set_permissions(p.join("owner.bootstrap"), fs::Permissions::from_mode(0o600)).unwrap();
-        Self(p)
+        fs::set_permissions(
+            root.0.join("owner.bootstrap"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        root
     }
 }
 impl Drop for Root {
@@ -102,6 +114,43 @@ fn server(
     role: AuthRole,
     locked: bool,
     disruption: &'static str,
+) -> thread::JoinHandle<()> {
+    authenticated_peer(listener, profile, role, locked, disruption, move |mut s| {
+        write_frame(&mut s, b"{\"version\":1,\"type\":\"ready\"}");
+        let actual = read_frame(&mut s);
+        let method = if role == AuthRole::Owner && locked {
+            "get_owner_status"
+        } else {
+            "list_wallets"
+        };
+        assert_eq!(
+            actual,
+            format!("{{\"version\":1,\"id\":\"cli\",\"method\":\"{method}\",\"params\":{{}}}}")
+                .as_bytes()
+        );
+        if role == AuthRole::Owner && locked {
+            let network = if profile == Profile::Mainnet { 1 } else { 2 };
+            write_frame(&mut s, format!("{{\"version\":1,\"id\":\"cli\",\"result\":{{\"process_state\":\"locked\",\"network\":{network},\"wallet_id\":null,\"recovery_generation\":null}}}}").as_bytes());
+            return;
+        }
+        write_frame(
+            &mut s,
+            if disruption == "reply-id" {
+                b"{\"version\":1,\"id\":\"wrong\",\"result\":{\"wallets\":[]}}"
+            } else {
+                b"{\"version\":1,\"id\":\"cli\",\"result\":{\"wallets\":[]}}"
+            },
+        );
+    })
+}
+
+fn authenticated_peer(
+    listener: UnixListener,
+    profile: Profile,
+    role: AuthRole,
+    locked: bool,
+    disruption: &'static str,
+    after_auth: impl FnOnce(UnixStream) + Send + 'static,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
@@ -182,31 +231,7 @@ fn server(
         if disruption == "missing-ready" {
             return;
         }
-        write_frame(&mut s, b"{\"version\":1,\"type\":\"ready\"}");
-        let actual = read_frame(&mut s);
-        let method = if role == AuthRole::Owner && locked {
-            "get_owner_status"
-        } else {
-            "list_wallets"
-        };
-        assert_eq!(
-            actual,
-            format!("{{\"version\":1,\"id\":\"cli\",\"method\":\"{method}\",\"params\":{{}}}}")
-                .as_bytes()
-        );
-        if role == AuthRole::Owner && locked {
-            let network = if profile == Profile::Mainnet { 1 } else { 2 };
-            write_frame(&mut s, format!("{{\"version\":1,\"id\":\"cli\",\"result\":{{\"process_state\":\"locked\",\"network\":{network},\"wallet_id\":null,\"recovery_generation\":null}}}}").as_bytes());
-            return;
-        }
-        write_frame(
-            &mut s,
-            if disruption == "reply-id" {
-                b"{\"version\":1,\"id\":\"wrong\",\"result\":{\"wallets\":[]}}"
-            } else {
-                b"{\"version\":1,\"id\":\"cli\",\"result\":{\"wallets\":[]}}"
-            },
-        );
+        after_auth(s);
     })
 }
 fn listener(root: &Root, role: AuthRole) -> UnixListener {
@@ -231,6 +256,196 @@ fn integration() -> IntegrationCredentials {
         ),
     )
     .unwrap()
+}
+
+fn bridge_reference() -> json::Value {
+    json::parse(
+        include_bytes!("../../tests/fixtures/runtime-mcp-stdio-v2.json"),
+        Limits::WIRE,
+    )
+    .unwrap()
+}
+
+fn framed_hex(value: &str) -> Vec<u8> {
+    let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+    assert!(remainder.is_empty());
+    pairs
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+fn bridge_request(
+    root: &Root,
+    profile: Profile,
+    payload: &str,
+    control: BridgeControl<'_>,
+) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
+    bridge_integration_with(
+        &root.0,
+        profile,
+        [0x10; 16],
+        [0x30; 16],
+        || Ok(integration()),
+        wire::decode_request(payload.as_bytes(), profile).unwrap(),
+        control,
+    )
+}
+
+#[test]
+fn bridge_denied_claim_sends_nothing_and_stop_after_prefix_sends_no_body() {
+    let reference = bridge_reference();
+    let auth = field(&reference, "auth");
+    let local_request = field(auth, "local_request");
+    let expected_frame = framed_hex(text_field(local_request, "framed_hex"));
+    let expected_prefix: [u8; 4] = expected_frame[..4].try_into().unwrap();
+    let ready = framed_hex(text_field(field(auth, "ready"), "framed_hex"));
+    let profile = Profile::Mainnet;
+    for allow_claim in [false, true] {
+        let root = Root::empty();
+        let (prefix_seen, prefix_notice) = mpsc::sync_channel(1);
+        let ready = ready.clone();
+        let peer = authenticated_peer(
+            listener(&root, AuthRole::Integration),
+            profile,
+            AuthRole::Integration,
+            false,
+            "ok",
+            move |mut socket| {
+                socket.write_all(&ready).unwrap();
+                if allow_claim {
+                    let mut prefix = [0; 4];
+                    socket.read_exact(&mut prefix).unwrap();
+                    assert_eq!(prefix, expected_prefix);
+                    prefix_seen.send(()).unwrap();
+                }
+                assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+            },
+        );
+        let claims = Cell::new(0);
+        let result = bridge_request(
+            &root,
+            profile,
+            text_field(local_request, "payload"),
+            BridgeControl {
+                stopped: &|| {
+                    if claims.get() == 0 {
+                        return false;
+                    }
+                    assert!(allow_claim);
+                    // The first post-claim probe must follow the prefix write
+                    // and precede the first body write, without a timing race.
+                    prefix_notice.recv_timeout(Duration::from_secs(5)).unwrap();
+                    true
+                },
+                claim_application: &|| {
+                    claims.set(claims.get() + 1);
+                    allow_claim
+                },
+            },
+        );
+        assert!(matches!(result, Err(BridgeExchangeError::Unavailable)));
+        assert_eq!(claims.get(), 1);
+        peer.join().unwrap();
+    }
+}
+
+#[test]
+fn bridge_incomplete_ready_never_reaches_application_claim() {
+    let reference = bridge_reference();
+    let auth = field(&reference, "auth");
+    let profile = Profile::Mainnet;
+    for partial in array(field(auth, "partial_ready_framed_hex")) {
+        let json::Value::String(partial) = partial else {
+            panic!("partial Ready frame hex");
+        };
+        let ready = framed_hex(partial);
+        let root = Root::empty();
+        let peer = authenticated_peer(
+            listener(&root, AuthRole::Integration),
+            profile,
+            AuthRole::Integration,
+            false,
+            "ok",
+            move |mut socket| socket.write_all(&ready).unwrap(),
+        );
+        let result = bridge_request(
+            &root,
+            profile,
+            text_field(field(auth, "local_request"), "payload"),
+            BridgeControl {
+                stopped: &|| false,
+                claim_application: &|| panic!("incomplete Ready reached application claim"),
+            },
+        );
+        assert!(matches!(result, Err(BridgeExchangeError::Unavailable)));
+        peer.join().unwrap();
+    }
+}
+
+#[test]
+fn bridge_classifies_only_complete_bad_authenticated_replies_as_invalid() {
+    use BridgeExchangeError::{InvalidReply, Unavailable};
+
+    let reference = bridge_reference();
+    let auth = field(&reference, "auth");
+    let local_request = field(auth, "local_request");
+    let ready = framed_hex(text_field(field(auth, "ready"), "framed_hex"));
+    let expected_request = framed_hex(text_field(local_request, "framed_hex"));
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        for (reply_hex, expected_error) in [
+            (text_field(field(auth, "local_reply"), "framed_hex"), None),
+            (
+                text_field(field(auth, "wrong_correlation"), "framed_hex"),
+                Some(InvalidReply),
+            ),
+            (
+                text_field(auth, "complete_malformed_reply_framed_hex"),
+                Some(InvalidReply),
+            ),
+            (
+                text_field(auth, "incomplete_reply_framed_hex"),
+                Some(Unavailable),
+            ),
+        ] {
+            let root = Root::empty();
+            let ready = ready.clone();
+            let expected_request = expected_request.clone();
+            let reply = framed_hex(reply_hex);
+            let peer = authenticated_peer(
+                listener(&root, AuthRole::Integration),
+                profile,
+                AuthRole::Integration,
+                false,
+                "ok",
+                move |mut socket| {
+                    socket.write_all(&ready).unwrap();
+                    let mut request = vec![0; expected_request.len()];
+                    socket.read_exact(&mut request).unwrap();
+                    assert_eq!(request, expected_request);
+                    socket.write_all(&reply).unwrap();
+                },
+            );
+            let result = bridge_request(
+                &root,
+                profile,
+                text_field(local_request, "payload"),
+                BridgeControl {
+                    stopped: &|| false,
+                    claim_application: &|| true,
+                },
+            );
+            if let Some(error) = expected_error {
+                assert!(matches!(result, Err(actual) if actual == error));
+            } else {
+                assert_eq!(
+                    result.unwrap().into_reply().into_public_json().unwrap(),
+                    b"{\"ok\":true,\"data\":{\"wallets\":[]}}",
+                );
+            }
+            peer.join().unwrap();
+        }
+    }
 }
 
 #[test]

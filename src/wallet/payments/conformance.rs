@@ -21,6 +21,46 @@ pub(crate) const PASS: &[u8] = b"olivine synthetic passphrase";
 pub(crate) const OP: [u8; 16] = [
     0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
 ];
+
+/// Initialize the ordinary unrestricted Chipnet wallet for the mined-payment fixture.
+pub(crate) fn create_m4e_wallet(path: &Path, utc: u64) {
+    struct CreationEntropy<'a>(VecDeque<&'a [u8]>);
+    impl Entropy for CreationEntropy<'_> {
+        fn fill(&mut self, out: &mut [u8]) -> io::Result<()> {
+            out.copy_from_slice(self.0.pop_front().expect("wallet creation entropy"));
+            Ok(())
+        }
+    }
+
+    // Permanently exposed fixture seed and existing disposable identity/KDF inputs.
+    let seed = std::array::from_fn::<_, 32, _>(|i| i as u8);
+    let wallet_id = std::array::from_fn::<_, 16, _>(|i| 0x10 + i as u8);
+    let recovery_generation = std::array::from_fn::<_, 16, _>(|i| 0x30 + i as u8);
+    let account_id = std::array::from_fn::<_, 16, _>(|i| 0x20 + i as u8);
+    let bootstrap = std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8);
+    let salt = std::array::from_fn::<_, 16, _>(|i| i as u8);
+    let mut entropy = CreationEntropy(VecDeque::from([
+        seed.as_slice(),
+        &wallet_id,
+        &recovery_generation,
+        &account_id,
+        &bootstrap,
+        &salt,
+        &[0xf7; 24],
+    ]));
+    drop(
+        Wallet::create_with(
+            path,
+            Profile::Chipnet,
+            PASS,
+            &mut entropy,
+            Clock::Healthy(utc),
+        )
+        .unwrap(),
+    );
+    assert!(entropy.0.is_empty());
+}
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Scratch(pub(crate) PathBuf);
 impl Scratch {

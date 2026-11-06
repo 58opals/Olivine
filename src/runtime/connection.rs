@@ -4,15 +4,18 @@ use std::mem;
 
 use crate::{
     local_protocol::{
-        self, AuthDecodeError, AuthMessage, Command, Frame, FramedStream, ReadStatus, Request,
-        RequestError, SafeError, WireChallenge, WriteStatus,
+        self, AuthDecodeError, AuthMessage, Command, Frame, FramedStream, ReadStatus, RequestError,
+        RuntimeRequest, SafeError, WireChallenge, WriteStatus,
     },
     wallet::{AuthAttempt, AuthRole, PendingChallenge},
 };
 
 use super::{
     BoundaryError, Result,
-    authority::{Authority, ReplyRecipe, Session},
+    authority::{
+        Authority, ReplyRecipe, Session,
+        discovery::{DiscoveryOutput, DiscoveryPending, DiscoveryStart, discovery_schema_refusal},
+    },
 };
 
 pub(super) struct Connection {
@@ -29,7 +32,12 @@ enum Phase {
     Application(Session),
     Queued {
         session: Session,
-        request: Request,
+        request: RuntimeRequest,
+    },
+    Discovering {
+        session: Session,
+        pending: DiscoveryPending,
+        checked_input: bool,
     },
     Writing {
         frame: Option<Frame>,
@@ -46,6 +54,10 @@ enum Output {
     Reply {
         session: Session,
         recipe: ReplyRecipe,
+    },
+    Discovery {
+        session: Session,
+        guard: DiscoveryOutput,
     },
 }
 
@@ -89,7 +101,7 @@ impl Connection {
         self.role == AuthRole::Owner
             && matches!(
                 &self.phase,
-                Phase::Queued { request, .. }
+                Phase::Queued { request: RuntimeRequest::Ordinary(request), .. }
                     if matches!(request.command,
                         Command::Lock | Command::Shutdown | Command::RevokeIntegration(_)
                             | Command::CancelOperation(_) | Command::SetPaymentPolicy(_)
@@ -99,6 +111,14 @@ impl Connection {
 
     /// Reading queues intentions only. The runtime chooses their authority order.
     pub(super) fn poll_input(&mut self, authority: &mut Authority) -> Result<bool> {
+        if let Phase::Discovering { checked_input, .. } = &mut self.phase {
+            if self.stream.pending_is_quiet() {
+                *checked_input = true;
+                return Ok(false);
+            }
+            self.phase = Phase::Closed;
+            return Ok(true);
+        }
         if !matches!(
             self.phase,
             Phase::Hello(_) | Phase::Proof(_) | Phase::Application(_)
@@ -153,7 +173,8 @@ impl Connection {
                 }
             }
             Phase::Application(session) => {
-                match local_protocol::decode_request(frame.as_bytes(), authority.profile()) {
+                match local_protocol::decode_runtime_request(frame.as_bytes(), authority.profile())
+                {
                     Ok(request) => self.phase = Phase::Queued { session, request },
                     Err(RequestError::Close) => {}
                     Err(RequestError::Reply { id, code }) => {
@@ -184,23 +205,71 @@ impl Connection {
             self.phase = previous;
             return Ok(false);
         };
-        match authority.dispatch(&session, request) {
-            Ok((frame, recipe)) => {
-                let retire_others = recipe.retires_others();
-                self.phase = Phase::Writing {
-                    frame: Some(frame),
-                    output: Output::Reply { session, recipe },
+        let discovery = match request {
+            RuntimeRequest::Ordinary(request) => {
+                return match authority.dispatch(&session, request) {
+                    Ok((frame, recipe)) => {
+                        let retire_others = recipe.retires_others();
+                        self.phase = Phase::Writing {
+                            frame: Some(frame),
+                            output: Output::Reply { session, recipe },
+                        };
+                        Ok(retire_others)
+                    }
+                    Err(BoundaryError::Unavailable) => Ok(false),
+                    Err(BoundaryError::Fatal(error)) => Err(error),
                 };
-                Ok(retire_others)
             }
-            Err(BoundaryError::Unavailable) => Ok(false),
-            Err(BoundaryError::Fatal(error)) => Err(error),
-        }
+            RuntimeRequest::Discovery { id, request } => {
+                authority.start_discovery(&session, id, request)
+            }
+            RuntimeRequest::InvalidDiscovery { id } => discovery_schema_refusal(&id),
+        };
+        self.phase = match discovery {
+            Ok(DiscoveryStart::Pending(pending)) => Phase::Discovering {
+                session,
+                pending,
+                checked_input: false,
+            },
+            Ok(DiscoveryStart::Reply(frame, guard)) => Phase::Writing {
+                frame: Some(frame),
+                output: Output::Discovery { session, guard },
+            },
+            Err(BoundaryError::Unavailable) => Phase::Closed,
+            Err(BoundaryError::Fatal(error)) => return Err(error),
+        };
+        Ok(false)
     }
 
     /// One actual write attempt, guarded immediately before that attempt.
     pub(super) fn poll_output(&mut self, authority: &mut Authority) -> Result<bool> {
         let previous = mem::replace(&mut self.phase, Phase::Closed);
+        let previous = match previous {
+            Phase::Discovering {
+                session,
+                pending,
+                checked_input: true,
+            } => match authority.poll_discovery(&session, &pending) {
+                Ok(Some(frame)) => Phase::Writing {
+                    frame: Some(frame),
+                    output: Output::Discovery {
+                        session,
+                        guard: pending.into_output(),
+                    },
+                },
+                Ok(None) => {
+                    self.phase = Phase::Discovering {
+                        session,
+                        pending,
+                        checked_input: true,
+                    };
+                    return Ok(false);
+                }
+                Err(BoundaryError::Unavailable) => return Ok(true),
+                Err(BoundaryError::Fatal(error)) => return Err(error),
+            },
+            other => other,
+        };
         let Phase::Writing {
             mut frame,
             mut output,
@@ -214,6 +283,9 @@ impl Connection {
             Output::Challenge(pending) => authority.check_challenge(pending),
             Output::Ready(session) | Output::Rejected(session) => authority.check_session(session),
             Output::Reply { session, recipe } => authority.check_reply(session, recipe),
+            Output::Discovery { session, guard } => {
+                authority.check_discovery_output(session, guard)
+            }
             Output::Unavailable => Ok(()),
         };
         match guard {
@@ -242,6 +314,7 @@ impl Connection {
                         }
                     }
                     Output::Rejected(session) => self.phase = Phase::Application(session),
+                    Output::Discovery { session, .. } => self.phase = Phase::Application(session),
                     Output::Reply { session, recipe } => {
                         if !recipe.retires_connection() {
                             self.phase = Phase::Application(session);

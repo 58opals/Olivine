@@ -139,6 +139,11 @@ fn read_commitment(
 fn enabled_and_complete_restricted_frames_publish_exact_receipts_without_scheduling_effects() {
     let cases = cases();
     let controls = controls();
+    let frontier_reference = frontiers_reference();
+    let frontier_request =
+        frontiers_payload(&frontier_reference, "wire_request_cases", "mainnet-owner");
+    let empty_frontiers =
+        frontiers_payload(&frontier_reference, "success_cases", "mainnet-fresh-empty");
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         for name in ["empty_noop", "empty_clear"] {
             let case = selected(&cases, profile, name);
@@ -159,6 +164,19 @@ fn enabled_and_complete_restricted_frames_publish_exact_receipts_without_schedul
                 read_commitment(a, &owner, Some(&accepted), &mut entropy, case),
                 command(case).expected_state_commitment
             );
+            let pending_frontiers =
+                (profile == Profile::Mainnet && name == "empty_noop").then(|| {
+                    let (frame, mut recipe) = ok(a.dispatch_with(
+                        &owner,
+                        wire::decode_request(frontier_request, profile).unwrap(),
+                        None,
+                        &mut entropy,
+                    ));
+                    assert_eq!(frame.as_bytes(), empty_frontiers);
+                    ok(a.check_reply_with(&owner, &mut recipe, None, &mut entropy));
+                    ok(a.check_reply_time_with(&owner, &recipe, None, &mut entropy));
+                    recipe
+                });
             let incoming = decoded(profile, case);
             let normalized = incoming.command.normalized().unwrap().unwrap();
             assert_eq!(
@@ -173,6 +191,21 @@ fn enabled_and_complete_restricted_frames_publish_exact_receipts_without_schedul
             ok(a.check_reply_time_with(&owner, &recipe, Some(&accepted), &mut entropy));
             let after = saved(a);
             assert_eq!(after.sequence, 2);
+            if let Some(mut pending) = pending_frontiers {
+                assert!(matches!(
+                    a.check_reply_with(&owner, &mut pending, None, &mut entropy),
+                    Err(BoundaryError::Unavailable)
+                ));
+                // A new reply has the same data. The old reply failed because
+                // its sequence is stale while the same owner remains current.
+                let (fresh, _) = ok(a.dispatch_with(
+                    &owner,
+                    wire::decode_request(frontier_request, profile).unwrap(),
+                    None,
+                    &mut entropy,
+                ));
+                assert_eq!(fresh.as_bytes(), empty_frontiers);
+            }
             assert_eq!(
                 after.restriction_revision.to_string(),
                 text(field(case, "candidate"), "material")

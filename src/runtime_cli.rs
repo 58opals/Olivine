@@ -16,13 +16,16 @@ use std::{
     process::ExitCode,
 };
 
-const HELP: &str = "Olivine runtime\nUsage:\n  olivine runtime initialize --profile PROFILE --state-dir DIR\n  olivine runtime recover --profile PROFILE --state-dir NEW_DIR --recovery-package PATH\n  olivine runtime serve --profile PROFILE --state-dir DIR --peer IP:PORT [--chain-store PATH --context PATH]\n  olivine runtime inspect-owner --profile PROFILE --state-dir DIR\n  olivine runtime owner --profile PROFILE --state-dir DIR (--locked | --wallet-id ID --recovery-generation ID) --method METHOD [--params JSON] [--credential-dir DIR --credential-name NAME]\n  olivine runtime agent --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID --method METHOD [--params JSON]\nPROFILE is mainnet or chipnet. Owner unlock, export_recovery and rotate_passphrase read raw FIFO stdin.\nCredential output requires both --credential-dir DIR and --credential-name NAME with unlocked owner enroll_integration or rotate_integration only.\nInitialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.\nRecover requires a new state directory and FIFO stdin with two raw 16..1024-byte phrases: u16LE recovery length/bytes, u16LE new length/bytes, then EOF.\nInspect-owner authenticates the selected local owner-bootstrap key and reads current owner status without prior wallet identity pins.\n";
+const HELP: &str = "Olivine runtime\nUsage:\n  olivine runtime initialize --profile PROFILE --state-dir DIR\n  olivine runtime recover --profile PROFILE --state-dir NEW_DIR --recovery-package PATH\n  olivine runtime serve --profile PROFILE --state-dir DIR --peer IP:PORT [--chain-store PATH --context PATH]\n  olivine runtime inspect-owner --profile PROFILE --state-dir DIR\n  olivine runtime owner --profile PROFILE --state-dir DIR (--locked | --wallet-id ID --recovery-generation ID) --method METHOD [--params JSON] [--credential-dir DIR --credential-name NAME]\n  olivine runtime agent --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID --method METHOD [--params JSON]\n  olivine runtime mcp --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID\nPROFILE is mainnet or chipnet. Owner unlock, export_recovery and rotate_passphrase read raw FIFO stdin.\nCredential output requires both --credential-dir DIR and --credential-name NAME with unlocked owner enroll_integration or rotate_integration only.\nInitialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.\nRecover requires a new state directory and FIFO stdin with two raw 16..1024-byte phrases: u16LE recovery length/bytes, u16LE new length/bytes, then EOF.\nInspect-owner authenticates the selected local owner-bootstrap key and reads current owner status without prior wallet identity pins.\n";
 const USAGE: &str = "invalid runtime arguments; use 'olivine runtime --help'\n";
 const UNAVAILABLE:&[u8]=b"{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n";
 const INITIALIZED: &[u8] = b"{\"ok\":true,\"data\":{\"initialized\":true}}\n";
+const RECOVERY_DISCOVERY_METHOD: &str = "inspect_recovery_discovery_block";
 
 #[cfg(test)]
 mod export_conformance;
+#[cfg(test)]
+mod fee_rate_conformance;
 mod recovery;
 
 #[derive(Debug)]
@@ -30,6 +33,7 @@ struct Usage;
 type Parsed<T> = Result<T, Usage>;
 enum OwnerBody {
     Request(Request),
+    RecoveryDiscovery(wire::RecoveryDiscoveryRequest),
     Unlock,
     RotatePassphrase,
     Export {
@@ -74,6 +78,13 @@ enum Action {
         wallet_id: [u8; 16],
         recovery_generation: [u8; 16],
         request: Request,
+        show_fee_rate: bool,
+    },
+    Mcp {
+        profile: Profile,
+        directory: PathBuf,
+        wallet_id: [u8; 16],
+        recovery_generation: [u8; 16],
     },
 }
 fn required(fields: &mut BTreeMap<String, OsString>, name: &str) -> Parsed<OsString> {
@@ -135,7 +146,15 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
         || (args.len() == 2
             && matches!(
                 args[0].to_str(),
-                Some("initialize" | "recover" | "serve" | "inspect-owner" | "owner" | "agent")
+                Some(
+                    "initialize"
+                        | "recover"
+                        | "serve"
+                        | "inspect-owner"
+                        | "owner"
+                        | "agent"
+                        | "mcp"
+                )
             )
             && args[1] == "--help")
     {
@@ -147,7 +166,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
     let kind = text(args.remove(0))?;
     if !matches!(
         kind.as_str(),
-        "initialize" | "recover" | "serve" | "inspect-owner" | "owner" | "agent"
+        "initialize" | "recover" | "serve" | "inspect-owner" | "owner" | "agent" | "mcp"
     ) {
         return Err(Usage);
     }
@@ -171,14 +190,19 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                 ),
                 "agent" => matches!(
                     flag.as_str(),
-                    "--wallet-id" | "--recovery-generation" | "--method" | "--params"
+                    "--wallet-id"
+                        | "--recovery-generation"
+                        | "--method"
+                        | "--params"
+                        | "--show-fee-rate"
                 ),
+                "mcp" => matches!(flag.as_str(), "--wallet-id" | "--recovery-generation"),
                 _ => false,
             };
         if !allowed || fields.contains_key(&flag) {
             return Err(Usage);
         }
-        let value = if flag == "--locked" {
+        let value = if matches!(flag.as_str(), "--locked" | "--show-fee-rate") {
             OsString::new()
         } else {
             args.next().ok_or(Usage)?
@@ -233,6 +257,19 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
             headers,
         });
     }
+    if kind == "mcp" {
+        let wallet_id = identifier(required(&mut fields, "--wallet-id")?)?;
+        let recovery_generation = identifier(required(&mut fields, "--recovery-generation")?)?;
+        if !fields.is_empty() {
+            return Err(Usage);
+        }
+        return Ok(Action::Mcp {
+            profile,
+            directory,
+            wallet_id,
+            recovery_generation,
+        });
+    }
     let method = text(required(&mut fields, "--method")?)?;
     let params = fields.remove("--params").map(text).transpose()?;
     if kind == "owner" {
@@ -272,6 +309,8 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                 method.as_str(),
                 "list_integrations"
                     | "get_recovery_status"
+                    | "get_allocation_frontiers"
+                    | RECOVERY_DISCOVERY_METHOD
                     | "create_receive_request"
                     | "synchronize_account"
                     | "cancel_operation"
@@ -298,6 +337,11 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                 directory,
                 name,
             }
+        } else if method == RECOVERY_DISCOVERY_METHOD {
+            OwnerBody::RecoveryDiscovery(
+                wire::recovery_discovery_from_params(params.as_deref().unwrap_or("{}").as_bytes())
+                    .map_err(|_| Usage)?,
+            )
         } else if method == "export_recovery" {
             OwnerBody::Export {
                 filename: wire::export_filename_from_params(
@@ -335,7 +379,11 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
     } else {
         let wallet_id = identifier(required(&mut fields, "--wallet-id")?)?;
         let recovery_generation = identifier(required(&mut fields, "--recovery-generation")?)?;
-        if !agent_method(&method) || !fields.is_empty() {
+        let show_fee_rate = fields.remove("--show-fee-rate").is_some();
+        if !agent_method(&method)
+            || (show_fee_rate && method != "get_operation")
+            || !fields.is_empty()
+        {
             return Err(Usage);
         }
         let request = request(profile, &method, params.as_deref().unwrap_or("{}"))?;
@@ -345,6 +393,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
             wallet_id,
             recovery_generation,
             request,
+            show_fee_rate,
         })
     }
 }
@@ -383,6 +432,21 @@ fn client_with(
     }
     let _ = output.write_all(UNAVAILABLE);
     ExitCode::FAILURE
+}
+fn client_with_fee_rate(
+    output: &mut impl Write,
+    fee_output: &mut impl Write,
+    result: Result<Reply, local_client::ClientError>,
+) -> ExitCode {
+    let fee = result.as_ref().ok().and_then(Reply::payment_fee_and_size);
+    let status = client_with(output, result);
+    if status == ExitCode::SUCCESS
+        && let Some((fee, size)) = fee
+    {
+        // The optional display must not change the status of the JSON delivery.
+        let _ = writeln!(fee_output, "Effective fee rate is {fee}/{size} sat/B");
+    }
+    status
 }
 fn credential_metadata(issue: &olivine::wallet::CredentialIssue, delivery: &str) -> Vec<u8> {
     fn hex(id: &[u8; 16]) -> String {
@@ -494,6 +558,23 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         } => {
             let request = match body {
                 OwnerBody::Request(r) => r,
+                OwnerBody::RecoveryDiscovery(request) => {
+                    let OwnerContext::Unlocked {
+                        wallet_id,
+                        recovery_generation,
+                    } = context
+                    else {
+                        return client(Err(local_client::ClientError));
+                    };
+                    return client(runtime_client::owner_recovery_discovery(
+                        &directory,
+                        profile,
+                        wallet_id,
+                        recovery_generation,
+                        CorrelationId::new("cli").expect("fixed ASCII id"),
+                        request,
+                    ));
+                }
                 OwnerBody::Credential {
                     request,
                     directory: output,
@@ -540,13 +621,33 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             wallet_id,
             recovery_generation,
             request,
-        } => client(runtime_client::integration_request(
-            &directory,
+            show_fee_rate,
+        } => {
+            let result = runtime_client::integration_request(
+                &directory,
+                profile,
+                wallet_id,
+                recovery_generation,
+                request,
+            );
+            if show_fee_rate {
+                client_with_fee_rate(&mut io::stdout().lock(), &mut io::stderr().lock(), result)
+            } else {
+                client(result)
+            }
+        }
+        Action::Mcp {
             profile,
+            directory,
             wallet_id,
             recovery_generation,
-            request,
-        )),
+        } => match wire::mcp::run_stdio(directory, profile, wallet_id, recovery_generation) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => {
+                eprintln!("runtime unavailable");
+                ExitCode::FAILURE
+            }
+        },
         Action::Serve {
             profile,
             directory,

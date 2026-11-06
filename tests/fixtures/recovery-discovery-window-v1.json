@@ -1,0 +1,299 @@
+{
+  "schema_version": 1,
+  "kind": "recovery-discovery-window",
+  "scope": {
+    "profile": "mainnet",
+    "branch": "receive",
+    "start": 0,
+    "end": 2,
+    "wallet_operand": {
+      "source": {
+        "file": "runtime-cli-recover-state-v1.json",
+        "bytes": 38190,
+        "sha256": "f2329fda1e0fa7641c3ae887aba331bf258bf79f8665191f388ef4ac9b7aa310"
+      },
+      "case_id": "mainnet-autonomous-none",
+      "restricted": true,
+      "discovery_complete": false
+    },
+    "watch_source": {
+      "file": "recovery-discovery-block-v1.json",
+      "bytes": 18045,
+      "sha256": "27a5246e233b7a0bd0fcad1f64cb2d5f726d901b688103ec2df311fd48affc84"
+    },
+    "locking_script_hex_by_child": [
+      "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+      "76a9140421fb6da4ee8dd58d55fdd77b0013fb1d25cc5e88ac"
+    ]
+  },
+  "header_sources": {
+    "checkpoint_context": {
+      "file": "mainnet-970882-970892.headers.hex",
+      "bytes": 1771,
+      "sha256": "fdeb6873a3f62704c234a752735800a2a62ec521e825efa9defa53f00a08220d"
+    },
+    "selected_linear": {
+      "file": "mainnet-970893-970900.hex",
+      "bytes": 1288,
+      "sha256": "e0156dde52a555718a66e42b5e6a647e23db80a14a019930b7ec679d5c5f4c7d"
+    },
+    "selected_headers_message": {
+      "file": "headers-970893-970894.hex",
+      "bytes": 375,
+      "sha256": "ffddf60ca75756a2f524d7216c6540f1616ba45ac41f8a50c11682fc5c916088"
+    }
+  },
+  "authentic_blocks": [
+    {
+      "height": 970892,
+      "block_hash_raw_hex": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000",
+      "block_hash_display_hex": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+      "merkle_root_raw_hex": "2242db1fb7a742e2eda70b2b0ab0a290ca59dae31bda9f4cb938a4f8c5452ce8",
+      "body_fixture": {
+        "file": "mainnet-970892.block.hex",
+        "bytes": 37511,
+        "sha256": "fda3a7f3d3d02da69e242c8939eadba9e9c8b0b838c49159049ddf17d8b322e8"
+      },
+      "decoded_bytes": 18755,
+      "decoded_sha256": "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f",
+      "transactions": 29,
+      "inputs": 85,
+      "outputs": 91,
+      "token_outputs": 47,
+      "records": 205,
+      "matches": []
+    },
+    {
+      "height": 970893,
+      "block_hash_raw_hex": "ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000",
+      "block_hash_display_hex": "0000000000000000002d7e2e530101deda516d7e0d85e0c3df7e28dac7b858ca",
+      "merkle_root_raw_hex": "e5559d72690fbf382b2d9b47dd97aac37a5f18da641b11529c87bf3ac429ec43",
+      "body_fixture": {
+        "file": "mainnet-970893.block.hex",
+        "bytes": 122457,
+        "sha256": "cdc5c6c36b6261839930c688067a7bdf9132f781b7da5b4d3c920ef790402de1"
+      },
+      "decoded_bytes": 61228,
+      "decoded_sha256": "00bf3b09fed0345a66e7a68487c9f1bedf8b34b303686c6e9df1df03c009dd17",
+      "transactions": 109,
+      "inputs": 300,
+      "outputs": 399,
+      "token_outputs": 35,
+      "records": 808,
+      "matches": []
+    },
+    {
+      "height": 970894,
+      "block_hash_raw_hex": "fb9880ebcbc674c13108b4960a993c123eceb60334e3cf000000000000000000",
+      "block_hash_display_hex": "000000000000000000cfe33403b6ce3e123c990a96b40831c174c6cbeb8098fb",
+      "merkle_root_raw_hex": "037095181001254e6e829a3e4c7ee8cbc9b186089c2e0e7084c486929286e743",
+      "body_fixture": {
+        "file": "mainnet-970894.block.hex",
+        "bytes": 198085,
+        "sha256": "be52e435b7914a68a422fcd0fb6f9d370234b7a2f017c7c8336c7c7d696c1bb0"
+      },
+      "decoded_bytes": 99042,
+      "decoded_sha256": "4e6f23470ee7261a3988aa1b6dc72f67ae327ebc4d0ba1adf821e960f6897878",
+      "transactions": 139,
+      "inputs": 478,
+      "outputs": 652,
+      "token_outputs": 106,
+      "records": 1269,
+      "matches": []
+    }
+  ],
+  "authentic_windows": [
+    {
+      "id": "contiguous-checkpoint-and-descendants",
+      "supplied_heights": [
+        970892,
+        970893,
+        970894
+      ],
+      "observation_heights": [
+        970892,
+        970893,
+        970894
+      ],
+      "error": null
+    },
+    {
+      "id": "single-selected-descendant",
+      "supplied_heights": [
+        970894
+      ],
+      "observation_heights": [
+        970894
+      ],
+      "error": null
+    },
+    {
+      "id": "descending-selected",
+      "supplied_heights": [
+        970894,
+        970893,
+        970892
+      ],
+      "observation_heights": null,
+      "error": "Scan(OutOfOrder)"
+    },
+    {
+      "id": "duplicate-selected",
+      "supplied_heights": [
+        970892,
+        970892
+      ],
+      "observation_heights": null,
+      "error": "Scan(OutOfOrder)"
+    },
+    {
+      "id": "gap-after-valid-start",
+      "supplied_heights": [
+        970892,
+        970894
+      ],
+      "observation_heights": null,
+      "error": "Scan(OutOfOrder)"
+    },
+    {
+      "id": "late-duplicate-after-two-valid",
+      "supplied_heights": [
+        970892,
+        970893,
+        970893
+      ],
+      "observation_heights": null,
+      "error": "Scan(OutOfOrder)"
+    }
+  ],
+  "aggregate_limits": {
+    "blocks": 32,
+    "decoded_bytes": 32000000,
+    "records": 262144,
+    "matches": 65536
+  },
+  "aggregate_cases": [
+    {
+      "id": "empty-window",
+      "dimension": "blocks",
+      "contributions": [],
+      "error": "InvalidArguments",
+      "observations": null
+    },
+    {
+      "id": "block-count-exact",
+      "dimension": "blocks",
+      "contributions": [
+        32
+      ],
+      "error": null
+    },
+    {
+      "id": "block-count-over",
+      "dimension": "blocks",
+      "contributions": [
+        33
+      ],
+      "error": "ResourceUnavailable",
+      "observations": null
+    },
+    {
+      "id": "byte-total-exact",
+      "dimension": "decoded_bytes",
+      "contributions": [
+        16000000,
+        16000000
+      ],
+      "error": null
+    },
+    {
+      "id": "byte-total-over",
+      "dimension": "decoded_bytes",
+      "contributions": [
+        16000000,
+        16000001
+      ],
+      "error": "ResourceUnavailable",
+      "observations": null
+    },
+    {
+      "id": "record-total-exact",
+      "dimension": "records",
+      "contributions": [
+        131072,
+        131072
+      ],
+      "error": null
+    },
+    {
+      "id": "record-total-over",
+      "dimension": "records",
+      "contributions": [
+        131072,
+        131073
+      ],
+      "error": "ResourceUnavailable",
+      "observations": null
+    },
+    {
+      "id": "match-total-exact-with-later-empty",
+      "dimension": "matches",
+      "contributions": [
+        32768,
+        32768,
+        0
+      ],
+      "error": null,
+      "observation_match_counts": [
+        32768,
+        32768,
+        0
+      ]
+    },
+    {
+      "id": "match-total-over-in-later-group",
+      "dimension": "matches",
+      "contributions": [
+        32768,
+        32768,
+        1
+      ],
+      "error": "ResourceUnavailable",
+      "observations": null
+    }
+  ],
+  "synthetic_composition": {
+    "qualification": "Complete-body matching and ordered group composition only. Both headers fail declared proof of work.",
+    "group_match_counts": [
+      4,
+      1
+    ],
+    "groups": [
+      {
+        "b9a_case_id": "mainnet-receive",
+        "block_hash_raw_hex": "d90a89038e950e09e8a2e4d1756db01b60b9c98609fe7cbf4b04a64bd420c153"
+      },
+      {
+        "block_hash_raw_hex": "87e5aba4ddb6a0e2c0ca14a49bfbbb1e70a2e38e495ea722a9adcb592547e1f4",
+        "body_hex": "04000000d90a89038e950e09e8a2e4d1756db01b60b9c98609fe7cbf4b04a64bd420c153ab7a2b83ffc02aee104de584fd41714fb355043e2e05c5f6801e4653e37524f0a74abd6affff001d000000000102000000010000000000000000000000000000000000000000000000000000000000000000ffffffff020102ffffffff0182230000000000001976a9140421fb6da4ee8dd58d55fdd77b0013fb1d25cc5e88ac00000000",
+        "decoded_bytes": 168,
+        "decoded_sha256": "368ed7ccdfd1623e56717564835ef16eb9f9fdb9f68d8edb561a19f08f4147a3",
+        "transactions": 1,
+        "inputs": 1,
+        "outputs": 1,
+        "token_outputs": 0,
+        "records": 3,
+        "matches": [
+          {
+            "txid_raw_hex": "ab7a2b83ffc02aee104de584fd41714fb355043e2e05c5f6801e4653e37524f0",
+            "output_index": 0,
+            "child_index": 1,
+            "amount_sat": 9090,
+            "asset_kind": "plain-bch",
+            "coinbase": true
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "kind": "recovery-discovery-block-v1",
+  "scope": "Independent B9A expectations. Authentic selected mainnet checkpoint SDK no-match; synthetic complete-body positive observations at the owning immutable matcher only. Null matches means one refusal with no returned rows; an empty array is successful absence in the exact supplied scope.",
+  "derivation": {
+    "source": {
+      "file": "bip32-raw.tsv",
+      "bytes": 7736,
+      "sha256": "b83665f5049055e3253c0d933b5c664a5ec059ddce52e43469a42d916f290669"
+    },
+    "disposable_seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "operands": [
+      {
+        "profile": "mainnet",
+        "branch": "receive",
+        "child_index": 0,
+        "path": "m/44h/145h/0h/0/0",
+        "compressed_public_hex": "02639c3528b682137e6f955a0b53424bfc34d962767409117423ce05e9167754af",
+        "locking_script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac"
+      },
+      {
+        "profile": "mainnet",
+        "branch": "receive",
+        "child_index": 1,
+        "path": "m/44h/145h/0h/0/1",
+        "compressed_public_hex": "03c1256390b51d9c980a24b79920cc3b8f5db836158e803448259853340239ac60",
+        "locking_script_hex": "76a9140421fb6da4ee8dd58d55fdd77b0013fb1d25cc5e88ac"
+      },
+      {
+        "profile": "mainnet",
+        "branch": "receive",
+        "child_index": 2147483647,
+        "path": "m/44h/145h/0h/0/2147483647",
+        "compressed_public_hex": "03c40ce94493b144468579fca0f0c1ebac56590a53e615744de612a29e72779e2e",
+        "locking_script_hex": "76a91489d703ce6370ecb5721bcd00a55939f37ccfc8a188ac"
+      },
+      {
+        "profile": "mainnet",
+        "branch": "change",
+        "child_index": 0,
+        "path": "m/44h/145h/0h/1/0",
+        "compressed_public_hex": "035b1c8647db87982d189d039b9189e61463e28dfcbd545dec1a88ecffef749f64",
+        "locking_script_hex": "76a91430818edf32dabdf7215dfabb0aed4322163b229088ac"
+      },
+      {
+        "profile": "chipnet",
+        "branch": "receive",
+        "child_index": 0,
+        "path": "m/44h/1h/0h/0/0",
+        "compressed_public_hex": "021c5910d4546255d2dc5b77883117d7afbc907271265057b16a9fc99f840680c2",
+        "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac"
+      },
+      {
+        "profile": "chipnet",
+        "branch": "receive",
+        "child_index": 1,
+        "path": "m/44h/1h/0h/0/1",
+        "compressed_public_hex": "02616efc84059ef32de0e090068d5ddee5090118203b562aa73dbe377a402caeb0",
+        "locking_script_hex": "76a9144ce0a958e60c87e1817d4226a107786ad2492a5988ac"
+      },
+      {
+        "profile": "chipnet",
+        "branch": "receive",
+        "child_index": 2147483647,
+        "path": "m/44h/1h/0h/0/2147483647",
+        "compressed_public_hex": "03a05afeb000372a3938e96d5fb255cbff874376a39c3f0b03ecb88000bd3403ca",
+        "locking_script_hex": "76a914f569b1bebaa66093d8e0515df7c4030d694245de88ac"
+      },
+      {
+        "profile": "chipnet",
+        "branch": "change",
+        "child_index": 0,
+        "path": "m/44h/1h/0h/1/0",
+        "compressed_public_hex": "03b1566b8b17860c6e57185a73025a4dd5f8511a8135de52cb95ab50d51841fff6",
+        "locking_script_hex": "76a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac"
+      }
+    ]
+  },
+  "authentic_no_match": {
+    "profile": "mainnet",
+    "height": 970892,
+    "block_hash_raw_hex": "d88ca6c0265193845969a146db82b2d2bb4e7fe57062e7000000000000000000",
+    "block_hash_display_hex": "000000000000000000e76270e57f4ebbd2b282db46a1695984935126c0a68cd8",
+    "header_hex": "0000003e58a5c98076ad886412fe95d341e3bfb706b93d78d4a2150200000000000000002242db1fb7a742e2eda70b2b0ab0a290ca59dae31bda9f4cb938a4f8c5452ce8dc51bd6afc2602180d6502c6",
+    "body_fixture": {
+      "file": "mainnet-970892.block.hex",
+      "bytes": 37511,
+      "sha256": "fda3a7f3d3d02da69e242c8939eadba9e9c8b0b838c49159049ddf17d8b322e8"
+    },
+    "decoded_bytes": 18755,
+    "decoded_sha256": "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f",
+    "independent_parser_rows": {
+      "file": "mainnet-970892-parser-v1.tsv",
+      "bytes": 42257,
+      "sha256": "4e5bdac4a6f415f431044c2f3908c46967a030472a1638f5898f686bdc719526"
+    },
+    "transactions": 29,
+    "inputs": 85,
+    "outputs": 91,
+    "token_outputs": 47,
+    "records": 205,
+    "wallet_operand": {
+      "source": {
+        "file": "runtime-cli-recover-state-v1.json",
+        "bytes": 38190,
+        "sha256": "f2329fda1e0fa7641c3ae887aba331bf258bf79f8665191f388ef4ac9b7aa310"
+      },
+      "case_id": "mainnet-autonomous-none",
+      "restricted": true,
+      "discovery_complete": false
+    },
+    "branch": "receive",
+    "start": 0,
+    "end": 2,
+    "matches": []
+  },
+  "synthetic_block": {
+    "qualification": "Unmined header and artificial transaction/input/value facts. Complete body syntax, exact hash/Merkle and CTOR only. Both profiles use these bytes at the private matcher seam. No selected-path, PoW, Script, token conservation or mined ownership claim.",
+    "header_hex": "0400000044444444444444444444444444444444444444444444444444444444444444443582ffd50c252d8219bb0fb43f2234df8e2305dc7140bd16a46520cec10d4179a64abd6affff001d00000000",
+    "block_bytes": 722,
+    "block_sha256": "0d8112e57cf65a8af5b65c1b8b350071ad45d26bfecafe5b26fc471fe695b380",
+    "transactions": 3,
+    "inputs": 4,
+    "outputs": 11,
+    "records": 18,
+    "block_hash_raw_hex": "d90a89038e950e09e8a2e4d1756db01b60b9c98609fe7cbf4b04a64bd420c153",
+    "body_hex": "0400000044444444444444444444444444444444444444444444444444444444444444443582ffd50c252d8219bb0fb43f2234df8e2305dc7140bd16a46520cec10d4179a64abd6affff001d000000000302000000010000000000000000000000000000000000000000000000000000000000000000ffffffff020101ffffffff0393130000000000001976a9140421fb6da4ee8dd58d55fdd77b0013fb1d25cc5e88ac9d130000000000001976a9144ce0a958e60c87e1817d4226a107786ad2492a5988ac92130000000000001976a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac000000000200000002a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf00000000000ffffffffa27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf00100000000ffffffff024a1f0000000000001976a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac541f0000000000001976a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac0000000002000000013131313131313131313131313131313131313131313131313131313131313131070000000151ffffffff067a170000000000001976a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac6c1b0000000000003cef7171717171717171717171717171717171717171717171717171717171717171100776a91401c7cc3ab5a423cb9b4c181f8f1d8455b8c1aebd88ac761b0000000000003cef7272727272727272727272727272727272727272727272727272727272727272100d76a91430818edf32dabdf7215dfabb0aed4322163b229088ac84170000000000001976a914a5ef72f023487561f3611a3e8d002689547e7c7388ac8e170000000000001976a91489d703ce6370ecb5721bcd00a55939f37ccfc8a188ac98170000000000001976a914f569b1bebaa66093d8e0515df7c4030d694245de88ac00000000",
+    "serialized_txids_raw_hex": [
+      "36144848d07087f42101ac6bd48bdb8213248fec42330add4eeaad910c505d30",
+      "7f1a815bdd9cf93efe95b68a3c8be3bcc9950c5e3c40a2b5ac1416246640622d",
+      "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0"
+    ],
+    "same_block_spends": [
+      {
+        "spending_tx_index": 1,
+        "input_index": 0,
+        "creation_tx_index": 2,
+        "output_index": 0
+      },
+      {
+        "spending_tx_index": 1,
+        "input_index": 1,
+        "creation_tx_index": 2,
+        "output_index": 1
+      }
+    ],
+    "match_cases": [
+      {
+        "id": "mainnet-receive",
+        "profile": "mainnet",
+        "branch": "receive",
+        "start": 0,
+        "end": 2,
+        "matches": [
+          {
+            "txid_raw_hex": "36144848d07087f42101ac6bd48bdb8213248fec42330add4eeaad910c505d30",
+            "output_index": 0,
+            "child_index": 1,
+            "amount_sat": 5011,
+            "asset_kind": "plain-bch",
+            "coinbase": true
+          },
+          {
+            "txid_raw_hex": "36144848d07087f42101ac6bd48bdb8213248fec42330add4eeaad910c505d30",
+            "output_index": 2,
+            "child_index": 0,
+            "amount_sat": 5010,
+            "asset_kind": "plain-bch",
+            "coinbase": true
+          },
+          {
+            "txid_raw_hex": "7f1a815bdd9cf93efe95b68a3c8be3bcc9950c5e3c40a2b5ac1416246640622d",
+            "output_index": 0,
+            "child_index": 0,
+            "amount_sat": 8010,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          },
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 0,
+            "child_index": 0,
+            "amount_sat": 6010,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          }
+        ]
+      },
+      {
+        "id": "mainnet-change",
+        "profile": "mainnet",
+        "branch": "change",
+        "start": 0,
+        "end": 1,
+        "matches": [
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 2,
+            "child_index": 0,
+            "amount_sat": 7030,
+            "asset_kind": "token-bearing",
+            "coinbase": false
+          }
+        ]
+      },
+      {
+        "id": "chipnet-receive",
+        "profile": "chipnet",
+        "branch": "receive",
+        "start": 0,
+        "end": 2,
+        "matches": [
+          {
+            "txid_raw_hex": "36144848d07087f42101ac6bd48bdb8213248fec42330add4eeaad910c505d30",
+            "output_index": 1,
+            "child_index": 1,
+            "amount_sat": 5021,
+            "asset_kind": "plain-bch",
+            "coinbase": true
+          },
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 3,
+            "child_index": 0,
+            "amount_sat": 6020,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          }
+        ]
+      },
+      {
+        "id": "chipnet-change",
+        "profile": "chipnet",
+        "branch": "change",
+        "start": 0,
+        "end": 1,
+        "matches": [
+          {
+            "txid_raw_hex": "7f1a815bdd9cf93efe95b68a3c8be3bcc9950c5e3c40a2b5ac1416246640622d",
+            "output_index": 1,
+            "child_index": 0,
+            "amount_sat": 8020,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          },
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 1,
+            "child_index": 0,
+            "amount_sat": 7020,
+            "asset_kind": "token-bearing",
+            "coinbase": false
+          }
+        ]
+      },
+      {
+        "id": "mainnet-exclusive-end",
+        "profile": "mainnet",
+        "branch": "receive",
+        "start": 0,
+        "end": 1,
+        "matches": [
+          {
+            "txid_raw_hex": "36144848d07087f42101ac6bd48bdb8213248fec42330add4eeaad910c505d30",
+            "output_index": 2,
+            "child_index": 0,
+            "amount_sat": 5010,
+            "asset_kind": "plain-bch",
+            "coinbase": true
+          },
+          {
+            "txid_raw_hex": "7f1a815bdd9cf93efe95b68a3c8be3bcc9950c5e3c40a2b5ac1416246640622d",
+            "output_index": 0,
+            "child_index": 0,
+            "amount_sat": 8010,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          },
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 0,
+            "child_index": 0,
+            "amount_sat": 6010,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          }
+        ]
+      },
+      {
+        "id": "mainnet-nonzero-start",
+        "profile": "mainnet",
+        "branch": "receive",
+        "start": 1,
+        "end": 2,
+        "matches": [
+          {
+            "txid_raw_hex": "36144848d07087f42101ac6bd48bdb8213248fec42330add4eeaad910c505d30",
+            "output_index": 0,
+            "child_index": 1,
+            "amount_sat": 5011,
+            "asset_kind": "plain-bch",
+            "coinbase": true
+          }
+        ]
+      },
+      {
+        "id": "mainnet-last-child",
+        "profile": "mainnet",
+        "branch": "receive",
+        "start": 2147483647,
+        "end": 2147483648,
+        "matches": [
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 4,
+            "child_index": 2147483647,
+            "amount_sat": 6030,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          }
+        ]
+      },
+      {
+        "id": "chipnet-last-child",
+        "profile": "chipnet",
+        "branch": "receive",
+        "start": 2147483647,
+        "end": 2147483648,
+        "matches": [
+          {
+            "txid_raw_hex": "a27e76994c319bdf6a89fdacd214fc557b120d65079fe6a676554de2b0184bf0",
+            "output_index": 5,
+            "child_index": 2147483647,
+            "amount_sat": 6040,
+            "asset_kind": "plain-bch",
+            "coinbase": false
+          }
+        ]
+      }
+    ]
+  },
+  "raw_interval_cases": [
+    {
+      "id": "zero-width",
+      "start": 0,
+      "end": 0,
+      "expected": "invalid-arguments",
+      "matches": null
+    },
+    {
+      "id": "reversed",
+      "start": 2,
+      "end": 1,
+      "expected": "invalid-arguments",
+      "matches": null
+    },
+    {
+      "id": "end-above-exhaustion",
+      "start": 2147483647,
+      "end": 2147483649,
+      "expected": "invalid-arguments",
+      "matches": null
+    },
+    {
+      "id": "empty-at-exhaustion",
+      "start": 2147483648,
+      "end": 2147483648,
+      "expected": "invalid-arguments",
+      "matches": null
+    },
+    {
+      "id": "last-candidate",
+      "start": 2147483647,
+      "end": 2147483648,
+      "expected": "admit"
+    },
+    {
+      "id": "raw-width-at-cap",
+      "start": 2147418112,
+      "end": 2147483648,
+      "expected": "admit"
+    },
+    {
+      "id": "raw-width-over-cap",
+      "start": 1,
+      "end": 65538,
+      "expected": "resource-unavailable",
+      "matches": null
+    }
+  ],
+  "budget_cases": [
+    {
+      "id": "body-at-both-caps",
+      "block_bytes": 32000000,
+      "records": 262144,
+      "expected": "admit"
+    },
+    {
+      "id": "bytes-over-cap",
+      "block_bytes": 32000001,
+      "records": 99,
+      "expected": "resource-unavailable",
+      "matches": null
+    },
+    {
+      "id": "records-over-cap",
+      "block_bytes": 2359499,
+      "records": 262145,
+      "expected": "resource-unavailable",
+      "matches": null
+    },
+    {
+      "id": "match-count-at-cap",
+      "matching_outputs": 65536,
+      "expected": "admit"
+    },
+    {
+      "id": "match-count-over-cap",
+      "matching_outputs": 65537,
+      "expected": "resource-unavailable",
+      "matches": null
+    }
+  ],
+  "wider_parse_recipes": {
+    "common": "Build version-2, locktime-zero transactions with one input at sequence 0xffffffff. Coinbase uses null outpoint and unlocking bytes 0101. Ordinary inputs use the listed repeated marker-byte txid, output index zero and empty unlocking bytes. All output native amounts are zero. Canonical CompactSize, coinbase first and ordinary transactions sorted by ascending displayed txid. Prefix the frozen exact header and transaction count. The frozen hashes pin the entire reconstructed body.",
+    "records-over-cap": {
+      "header_hex": "04000000444444444444444444444444444444444444444444444444444444444444444414b1a0d7568186dd13411a01f312c4af0066db56d35dc7a1a5692229c1bf43e0a74abd6affff001d00000000",
+      "block_bytes": 2359499,
+      "block_sha256": "ca45e4914343f76d579a3c2d3df687dfb45f89b3aa3ed4debb12e2647678b2a0",
+      "transactions": 3,
+      "inputs": 3,
+      "outputs": 262139,
+      "records": 262145,
+      "max_parser_block_bytes": 32000000,
+      "max_parser_records": 262145,
+      "output_counts_by_input": [
+        87379,
+        87380,
+        87380
+      ],
+      "ordinary_prev_txid_marker_bytes": [
+        17,
+        34
+      ],
+      "locking_script_hex": "",
+      "expected_discovery": "resource-unavailable",
+      "matches": null
+    },
+    "bytes-over-cap": {
+      "header_hex": "040000004444444444444444444444444444444444444444444444444444444444444444e2053235be006216a19ec9e60e97905a10b297e93375780cb1ed67a2c078d4e1a84abd6affff001d00000000",
+      "block_bytes": 32000001,
+      "block_sha256": "235c65c5e571d2771e70429c8a7e593246aca248bd23e317db93c0aec8499116",
+      "transactions": 33,
+      "inputs": 33,
+      "outputs": 33,
+      "records": 99,
+      "max_parser_block_bytes": 32000001,
+      "max_parser_records": 262144,
+      "coinbase_locking_script_hex": "515151",
+      "ordinary_output_count": 1,
+      "ordinary_prev_txid_marker_byte_range_inclusive": [
+        1,
+        32
+      ],
+      "ordinary_locking_script_byte": 81,
+      "ordinary_locking_script_lengths_by_marker": {
+        "1..31": 999936,
+        "32": 999791
+      },
+      "expected_discovery": "resource-unavailable",
+      "matches": null
+    }
+  },
+  "ambiguity": {
+    "profile": "mainnet",
+    "branch": "receive",
+    "child_indices": [
+      0,
+      1
+    ],
+    "shared_locking_script_hex": "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+    "expected": "existing scan InvalidState duplicate-script refusal",
+    "matches": null,
+    "qualification": "Synthetic two-index mapping at the matcher boundary. Repeated output occurrences of one valid mapped script are permitted. This is not a BIP32 hash collision claim."
+  },
+  "limits_of_evidence": "Raw invalid-child skip remains a derivation-loop contract; no actual invalid child is manufactured from these public operands. Resource equality rows cover preflight or accumulator admission only. No retained discovery, spend status, balance, complete history, authority, host or live network evidence."
+}

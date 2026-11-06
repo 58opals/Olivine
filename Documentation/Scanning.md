@@ -28,11 +28,37 @@ Expanding the actual requested watch range invalidates old coverage: clear only 
 
 Offline scanning mints no peer observation/live proof and its historical projection stays `Unavailable`, including after complete replay. Prior historical observations may remain retained; [bounded synchronization](Synchronization.md) separately owns clocked observations and checked eligibility. A restricted recovery remains restricted. Complete historical coverage cannot establish the current best chain, live readiness, intact autonomous authority or permission to sign.
 
+## One-block recovery discovery
+
+The [owner SDK read](Wallet.md#recovery-discovery-observations) checks that the block's exact header belongs to the selected path of the supplied contextual chain for the wallet's profile. The path includes the trusted checkpoint. The caller supplies an immutable, already parsed complete body, and the observation is scoped to that graph and block.
+
+The receive or change interval is half-open, nonempty and contains at most 65,536 raw candidates. Its exclusive end can be as high as `2147483648`. The method uses the canonical wallet's profile-specific BIP44 branch and P2PKH script derivation, skipping invalid children within the supplied interval. It refuses ambiguous duplicate derived watch scripts. The SDK enforces 32,000,000 encoded block bytes and 262,144 combined transaction, input and output records before derivation, including for bodies parsed with wider limits. A 65,537th match causes a resource refusal with no returned observations.
+
+Match the token-aware underlying locking script and report each matching output creation in serialized transaction and output order. Report the creation even when the output is spent within the same block. Spend status, complete discovery and balances are outside the result. An empty result means no matching creation in this block and interval. Canonical scanning, Undo, watch scope and payment state stay separate from the temporary observation.
+
+The owning checks exercised the authentic mainnet checkpoint through the held SDK, with a restricted public fixture wallet and a nonempty receive interval that had no matches. Separate synthetic cases verified matching creations, and a larger record-budget body parsed under wider limits was refused at discovery preflight. These observations cover the declared block/interval and test inputs.
+
+## Bounded recovery discovery window
+
+`inspect_recovery_discovery_window` takes a nonempty ordered slice of up to 32 complete parsed blocks. The caller supplies the same immutable contextual `Chain` and explicit branch and child interval as for the one-block read. Every exact block header must belong to the supplied selected path, and heights must be consecutive and ascending. The window can start at any selected height, including the trusted checkpoint. An empty slice is invalid arguments. Reversed, repeated or gapped selected blocks return the scanner’s out-of-order error.
+
+The window has aggregate caps of 32,000,000 encoded bytes, 262,144 combined transaction, input and output records, and 65,536 matching creations. Input bounds apply even when the bodies were parsed with wider limits. The SDK checks them before deriving the child interval once. A 65,537th match causes resource refusal before that row can be retained. A later block with zero matches can still be reported at the exact cap. Refusals return no prefix of the window.
+
+The result contains one `DiscoveryBlockObservation` per supplied block, including blocks with zero matches. Block order and serialized output creation order are preserved. Current owner, bootstrap and Snapshot checks guard the start and disclosure. These observations cover only the supplied blocks and interval. They leave canonical coverage, allocation frontiers, recovery restrictions and discovery completeness intact.
+
+The held-wallet checks used the authentic mainnet bodies at heights 970892–970894 with a nonempty receive interval and found no matching creations. Separate synthetic matcher checks preserved two nonempty result groups, an empty group after the exact match cap, and whole-window refusal on a later extra match. The synthetic bodies do not establish header admission or mined wallet ownership.
+
 ## Capacity and compatibility
 
 The local scan profile bounds receive-plus-effective-watched-change candidate ranges to 65,536, combined retained UTXOs/history/undo and nested created/spent/operation-observation rows to 65,536, and transient block transaction/input/output records to 262,144. These are resource limits, not consensus-invalidity rules. Required history is retained in full or the candidate fails; no silent pruning occurs. An excessive recovered frontier makes scanning resource-unavailable while unlock, recovery and export remain usable. Decode validates referenced paths without deriving the full watch range. The bounded JSON/plaintext limits also apply.
 
 [Plaintext schema 3](WalletFormat.md#snapshot-plaintext-schema) retains the requested watched-change end under the existing authenticated envelope header. Strict schema 1/2 reads and exact legacy schema 2 encodings remain supported without an unlock rewrite. Explicit synchronization without active payment work upgrades to 3 in the same publication as any scope expansion. Recovery 2 retains both actual/watched change frontiers and creates restricted snapshot 3 with no coverage/proof; recovery 1 keeps its original restricted snapshot 2 semantics. The payment owner derives reservations and confirmed operation observations through this same canonical scan/Undo model; the scanner creates no grant, automatic network loop or spending permission.
+
+## Isolated Chipnet reorg fixture
+
+The [reorg manifest](../tests/fixtures/chipnet-reorg-m2d3-v1.json) fixes expected accounting over one stable covered wallet watch range. The archived common bodies produce no owned rows. The equal-work sibling leaves A’s selected and scanned state intact. The winning extension then detaches A, removes its UTXO and history row, and rewinds the scan tip to the shared parent. Totals are unavailable at that intermediate point. Scanning B and B2 should leave exactly 5,005 immature satoshis and zero eligible satoshis. Intact reopen and direct winning-path replay are expected to converge on the same selected points and accounting.
+
+The owning check observed this exact rollback, including the unavailable totals before either winning body was requested, then matched the winner after both intact reopen and direct replay. The known covered watch range comes from the frozen recovery input and existing recovery checks; the integration check observes preservation through the uninterrupted scan and public scope. The coinbase-only branches contain no spends, and the fixture heights keep their creations immature. Payment reconciliation and live qualification have separate evidence requirements.
 
 ## Evidence boundary
 

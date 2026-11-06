@@ -1,0 +1,540 @@
+{
+  "schema_version": 1,
+  "kind": "runtime-recovery-discovery",
+  "byte_conventions": "Local frame is length_prefix_hex decoded then payload_utf8 encoded, no trailing LF. CLI capture stores literal LF. Peer frames use network magic, padded command, u32LE size and first four SHA256d bytes.",
+  "input_pins": {
+    "b9a_block": {
+      "file": "recovery-discovery-block-v1.json",
+      "bytes": 18045,
+      "sha256": "27a5246e233b7a0bd0fcad1f64cb2d5f726d901b688103ec2df311fd48affc84"
+    },
+    "b9b_window": {
+      "file": "recovery-discovery-window-v1.json",
+      "bytes": 8332,
+      "sha256": "f2592e7823766c8a2000fc241f4495b740c5dc7fe291b361955291ad30c84a4a"
+    },
+    "m2d3_reorg": {
+      "file": "chipnet-reorg-m2d3-v1.json",
+      "bytes": 17895,
+      "sha256": "580df57e74c0df87c65686e8978c25e8ab2d1ee7f87b6b285447077d075db7b3"
+    },
+    "b6_recover": {
+      "file": "runtime-cli-recover-state-v1.json",
+      "bytes": 38190,
+      "sha256": "f2329fda1e0fa7641c3ae887aba331bf258bf79f8665191f388ef4ac9b7aa310"
+    },
+    "h7_help": {
+      "file": "runtime-owner-inspect-help-v1.txt",
+      "bytes": 1304,
+      "sha256": "9b208af228c6d46e1a0526f2b101fba3f058b270d38c8c01b654fe3e3b3e4f90"
+    }
+  },
+  "argv_substitutions": {
+    "$STATE_DIR": "Isolated runtime directory supplied by the case.",
+    "$RESTORED_GENERATION": "Current nonzero lowercase 16-byte recovery-generation hex authenticated after restore, not the archived source generation."
+  },
+  "archived_blocks": {
+    "mainnet-970893": {
+      "fixture": {
+        "file": "mainnet-970893.block.hex",
+        "bytes": 122457,
+        "sha256": "cdc5c6c36b6261839930c688067a7bdf9132f781b7da5b4d3c920ef790402de1"
+      },
+      "raw_body": {
+        "bytes": 61228,
+        "sha256": "00bf3b09fed0345a66e7a68487c9f1bedf8b34b303686c6e9df1df03c009dd17"
+      },
+      "raw_block_hash": "ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000",
+      "getdata_frame_hex": "e3e1f3e8676574646174610000000000250000005b88e9cb0102000000ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000",
+      "block_frame": {
+        "bytes": 61252,
+        "sha256": "bb8ff9add190889bf8757a36570911287d497edb48dbd5b95af05297a27cbbb8"
+      },
+      "watched_locking_scripts": [
+        "76a914cd5895f02d29d6a777ade8f21f1213344a5cef4788ac",
+        "76a9140421fb6da4ee8dd58d55fdd77b0013fb1d25cc5e88ac"
+      ]
+    },
+    "chipnet-B": {
+      "fixture": {
+        "file": "chipnet-325629-b.block.hex",
+        "bytes": 365,
+        "sha256": "bbe36dc8128fda4c9ef7965fd9f04cb6db632e91b13f8d438f45593cccd30f58"
+      },
+      "raw_body": {
+        "bytes": 182,
+        "sha256": "bb377414956f239b7069686d9a56aac2f39f12d09f7d5ef14490cdf313405a61"
+      },
+      "raw_block_hash": "1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000",
+      "getdata_frame_hex": "e2b7daaf676574646174610000000000250000004538b38a01020000001ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000",
+      "block_frame": {
+        "bytes": 206,
+        "sha256": "31a0e685d5013fc75930bb6d8bd98608d98310b13d72a2974b7c305613c0c325"
+      },
+      "watched_locking_scripts": [
+        "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+        "76a9144ce0a958e60c87e1817d4226a107786ad2492a5988ac"
+      ]
+    }
+  },
+  "successes": [
+    {
+      "id": "mainnet-970893-empty",
+      "profile": "mainnet",
+      "request": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"inspect_recovery_discovery_block\",\"params\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"970893\",\"block_hash\":\"ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"2\"}}",
+        "length_prefix_hex": "0000011b",
+        "frame_sha256": "744b22bea8ca39f45ec3aaede8b77c0df8a62500d71b551d09d5fa94c2bec1ed"
+      },
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"recovery_discovery\":{\"network\":1,\"block_height\":\"970893\",\"block_hash\":\"ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"2\",\"outputs\":[]}}}",
+        "length_prefix_hex": "000000f0",
+        "frame_sha256": "ede6c52a7de4af70c658f2cc06f482a0e4404097c373a9cc050173caa3276f10"
+      },
+      "argv_without_executable": [
+        "runtime",
+        "owner",
+        "--profile",
+        "mainnet",
+        "--state-dir",
+        "$STATE_DIR",
+        "--wallet-id",
+        "505152535455565758595a5b5c5d5e5f",
+        "--recovery-generation",
+        "$RESTORED_GENERATION",
+        "--method",
+        "inspect_recovery_discovery_block",
+        "--params",
+        "{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"970893\",\"block_hash\":\"ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"2\"}"
+      ],
+      "cli": {
+        "exit": 0,
+        "stdout_utf8": "{\"ok\":true,\"data\":{\"recovery_discovery\":{\"network\":1,\"block_height\":\"970893\",\"block_hash\":\"ca58b8c7da287edfc3e0850d7e6d51dade0101532e7e2d000000000000000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"2\",\"outputs\":[]}}}\n",
+        "stderr_utf8": ""
+      }
+    },
+    {
+      "id": "chipnet-B-receive-zero",
+      "profile": "chipnet",
+      "request": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"inspect_recovery_discovery_block\",\"params\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"1\"}}",
+        "length_prefix_hex": "0000011b",
+        "frame_sha256": "74183d2c58d6ee12fdb8fa478302ba80edf876f9743600d7a8d4f2a308d1a0e7"
+      },
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"recovery_discovery\":{\"network\":2,\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"1\",\"outputs\":[{\"outpoint\":{\"txid\":\"4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067\",\"index\":\"0\"},\"child_index\":\"0\",\"amount_sat\":\"2002\",\"asset_kind\":\"plain-bch\",\"coinbase\":true}]}}}",
+        "length_prefix_hex": "000001a3",
+        "frame_sha256": "9d35f4e7d16ee79112dd0578f475ff31c7414db82e41f904c1a9914c4b793bc1"
+      },
+      "argv_without_executable": [
+        "runtime",
+        "owner",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE_DIR",
+        "--wallet-id",
+        "505152535455565758595a5b5c5d5e5f",
+        "--recovery-generation",
+        "$RESTORED_GENERATION",
+        "--method",
+        "inspect_recovery_discovery_block",
+        "--params",
+        "{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"1\"}"
+      ],
+      "cli": {
+        "exit": 0,
+        "stdout_utf8": "{\"ok\":true,\"data\":{\"recovery_discovery\":{\"network\":2,\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"1\",\"outputs\":[{\"outpoint\":{\"txid\":\"4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067\",\"index\":\"0\"},\"child_index\":\"0\",\"amount_sat\":\"2002\",\"asset_kind\":\"plain-bch\",\"coinbase\":true}]}}}\n",
+        "stderr_utf8": ""
+      }
+    },
+    {
+      "id": "chipnet-B-receive-one-empty",
+      "profile": "chipnet",
+      "request": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"inspect_recovery_discovery_block\",\"params\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"1\",\"child_end\":\"2\"}}",
+        "length_prefix_hex": "0000011b",
+        "frame_sha256": "929845191d450dc4cec9e11b62e517d89ef58d6e14d4fb4884272cbc915c365f"
+      },
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"recovery_discovery\":{\"network\":2,\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"1\",\"child_end\":\"2\",\"outputs\":[]}}}",
+        "length_prefix_hex": "000000f0",
+        "frame_sha256": "58089eb2cc096f1e08adb44b85f048df63c2c5c1adfa36dcb3f8c7228e57a6a5"
+      },
+      "argv_without_executable": [
+        "runtime",
+        "owner",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE_DIR",
+        "--wallet-id",
+        "505152535455565758595a5b5c5d5e5f",
+        "--recovery-generation",
+        "$RESTORED_GENERATION",
+        "--method",
+        "inspect_recovery_discovery_block",
+        "--params",
+        "{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"1\",\"child_end\":\"2\"}"
+      ],
+      "cli": {
+        "exit": 0,
+        "stdout_utf8": "{\"ok\":true,\"data\":{\"recovery_discovery\":{\"network\":2,\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"1\",\"child_end\":\"2\",\"outputs\":[]}}}\n",
+        "stderr_utf8": ""
+      }
+    }
+  ],
+  "refusals": {
+    "invalidArguments": {
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"error\":{\"code\":\"invalidArguments\",\"message\":\"Invalid arguments.\",\"operation_id\":null}}",
+        "length_prefix_hex": "0000006f",
+        "frame_sha256": "ec859123225f75dcbe8997e7e7c117487d7596a84a3ec2eec578d04a0577bd97"
+      },
+      "cli": {
+        "exit": 1,
+        "stdout_utf8": "{\"ok\":false,\"error\":{\"code\":\"invalidArguments\",\"message\":\"Invalid arguments.\",\"operation_id\":null}}\n",
+        "stderr_utf8": ""
+      }
+    },
+    "unavailable": {
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}",
+        "length_prefix_hex": "00000064",
+        "frame_sha256": "9c19823ee249bc1c8cbdcf843b1580de3dc1f8eba3701d58f41f1ab342a83978"
+      },
+      "cli": {
+        "exit": 1,
+        "stdout_utf8": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n",
+        "stderr_utf8": ""
+      }
+    },
+    "busy": {
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"error\":{\"code\":\"busy\",\"message\":\"Authority is busy.\",\"operation_id\":null}}",
+        "length_prefix_hex": "00000063",
+        "frame_sha256": "dca7e4a423d4223f7c5091e287c78119679c384a7311b2c583f87ee53c30b75b"
+      },
+      "cli": {
+        "exit": 1,
+        "stdout_utf8": "{\"ok\":false,\"error\":{\"code\":\"busy\",\"message\":\"Authority is busy.\",\"operation_id\":null}}\n",
+        "stderr_utf8": ""
+      }
+    },
+    "unsupportedData": {
+      "response": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"error\":{\"code\":\"unsupportedData\",\"message\":\"Unsupported data.\",\"operation_id\":null}}",
+        "length_prefix_hex": "0000006d",
+        "frame_sha256": "6bb590c84cd7bba98b4a7d0667a914f95fb92929b26324b47d1f1016ff6a4750"
+      },
+      "cli": {
+        "exit": 1,
+        "stdout_utf8": "{\"ok\":false,\"error\":{\"code\":\"unsupportedData\",\"message\":\"Unsupported data.\",\"operation_id\":null}}\n",
+        "stderr_utf8": ""
+      }
+    }
+  },
+  "cli_usage_cases": [
+    {
+      "id": "locked-owner",
+      "argv_without_executable": [
+        "runtime",
+        "owner",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE_DIR",
+        "--locked",
+        "--method",
+        "inspect_recovery_discovery_block",
+        "--params",
+        "{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"1\"}"
+      ],
+      "cli": {
+        "exit": 2,
+        "stdout_utf8": "",
+        "stderr_utf8": "invalid runtime arguments; use 'olivine runtime --help'\n"
+      }
+    },
+    {
+      "id": "agent",
+      "argv_without_executable": [
+        "runtime",
+        "agent",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE_DIR",
+        "--wallet-id",
+        "505152535455565758595a5b5c5d5e5f",
+        "--recovery-generation",
+        "$RESTORED_GENERATION",
+        "--method",
+        "inspect_recovery_discovery_block",
+        "--params",
+        "{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"1\"}"
+      ],
+      "cli": {
+        "exit": 2,
+        "stdout_utf8": "",
+        "stderr_utf8": "invalid runtime arguments; use 'olivine runtime --help'\n"
+      }
+    },
+    {
+      "id": "owner-width-65",
+      "argv_without_executable": [
+        "runtime",
+        "owner",
+        "--profile",
+        "chipnet",
+        "--state-dir",
+        "$STATE_DIR",
+        "--wallet-id",
+        "505152535455565758595a5b5c5d5e5f",
+        "--recovery-generation",
+        "$RESTORED_GENERATION",
+        "--method",
+        "inspect_recovery_discovery_block",
+        "--params",
+        "{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"65\"}"
+      ],
+      "cli": {
+        "exit": 2,
+        "stdout_utf8": "",
+        "stderr_utf8": "invalid runtime arguments; use 'olivine runtime --help'\n"
+      }
+    }
+  ],
+  "syntax_cases": {
+    "base": "chipnet-B-receive-zero request",
+    "valid_substitutions": [
+      {
+        "block_height": "0"
+      },
+      {
+        "block_height": "2147483647"
+      },
+      {
+        "branch": "change",
+        "child_start": "2147483584",
+        "child_end": "2147483648"
+      }
+    ],
+    "invalid_substitutions": [
+      {
+        "wallet_id": "00000000000000000000000000000000"
+      },
+      {
+        "wallet_id": "505152535455565758595A5B5C5D5E5F"
+      },
+      {
+        "block_height": "2147483648"
+      },
+      {
+        "block_height": "0325629"
+      },
+      {
+        "block_height": "-1"
+      },
+      {
+        "block_height": 325629
+      },
+      {
+        "block_hash": "1EF6A2B755A339CABEC4C98831FAE23A811639AF6D4197F934676A7A00000000"
+      },
+      {
+        "block_hash": "00"
+      },
+      {
+        "branch": "Receive"
+      },
+      {
+        "child_start": "1"
+      },
+      {
+        "child_start": "2"
+      },
+      {
+        "child_end": "01"
+      },
+      {
+        "child_end": "65"
+      },
+      {
+        "child_start": "2147483647",
+        "child_end": "2147483649"
+      },
+      {
+        "network": 2
+      }
+    ],
+    "invalid_missing_parameter": "child_end",
+    "invalid_duplicate_parameter": "child_end",
+    "width_65_request": {
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"inspect_recovery_discovery_block\",\"params\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"325629\",\"block_hash\":\"1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000\",\"branch\":\"receive\",\"child_start\":\"0\",\"child_end\":\"65\"}}",
+      "length_prefix_hex": "0000011c",
+      "frame_sha256": "7ef34cafd873a4daf5898a2511e143643e18e8a134603de305c188ad7242e9c0"
+    },
+    "well_framed_invalid_wire_refusal": "invalidArguments",
+    "cli_exit_before_io": 2,
+    "qualification": "Valid substitutions certify syntax only. The requested height, hash and retained selection remain separate checks."
+  },
+  "invalid_success_cases": {
+    "base": "chipnet-B-receive-zero response",
+    "observation_substitutions": [
+      {
+        "network": 1
+      },
+      {
+        "network": "2"
+      },
+      {
+        "block_height": "325628"
+      },
+      {
+        "block_hash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "branch": "change"
+      },
+      {
+        "child_start": "1"
+      },
+      {
+        "child_end": "2"
+      },
+      {
+        "extra": true
+      }
+    ],
+    "first_row_substitutions": [
+      {
+        "child_index": "1"
+      },
+      {
+        "amount_sat": "02002"
+      },
+      {
+        "amount_sat": 2002
+      },
+      {
+        "amount_sat": "2100000000000001"
+      },
+      {
+        "asset_kind": "plain"
+      },
+      {
+        "coinbase": "true"
+      },
+      {
+        "extra": true
+      },
+      {
+        "outpoint": {
+          "txid": "4220959EA4E405C6EDB871A2FD92131C5511AEDD8BB6AE32C99959062CA35067",
+          "index": "0"
+        }
+      },
+      {
+        "outpoint": {
+          "txid": "4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067",
+          "index": "4294967296"
+        }
+      }
+    ],
+    "invalid_removals": [
+      "outputs",
+      "outputs[0].coinbase",
+      "outputs[0].outpoint.index"
+    ],
+    "cli_capture": "unavailable",
+    "qualification": "One independent mutation per case. Reframe before presenting bytes. Client rejection must leave no successful stdout."
+  },
+  "refusal_conditions": {
+    "invalidArguments": [
+      "well-framed known method with invalid selector syntax"
+    ],
+    "unavailable": [
+      "wrong wallet pin",
+      "locked or integration role",
+      "complete or unrestricted wallet",
+      "unavailable or nonselected point",
+      "hash and height disagree",
+      "wrong, corrupt or missing block"
+    ],
+    "busy": [
+      "occupied shared slot after owner eligibility and selected-point validation"
+    ],
+    "unsupportedData": [
+      "body byte or record limit",
+      "matching row or complete representation limit"
+    ],
+    "descriptor_closed_no_complete_result": [
+      "expiry",
+      "disconnect",
+      "owner or source staleness during guarded I/O"
+    ]
+  },
+  "limits": {
+    "signed_height_max": 2147483647,
+    "non_hardened_exclusive_end_max": 2147483648,
+    "child_width_max": 64,
+    "outpoint_index_max": 4294967295,
+    "amount_sat_max": 2100000000000000,
+    "asset_labels": [
+      "plain-bch",
+      "token-bearing"
+    ],
+    "zero_token_amount_row": {
+      "outpoint": {
+        "txid": "1111111111111111111111111111111111111111111111111111111111111111",
+        "index": "0"
+      },
+      "child_index": "0",
+      "amount_sat": "0",
+      "asset_kind": "token-bearing",
+      "coinbase": false
+    },
+    "application_payload_bytes_max": 262144,
+    "decoded_string_bytes_max": 65536,
+    "inline_raw_body_bytes_max": 32768,
+    "array_items_and_matching_rows_max": 1024,
+    "json_values_max": 16384,
+    "block_body_bytes_max": 32000000,
+    "peer_received_bytes_max": 64000000,
+    "block_records_max": 262144,
+    "dispatch_and_cli_wait_seconds": 30,
+    "encoding": {
+      "purpose": "Serialization-only maxima. These rows are not a claimed BCH body or wallet observation.",
+      "widest_row_utf8": "{\"outpoint\":{\"txid\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"index\":\"4294967295\"},\"child_index\":\"2147483647\",\"amount_sat\":\"2100000000000000\",\"asset_kind\":\"token-bearing\",\"coinbase\":false}",
+      "row_payload_bytes": 214,
+      "recipe": "Use the maximum-width request selector and network 2. Correlation is 64 ASCII NULs. For each i starting at 0, replace the sample txid by lower hex i padded to 64 characters. Serialize compactly in declared order.",
+      "request": {
+        "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"inspect_recovery_discovery_block\",\"params\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"block_height\":\"2147483647\",\"block_hash\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"branch\":\"receive\",\"child_start\":\"2147483584\",\"child_end\":\"2147483648\"}}",
+        "length_prefix_hex": "00000131",
+        "frame_sha256": "815be7da148ccad2665adab7ae67ce447f111fea0bcffd43b41c1fcf5c12cc21"
+      },
+      "maximum": {
+        "outputs": 1024,
+        "payload": {
+          "bytes": 220802,
+          "sha256": "1ef70647e95bf385bf19ea7de74d000c0be42adff4e31a4c7872ba2ecbd4df8e"
+        },
+        "length_prefix_hex": "00035e82",
+        "frame_sha256": "bff4f3f8ab3394527632f5a63b58ab6fa83cd5b259ce7cbb23fb4fe6abe99df1",
+        "json_values": 8204
+      },
+      "overflow": {
+        "outputs": 1025,
+        "payload": {
+          "bytes": 221017,
+          "sha256": "323bd4b2834c05dae682e983d136d58ff2feba19595084f623580c4e3c41043b"
+        },
+        "length_prefix_hex": "00035f59",
+        "frame_sha256": "d80d1ddef5adc0e2b51fd0b1a6a97aced354fada49dd4c096eaa26b8813d6806",
+        "json_values": 8212,
+        "refusal": "unsupportedData"
+      }
+    }
+  }
+}

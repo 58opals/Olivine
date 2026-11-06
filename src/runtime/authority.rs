@@ -26,6 +26,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+pub(super) mod discovery;
 mod relay;
 use relay::RelaySlot;
 
@@ -127,10 +128,15 @@ pub(super) struct Authority {
     peer: SocketAddr,
     spool: PathBuf,
     controller: Option<RetainedSynchronizer>,
-    worker: Option<JoinHandle<Completion>>,
+    worker: Option<Acquisition>,
     relay: Option<RelaySlot>,
     phase: ProcessState,
     failure: Option<Error>,
+}
+
+enum Acquisition {
+    Synchronize(JoinHandle<Completion>),
+    Discovery(discovery::DiscoveryWorker),
 }
 
 impl Authority {
@@ -1240,8 +1246,12 @@ impl Authority {
     /// failed authorities drain public results without source checks or apply.
     pub(super) fn background_step(&mut self, signing_allowed: bool) -> Result<bool> {
         let mut progress = self.drain_retiring_relay()?;
-        if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
-            let result = self.worker.take().expect("finished worker").join();
+        progress |= self.drain_orphaned_discovery()?;
+        if matches!(&self.worker, Some(Acquisition::Synchronize(worker)) if worker.is_finished()) {
+            let Some(Acquisition::Synchronize(worker)) = self.worker.take() else {
+                unreachable!("finished synchronization worker")
+            };
+            let result = worker.join();
             progress = true;
             match result {
                 Ok(completion) => {
@@ -1357,7 +1367,7 @@ impl Authority {
             }
             if let Ok(RetainedSyncStep::Acquire(work)) = next {
                 self.worker = Some(match thread::Builder::new().spawn(move || work.execute()) {
-                    Ok(worker) => worker,
+                    Ok(worker) => Acquisition::Synchronize(worker),
                     Err(_) => {
                         self.fail(Error);
                         return Err(Error);

@@ -185,6 +185,41 @@ fn clone_utxo(row: &Utxo) -> Result<Utxo> {
     })
 }
 
+/// Match a complete parsed block to the immutable admitted selection.
+pub(crate) fn selected_block_point(
+    chain: &Chain,
+    block: &Block<'_>,
+    selected_path: &[[u8; 32]],
+) -> Result<ChainPoint> {
+    let hash = block.hash();
+    let tip = chain.tip(&hash).ok_or(Error::MissingHeader)?;
+    if chain.header(&hash) != Some(block.header()) {
+        return Err(Error::ChainMismatch);
+    }
+    let offset = tip
+        .height
+        .checked_sub(chain.profile().checkpoint_height())
+        .ok_or(Error::ChainMismatch)? as usize;
+    if selected_path.get(offset) != Some(&hash) {
+        return Err(Error::ChainMismatch);
+    }
+    Ok(ChainPoint {
+        height: tip.height,
+        hash,
+    })
+}
+
+pub(crate) fn block_record_count(block: &Block<'_>) -> Result<usize> {
+    let mut records = block.transactions().len();
+    for tx in block.transactions() {
+        records = records
+            .checked_add(tx.inputs().len())
+            .and_then(|n| n.checked_add(tx.outputs().len()))
+            .ok_or(Error::ResourceUnavailable)?;
+    }
+    Ok(records)
+}
+
 impl ScanState {
     pub(crate) fn new(profile: Profile) -> Self {
         Self {
@@ -350,26 +385,8 @@ impl ScanState {
         watches: &[Watch],
     ) -> Result<Vec<OperationObservation>> {
         let observations = self.reconcile(chain)?;
-        let hash = block.hash();
-        let tip = chain.tip(&hash).ok_or(Error::MissingHeader)?;
-        if chain.header(&hash) != Some(block.header()) {
-            return Err(Error::ChainMismatch);
-        }
-        let offset = tip
-            .height
-            .checked_sub(chain.profile().checkpoint_height())
-            .ok_or(Error::ChainMismatch)? as usize;
-        if chain.selected_path().get(offset) != Some(&hash) {
-            return Err(Error::ChainMismatch);
-        }
-        self.apply_validated(
-            ChainPoint {
-                height: tip.height,
-                hash,
-            },
-            block,
-            watches,
-        )?;
+        let point = selected_block_point(chain, block, &chain.selected_path())?;
+        self.apply_validated(point, block, watches)?;
         Ok(observations)
     }
 
@@ -640,13 +657,7 @@ fn account(
     if watches.len() > MAX_WATCHES {
         return Err(Error::ResourceUnavailable);
     }
-    let mut records = block.transactions().len();
-    for tx in block.transactions() {
-        records = records
-            .checked_add(tx.inputs().len())
-            .and_then(|n| n.checked_add(tx.outputs().len()))
-            .ok_or(Error::ResourceUnavailable)?;
-    }
+    let records = block_record_count(block)?;
     if records > MAX_BLOCK_RECORDS {
         return Err(Error::ResourceUnavailable);
     }

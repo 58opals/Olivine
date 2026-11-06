@@ -1,0 +1,722 @@
+//! One mined support-loss case with real local transport and fixture time.
+use super::*;
+use crate::{
+    authority::{
+        AttemptKind, AttemptPhase, BlockerCode, Operation, OperationDetail, PaymentDetail,
+        PaymentState, Resolution, ResolutionKind, TransportOutcome,
+    },
+    block::{Block, Limits as BlockLimits},
+    chainwork::Work,
+    hash::sha256d,
+    peer,
+    synchronization::conformance::m4e::run_loopback,
+    transaction::{AssetKind, Outpoint},
+    wallet::{
+        Blocker, ChainAvailability, ChainPoint, DerivationChain, ScanView, TransactionRecord, Utxo,
+        payments::{liability_ids, reserved_outpoint, reserved_sat, spending_gate_clear},
+    },
+};
+use std::io::Read;
+
+const CHIPNET: Profile = Profile::Chipnet;
+// The last fixture timestamp is within the age limit of all three selected tips.
+const UTC: u64 = 1_790_837_164;
+const RECEIVE_SCRIPT: &str = "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac";
+const RECIPIENT_SCRIPT: &str = "76a9142c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c88ac";
+const PREPARE_KEY: [u8; 32] = [0xa2; 32];
+const SUBMIT_KEY: [u8; 32] = [0xa3; 32];
+
+struct FixtureTime {
+    monitor: ClockMonitor,
+    anchor: Instant,
+    seconds: u64,
+}
+
+impl FixtureTime {
+    fn new(authority: &Authority) -> Self {
+        let (monitor, anchor) = clock(authority, UTC);
+        Self {
+            monitor,
+            anchor,
+            seconds: 0,
+        }
+    }
+
+    fn next(&mut self, authority: &Authority) -> Sample {
+        let now = sample(
+            &mut self.monitor,
+            authority,
+            UTC,
+            self.anchor,
+            self.seconds * 1_000_000_000,
+        );
+        self.seconds += 1;
+        now
+    }
+
+    fn sync(&mut self, authority: &Authority) -> [Sample; 3] {
+        std::array::from_fn(|_| self.next(authority))
+    }
+}
+
+fn point(height: u32, raw: &[u8]) -> ChainPoint {
+    ChainPoint {
+        height,
+        hash: sha256d(&raw[..80]),
+    }
+}
+
+fn header(raw: &[u8]) -> [u8; 80] {
+    raw[..80].try_into().unwrap()
+}
+
+fn fixture_work(row: &Value) -> Work {
+    let mut encoded: [u8; 32] = bytes(text(row, "relative_work_hex")).try_into().unwrap();
+    encoded.reverse();
+    Work::from_le_bytes(encoded)
+}
+
+fn coin(point: ChainPoint, txid: &str, amount_sat: u64) -> Utxo {
+    Utxo {
+        outpoint: Outpoint {
+            txid: bytes(txid).try_into().unwrap(),
+            index: 0,
+        },
+        amount_sat,
+        asset_kind: AssetKind::PlainBch,
+        script: bytes(RECEIVE_SCRIPT),
+        chain: DerivationChain::Receive,
+        child_index: 0,
+        creation_point: point,
+        coinbase: true,
+    }
+}
+
+fn coin_history(coin: &Utxo) -> TransactionRecord {
+    TransactionRecord {
+        txid: coin.outpoint.txid,
+        chain_point: coin.creation_point,
+        incoming_sat: coin.amount_sat,
+        outgoing_sat: 0,
+        fee_sat: None,
+    }
+}
+
+fn assert_totals(view: &ScanView, point: ChainPoint, confirmed: u64, immature: u64, eligible: u64) {
+    assert_eq!(view.selected_tip, point);
+    assert_eq!(view.scan_tip, Some(point));
+    assert!(view.scan_complete && view.discovery_complete);
+    assert_eq!(view.confirmed_sat, Some(confirmed));
+    assert_eq!(view.immature_sat, Some(immature));
+    assert_eq!(view.eligible_plain_sat, Some(eligible));
+    assert_eq!(view.unsupported_token_sat, Some(0));
+    assert_eq!(view.unsupported_token_output_count, Some(0));
+}
+
+fn payment_operation(state: &State) -> &Operation {
+    let mut payments = state
+        .authority
+        .operations
+        .iter()
+        .filter(|op| matches!(&op.detail, OperationDetail::Payment(_)));
+    let operation = payments.next().unwrap();
+    assert!(payments.next().is_none());
+    operation
+}
+
+fn payment(operation: &Operation) -> &PaymentDetail {
+    let OperationDetail::Payment(payment) = &operation.detail else {
+        panic!("expected the retained payment");
+    };
+    payment
+}
+
+fn assert_same_origin(expected: &Operation, actual: &Operation) {
+    assert_eq!(actual.operation_id, expected.operation_id);
+    assert_eq!(actual.origin_principal_id, expected.origin_principal_id);
+    assert_eq!(actual.origin_grant_id, expected.origin_grant_id);
+    assert_eq!(
+        actual.origin_credential_generation,
+        expected.origin_credential_generation
+    );
+    assert_eq!(
+        actual.origin_recovery_generation,
+        expected.origin_recovery_generation
+    );
+    assert_eq!(actual.account_id, expected.account_id);
+    assert_eq!(
+        actual.request_binding_digest,
+        expected.request_binding_digest
+    );
+}
+
+fn assert_restored(
+    state: &State,
+    operation: &Operation,
+    coins: &[Utxo; 2],
+    history: &[TransactionRecord; 2],
+) {
+    let id = operation.operation_id;
+    assert_eq!(payment_operation(state), operation);
+    assert_eq!(liability_ids(state), [id]);
+    assert_eq!(reserved_outpoint(state, &coins[0].outpoint), Some(id));
+    assert_eq!(reserved_outpoint(state, &coins[1].outpoint), None);
+    assert_eq!(reserved_sat(state).unwrap(), 2_002);
+    assert!(!spending_gate_clear(state));
+    assert_eq!(state.scan.utxos, *coins);
+    assert_eq!(state.scan.transaction_history, *history);
+}
+
+fn assert_scope(state: &State) {
+    assert_eq!(
+        (
+            state.receive_next,
+            state.change_next,
+            state.change_watch_next
+        ),
+        (1, 0, Some(64))
+    );
+    assert!(state.discovery_complete && state.authority_complete && !state.restricted);
+    assert_eq!(state.snapshot_schema(), 3);
+}
+
+#[test]
+fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
+    let branch = json::parse(
+        include_bytes!("../../../../../tests/fixtures/chipnet-m4e-admitted-reorg-v1.json"),
+        Limits::SNAPSHOT,
+    )
+    .unwrap();
+    let wire_answers = field(&branch, "wire");
+    let body_answers = field(wire_answers, "block_frames_hex");
+    let mature_terminal = bytes(text(wire_answers, "mature_terminal_headers_hex"));
+    let inclusion_headers = bytes(text(wire_answers, "inclusion_headers_hex"));
+    let inclusion_terminal = bytes(text(wire_answers, "inclusion_terminal_headers_hex"));
+    let winner_headers = bytes(text(wire_answers, "winner_headers_hex"));
+    let inclusion_frame = bytes(text(body_answers, "inclusion"));
+    let alternate_frame = bytes(text(body_answers, "alternate"));
+    let extension_frame = bytes(text(body_answers, "extension"));
+    let inclusion_body = bytes(include_str!(
+        "../../../../../tests/fixtures/chipnet-325729-m4e-inclusion.block.hex"
+    ));
+    let alternate_body = bytes(include_str!(
+        "../../../../../tests/fixtures/chipnet-325729-m4e-alternate.block.hex"
+    ));
+    let extension_body = bytes(include_str!(
+        "../../../../../tests/fixtures/chipnet-325730-m4e-extension.block.hex"
+    ));
+    for (frame, body) in [
+        (&inclusion_frame, &inclusion_body),
+        (&alternate_frame, &alternate_body),
+        (&extension_frame, &extension_body),
+    ] {
+        assert_eq!(&frame[24..], body.as_slice());
+    }
+    let inclusion = point(325_729, &inclusion_body);
+    let alternate = point(325_729, &alternate_body);
+    let winner = point(325_730, &extension_body);
+    let [inclusion_row, alternate_row, winner_row]: &[Value; 3] =
+        array(field(&branch, "blocks")).try_into().unwrap();
+    let inclusion_work = fixture_work(inclusion_row);
+    let winner_work = fixture_work(winner_row);
+    assert_eq!(inclusion_work, fixture_work(alternate_row));
+    assert!(winner_work > inclusion_work);
+    let tx_frame = bytes(include_str!(
+        "../../../../../tests/fixtures/chipnet-m4e-payment.tx-frame.hex"
+    ));
+    let tx = &tx_frame[24..];
+    let txid: [u8; 32] = bytes("e6925b4f0f8483cd09bfc6797f8ef628ebcb5ce0dda1866d3a034e8774f4091e")
+        .try_into()
+        .unwrap();
+    assert_eq!(tx.len(), 185);
+    assert_eq!(sha256d(tx), txid);
+    assert!(inclusion_body.ends_with(tx));
+
+    let funding = [
+        include_str!("../../../../../tests/fixtures/chipnet-325627.block.hex"),
+        include_str!("../../../../../tests/fixtures/chipnet-325628.block.hex"),
+        include_str!("../../../../../tests/fixtures/chipnet-325629-b.block.hex"),
+        include_str!("../../../../../tests/fixtures/chipnet-325630-b2.block.hex"),
+    ]
+    .into_iter()
+    .chain(
+        include_str!("../../../../../tests/fixtures/chipnet-m4e-maturity-prefix-v1.block.hex")
+            .lines(),
+    )
+    .map(bytes)
+    .collect::<Vec<_>>();
+    assert_eq!(funding.len(), 102);
+    let headers = funding.iter().map(|raw| header(raw)).collect::<Vec<_>>();
+    let near_mature = point(325_727, &funding[100]);
+    let mature = point(325_728, &funding[101]);
+    let coins = [
+        coin(
+            point(325_629, &funding[2]),
+            "4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067",
+            2_002,
+        ),
+        coin(
+            point(325_630, &funding[3]),
+            "7b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720",
+            3_003,
+        ),
+    ];
+    let history = [coin_history(&coins[1]), coin_history(&coins[0])];
+
+    let context = include_str!("../../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+        .lines()
+        .map(|line| bytes(line).try_into().unwrap())
+        .collect::<Vec<[u8; 80]>>();
+    let scratch = Scratch::new();
+    let wallet_path = scratch.path("w");
+    let store_path = scratch.path("headers");
+    pc::create_m4e_wallet(&wallet_path, UTC);
+    let config = |headers| Config {
+        profile: CHIPNET,
+        state_dir: wallet_path.clone(),
+        peer: scratch.1.local_addr().unwrap(),
+        headers: Some(headers),
+    };
+    let store = ChainStore::create(&store_path, CHIPNET, &context).unwrap();
+    let mut runtime = unlock_existing(Runtime::open(config(store)).unwrap());
+    let a = &mut runtime.authority;
+    let mut time = FixtureTime::new(a);
+    let mut entropy = FixtureEntropy::new();
+    let owner = owner_session(a, None);
+    let initial = time.next(a);
+    let (receive, recipe) = ok(a.dispatch_with(
+        &owner,
+        rrequest(Command::Receive(ReceiveRequest {
+            wallet_id: WALLET,
+            account_id: ACCOUNT,
+            profile: CHIPNET,
+            request_key: [0xa0; 32],
+        })),
+        Some(&initial),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&initial), &mut entropy));
+    assert_eq!(
+        text(field(&data(&receive), "operation"), "script_hex"),
+        RECEIVE_SCRIPT
+    );
+    let enrollment_sample = time.next(a);
+    let (credential, recipe) = enroll(a, &owner, &enrollment_sample, &mut entropy, 0xa1, None);
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&enrollment_sample), &mut entropy));
+    assert_issue_receipt(&saved(a), 0xa1);
+
+    let begin = time.next(a);
+    let store = a.headers.as_mut().unwrap();
+    a.wallet.begin_sync(store.chain(), &begin).unwrap();
+    assert_scope(&saved(a));
+    let store = a.headers.as_mut().unwrap();
+    store.admit_batch(&headers[1..101], UTC).unwrap();
+    for (body, header) in funding[..101].iter().zip(&headers) {
+        let block = Block::parse(body, header, BlockLimits::default()).unwrap();
+        a.wallet.scan_block(store.chain(), &block).unwrap();
+    }
+    assert_totals(&a.wallet.scan_view().unwrap(), near_mature, 5_005, 5_005, 0);
+    store.admit_batch(&headers[101..], UTC).unwrap();
+    let last = Block::parse(&funding[101], &headers[101], BlockLimits::default()).unwrap();
+    let view = a.wallet.scan_block(store.chain(), &last).unwrap();
+    assert_totals(&view, mature, 5_005, 3_003, 2_002);
+    assert_eq!(a.wallet.scanned_utxos().unwrap(), coins);
+    assert_eq!(a.wallet.scanned_transactions().unwrap(), history);
+
+    let mature_samples = time.sync(a);
+    let complete = run_loopback(
+        &mut a.wallet,
+        a.headers.as_mut().unwrap(),
+        &a.spool,
+        mature_samples.each_ref(),
+        &[&mature_terminal],
+        |_, _, _| {},
+    );
+    assert!(complete.header_complete && complete.view.spend_ready);
+    assert_eq!(complete.view.availability, ChainAvailability::Current);
+    assert_totals(&complete.view, mature, 5_005, 3_003, 2_002);
+
+    let prepare_at = time.next(a);
+    let actor = session(
+        a,
+        Some(&prepare_at),
+        credential.integration_id,
+        credential.credential_generation,
+        *credential.credential_key.as_ref().unwrap().as_bytes(),
+    );
+    let prepare = wallet::PrepareRequest {
+        wallet_id: WALLET,
+        account_id: ACCOUNT,
+        profile: CHIPNET,
+        request_key: PREPARE_KEY,
+        recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
+        amount_sat: 1_700,
+    };
+    let work = a
+        .start_prepare_with(&actor, prepare, Some(&prepare_at), &mut entropy)
+        .unwrap();
+    let preparing = saved(a);
+    let preparation = payment(payment_operation(&preparing));
+    assert_eq!(preparation.state, PaymentState::Preparing);
+    assert!(!preparation.liability_held() && preparation.attempts.is_empty());
+    let prepared_at = time.next(a);
+    let (reply, recipe) = ok(a.prepare_reply_with(
+        &actor,
+        wire::CorrelationId::new("m4e").unwrap(),
+        prepare,
+        work,
+        Some(&prepared_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&actor, &recipe, Some(&prepared_at), &mut entropy));
+    let operation_id: [u8; 16] = bytes(text(field(&data(&reply), "operation"), "operation_id"))
+        .try_into()
+        .unwrap();
+    let prepared = saved(a);
+    let operation = payment_operation(&prepared);
+    assert_same_origin(payment_operation(&preparing), operation);
+    assert_eq!(operation.operation_id, operation_id);
+    assert_eq!(operation.origin_principal_id, credential.integration_id);
+    assert_eq!(operation.origin_grant_id, Some(credential.grant_id));
+    assert_eq!(
+        operation.origin_credential_generation,
+        credential.credential_generation
+    );
+    let detail = payment(operation);
+    assert_eq!(detail.state, PaymentState::Prepared);
+    assert!(!detail.liability_held() && detail.attempts.is_empty() && detail.signed.is_none());
+    let preview = detail.preview.as_ref().unwrap();
+    assert_eq!(
+        (preview.amount_sat, preview.fee_sat, preview.serialized_size),
+        (1_700, 302, 185)
+    );
+    assert_eq!(
+        preview.recipient,
+        "bchtest:qqkzctpv9skzctpv9skzctpv9skzctpv9sm497xggv"
+    );
+    assert_eq!(preview.recipient_script, prepare.recipient_script);
+    assert!(preview.change.is_none());
+    let [input] = preview.inputs.as_slice() else {
+        panic!("only B is eligible");
+    };
+    assert_eq!(input.outpoint, coins[0].outpoint);
+    assert_eq!(input.creation_point, coins[0].creation_point);
+    assert_eq!(input.amount_sat, coins[0].amount_sat);
+    assert!(input.coinbase && input.child_index == 0 && input.chain == DerivationChain::Receive);
+    assert_eq!(input.script.as_slice(), coins[0].script.as_slice());
+    assert_eq!(
+        reserved_outpoint(&prepared, &coins[0].outpoint),
+        Some(operation_id)
+    );
+    assert!(!spending_gate_clear(&prepared));
+
+    let submit_at = time.next(a);
+    let submit = OperationRequest {
+        wallet_id: WALLET,
+        operation_id,
+        request_key: SUBMIT_KEY,
+    };
+    let (reply, recipe) = ok(a.dispatch_with(
+        &actor,
+        rrequest(Command::SubmitPayment(submit)),
+        Some(&submit_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&actor, &recipe, Some(&submit_at), &mut entropy));
+    assert_eq!(
+        bytes(text(field(&data(&reply), "operation"), "operation_id")),
+        operation_id
+    );
+    let intended = saved(a);
+    assert_same_origin(operation, payment_operation(&intended));
+    let detail = payment(payment_operation(&intended));
+    assert_eq!(detail.state, PaymentState::Ready);
+    assert!(detail.submission_requested);
+    assert!(!detail.liability_held() && detail.attempts.is_empty() && detail.signed.is_none());
+    let work = a
+        .wallet
+        .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submit_at)
+        .unwrap()
+        .unwrap();
+    let sign_at = time.next(a);
+    a.wallet
+        .runtime_sign_ready_finish(work, a.headers.as_ref().unwrap(), &sign_at, &mut entropy)
+        .unwrap();
+    let signed = saved(a);
+    assert_same_origin(operation, payment_operation(&signed));
+    assert_eq!(
+        signed.authority.request_bindings,
+        intended.authority.request_bindings
+    );
+    let detail = payment(payment_operation(&signed));
+    assert_eq!(detail.state, PaymentState::Ready);
+    assert!(!detail.liability_held() && detail.attempts.is_empty());
+    assert_eq!(detail.preview.as_ref(), Some(preview));
+    assert_eq!(reserved_sat(&signed).unwrap(), 2_002);
+    assert!(!spending_gate_clear(&signed));
+    let evidence = detail.signed.as_ref().unwrap();
+    assert_eq!(evidence.bytes, tx);
+    assert_eq!(evidence.txid, txid);
+    assert_eq!(evidence.digest, sha256(tx));
+    for (effect, key) in [
+        (EffectTag::Prepare, PREPARE_KEY),
+        (EffectTag::Submit, SUBMIT_KEY),
+    ] {
+        let binding = signed
+            .authority
+            .find_binding(&credential.integration_id, effect, &key)
+            .unwrap();
+        assert_eq!(binding.result, BindingResult::Operation { operation_id });
+        if effect == EffectTag::Prepare {
+            assert_eq!(binding.payload_digest, operation.request_binding_digest);
+        }
+    }
+
+    let admit_at = time.next(a);
+    let candidate = a
+        .wallet
+        .runtime_relay_candidate(a.headers.as_ref().unwrap(), &admit_at)
+        .unwrap()
+        .unwrap();
+    let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
+    let context_stamp = a.wallet.capture_runtime_context().unwrap();
+    let (address, server) = relay::handshake_peer(CHIPNET);
+    let connection =
+        peer::Connection::open(address, CHIPNET, Duration::from_secs(3), 2 * 1024 * 1024).unwrap();
+    let mut remote = server.join().unwrap();
+    a.relay = Some(RelaySlot::Ready {
+        candidate,
+        context: context_stamp,
+        sender: connection.into_relay(frame).unwrap(),
+    });
+    relay::no_bytes(&mut remote);
+    ok(a.sources());
+    assert!(a.admit_relay_with(Some(&admit_at), &mut entropy).unwrap());
+    assert!(matches!(a.relay, Some(RelaySlot::Sending { .. })));
+    let admitted = saved(a);
+    assert_same_origin(operation, payment_operation(&admitted));
+    assert_eq!(
+        admitted.authority.request_bindings,
+        signed.authority.request_bindings
+    );
+    let detail = payment(payment_operation(&admitted));
+    assert_eq!(detail.state, PaymentState::Submitting);
+    assert_eq!(liability_ids(&admitted), [operation_id]);
+    let [attempt] = detail.attempts.as_slice() else {
+        panic!("one ordinary admission");
+    };
+    assert_eq!(
+        (
+            attempt.number,
+            attempt.kind,
+            attempt.phase,
+            attempt.transport_outcome
+        ),
+        (
+            1,
+            AttemptKind::Ordinary,
+            AttemptPhase::Admitted,
+            TransportOutcome::Pending
+        )
+    );
+    assert_eq!(attempt.admitted_at_utc, admit_at.utc());
+    assert_eq!(attempt.signed_transaction_digest, evidence.digest);
+    assert_eq!(attempt.authority.principal_id, credential.integration_id);
+    relay::no_bytes(&mut remote);
+
+    // The existing post-write owner samples the OS. A historical anchor keeps
+    // that path on its conservative checkpoint without moving the effect floor.
+    a.clock = Some(clock(a, admit_at.utc()).0);
+    assert!(a.sample().is_none());
+    let write_at = time.next(a);
+    for _ in 0..1_000 {
+        ok(a.sources());
+        a.pump_relay_with(Some(&write_at), &mut entropy).unwrap();
+        if a.relay.is_none() {
+            break;
+        }
+    }
+    assert!(a.relay.is_none());
+    let mut transmitted = Vec::new();
+    remote.read_to_end(&mut transmitted).unwrap();
+    assert_eq!(transmitted, tx_frame);
+    let ended = saved(a);
+    assert_eq!(ended.last_effect, admitted.last_effect);
+    let ended_operation = payment_operation(&ended);
+    assert_same_origin(operation, ended_operation);
+    assert_eq!(
+        ended.authority.request_bindings,
+        signed.authority.request_bindings
+    );
+    let detail = payment(ended_operation);
+    assert_eq!(detail.state, PaymentState::Uncertain);
+    assert_eq!(liability_ids(&ended), [operation_id]);
+    let mut ended_attempt = attempt.clone();
+    ended_attempt.phase = AttemptPhase::Ended;
+    ended_attempt.transport_outcome = TransportOutcome::LocalWriteComplete;
+    assert_eq!(detail.attempts, [ended_attempt]);
+    assert_eq!(detail.signed.as_ref(), Some(evidence));
+
+    let inclusion_samples = time.sync(a);
+    let complete = run_loopback(
+        &mut a.wallet,
+        a.headers.as_mut().unwrap(),
+        &a.spool,
+        inclusion_samples.each_ref(),
+        &[&inclusion_headers, &inclusion_terminal, &inclusion_frame],
+        |_, _, _| {},
+    );
+    assert_eq!(
+        (
+            complete.admitted_headers,
+            complete.scanned_blocks,
+            complete.header_complete
+        ),
+        (1, 1, true)
+    );
+    assert_eq!(complete.view.availability, ChainAvailability::Current);
+    assert_eq!(
+        a.headers.as_ref().unwrap().chain().selected_tip().work,
+        inclusion_work
+    );
+    assert_totals(&complete.view, inclusion, 3_003, 0, 3_003);
+    let confirmed = saved(a);
+    let mut confirmed_operation = ended_operation.clone();
+    let OperationDetail::Payment(detail) = &mut confirmed_operation.detail else {
+        unreachable!()
+    };
+    detail.state = PaymentState::Confirmed;
+    detail.blocker = None;
+    detail.resolution_history.push(Resolution {
+        kind: ResolutionKind::Confirmed,
+        supporting_point: inclusion,
+        transaction_id: txid,
+        account_scan_tip: inclusion,
+        observed_at_utc: inclusion_samples[2].utc(),
+        invalidated_at_view: None,
+    });
+    assert_eq!(payment_operation(&confirmed), &confirmed_operation);
+    assert_eq!(
+        confirmed.authority.request_bindings,
+        signed.authority.request_bindings
+    );
+    assert!(payment(&confirmed_operation).ordinary_eligibility_retired());
+    assert!(liability_ids(&confirmed).is_empty() && spending_gate_clear(&confirmed));
+    assert_eq!(reserved_sat(&confirmed).unwrap(), 0);
+    assert_eq!(confirmed.scan.utxos, [coins[1].clone()]);
+    assert_eq!(
+        confirmed.scan.transaction_history,
+        [
+            TransactionRecord {
+                txid,
+                chain_point: inclusion,
+                incoming_sat: 0,
+                outgoing_sat: 2_002,
+                fee_sat: Some(302)
+            },
+            history[0].clone(),
+            history[1].clone(),
+        ]
+    );
+
+    let mut restored_operation = confirmed_operation;
+    let OperationDetail::Payment(detail) = &mut restored_operation.detail else {
+        unreachable!()
+    };
+    detail.state = PaymentState::Uncertain;
+    detail.blocker = Some(BlockerCode::PendingReconciliation);
+    detail.resolution_history[0].invalidated_at_view = Some(winner);
+    assert!(detail.ordinary_eligibility_retired());
+    assert_eq!(detail.next_ordinary_relay_at_utc().unwrap(), None);
+    let winner_samples = time.sync(a);
+    let snapshot_path = a.spool.join("wallet.oliv");
+    let mut saw_header = false;
+    let complete = run_loopback(
+        &mut a.wallet,
+        a.headers.as_mut().unwrap(),
+        &a.spool,
+        winner_samples.each_ref(),
+        &[
+            &winner_headers,
+            &inclusion_terminal,
+            &alternate_frame,
+            &extension_frame,
+        ],
+        |wallet, store, index| {
+            if index == 0 {
+                let selected = store.chain().selected_tip();
+                assert_eq!(
+                    (selected.height, selected.hash),
+                    (winner.height, winner.hash)
+                );
+                assert_eq!(selected.work, winner_work);
+                assert_eq!(
+                    store.chain().tip(&alternate.hash).unwrap().work,
+                    inclusion_work
+                );
+                let view = wallet.scan_view().unwrap();
+                assert_eq!((view.selected_tip, view.scan_tip), (winner, Some(mature)));
+                assert!(!view.scan_complete && view.confirmed_sat.is_none());
+                let durable = decode_saved(CHIPNET, &fs::read(&snapshot_path).unwrap());
+                assert_eq!(
+                    durable.authority.request_bindings,
+                    signed.authority.request_bindings
+                );
+                assert_restored(&durable, &restored_operation, &coins, &history);
+                saw_header = true;
+            }
+        },
+    );
+    assert!(saw_header);
+    assert_eq!(
+        (
+            complete.admitted_headers,
+            complete.scanned_blocks,
+            complete.header_complete
+        ),
+        (2, 2, true)
+    );
+    assert_totals(&complete.view, winner, 5_005, 0, 5_005);
+    assert_eq!(complete.view.availability, ChainAvailability::Current);
+    assert_eq!(complete.view.blocker, Some(Blocker::PendingReconciliation));
+    assert!(!complete.view.spend_ready);
+    let restored = saved(a);
+    assert_scope(&restored);
+    assert_restored(&restored, &restored_operation, &coins, &history);
+    assert_eq!(
+        restored.authority.request_bindings,
+        signed.authority.request_bindings
+    );
+
+    drop(runtime);
+    let store = ChainStore::open(&store_path, CHIPNET, &context).unwrap();
+    assert!(store.chain().tip(&inclusion.hash).is_some());
+    assert_eq!(
+        &store.chain().selected_path()[100..],
+        &[near_mature.hash, mature.hash, alternate.hash, winner.hash]
+    );
+    let mut runtime = unlock_existing(Runtime::open(config(store)).unwrap());
+    let a = &mut runtime.authority;
+    let reopened = saved(a);
+    assert_scope(&reopened);
+    assert_restored(&reopened, &restored_operation, &coins, &history);
+    assert_eq!(
+        reopened.authority.request_bindings,
+        signed.authority.request_bindings
+    );
+    let store = a.headers.as_mut().unwrap();
+    let replay = store
+        .admit_batch(&[header(&alternate_body), header(&extension_body)], UTC)
+        .unwrap();
+    assert_eq!(replay.added, 0);
+    assert!(replay.detached.is_empty() && replay.attached.is_empty());
+    let view = a.wallet.reconcile_chain(store.chain()).unwrap();
+    assert_totals(&view, winner, 5_005, 0, 5_005);
+    assert!(!view.spend_ready && view.availability != ChainAvailability::Current);
+    let replayed = saved(a);
+    assert_restored(&replayed, &restored_operation, &coins, &history);
+    assert_eq!(
+        replayed.authority.request_bindings,
+        signed.authority.request_bindings
+    );
+}

@@ -19,6 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "synchronization/chipnet_reorg.rs"]
+mod chipnet_reorg;
+
 type Row = Vec<&'static str>;
 fn bytes(s: &str) -> Vec<u8> {
     if s == "-" {
@@ -69,6 +72,7 @@ fn limit(blocks: u32) -> SyncLimits {
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
+    profile: Profile,
     root: PathBuf,
     wallet: PathBuf,
     spool: PathBuf,
@@ -76,7 +80,7 @@ struct Fixture {
     phrase: Vec<u8>,
 }
 impl Fixture {
-    fn new(id: &str) -> Self {
+    fn scratch(profile: Profile, phrase: Vec<u8>) -> Self {
         let root = std::env::temp_dir().join(format!(
             "olivine-sync-public-{}-{}",
             std::process::id(),
@@ -85,8 +89,17 @@ impl Fixture {
         DirBuilder::new().mode(0o700).create(&root).unwrap();
         let wallet = root.join("wallet");
         let spool = root.join("spool");
-        DirBuilder::new().mode(0o700).create(&wallet).unwrap();
         DirBuilder::new().mode(0o700).create(&spool).unwrap();
+        Self {
+            profile,
+            chain: root.join("headers.oliv"),
+            root,
+            wallet,
+            spool,
+            phrase,
+        }
+    }
+    fn new(id: &str) -> Self {
         let c = if id == "mainnet-snapshot" {
             row(include_str!("fixtures/custody-envelope-v1.tsv"), id)
         } else {
@@ -95,6 +108,11 @@ impl Fixture {
                 id,
             )
         };
+        let fixture = Self::scratch(Profile::Mainnet, bytes(c[3]));
+        DirBuilder::new()
+            .mode(0o700)
+            .create(&fixture.wallet)
+            .unwrap();
         for (name, data) in [
             ("wallet.oliv", bytes(c[11])),
             ("owner.bootstrap", (0x60..0x80).collect()),
@@ -104,21 +122,15 @@ impl Fixture {
                 .write(true)
                 .create_new(true)
                 .mode(0o600)
-                .open(wallet.join(name))
+                .open(fixture.wallet.join(name))
                 .unwrap();
             f.write_all(&data).unwrap();
             f.sync_all().unwrap();
         }
-        Self {
-            chain: root.join("headers.oliv"),
-            root,
-            wallet,
-            spool,
-            phrase: bytes(c[3]),
-        }
+        fixture
     }
     fn open(&self) -> Wallet {
-        Wallet::open(&self.wallet, Profile::Mainnet).unwrap()
+        Wallet::open(&self.wallet, self.profile).unwrap()
     }
     fn unlock(&self) -> Wallet {
         let mut w = self.open();
@@ -127,10 +139,10 @@ impl Fixture {
         w
     }
     fn store(&self) -> ChainStore {
-        ChainStore::create(&self.chain, Profile::Mainnet, &context(Profile::Mainnet)).unwrap()
+        ChainStore::create(&self.chain, self.profile, &context(self.profile)).unwrap()
     }
     fn reopen_store(&self) -> ChainStore {
-        ChainStore::open(&self.chain, Profile::Mainnet, &context(Profile::Mainnet)).unwrap()
+        ChainStore::open(&self.chain, self.profile, &context(self.profile)).unwrap()
     }
     fn no_spool(&self) {
         assert_eq!(fs::read_dir(&self.spool).unwrap().count(), 0)
@@ -142,10 +154,16 @@ impl Drop for Fixture {
     }
 }
 
-fn receive(s: &mut TcpStream) -> Vec<u8> {
+fn magic(profile: Profile) -> [u8; 4] {
+    match profile {
+        Profile::Mainnet => [0xe3, 0xe1, 0xf3, 0xe8],
+        Profile::Chipnet => [0xe2, 0xb7, 0xda, 0xaf],
+    }
+}
+fn receive(s: &mut TcpStream, profile: Profile) -> Vec<u8> {
     let mut h = [0; 24];
     s.read_exact(&mut h).unwrap();
-    assert_eq!(h[..4], [0xe3, 0xe1, 0xf3, 0xe8]);
+    assert_eq!(h[..4], magic(profile));
     let n = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
     assert!(n <= 4096);
     let mut frame = h.to_vec();
@@ -154,8 +172,8 @@ fn receive(s: &mut TcpStream) -> Vec<u8> {
     assert_eq!(frame[20..24], sha256d(&frame[24..])[..4]);
     frame
 }
-fn send(s: &mut TcpStream, command: &str, payload: &[u8]) -> io::Result<()> {
-    let mut h = vec![0xe3, 0xe1, 0xf3, 0xe8];
+fn send(s: &mut TcpStream, profile: Profile, command: &str, payload: &[u8]) -> io::Result<()> {
+    let mut h = magic(profile).to_vec();
     let mut c = [0; 12];
     c[..command.len()].copy_from_slice(command.as_bytes());
     h.extend(c);
@@ -164,22 +182,23 @@ fn send(s: &mut TcpStream, command: &str, payload: &[u8]) -> io::Result<()> {
     s.write_all(&h)?;
     s.write_all(payload)
 }
-fn handshake(s: &mut TcpStream) {
-    let got = receive(s);
+fn handshake(s: &mut TcpStream, profile: Profile) {
+    let got = receive(s, profile);
     assert_eq!(&got[4..16], b"version\0\0\0\0\0");
     let v = &got[24..];
-    let mut want = bytes(transport("mainnet-version-client-fixed")[3]);
+    let mut want = bytes(transport(&format!("{}-version-client-fixed", profile.name()))[3]);
     assert_eq!(v.len(), 101);
     want[12..20].copy_from_slice(&v[12..20]);
     want[72..80].copy_from_slice(&v[72..80]);
     assert_eq!(v, want);
-    let mut remote = bytes(transport("mainnet-version-peer-fixed")[3]);
+    let mut remote = bytes(transport(&format!("{}-version-peer-fixed", profile.name()))[3]);
     for i in 72..80 {
         remote[i] = v[i] ^ 255;
     }
-    send(s, "version", &remote).unwrap();
-    assert_eq!(receive(s), bytes(transport("mainnet-verack")[4]));
-    s.write_all(&bytes(transport("mainnet-verack")[4])).unwrap();
+    send(s, profile, "version", &remote).unwrap();
+    let verack = bytes(transport(&format!("{}-verack", profile.name()))[4]);
+    assert_eq!(receive(s, profile), verack);
+    s.write_all(&verack).unwrap();
 }
 
 enum Step {
@@ -188,8 +207,9 @@ enum Step {
     MalformedBody,
     DelayedHeaders,
     DelayedBody,
+    Exact { request: Vec<u8>, reply: Vec<u8> },
 }
-fn server(steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
+fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -210,7 +230,7 @@ fn server(steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
             s.set_nodelay(true).unwrap();
             s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
             s.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
-            handshake(&mut s);
+            handshake(&mut s, profile);
             match step {
                 Step::Headers(stage, response) => {
                     let expected = if stage == "cursor2" {
@@ -223,7 +243,7 @@ fn server(steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
                     } else {
                         bytes(headers_wire(&format!("mainnet-getheaders-{stage}"))[5])
                     };
-                    assert_eq!(receive(&mut s), expected);
+                    assert_eq!(receive(&mut s, profile), expected);
                     s.write_all(&bytes(
                         headers_wire(&format!("mainnet-headers-{response}"))[5],
                     ))
@@ -233,7 +253,7 @@ fn server(steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
                     let request = block_request(height);
                     let expected = bytes(request[3]);
                     assert_eq!(sha256(&expected), fixed(request[4]));
-                    assert_eq!(receive(&mut s), expected);
+                    assert_eq!(receive(&mut s, profile), expected);
                     if present {
                         assert_eq!(height, 970892);
                         let body = bytes(include_str!("fixtures/mainnet-970892.block.hex"));
@@ -243,16 +263,16 @@ fn server(steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
                                 "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f"
                             )
                         );
-                        send(&mut s, "block", &body).unwrap()
+                        send(&mut s, profile, "block", &body).unwrap()
                     } else {
                         let mut missing = vec![1];
                         missing.extend(2_u32.to_le_bytes());
                         missing.extend(bytes(request[2]));
-                        send(&mut s, "notfound", &missing).unwrap()
+                        send(&mut s, profile, "notfound", &missing).unwrap()
                     }
                 }
                 Step::MalformedBody => {
-                    assert_eq!(receive(&mut s), bytes(block_request(970892)[3]));
+                    assert_eq!(receive(&mut s, profile), bytes(block_request(970892)[3]));
                     let r = row(
                         include_str!("fixtures/sync-checkpoint-malformed-body-v1.tsv"),
                         "checkpoint-empty-transactions",
@@ -263,20 +283,25 @@ fn server(steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
                 }
                 Step::DelayedHeaders => {
                     assert_eq!(
-                        receive(&mut s),
+                        receive(&mut s, profile),
                         bytes(headers_wire("mainnet-getheaders-checkpoint")[5])
                     );
                     thread::sleep(Duration::from_millis(1200));
                     let _ = s.write_all(&bytes(headers_wire("mainnet-headers-empty")[5]));
                 }
                 Step::DelayedBody => {
-                    assert_eq!(receive(&mut s), bytes(block_request(970892)[3]));
+                    assert_eq!(receive(&mut s, profile), bytes(block_request(970892)[3]));
                     thread::sleep(Duration::from_millis(1200));
                     let _ = send(
                         &mut s,
+                        profile,
                         "block",
                         &bytes(include_str!("fixtures/mainnet-970892.block.hex")),
                     );
+                }
+                Step::Exact { request, reply } => {
+                    assert_eq!(receive(&mut s, profile), request);
+                    s.write_all(&reply).unwrap();
                 }
             }
         }
@@ -291,7 +316,7 @@ fn run(
     configuration: SyncLimits,
     steps: Vec<Step>,
 ) -> Result<synchronization::SyncProgress, synchronization::Error> {
-    let (addr, peer) = server(steps);
+    let (addr, peer) = server(f.profile, steps);
     let result = synchronize(addr, store, wallet, &f.spool, clock, configuration);
     peer.join().unwrap();
     f.no_spool();

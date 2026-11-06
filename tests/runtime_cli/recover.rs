@@ -249,6 +249,7 @@ fn lifecycle(state: &Path, case: &cases::StateCase, new: &[u8]) {
         );
         assert_eq!(pins.0.as_slice(), bytes(case.wallet));
         assert_ne!(pins.1.as_slice(), bytes(case.source_generation));
+        super::frontiers::restored(&store, pins, restart == 0);
         let params = format!("{{\"wallet_id\":\"{}\"}}", case.wallet);
         let generation = pins
             .1

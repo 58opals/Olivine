@@ -83,7 +83,7 @@ fn inspection_executable_argv_refuses_before_endpoint_io_and_never_consumes_stdi
                 counts[0] += 1;
             }
             "help" => {
-                assert_output(output, 0, cases::HELP, b"", &case.id);
+                assert_output(output, 0, cases::mcp_help(cases::HELP), b"", &case.id);
                 counts[1] += 1;
             }
             "usage2" => {
@@ -120,7 +120,7 @@ fn inspection_executable_argv_refuses_before_endpoint_io_and_never_consumes_stdi
     assert_output(
         with_unread_stdin(command(&["runtime".into(), "--help".into()])),
         0,
-        &diagnostic,
+        cases::mcp_help(&diagnostic),
         b"",
         "exact historical diagnostic selector",
     );

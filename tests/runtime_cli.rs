@@ -65,6 +65,15 @@ mod recover;
 #[path = "runtime_cli/inspect.rs"]
 mod inspect;
 
+#[path = "runtime_cli/frontiers.rs"]
+mod frontiers;
+
+#[path = "runtime_cli/discovery.rs"]
+mod discovery;
+
+#[path = "runtime_cli/mcp.rs"]
+mod mcp;
+
 fn bytes(text: &str) -> Vec<u8> {
     let text: String = text.split_ascii_whitespace().collect();
     assert!(text.len().is_multiple_of(2));
@@ -617,6 +626,25 @@ fn prepared_process_restart_keeps_the_original_plan_and_cancellation_receipt() {
             &expected,
             b"",
             "restart retains closed original preview",
+        );
+        let mut args = fixture.client_args(
+            false,
+            false,
+            "get_operation",
+            Some(&params("get_operation", OPERATION, "")),
+        );
+        args.push("--show-fee-rate".into());
+        let mut read_with_rate = command(&args);
+        read_with_rate
+            .env("OLIVINE_INTEGRATION_ID", AGENT_ID)
+            .env("OLIVINE_CREDENTIAL_GENERATION", "2")
+            .env("OLIVINE_CREDENTIAL_KEY", AGENT_KEY);
+        assert_output(
+            Process::spawn(read_with_rate).finish(),
+            0,
+            &expected,
+            b"Effective fee rate is 360/360 sat/B\n",
+            "opt-in fee rate on authenticated retained preview",
         );
 
         let mut integration = raw_agent(&fixture);

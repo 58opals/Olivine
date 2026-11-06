@@ -14,7 +14,9 @@ use crate::{
     local_protocol::{self as wire, WireChallenge},
     runtime::{
         Runtime,
-        conformance::{Scratch, bytes, field, fixture_runtime, proof, text},
+        conformance::{
+            Scratch, array, authenticated, bytes, field, fixture_runtime, proof, text, unlock,
+        },
     },
     wallet::{Enrollment, ReceiveRequest, Revocation, Rotation, SynchronizeRequest},
     wallet_state::State,
@@ -106,6 +108,20 @@ fn error(frame: &Frame) -> RefusalCode {
         .error()
         .unwrap()
         .code
+}
+fn frontiers_reference() -> Value {
+    json::parse(
+        include_bytes!("../../../tests/fixtures/runtime-owner-frontiers-v1.json"),
+        Limits::WIRE,
+    )
+    .unwrap()
+}
+fn frontiers_payload<'a>(reference: &'a Value, cases: &str, id: &str) -> &'a [u8] {
+    let row = array(field(reference, cases))
+        .iter()
+        .find(|row| text(row, "id") == id)
+        .unwrap();
+    text(row, "payload_utf8").as_bytes()
 }
 fn session(
     authority: &mut Authority,
@@ -725,6 +741,41 @@ fn valid_bootstrap_replacement_while_locked_is_fatal_without_wallet_publication(
         fs::read(scratch.path("w").join("wallet.oliv")).unwrap(),
         snapshot
     );
+}
+
+#[test]
+fn allocation_frontiers_wire_requires_unlocked_owner_and_matching_wallet() {
+    let profile = Profile::Mainnet;
+    let scratch = Scratch::new();
+    let mut runtime = fixture_runtime(&scratch, profile, true);
+    let reference = frontiers_reference();
+    let valid = frontiers_payload(&reference, "wire_request_cases", "mainnet-owner");
+    let unavailable = text(
+        field(field(&reference, "wire_errors"), "unavailable"),
+        "payload_utf8",
+    )
+    .as_bytes();
+
+    let mut locked = authenticated(&mut runtime, &scratch, AuthRole::Owner, false);
+    locked.send(valid);
+    assert_eq!(locked.receive(&mut runtime), unavailable);
+    drop(locked);
+
+    unlock(&mut runtime, &scratch, profile);
+    let mut integration = authenticated(&mut runtime, &scratch, AuthRole::Integration, true);
+    integration.request("list_wallets", "{}");
+    let allowed = integration.receive(&mut runtime);
+    assert!(wire::decode_reply(&allowed).unwrap().error().is_none());
+    integration.send(valid);
+    assert_eq!(integration.receive(&mut runtime), unavailable);
+
+    let mut owner = authenticated(&mut runtime, &scratch, AuthRole::Owner, true);
+    owner.send(frontiers_payload(
+        &reference,
+        "wire_request_cases",
+        "mainnet-different-wallet",
+    ));
+    assert_eq!(owner.receive(&mut runtime), unavailable);
 }
 
 #[test]

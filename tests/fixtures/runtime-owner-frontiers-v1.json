@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "kind": "runtime-owner-frontiers-v1",
+  "method": "get_allocation_frontiers",
+  "request_contract": {
+    "version": 1,
+    "correlation_id": "cli",
+    "params_fields": [
+      "wallet_id"
+    ],
+    "wallet_id": "32 lowercase hexadecimal characters, nonzero"
+  },
+  "result_contract": {
+    "ordered_fields": [
+      "wallet_id",
+      "account_id",
+      "network",
+      "receive_next",
+      "change_next",
+      "discovery_complete"
+    ],
+    "identifier_encoding": "32 lowercase hexadecimal characters, nonzero",
+    "network": {
+      "mainnet": 1,
+      "chipnet": 2
+    },
+    "allocation_end_encoding": "canonical decimal string, inclusive 0..2147483648",
+    "exhausted": "2147483648",
+    "discovery_complete": "retained boolean",
+    "semantics": "Exclusive retained allocation ends. Change allocation end is independent of any separate change watch end. A retained false discovery flag leaves unknown history unresolved."
+  },
+  "framing": {
+    "rule": "The complete frame is the four literal prefix bytes followed by the exact UTF-8 payload, with no LF.",
+    "application_max_bytes": 262144
+  },
+  "b6_state_reference": {
+    "file": "runtime-cli-recover-state-v1.json",
+    "bytes": 38190,
+    "sha256": "f2329fda1e0fa7641c3ae887aba331bf258bf79f8665191f388ef4ac9b7aa310",
+    "case_selector": "cases[id].expected_restored_facts",
+    "world_selector": "actual_worlds[id].case_id"
+  },
+  "wire_request_cases": [
+    {
+      "id": "mainnet-owner",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "length_prefix_u32be_hex": "00000076",
+      "decode": "recognized"
+    },
+    {
+      "id": "chipnet-owner",
+      "profile": "chipnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\"}}",
+      "length_prefix_u32be_hex": "00000076",
+      "decode": "recognized"
+    },
+    {
+      "id": "mainnet-different-wallet",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"11111111111111111111111111111111\"}}",
+      "length_prefix_u32be_hex": "00000076",
+      "decode": "recognized"
+    },
+    {
+      "id": "missing-wallet",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{}}",
+      "length_prefix_u32be_hex": "00000048",
+      "decode": "reply:invalidArguments"
+    },
+    {
+      "id": "extra-member",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"change_watch_next\":\"64\"}}",
+      "length_prefix_u32be_hex": "0000008f",
+      "decode": "reply:invalidArguments"
+    },
+    {
+      "id": "duplicate-wallet-member",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\"}}",
+      "length_prefix_u32be_hex": "000000a5",
+      "decode": "close"
+    },
+    {
+      "id": "zero-wallet",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"00000000000000000000000000000000\"}}",
+      "length_prefix_u32be_hex": "00000076",
+      "decode": "reply:invalidArguments"
+    },
+    {
+      "id": "uppercase-wallet",
+      "profile": "mainnet",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"method\":\"get_allocation_frontiers\",\"params\":{\"wallet_id\":\"101112131415161718191A1B1C1D1E1F\"}}",
+      "length_prefix_u32be_hex": "00000076",
+      "decode": "reply:invalidArguments"
+    }
+  ],
+  "wire_errors": {
+    "unavailable": {
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}",
+      "length_prefix_u32be_hex": "00000064"
+    },
+    "invalidArguments": {
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"error\":{\"code\":\"invalidArguments\",\"message\":\"Invalid arguments.\",\"operation_id\":null}}",
+      "length_prefix_u32be_hex": "0000006f"
+    }
+  },
+  "success_cases": [
+    {
+      "id": "mainnet-restored-process",
+      "profile": "mainnet",
+      "tier": "foreground",
+      "b6_case_id": "mainnet-required-some",
+      "b6_world_id": "recover-mainnet-required-some-raw16",
+      "retained_change_watch_next": "64",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"receive_next\":\"3\",\"change_next\":\"0\",\"discovery_complete\":true}}",
+      "length_prefix_u32be_hex": "000000cd"
+    },
+    {
+      "id": "chipnet-restored-process",
+      "profile": "chipnet",
+      "tier": "foreground",
+      "b6_case_id": "chipnet-autonomous-none",
+      "b6_world_id": "recover-chipnet-autonomous-none-raw1024",
+      "retained_change_watch_next": null,
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"wallet_id\":\"505152535455565758595a5b5c5d5e5f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":2,\"receive_next\":\"0\",\"change_next\":\"0\",\"discovery_complete\":false}}",
+      "length_prefix_u32be_hex": "000000ce"
+    },
+    {
+      "id": "mainnet-restored-static",
+      "profile": "mainnet",
+      "tier": "focused",
+      "b6_case_id": "coverage-mainnet-recovery2",
+      "b6_world_id": null,
+      "retained_change_watch_next": "64",
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"receive_next\":\"3\",\"change_next\":\"1\",\"discovery_complete\":true}}",
+      "length_prefix_u32be_hex": "000000cd"
+    },
+    {
+      "id": "mainnet-fresh-empty",
+      "profile": "mainnet",
+      "tier": "focused",
+      "b6_case_id": null,
+      "b6_world_id": null,
+      "retained_change_watch_next": null,
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"receive_next\":\"0\",\"change_next\":\"0\",\"discovery_complete\":true}}",
+      "length_prefix_u32be_hex": "000000cd"
+    },
+    {
+      "id": "mainnet-restricted-exhausted",
+      "profile": "mainnet",
+      "tier": "focused",
+      "b6_case_id": null,
+      "b6_world_id": null,
+      "retained_change_watch_next": null,
+      "payload_utf8": "{\"version\":1,\"id\":\"cli\",\"result\":{\"wallet_id\":\"101112131415161718191a1b1c1d1e1f\",\"account_id\":\"202122232425262728292a2b2c2d2e2f\",\"network\":1,\"receive_next\":\"2147483648\",\"change_next\":\"2147483648\",\"discovery_complete\":false}}",
+      "length_prefix_u32be_hex": "000000e0"
+    }
+  ],
+  "focused_operand_qualifications": {
+    "mainnet-fresh-empty": "Use public fixed synthetic IDs at the owning SDK seam. Fresh construction has allocation ends 0/0 and discovery complete. An OS-random creator's actual IDs cannot be predicted by this row.",
+    "mainnet-restricted-exhausted": "Use a validated synthetic restricted state with empty allocation/authority histories, absent separate change watch end, discovery false, and both allocation ends at the existing exhaustion sentinel. This is a focused projection operand and does not require deriving the ranges or claiming actual restore, allocation, scanning or spend readiness."
+  },
+  "role_and_scope_cases": [
+    {
+      "id": "locked-owner-wire",
+      "wire_request_case": "mainnet-owner",
+      "precondition": "Complete a valid locked owner handshake first.",
+      "expected": "wire_errors.unavailable"
+    },
+    {
+      "id": "integration-wire",
+      "wire_request_case": "mainnet-owner",
+      "precondition": "Complete an authenticated integration handshake on an enabled wallet with its valid grant, current held headers and accepted time.",
+      "expected": "wire_errors.unavailable"
+    },
+    {
+      "id": "owner-wrong-scope-wire",
+      "wire_request_case": "mainnet-different-wallet",
+      "precondition": "Complete an unlocked owner handshake with the correct wallet and generation pins before sending the different request wallet.",
+      "expected": "wire_errors.unavailable"
+    },
+    {
+      "id": "stale-sequence-before-write",
+      "wire_request_case": "mainnet-owner",
+      "precondition": "Hold an already rendered successful owner reply before its first descriptor write. Advance the snapshot sequence through a legitimate same-session publication whose source checks still pass.",
+      "expected": "guard retires output with no stale frontier frame or replacement suffix"
+    }
+  ],
+  "cli_table": {
+    "file": "runtime-owner-frontiers-cli-v1.tsv",
+    "argv_rule": "Pipe-delimited native operands after executable name. Empty argv means focused fixture output only. No shell interpretation.",
+    "stream_rule": "An empty stdout_line or stderr_line means zero bytes. Otherwise write its exact UTF-8 bytes followed by one LF.",
+    "state_operand": "Replace the whole @STATE_DIR@ operand with the selected native directory path.",
+    "positive_pins": "For foreground rows, substitute @PIN_WALLET_ID@ and @PIN_RECOVERY_GENERATION@ from the same complete authenticated ordinary unlock acknowledgment or B7 owner inspection. Expected reply IDs remain independent B6 facts.",
+    "negative_pins": "Use the selected mainnet world. For @WRONG_RECOVERY_GENERATION@ use 11111111111111111111111111111111 unless that equals its observed pin, then use 22222222222222222222222222222222. The wrong wallet pin is independently distinct from the mainnet fixture wallet. Static parser rows use explicit fixed synthetic identity strings.",
+    "status_counts": {
+      "foreground": 2,
+      "focused": 3,
+      "parser": 11,
+      "pinned-denial": 3
+    }
+  },
+  "catalog_delta": {
+    "baseline_file": "runtime-owner-passphrase-contract-v1.json",
+    "baseline_sha256": "aceb718e1df749a35c5bf445218f0e584b899851db74580b8b19baff16fc0a05",
+    "baseline_counts": {
+      "recognized_server": 28,
+      "ordinary_unlocked_owner": 24,
+      "conditional_credential_owner": 2,
+      "locked_owner": 3,
+      "agent_and_mcp": 12
+    },
+    "current_counts": {
+      "recognized_server": 29,
+      "ordinary_unlocked_owner": 25,
+      "conditional_credential_owner": 2,
+      "locked_owner": 3,
+      "agent_and_mcp": 12
+    },
+    "sole_added_method": "get_allocation_frontiers",
+    "added_to": [
+      "recognized_server",
+      "ordinary_unlocked_owner"
+    ],
+    "removed_methods": []
+  },
+  "compatibility": {
+    "help": {
+      "file": "runtime-owner-inspect-help-v1.txt",
+      "bytes": 1304,
+      "sha256": "9b208af228c6d46e1a0526f2b101fba3f058b270d38c8c01b654fe3e3b3e4f90"
+    },
+    "inspection": {
+      "action": "inspect-owner",
+      "version": 1,
+      "correlation_id": "inspect-owner",
+      "method": "get_owner_status",
+      "params": {}
+    },
+    "recovery_status": {
+      "method": "get_recovery_status",
+      "expected_data_file": "reads-owner-inspection-v1.tsv",
+      "enable_wallet_commitment": "unchanged"
+    },
+    "client": "Existing generic pinned response envelope, correlation and safe error handling. The emitted result schema is tested at the server projection, without a new result-specific generic-client decoder.",
+    "argv_denial": "Use the existing Usage2 before state, socket, credential or stdin access."
+  },
+  "evidence_limit": "Independent static expectations for a bounded local owner read. Foreground rows prescribe later disposable local proof. They are not execution, crypto, custody, platform, host, network, restoration completeness or value evidence."
+}

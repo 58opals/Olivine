@@ -1,0 +1,443 @@
+{
+  "schema_version": 1,
+  "kind": "chipnet-m2d3-reorg",
+  "profile": "chipnet",
+  "sources": {
+    "checkpoint_context": {
+      "file": "chipnet-325617-325627.headers.hex",
+      "bytes": 1771,
+      "sha256": "c7ae9ac894b45df9416a2853295221a43e05ee5ec4a3b3be97f33c7d763905dd"
+    },
+    "selected_linear": {
+      "file": "chipnet-325628-325635.headers.hex",
+      "bytes": 1288,
+      "sha256": "757af0c386e5403c68f7ea9d2769ede74580219e31dbea6a45d154e82218bb92"
+    },
+    "transport": {
+      "headers": {
+        "file": "headers-wire-v1.tsv",
+        "bytes": 30589,
+        "sha256": "325854bdfca4be723c2328760fccf914fd52cec3f0a43a9533edc5323cb27c6c"
+      },
+      "frames": {
+        "file": "transport-frames-v1.tsv",
+        "bytes": 7113,
+        "sha256": "bfa645c76fa34e403085e1d927538c85b8d4628f0ad84c9e25e4a20361e9517e"
+      },
+      "blocks": {
+        "file": "transport-blocks-v1.tsv",
+        "bytes": 4135,
+        "sha256": "ff9ec319061109da77b7d0bcf6cd74d26efe1f0a0cec33d9ee1804902e92cd62"
+      }
+    }
+  },
+  "wallet_operand": {
+    "source_table": {
+      "file": "coverage-custody-envelope-v1.tsv",
+      "bytes": 664545,
+      "sha256": "338697509ac3720cf408a3789cc4c9b7c980e5ccf813c8df10d78cc1db888a46"
+    },
+    "row_id": "coverage-chipnet-recovery2",
+    "package_column": 11,
+    "package": {
+      "bytes": 668,
+      "sha256": "8aa691108581da054e61b5a888eb5f397526fbbcf69222036a40c31c8a0541a0"
+    },
+    "source_plaintext": {
+      "file": "coverage-chipnet-recovery-plaintext-v1.json",
+      "bytes": 525,
+      "sha256": "89b002657eaea5774d2dd785aee7de9f9bb20f8eae5d2278d874ed78adb176fe"
+    },
+    "exact_plaintext": {
+      "bytes": 524,
+      "sha256": "dbd61a38511dbe740b17e84dc52c9ca4da4963ccf5d3649725465b818d825adc"
+    },
+    "derivation_reference": {
+      "file": "recovery-discovery-block-v1.json",
+      "bytes": 18045,
+      "sha256": "27a5246e233b7a0bd0fcad1f64cb2d5f726d901b688103ec2df311fd48affc84"
+    },
+    "recovery_schema": 2,
+    "snapshot_schema": 3,
+    "restricted": true,
+    "discovery_complete": true,
+    "authority_complete": false,
+    "receive_next": 3,
+    "change_next": 1,
+    "change_watch_next": 64,
+    "ordered_watch_script_sha256": "13beab9769124f963b59bd68d9131aa28cd14008b47dce119ab59330ea7a59ab",
+    "receive_child_0_locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac"
+  },
+  "blocks": [
+    {
+      "id": "checkpoint",
+      "height": 325627,
+      "header_hex": "00000020ad67106c32c0eaec4141fce3e9d22fda997ff3d26b4f82cf661dee020000000025463664b5ac2f711b98fec1e3b409554bf3f1e7045e7e04d955f869e3e245efc022bc6aa6f9391c2c7f62db",
+      "hash_raw_hex": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000",
+      "hash_display_hex": "000000002bb8a32bd6b1022e5370b10e7dc139770d626e1a0911e6b596cf3069",
+      "previous_hash_raw_hex": "ad67106c32c0eaec4141fce3e9d22fda997ff3d26b4f82cf661dee0200000000",
+      "merkle_root_raw_hex": "25463664b5ac2f711b98fec1e3b409554bf3f1e7045e7e04d955f869e3e245ef",
+      "timestamp": 1790714560,
+      "bits_hex": "1c39f9a6",
+      "relative_work_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transactions": 14,
+      "inputs": 27,
+      "outputs": 543,
+      "token_outputs": 528,
+      "records": 584,
+      "decoded_body": {
+        "bytes": 52093,
+        "sha256": "8449e8a198c9426612dc8d9f4aab4305096cfa50fbd2e610ec563e655edc7210"
+      },
+      "body_fixture": {
+        "file": "chipnet-325627.block.hex",
+        "bytes": 104187,
+        "sha256": "49fb17676e8ef764f8611f4296a68c68186e50744d54b4bb72dd53e161a15b22"
+      },
+      "source_url": "https://blockexplorer.cash/chipnet/block/000000002bb8a32bd6b1022e5370b10e7dc139770d626e1a0911e6b596cf3069/block.bin",
+      "matches": []
+    },
+    {
+      "id": "shared",
+      "height": 325628,
+      "header_hex": "000000206930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000015c955235d76b7bd599bb68631cedc2be6353c63cdf9f23533ce0090220755c2623bc6aa40b3b1c37ee71f8",
+      "hash_raw_hex": "7e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c3100000000",
+      "hash_display_hex": "00000000312c30c0e75f77982519b715bce72023fb5a2a28a3b1f8c737ef917e",
+      "previous_hash_raw_hex": "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000",
+      "merkle_root_raw_hex": "015c955235d76b7bd599bb68631cedc2be6353c63cdf9f23533ce0090220755c",
+      "timestamp": 1790714662,
+      "bits_hex": "1c3b0ba4",
+      "relative_work_hex": "0000000000000000000000000000000000000000000000000000000455ec9b48",
+      "transactions": 27,
+      "inputs": 67,
+      "outputs": 68,
+      "token_outputs": 45,
+      "records": 162,
+      "decoded_body": {
+        "bytes": 26527,
+        "sha256": "bec12db902d17f729ae54267408c8266c5831da00baad7a4e73e0bc4340773b2"
+      },
+      "body_fixture": {
+        "file": "chipnet-325628.block.hex",
+        "bytes": 53055,
+        "sha256": "abbefcc3d6511c60c16a5d40ef05f618b742b32be14680047792cdfd2c9c9bf1"
+      },
+      "source_url": "https://blockexplorer.cash/chipnet/block/00000000312c30c0e75f77982519b715bce72023fb5a2a28a3b1f8c737ef917e/block.bin",
+      "matches": []
+    },
+    {
+      "id": "A",
+      "height": 325629,
+      "header_hex": "000000207e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c3100000000f2162ac3f6d693495641a6a3399e412f61a523b5736e01c10b6dfcb4ce6c29d7d727bc6affff001df4b68be7",
+      "hash_raw_hex": "535be89b6cb0a45a1e9d7b4f2e9ec04057f628c6acca5435dff0668100000000",
+      "hash_display_hex": "000000008166f0df3554caacc628f65740c09e2e4f7b9d1e5aa4b06c9be85b53",
+      "previous_hash_raw_hex": "7e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c3100000000",
+      "merkle_root_raw_hex": "f2162ac3f6d693495641a6a3399e412f61a523b5736e01c10b6dfcb4ce6c29d7",
+      "timestamp": 1790715863,
+      "bits_hex": "1d00ffff",
+      "relative_work_hex": "0000000000000000000000000000000000000000000000000000000555ed9b49",
+      "transactions": 1,
+      "inputs": 1,
+      "outputs": 1,
+      "token_outputs": 0,
+      "records": 3,
+      "decoded_body": {
+        "bytes": 182,
+        "sha256": "d4588e7c253ff778574ffe2b937993aa94f5e9eb0bf7e8b95f37eea9d7b177fc"
+      },
+      "body_fixture": {
+        "file": "chipnet-325629-a.block.hex",
+        "bytes": 365,
+        "sha256": "7af8363c5c182770bd76112505459a164793e73975bd782d363f0a5630c55af3"
+      },
+      "parent": "shared",
+      "parent_mtp": 1790712619,
+      "coinbase_label": "M2D3-A",
+      "coinbase_extranonce": 0,
+      "matches": [
+        {
+          "txid_raw_hex": "f2162ac3f6d693495641a6a3399e412f61a523b5736e01c10b6dfcb4ce6c29d7",
+          "output_index": 0,
+          "amount_sat": 1001,
+          "asset_kind": "plain-bch",
+          "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+          "branch": "receive",
+          "child_index": 0,
+          "coinbase": true,
+          "creation_point": "A"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "height": 325629,
+      "header_hex": "000000207e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c31000000004220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067d727bc6affff001dd5a6da43",
+      "hash_raw_hex": "1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000",
+      "hash_display_hex": "000000007a6a6734f997416daf3916813ae2fa3188c9c4beca39a355b7a2f61e",
+      "previous_hash_raw_hex": "7e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c3100000000",
+      "merkle_root_raw_hex": "4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067",
+      "timestamp": 1790715863,
+      "bits_hex": "1d00ffff",
+      "relative_work_hex": "0000000000000000000000000000000000000000000000000000000555ed9b49",
+      "transactions": 1,
+      "inputs": 1,
+      "outputs": 1,
+      "token_outputs": 0,
+      "records": 3,
+      "decoded_body": {
+        "bytes": 182,
+        "sha256": "bb377414956f239b7069686d9a56aac2f39f12d09f7d5ef14490cdf313405a61"
+      },
+      "body_fixture": {
+        "file": "chipnet-325629-b.block.hex",
+        "bytes": 365,
+        "sha256": "bbe36dc8128fda4c9ef7965fd9f04cb6db632e91b13f8d438f45593cccd30f58"
+      },
+      "parent": "shared",
+      "parent_mtp": 1790712619,
+      "coinbase_label": "M2D3-B",
+      "coinbase_extranonce": 1,
+      "matches": [
+        {
+          "txid_raw_hex": "4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067",
+          "output_index": 0,
+          "amount_sat": 2002,
+          "asset_kind": "plain-bch",
+          "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+          "branch": "receive",
+          "child_index": 0,
+          "coinbase": true,
+          "creation_point": "B"
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "height": 325630,
+      "header_hex": "000000201ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a000000007b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720882cbc6affff001d90522dae",
+      "hash_raw_hex": "5d1184b20a18cb6360444d5490371b3a71e0e996c76912c5b71574ba00000000",
+      "hash_display_hex": "00000000ba7415b7c51269c796e9e0713a1b3790544d446063cb180ab284115d",
+      "previous_hash_raw_hex": "1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000",
+      "merkle_root_raw_hex": "7b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720",
+      "timestamp": 1790717064,
+      "bits_hex": "1d00ffff",
+      "relative_work_hex": "0000000000000000000000000000000000000000000000000000000655ee9b4a",
+      "transactions": 1,
+      "inputs": 1,
+      "outputs": 1,
+      "token_outputs": 0,
+      "records": 3,
+      "decoded_body": {
+        "bytes": 183,
+        "sha256": "3db5648d44a3957dcd6108d8af6054962b6f8861b8cd20d470b3c77d7579aae7"
+      },
+      "body_fixture": {
+        "file": "chipnet-325630-b2.block.hex",
+        "bytes": 367,
+        "sha256": "4bc711a6e147f486e64cb0869657ea4a173e607f0a70568663262d9c4352b4f4"
+      },
+      "parent": "B",
+      "parent_mtp": 1790713207,
+      "coinbase_label": "M2D3-B2",
+      "coinbase_extranonce": 0,
+      "matches": [
+        {
+          "txid_raw_hex": "7b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720",
+          "output_index": 0,
+          "amount_sat": 3003,
+          "asset_kind": "plain-bch",
+          "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+          "branch": "receive",
+          "child_index": 0,
+          "coinbase": true,
+          "creation_point": "B2"
+        }
+      ]
+    }
+  ],
+  "contextual": {
+    "parent_mtp_cutoff": 1794744000,
+    "min_difficulty_bits_hex": "1d00ffff",
+    "minimum_header_work_hex": "100010001"
+  },
+  "chain": {
+    "before_tie": {
+      "selected": "A",
+      "download_cursor": "A"
+    },
+    "tie": {
+      "added": 1,
+      "previous": "A",
+      "selected": "A",
+      "common_ancestor": "A",
+      "detached": [],
+      "attached": [],
+      "download_cursor": "B"
+    },
+    "extension": {
+      "added": 1,
+      "previous": "A",
+      "selected": "B2",
+      "common_ancestor": "shared",
+      "detached": [
+        "A"
+      ],
+      "attached": [
+        "B",
+        "B2"
+      ],
+      "download_cursor": "B2"
+    }
+  },
+  "wire": {
+    "protocol_version": 70016,
+    "magic_hex": "e2b7daaf",
+    "tie": {
+      "max_header_batches": 1,
+      "max_blocks": 0,
+      "header_complete": false,
+      "locators_raw_hex": [
+        "535be89b6cb0a45a1e9d7b4f2e9ec04057f628c6acca5435dff0668100000000",
+        "7e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c3100000000",
+        "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+      ],
+      "getheaders_frame_hex": "e2b7daaf6765746865616465727300008500000030fb2bac8011010003535be89b6cb0a45a1e9d7b4f2e9ec04057f628c6acca5435dff06681000000007e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c31000000006930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b000000000000000000000000000000000000000000000000000000000000000000000000",
+      "headers_frame_hex": "e2b7daaf68656164657273000000000052000000e7eca8a201000000207e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c31000000004220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067d727bc6affff001dd5a6da4300"
+    },
+    "resumed": {
+      "max_header_batches": 1,
+      "max_blocks": 2,
+      "header_complete": false,
+      "locators_raw_hex": [
+        "1ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000",
+        "7e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c3100000000",
+        "6930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b00000000"
+      ],
+      "getheaders_frame_hex": "e2b7daaf67657468656164657273000085000000db80286a80110100031ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a000000007e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c31000000006930cf96b5e611091a6e620d7739c17d0eb170532e02b1d62ba3b82b000000000000000000000000000000000000000000000000000000000000000000000000",
+      "headers_frame_hex": "e2b7daaf686561646572730000000000520000003738049401000000201ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a000000007b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720882cbc6affff001d90522dae00",
+      "blocks": [
+        {
+          "id": "B",
+          "getdata_frame_hex": "e2b7daaf676574646174610000000000250000004538b38a01020000001ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a00000000",
+          "block_frame_hex": "e2b7daaf626c6f636b00000000000000b6000000fd8567e2000000207e91ef37c7f8b1a3282a5afb2320e7bc15b7192598775fe7c0302c31000000004220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067d727bc6affff001dd5a6da430102000000010000000000000000000000000000000000000000000000000000000000000000ffffffff1003fdf704064d3244332d420401000000ffffffff01d2070000000000001976a914a5ef72f023487561f3611a3e8d002689547e7c7388ac00000000"
+        },
+        {
+          "id": "B2",
+          "getdata_frame_hex": "e2b7daaf676574646174610000000000250000001d61ea6b01020000005d1184b20a18cb6360444d5490371b3a71e0e996c76912c5b71574ba00000000",
+          "block_frame_hex": "e2b7daaf626c6f636b00000000000000b7000000bdb81f99000000201ef6a2b755a339cabec4c98831fae23a811639af6d4197f934676a7a000000007b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720882cbc6affff001d90522dae0102000000010000000000000000000000000000000000000000000000000000000000000000ffffffff1103fef704074d3244332d42320400000000ffffffff01bb0b0000000000001976a914a5ef72f023487561f3611a3e8d002689547e7c7388ac00000000"
+        }
+      ]
+    }
+  },
+  "wallet_effects": {
+    "after_shared": {
+      "selected": "shared",
+      "scan_tip": "shared",
+      "scan_complete": true,
+      "totals": {
+        "confirmed_sat": 0,
+        "immature_sat": 0,
+        "eligible_plain_sat": 0,
+        "unsupported_token_sat": 0,
+        "unsupported_token_output_count": 0
+      },
+      "utxos": [],
+      "history": []
+    },
+    "before_tie": {
+      "selected": "A",
+      "scan_tip": "A",
+      "scan_complete": true,
+      "totals": {
+        "confirmed_sat": 1001,
+        "immature_sat": 1001,
+        "eligible_plain_sat": 0,
+        "unsupported_token_sat": 0,
+        "unsupported_token_output_count": 0
+      },
+      "utxos": [
+        {
+          "txid_raw_hex": "f2162ac3f6d693495641a6a3399e412f61a523b5736e01c10b6dfcb4ce6c29d7",
+          "output_index": 0,
+          "amount_sat": 1001,
+          "asset_kind": "plain-bch",
+          "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+          "branch": "receive",
+          "child_index": 0,
+          "coinbase": true,
+          "creation_point": "A"
+        }
+      ],
+      "history": [
+        {
+          "txid_raw_hex": "f2162ac3f6d693495641a6a3399e412f61a523b5736e01c10b6dfcb4ce6c29d7",
+          "point": "A",
+          "incoming_sat": 1001,
+          "outgoing_sat": 0
+        }
+      ]
+    },
+    "after_tie_same_as": "before_tie",
+    "after_winner_header": {
+      "selected": "B2",
+      "scan_tip": "shared",
+      "scan_complete": false,
+      "totals": null,
+      "utxos": [],
+      "history": []
+    },
+    "after_winner_bodies": {
+      "selected": "B2",
+      "scan_tip": "B2",
+      "scan_complete": true,
+      "totals": {
+        "confirmed_sat": 5005,
+        "immature_sat": 5005,
+        "eligible_plain_sat": 0,
+        "unsupported_token_sat": 0,
+        "unsupported_token_output_count": 0
+      },
+      "utxos": [
+        {
+          "txid_raw_hex": "4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067",
+          "output_index": 0,
+          "amount_sat": 2002,
+          "asset_kind": "plain-bch",
+          "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+          "branch": "receive",
+          "child_index": 0,
+          "coinbase": true,
+          "creation_point": "B"
+        },
+        {
+          "txid_raw_hex": "7b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720",
+          "output_index": 0,
+          "amount_sat": 3003,
+          "asset_kind": "plain-bch",
+          "locking_script_hex": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+          "branch": "receive",
+          "child_index": 0,
+          "coinbase": true,
+          "creation_point": "B2"
+        }
+      ],
+      "history": [
+        {
+          "txid_raw_hex": "7b4b17fed4254c046d5f726626c6716d08f0f17f497b2f371151d4fdb0984720",
+          "point": "B2",
+          "incoming_sat": 3003,
+          "outgoing_sat": 0
+        },
+        {
+          "txid_raw_hex": "4220959ea4e405c6edb871a2fd92131c5511aedd8bb6ae32c99959062ca35067",
+          "point": "B",
+          "incoming_sat": 2002,
+          "outgoing_sat": 0
+        }
+      ]
+    },
+    "reopen_same_as": "after_winner_bodies",
+    "direct_winner_same_as": "after_winner_bodies"
+  },
+  "scope": "Two historical common bodies and three synthetic proof-of-work bodies. Expected isolated Chipnet header, scan and wire results only."
+}

@@ -19,12 +19,7 @@ pub fn request_from_params(
         return Err(CodecError::InvalidArguments);
     }
     let params = json::parse(params, Limits::WIRE).map_err(|_| CodecError::InvalidArguments)?;
-    let frame = encode_owned(object([
-        ("version", Value::Number("1".into())),
-        ("id", string(id.as_str())),
-        ("method", string(method)),
-        ("params", params),
-    ]))?;
+    let frame = encode_request_envelope(&id, method, params)?;
     decode_request(frame.as_bytes(), profile).map_err(|_| CodecError::InvalidArguments)
 }
 
@@ -61,7 +56,8 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             ReadRequest::ListWallets => vec![],
             ReadRequest::ListAccounts { wallet_id }
             | ReadRequest::ListIntegrations { wallet_id }
-            | ReadRequest::GetRecoveryStatus { wallet_id } => wallet_fields(wallet_id),
+            | ReadRequest::GetRecoveryStatus { wallet_id }
+            | ReadRequest::GetAllocationFrontiers { wallet_id } => wallet_fields(wallet_id),
             ReadRequest::GetBalance {
                 wallet_id,
                 account_id,
@@ -253,16 +249,11 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             f
         }
     };
-    let value = object([
-        ("version", Value::Number("1".into())),
-        ("id", string(request.id.as_str())),
-        ("method", string(request.command.method())),
-        (
-            "params",
-            Value::Object(params.into_iter().map(|(k, v)| (k.into(), v)).collect()),
-        ),
-    ]);
-    let frame = encode_owned(value)?;
+    let frame = encode_request_envelope(
+        &request.id,
+        request.command.method(),
+        Value::Object(params.into_iter().map(|(k, v)| (k.into(), v)).collect()),
+    )?;
     let decoded =
         decode_request(frame.as_bytes(), profile).map_err(|_| CodecError::InvalidArguments)?;
     if let Some(original) = request.command.normalized()? {
@@ -281,7 +272,17 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
     Ok(frame)
 }
 
-fn encode_owned(value: Value) -> Result<Frame> {
+pub(super) fn encode_request_envelope(
+    id: &CorrelationId,
+    method: &str,
+    params: Value,
+) -> Result<Frame> {
+    let value = object([
+        ("version", Value::Number("1".into())),
+        ("id", string(id.as_str())),
+        ("method", string(method)),
+        ("params", params),
+    ]);
     let encoded = json::encode(&value, Limits::WIRE);
     clear_owned(value);
     Frame::new(encoded.map_err(|_| CodecError::UnsupportedData)?)

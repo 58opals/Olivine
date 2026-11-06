@@ -14,6 +14,17 @@ pub struct Request {
     pub id: CorrelationId,
     pub command: Command,
 }
+
+pub(crate) enum RuntimeRequest {
+    Ordinary(Request),
+    Discovery {
+        id: CorrelationId,
+        request: RecoveryDiscoveryRequest,
+    },
+    InvalidDiscovery {
+        id: CorrelationId,
+    },
+}
 impl fmt::Debug for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Request(..)")
@@ -223,6 +234,7 @@ impl Command {
                 ReadRequest::GetOperation { .. } => "get_operation",
                 ReadRequest::ListIntegrations { .. } => "list_integrations",
                 ReadRequest::GetRecoveryStatus { .. } => "get_recovery_status",
+                ReadRequest::GetAllocationFrontiers { .. } => "get_allocation_frontiers",
             },
             Self::Synchronize(_) => "synchronize_account",
             Self::Receive(_) => "create_receive_request",
@@ -372,6 +384,34 @@ pub fn decode_request(
     payload: &[u8],
     profile: Profile,
 ) -> std::result::Result<Request, RequestError> {
+    let (id, method, params) = decode_envelope(payload)?;
+    decode_ordinary(id, &method, params, profile)
+}
+
+pub(crate) fn decode_runtime_request(
+    payload: &[u8],
+    profile: Profile,
+) -> std::result::Result<RuntimeRequest, RequestError> {
+    let (id, method, params) = decode_envelope(payload)?;
+    if method == discovery::METHOD {
+        return Ok(match RecoveryDiscoveryRequest::decode(params) {
+            Ok(request) => RuntimeRequest::Discovery { id, request },
+            Err(_) => RuntimeRequest::InvalidDiscovery { id },
+        });
+    }
+    decode_ordinary(id, &method, params, profile).map(RuntimeRequest::Ordinary)
+}
+
+fn invalid(id: &CorrelationId) -> RequestError {
+    RequestError::Reply {
+        id: id.clone(),
+        code: RefusalCode::InvalidArguments,
+    }
+}
+
+fn decode_envelope(
+    payload: &[u8],
+) -> std::result::Result<(CorrelationId, String, Obj), RequestError> {
     if payload.is_empty() || payload.len() > MAX_FRAME_BYTES {
         return Err(RequestError::Close);
     }
@@ -385,41 +425,31 @@ pub fn decode_request(
     let envelope = (|| -> Result<_> {
         let v = outer.take("version")?;
         let method = text(outer.take("method")?)?;
-        let params = outer.take("params")?;
-        if !matches!(params, Value::Object(_)) {
-            return Err(CodecError::InvalidArguments);
-        }
+        let params = Obj::new(outer.take("params")?)?;
         outer.finish()?;
         Ok((version(v)?, method, params))
     })();
-    let (supported, method, params) = match envelope {
-        Ok(value) => value,
-        Err(_) => {
-            return Err(RequestError::Reply {
-                id,
-                code: RefusalCode::InvalidArguments,
-            });
-        }
-    };
+    let (supported, method, params) = envelope.map_err(|_| invalid(&id))?;
     if !supported {
         return Err(RequestError::Reply {
             id,
             code: RefusalCode::IncompatibleVersion,
         });
     }
-    let command = parse_command(
-        &method,
-        Obj::new(params).expect("checked params object"),
-        profile,
-    )
-    .map_err(|_| RequestError::Reply {
-        id: id.clone(),
-        code: RefusalCode::InvalidArguments,
-    })?;
+    Ok((id, method, params))
+}
+
+fn decode_ordinary(
+    id: CorrelationId,
+    method: &str,
+    params: Obj,
+    profile: Profile,
+) -> std::result::Result<Request, RequestError> {
+    let command = parse_command(method, params, profile).map_err(|_| invalid(&id))?;
     Ok(Request { id, command })
 }
 
-fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Result<Command> {
+pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Result<Command> {
     let command = match method {
         "list_wallets" => Command::Read(ReadRequest::ListWallets),
         "list_accounts" => Command::Read(ReadRequest::ListAccounts {
@@ -555,6 +585,9 @@ fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Result<Command> 
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
         "get_recovery_status" => Command::Read(ReadRequest::GetRecoveryStatus {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+        }),
+        "get_allocation_frontiers" => Command::Read(ReadRequest::GetAllocationFrontiers {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
         "enroll_integration" => Command::EnrollIntegration(Enrollment {

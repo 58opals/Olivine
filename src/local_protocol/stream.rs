@@ -131,6 +131,13 @@ impl FramedStream {
             .poll_read_with(&mut self.stream, Instant::now(), Instant::now)
     }
 
+    /// Pending discovery accepts no further input. Only WouldBlock keeps it alive.
+    pub(crate) fn pending_is_quiet(&mut self) -> bool {
+        self.stream
+            .read(&mut [0])
+            .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+    }
+
     /// Immediately attempts one write. The deadline includes later retries.
     /// A busy refusal drops only the supplied frame, retaining pending output.
     pub fn start_write(&mut self, frame: Frame) -> Result<WriteStatus, StreamError> {

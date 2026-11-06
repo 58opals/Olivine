@@ -539,7 +539,7 @@ fn preservation_cases(parent: &Path, complete: &Path) {
     preserve(parent, &dangling);
 }
 
-fn hex(value: &[u8]) -> String {
+pub(super) fn hex(value: &[u8]) -> String {
     value.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -700,6 +700,9 @@ fn lifecycle(state: &Path, profile: Profile, material: &[u8], ids: Ids) {
             "delivered validated pins retain identity"
         );
         recovery(&store, pins, ids.account);
+        if profile == Profile::Mainnet && restart == 0 {
+            super::frontiers::fresh(&store, pins, ids.wallet, ids.account);
+        }
         if restart == 0 {
             let locked = control(
                 store.owner(Some(pins), "lock", None, None),

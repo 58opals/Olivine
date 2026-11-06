@@ -117,6 +117,9 @@ pub enum ReadRequest {
     GetRecoveryStatus {
         wallet_id: [u8; 16],
     },
+    GetAllocationFrontiers {
+        wallet_id: [u8; 16],
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -382,6 +385,19 @@ impl Wallet {
                 check_scope(state, wallet_id, None)?;
                 recovery_json(state)
             }
+            ReadRequest::GetAllocationFrontiers { wallet_id } => {
+                owner_only(session)?;
+                check_scope(state, wallet_id, None)?;
+                let info = self.info()?;
+                object([
+                    ("wallet_id", hex(&info.wallet_id)),
+                    ("account_id", hex(&info.account_id)),
+                    ("network", network(info.profile)),
+                    ("receive_next", uint(info.receive_next.into())),
+                    ("change_next", uint(info.change_next.into())),
+                    ("discovery_complete", Value::Bool(info.discovery_complete)),
+                ])
+            }
             _ => {
                 validate_session(self, session, store, context.sample.as_ref(), 1)?;
                 let store = store.ok_or(Error::AuthorityUnavailable)?;
@@ -567,7 +583,9 @@ impl Wallet {
         // current source, identity and method scope were checked by reprojection.
         if matches!(
             request,
-            ReadRequest::ListIntegrations { .. } | ReadRequest::GetRecoveryStatus { .. }
+            ReadRequest::ListIntegrations { .. }
+                | ReadRequest::GetRecoveryStatus { .. }
+                | ReadRequest::GetAllocationFrontiers { .. }
         ) {
             return Ok(());
         }

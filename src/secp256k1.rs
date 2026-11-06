@@ -110,15 +110,15 @@ impl Words {
 
     fn sub_mod(self, other: Self, modulus: Self) -> Self {
         let (difference, borrow) = self.subtract(other);
-        let mask = 0_u64.wrapping_sub(borrow);
-        let mut output = [0; 4];
+        // Form the wrapped correction unconditionally before selecting by borrow.
+        let mut corrected = [0; 4];
         let mut carry = 0_u128;
-        for (i, word) in output.iter_mut().enumerate() {
-            let sum = u128::from(difference.0[i]) + u128::from(modulus.0[i] & mask) + carry;
+        for (i, word) in corrected.iter_mut().enumerate() {
+            let sum = u128::from(difference.0[i]) + u128::from(modulus.0[i]) + carry;
             *word = sum as u64;
             carry = sum >> 64;
         }
-        Self(output)
+        Self::select(difference, Self(corrected), borrow)
     }
 
     fn reduce_once(self, modulus: Self) -> Self {
@@ -131,15 +131,22 @@ impl Words {
 pub(crate) struct Scalar(Words);
 
 impl Scalar {
+    // Keep the fixed-width validity calculation separate from caller branches.
+    #[inline(never)]
+    fn is_in_range(value: Words, allow_zero: bool) -> bool {
+        let (_, borrow) = value.subtract(ORDER);
+        (borrow != 0) & (allow_zero | (value.zero_bit() == 0))
+    }
+
     pub(crate) fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
         let value = Words::from_bytes(bytes);
-        let (_, borrow) = value.subtract(ORDER);
-        (borrow != 0).then_some(Self(value))
+        Self::is_in_range(value, true).then_some(Self(value))
     }
 
     pub(crate) fn secret(bytes: &[u8; 32]) -> Result<Self, Error> {
-        Self::from_bytes(bytes)
-            .filter(|scalar| scalar.0.zero_bit() == 0)
+        let value = Words::from_bytes(bytes);
+        Self::is_in_range(value, false)
+            .then_some(Self(value))
             .ok_or(Error::InvalidSecretKey)
     }
 

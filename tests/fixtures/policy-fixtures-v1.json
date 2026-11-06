@@ -365,12 +365,12 @@
     "captured_file": "tests/fixtures/policy-fixtures-v1.json"
   },
   "initial_corrected_static_master_note": "Historical corrected pre-consumer master identity. Its six immutable leaf pins, all unchanged independent-input pins, producer captures, original derivation and actual correction derivation remain unchanged; current metadata is appended separately.",
-  "current_reference_metadata_note": "Current whole-file identities for130 product/reference/implementation paths: retain all116 preceding paths and add14 newly tracked B7 products/owning consumers. Every Rust/Markdown consumer changed for owner inspection is covered with actual formatted bytes. Frozen acquisition records, original master/table captures, old/new immutable answers and preimplementation inspected-source provenance retain their historical pins; never repin them from edited Source. Historical qualification objects retain their named predecessor-stage meaning; the terminal H7 chain is separately anchored by owner_inspection_frozen_product_provenance. Whole-file identity is not executed-case, platform/host/network/custody qualification. This manifest is excluded to avoid a self pin or mutable checksum cycle.",
+  "current_reference_metadata_note": "Current whole-file identities for 174 product, reference and implementation paths. Owner recovery discovery refreshes its owning docs and source and adds its exact static fixture and conformance paths. Frozen acquisition records, original table captures, immutable answers and older provenance retain their historical pins. Whole-file identity does not establish platform, host, network or custody qualification. This manifest is excluded to avoid a self pin.",
   "current_reference_metadata": [
     {
       "path": "Documentation/References/interfaces.json",
-      "bytes": 78037,
-      "sha256": "67d00fbfd1b6b23cf0c04b8f30682f3bd8add4d1ba2409c8ef1f3273ffe1e62a"
+      "bytes": 78682,
+      "sha256": "7aff5e53298a8d2761628458f5230425726393c0e7ac1c5dd2e12072176d2f44"
     },
     {
       "path": "Documentation/References/cryptography.json",
@@ -379,43 +379,43 @@
     },
     {
       "path": "Documentation/References/README.md",
-      "bytes": 62837,
-      "sha256": "482060029def336412f3225dc61d07e1dd9a623e5134a6f2c17a7a364e20ce71"
+      "bytes": 67192,
+      "sha256": "61e811bd6df63c16b55e7f0f542c459df45dbc9a57f57696be287055e8ede525"
     },
     {
       "path": "Documentation/WalletFormat.md",
-      "bytes": 37022,
-      "sha256": "aa7c6775f129cf9ff4d348618a819fb1c1caea59e7f3517893e2e23db6a7632a"
+      "bytes": 37258,
+      "sha256": "673e4cf8b56430ba394980c7a6b846503d8cd12477f7045c886b4b851d649e0c"
     },
     {
       "path": "Documentation/Payments.md",
-      "bytes": 40223,
-      "sha256": "8b825057471e931a5a500c8000b128607a9d9e70918c459b3ae32c7b3fd98e97"
+      "bytes": 41154,
+      "sha256": "8f46b3ce32d4ef02e3a5b436a46c25ecc6a5f554bb651a7abf7f5b7b1c8d340f"
     },
     {
       "path": "Documentation/Scanning.md",
-      "bytes": 8492,
-      "sha256": "c6c2e2bf0b0de838813cc24690a51696ff22aafa3e98a111ba5b1bbe886fc31c"
+      "bytes": 13431,
+      "sha256": "ef0fc3b9a602eebe879c58ada5c27e2e00a66bebc3dc8e8f139cb08911769825"
     },
     {
       "path": "Documentation/Synchronization.md",
-      "bytes": 13468,
-      "sha256": "80f4ba998aa8eeb2190901826a64d37885bb1e5c000525df585cae96695d4f06"
+      "bytes": 14081,
+      "sha256": "e5c080c00661787c8fa5ff13f2e4dd50df1d38c8e471a08915c346df9922b938"
     },
     {
       "path": "Documentation/ChainProfile.md",
-      "bytes": 26471,
-      "sha256": "5168fc59fa389e6a25bf65353265f25d6443dc58034c1d0fb04eb85ca4f1e2dd"
+      "bytes": 27794,
+      "sha256": "17fa34e398be2b4fd338aaf9a7eb0b0ea5ce9660689b5ebfeb52bf39d237d53a"
     },
     {
       "path": "Documentation/Wallet.md",
-      "bytes": 23674,
-      "sha256": "e8df18ed2729bce19d4b6304dce8d7fd395fb6f275b545e546a101168ea5468d"
+      "bytes": 25753,
+      "sha256": "fc5ecddf4a0b19e1fb83a6a8c1808a69f1c7d2f1337a51b1d3ef97912ca60590"
     },
     {
       "path": "Documentation/ProtocolRecords.md",
-      "bytes": 38652,
-      "sha256": "7f2cb1fd04f8b212b8e2c01989997552ed584f8212f070e759a37f3970676699"
+      "bytes": 39218,
+      "sha256": "b26de5b9ea2713c9862a8d9fd06ca6997fe2fa474fee9f08f30595eac41a77e2"
     },
     {
       "path": "Documentation/Authority.md",
@@ -424,33 +424,33 @@
     },
     {
       "path": "Documentation/LocalProtocol.md",
-      "bytes": 64759,
-      "sha256": "6b029d80a2374bbf0c03a05a4f3ccc619d576540c0a92537dfe57b8d8925d73a"
+      "bytes": 70307,
+      "sha256": "dfceda9b56361b1b10abe890a8bc32eb9de66a18eaedd622ca8c7372f2f4e2cf"
     },
     {
       "path": "Documentation/ReadsAndSync.md",
-      "bytes": 11798,
-      "sha256": "175a2c3b369f9247d15798a7dc96b7a4a6823063f59b9df834da326fa7766dcc"
+      "bytes": 12039,
+      "sha256": "071e82c32514dc41bd7c100ad979f881b03636587269c454fb77cc8c9d7e4095"
     },
     {
       "path": "Documentation/Runtime.md",
-      "bytes": 62275,
-      "sha256": "b893c51494305a1a8aebf75c57a352d29aad51de1cb045af0ec0a702e758b57e"
+      "bytes": 69077,
+      "sha256": "9cc2f2b2825540ae680b9e7aebf9ba60c88e39e469b319c140025d33864a1a58"
     },
     {
       "path": "Documentation/AgentRuntime.md",
-      "bytes": 19455,
-      "sha256": "4485e10a5fd8f11e1710bde37d898be3efab475caeac595efc487573f09419b3"
+      "bytes": 20602,
+      "sha256": "efff8181f3819a5665fa6d0bdab0edfe450cc5fd60fcbdf8eb299a44d000700a"
     },
     {
       "path": "README.md",
-      "bytes": 19508,
-      "sha256": "776f1c78a75f6a278a9044634e8510deebc533f1745c8d14827f574865ef8f48"
+      "bytes": 20065,
+      "sha256": "6b383d88f7b5d52143b3d9d4ddf4aeeb13f0f2fc02695e634778ff3b48f3b57e"
     },
     {
       "path": "tests/fixtures/README.md",
-      "bytes": 121683,
-      "sha256": "6a72be042f24fd2edef0c81928b9445a6eb2fec6c004eccb563572e239e05e0d"
+      "bytes": 132907,
+      "sha256": "1abe76dbeda93a9a29ae43d49a62709589510b66fd9c2ebf4d15f966ee89a523"
     },
     {
       "path": "tests/fixtures/payment-fixtures-v1.json",
@@ -569,13 +569,13 @@
     },
     {
       "path": "src/runtime_client.rs",
-      "bytes": 13708,
-      "sha256": "dbe7c735b86fded28eaf01a42fd962110f490e51a3b8b220badc5465426b46c7"
+      "bytes": 19082,
+      "sha256": "00cd6c5cc228293a1a2666d746e9da071c2723e97f3b5679ccb2c4bcca424227"
     },
     {
       "path": "src/runtime_cli.rs",
-      "bytes": 21125,
-      "sha256": "07d353d7f6f1da739c2c30b9bc3e78576a84002096fa77f54bb00d61db38d53b"
+      "bytes": 24869,
+      "sha256": "36153025e97a36d80aa08ad0641d188110de1e0741105f465272a7c32705ff7d"
     },
     {
       "path": "src/wallet_disk/credential_output.rs",
@@ -649,8 +649,8 @@
     },
     {
       "path": "tests/runtime_cli/initialize.rs",
-      "bytes": 28975,
-      "sha256": "1a35095ff78e8742c1acf2ee7760a19c38b4e38818cf219f19b2b493bb1cb9d9"
+      "bytes": 29129,
+      "sha256": "4004c211ca9ddb4aa1698692ad866ef56bddce88f4acfd5461940cd943616d91"
     },
     {
       "path": "tests/fixtures/runtime-cli-initialize-filename-qualification-v1.json",
@@ -659,8 +659,8 @@
     },
     {
       "path": "src/runtime/authority/conformance.rs",
-      "bytes": 42924,
-      "sha256": "15a410804554cb5b5f00a648dae1f535362ebf859df0311b431d06fc859c54d3"
+      "bytes": 44755,
+      "sha256": "dfdf86fb76df29ea63f79e73c9511435e72eca6d2e3127da146ff7c039807850"
     },
     {
       "path": "src/runtime/authority/conformance/payments/approval/owner.rs",
@@ -669,13 +669,13 @@
     },
     {
       "path": "src/local_protocol.rs",
-      "bytes": 5486,
-      "sha256": "ba7cf645bc123214a89f6b3345d24004e4741f8a6144b3113ca4e7622101118e"
+      "bytes": 5757,
+      "sha256": "6edd19cc6b073f1a1caed095d1d2aaafd296773b647da8049af10edf07ed2267"
     },
     {
       "path": "src/local_protocol/reply.rs",
-      "bytes": 16297,
-      "sha256": "3809a2a785664cf589836d5dbd4b4f6f349958f407a49ada570bce20b34f7883"
+      "bytes": 18653,
+      "sha256": "4f8da03d4c4234c7bc4145a38fb1d4dc7b5c8c019d77533fc58ba31cbfe952db"
     },
     {
       "path": "src/local_protocol/reply/conformance.rs",
@@ -684,13 +684,13 @@
     },
     {
       "path": "src/local_protocol/request.rs",
-      "bytes": 24307,
-      "sha256": "28dcf3ddb7c4733abac938baa98e0e74d23630652d20c1e4dc1d3aca65bb3c32"
+      "bytes": 25423,
+      "sha256": "416d2c0b546fddba2bb8a6a340c9c4a0724157bd1d940adbe22398bf4ac154aa"
     },
     {
       "path": "src/local_protocol/request_encode.rs",
-      "bytes": 11479,
-      "sha256": "9463a53ce0a3162b31b6932859c338a9fff61193f058dac4114e0cf575d7ac9b"
+      "bytes": 11502,
+      "sha256": "f12ed36e7e0ecb96121d924c6a3d9826df8ccedbfd9067a0604e9ed3fdba8bda"
     },
     {
       "path": "src/local_protocol/request_encode/conformance.rs",
@@ -699,8 +699,8 @@
     },
     {
       "path": "src/runtime/authority.rs",
-      "bytes": 55933,
-      "sha256": "66184102fe3c226e0f3c02539d553d73782813097f776435719b820f84d613df"
+      "bytes": 56287,
+      "sha256": "e7858bfae24246dba4903778915c10c277b508bf7b2b5a1f38f7bbff40fb43c8"
     },
     {
       "path": "src/runtime/authority/conformance/export_recovery.rs",
@@ -719,8 +719,8 @@
     },
     {
       "path": "src/wallet.rs",
-      "bytes": 163583,
-      "sha256": "72356b5496cc48f71d61173c8f8714e157876cfbe250a435a04dd4a752b29daa"
+      "bytes": 164880,
+      "sha256": "b1ab12ebee689fc75784b3095d93a131bddb0ab29807b4842634c41b65e97cf4"
     },
     {
       "path": "src/wallet/runtime_bridge.rs",
@@ -729,8 +729,8 @@
     },
     {
       "path": "tests/runtime_cli.rs",
-      "bytes": 46302,
-      "sha256": "96929576cc96bb46d19bcde313b89e8b419219b559e48694530acfc9366f5fc6"
+      "bytes": 47154,
+      "sha256": "d29114cf791596222f046eaa434fa78eccd5e48f3e183b947d57f853f6072d5a"
     },
     {
       "path": "tests/runtime_cli/export.rs",
@@ -804,8 +804,8 @@
     },
     {
       "path": "src/runtime/authority/conformance/payments.rs",
-      "bytes": 26081,
-      "sha256": "c0e90f656b320d79ea2dd06bede915fb89e6f55b5869f2bb4302c3502923ad39"
+      "bytes": 26090,
+      "sha256": "a1524a2ec13eb7ff847c6938f7e90fcd4e74777847b6dfcd87f5c2a4eecac2f2"
     },
     {
       "path": "src/runtime/authority/conformance/rotate_passphrase.rs",
@@ -939,8 +939,8 @@
     },
     {
       "path": "tests/runtime_cli/recover.rs",
-      "bytes": 15362,
-      "sha256": "40e83f424f21ea1088de568e7d53c0dd080000999710fab13f0bd7709d52e784"
+      "bytes": 15426,
+      "sha256": "a1b1f82b1d18dc42d594017f2031a89490211aa5ba5e8afa5babb550e30bdc3a"
     },
     {
       "path": "tests/runtime_cli/recover_cases.rs",
@@ -964,13 +964,13 @@
     },
     {
       "path": "src/runtime_cli/inspection_conformance.rs",
-      "bytes": 3994,
-      "sha256": "10a57d1d6987fa4d79e3c1db58201ac1bfb5f1ff0236925772795b64b88b39f0"
+      "bytes": 4011,
+      "sha256": "113afcc5443783b045a6cfc07e023e9e889eec36ab0932361053dab284a6ef9b"
     },
     {
       "path": "src/runtime_client/conformance.rs",
-      "bytes": 12005,
-      "sha256": "9ef6b4b0c2ef00e88ed96e624c9466abe331694e069817b1f7b5fe166ebb4fa0"
+      "bytes": 19283,
+      "sha256": "8069192e06248fbe02c38631ad2465a42a31440a8743c13ad813dc5a51793899"
     },
     {
       "path": "src/runtime_client/inspection_conformance.rs",
@@ -1009,16 +1009,236 @@
     },
     {
       "path": "tests/runtime_cli/inspect.rs",
-      "bytes": 7722,
-      "sha256": "9d9dcaf679e3cc2736fadcbb4b26ee5d1e5071db8c683a6eb963b7f03bf1c7b4"
+      "bytes": 7756,
+      "sha256": "0dc3373b610fc3c1bbefb89bc34c2baf149b97a657e109124b8be9688c468c99"
     },
     {
       "path": "tests/runtime_cli/inspect_cases.rs",
-      "bytes": 10157,
-      "sha256": "90712d19c383cc44b1d38f6ea5a2ff4ec1bd4afd8c024f7a713cecca21df67ed"
+      "bytes": 10411,
+      "sha256": "4c831caa2df0eada197eccfdfe0fb990ad9012ecdd690f3c92d1009935b8f79a"
+    },
+    {
+      "path": "Documentation/LocalWire.md",
+      "bytes": 5042,
+      "sha256": "a4f98e906630baa3579033e5ca24ac48d7e0e2ebb359f5f7d8af3cb1314b1a01"
+    },
+    {
+      "path": "src/local_protocol/conformance.rs",
+      "bytes": 19951,
+      "sha256": "10ad3eb51b5b1bd91ea2d225ba9f1989d4f01a5623807c21c4643a05aa405e76"
+    },
+    {
+      "path": "src/runtime/authority/conformance/enable.rs",
+      "bytes": 15347,
+      "sha256": "ec2b4483e11c453682d71768338def47671c07ad497ace6ef3582708d95dbbdb"
+    },
+    {
+      "path": "src/wallet/coverage_conformance.rs",
+      "bytes": 36617,
+      "sha256": "4c8dde595e915e1a605ca33d91ea6b6215f302dbf849968ce8dd4e0c548b82a2"
+    },
+    {
+      "path": "src/wallet/reads.rs",
+      "bytes": 48305,
+      "sha256": "e2f4e66d5eb183053f0796e0a581187ad62394173e31fc0219b55ceb7c83032d"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-frontiers-cli-v1.tsv",
+      "bytes": 6231,
+      "sha256": "1082ce8c87020352acf50ee7b339ff22aaec7e092251edc887ee486e706be2b1"
+    },
+    {
+      "path": "tests/fixtures/runtime-owner-frontiers-v1.json",
+      "bytes": 12056,
+      "sha256": "59e291a918970bb8d18978873bd12b6f129f3387e2b138a0efdca63c856b245e"
+    },
+    {
+      "path": "tests/runtime_cli/frontiers.rs",
+      "bytes": 5963,
+      "sha256": "d94ee170847a046db54612fd550d6a74dab8a8838c1e580f24f477b6eda1e78d"
+    },
+    {
+      "path": "src/wallet/discovery.rs",
+      "bytes": 10333,
+      "sha256": "f3a725311feeac9b3312c80d24682b39968de4b301a1ad731371de3fae914c50"
+    },
+    {
+      "path": "src/wallet/discovery/conformance.rs",
+      "bytes": 8875,
+      "sha256": "189e7b9a960dd3ae7e564bc534d5649e645f2823b2867271673b732da4df2e7f"
+    },
+    {
+      "path": "src/wallet/discovery/custody_conformance.rs",
+      "bytes": 12105,
+      "sha256": "340a1b514eb652af0d39b41393abb4ca21b4611fafa041736d553ac59a0ad6d3"
+    },
+    {
+      "path": "src/wallet_scan.rs",
+      "bytes": 29652,
+      "sha256": "f82ad7e69ec7ac0e6c6ad52539bfc01918c79a41b2ada5aa58817f6bb953773a"
+    },
+    {
+      "path": "tests/fixtures/recovery-discovery-block-v1.json",
+      "bytes": 18045,
+      "sha256": "27a5246e233b7a0bd0fcad1f64cb2d5f726d901b688103ec2df311fd48affc84"
+    },
+    {
+      "path": "src/wallet/discovery/window_conformance.rs",
+      "bytes": 12887,
+      "sha256": "a0314c261743bed9bbef59e870d20314e93a5443410e016e34253df32035c8b6"
+    },
+    {
+      "path": "tests/fixtures/recovery-discovery-window-v1.json",
+      "bytes": 8332,
+      "sha256": "f2592e7823766c8a2000fc241f4495b740c5dc7fe291b361955291ad30c84a4a"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970893.block.hex",
+      "bytes": 122457,
+      "sha256": "cdc5c6c36b6261839930c688067a7bdf9132f781b7da5b4d3c920ef790402de1"
+    },
+    {
+      "path": "tests/fixtures/mainnet-970894.block.hex",
+      "bytes": 198085,
+      "sha256": "be52e435b7914a68a422fcd0fb6f9d370234b7a2f017c7c8336c7c7d696c1bb0"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325627.block.hex",
+      "bytes": 104187,
+      "sha256": "49fb17676e8ef764f8611f4296a68c68186e50744d54b4bb72dd53e161a15b22"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325628.block.hex",
+      "bytes": 53055,
+      "sha256": "abbefcc3d6511c60c16a5d40ef05f618b742b32be14680047792cdfd2c9c9bf1"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325629-a.block.hex",
+      "bytes": 365,
+      "sha256": "7af8363c5c182770bd76112505459a164793e73975bd782d363f0a5630c55af3"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325629-b.block.hex",
+      "bytes": 365,
+      "sha256": "bbe36dc8128fda4c9ef7965fd9f04cb6db632e91b13f8d438f45593cccd30f58"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325630-b2.block.hex",
+      "bytes": 367,
+      "sha256": "4bc711a6e147f486e64cb0869657ea4a173e607f0a70568663262d9c4352b4f4"
+    },
+    {
+      "path": "tests/fixtures/chipnet-reorg-m2d3-v1.json",
+      "bytes": 17895,
+      "sha256": "580df57e74c0df87c65686e8978c25e8ab2d1ee7f87b6b285447077d075db7b3"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325729-m4e-alternate.block.hex",
+      "bytes": 331,
+      "sha256": "30ae171c2e9664d51425015977e43c8c36eedd5ea18b2e17d70233e144054f0b"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325729-m4e-inclusion.block.hex",
+      "bytes": 701,
+      "sha256": "1b5878a0bf996f81dc399449633a98b14fc2b3f4a3e342c753e1db26bfee46fa"
+    },
+    {
+      "path": "tests/fixtures/chipnet-325730-m4e-extension.block.hex",
+      "bytes": 331,
+      "sha256": "1874fdf3d4a605add65bfa73a6e5c0b7950cc2fea246bff343b0f1c723b1aba3"
+    },
+    {
+      "path": "tests/fixtures/chipnet-m4e-admitted-reorg-v1.json",
+      "bytes": 6309,
+      "sha256": "467918387f31370429befa639933d30af51092f0da0ca98d6170ac2d9c99f073"
+    },
+    {
+      "path": "tests/fixtures/chipnet-m4e-maturity-prefix-v1.block.hex",
+      "bytes": 31850,
+      "sha256": "f7445b742dff4dc9bc591db973c2dd2dd90e4506fc42f8a9837d19514602a2b4"
+    },
+    {
+      "path": "tests/fixtures/chipnet-m4e-payment.tx-frame.hex",
+      "bytes": 419,
+      "sha256": "aa7b9ff0cc592f4f360e84c3475013e0b6d2a7b57ddd832a5de77ef1e01cd70d"
+    },
+    {
+      "path": "tests/synchronization.rs",
+      "bytes": 26090,
+      "sha256": "e277fdd2fd14561762c4091e46d3ecf3f504873f90bd6e83c0aeac9f14a6ede3"
+    },
+    {
+      "path": "tests/synchronization/chipnet_reorg.rs",
+      "bytes": 12790,
+      "sha256": "14babf194149d9ac283248adc570e03d2e98b8b2a635cc03029eb07b2fab3c40"
+    },
+    {
+      "path": "src/runtime/authority/conformance/payments/m4e.rs",
+      "bytes": 26785,
+      "sha256": "0e859ad471097c6254f799e31d55b0af54a9587e6ab160560180c36032782491"
+    },
+    {
+      "path": "src/synchronization/engine/conformance.rs",
+      "bytes": 18844,
+      "sha256": "d9ee8b2890b3561d17e20ae9f0af59415714e98283c11ae9be6ac58f18e875da"
+    },
+    {
+      "path": "src/synchronization/engine/conformance/m4e.rs",
+      "bytes": 8841,
+      "sha256": "5ecf09ca8d4fde1946a7d197ba93f202649e0212fa094fe4da12624320f3eaa2"
+    },
+    {
+      "path": "src/wallet/payments/conformance.rs",
+      "bytes": 27758,
+      "sha256": "0a14533e154c296c02fe0dd290ebe39e5bde1e3eab442d1a41f92b5d1a3738e4"
+    },
+    {
+      "path": "src/local_protocol/discovery.rs",
+      "bytes": 7844,
+      "sha256": "fef67d50808c4440662472b37efee5b3758fc9a6351423c69fdf669a283d482a"
+    },
+    {
+      "path": "src/local_protocol/discovery/conformance.rs",
+      "bytes": 11255,
+      "sha256": "59532455fad3f30102d9bbe7cb124e8378c6b08e84ec5dfbaf44e27b6fb33e97"
+    },
+    {
+      "path": "src/local_protocol/stream.rs",
+      "bytes": 14911,
+      "sha256": "bf4f3563cfcdaf6e22893e98949c9706802dab3d4fc1bcc84bf0a35123cc4987"
+    },
+    {
+      "path": "src/runtime/authority/discovery.rs",
+      "bytes": 9283,
+      "sha256": "26008285df596c8923312dc16bc5830db00a32606e6c5c82888a2de124eb3506"
+    },
+    {
+      "path": "src/runtime/authority/discovery/conformance.rs",
+      "bytes": 16438,
+      "sha256": "abcc3475a9bdac8d688fc6c6e5a2b66c0a75b052a4456e9e03a99a1db7bd3144"
+    },
+    {
+      "path": "src/runtime/connection.rs",
+      "bytes": 14874,
+      "sha256": "448263eb69f62d5bdc563d0f5dfc2219f945ffa5cd991d3c959fa0e139d04dd8"
+    },
+    {
+      "path": "src/runtime_client/discovery_conformance.rs",
+      "bytes": 1567,
+      "sha256": "1547356ba13dc3954d1e9afd04a00c883ea4ba67369e900c9e65f6fe3056cf9f"
+    },
+    {
+      "path": "tests/fixtures/runtime-recovery-discovery-v1.json",
+      "bytes": 21473,
+      "sha256": "c828204a483c3d03fad18ab8b03b3458dd35d5543ca1ac054e398bad6dec845b"
+    },
+    {
+      "path": "tests/runtime_cli/discovery.rs",
+      "bytes": 21951,
+      "sha256": "2afeba8224103a86070e5ff77641f32038b14d605f2d52f70ec0aa5a16ab2788"
     }
   ],
-  "current_implementation_evidence_status": "Owner policy/enforcement, exact approval/rejection, Required ordinary signing/handoff, consumed owner extra relay and complete-history Enable are implemented under bounded local qualification. The prior complete-history Enable synthetic consumers preserve complete history, immutable receipts, incomplete real-package restrictions, exact live-expiry normalization and an actual acquired owner admission/ticket plus future Handoff/End reserve at explicitly projected counters. That prior baseline recorded focused wallet 10/10 and complete local suite 493 pass / 0 failed / 0 ignored / 0 filtered across 29 result groups; strict all-target Clippy/build/format and actual one-package/one-resolve-node/zero-declared-dependency/zero-edge metadata pass. Final boundary/stage acceptance is separate evidence. Complete restricted input consumption supplies no recognized-restore producer; actual winning-fork, full owner/payment CLI/MCP, independent host, selected Linux/macOS/authorized named-chipnet, physical durability and full M6 qualifications remain required. The earlier scoped agent executable admitted the existing seven reads and five effects with its then-current separate owner surface. At the accepted export checkpoint, the ordinary owner executable contract had23 methods, agent12 and locked3. Protected enrollment/rotation adds only two conditional unlocked-owner methods with the explicit output pair; owner prepare/submit remain excluded. The writer-free raw32 sink and keyless written/consumed projection preserve consumed-first receipts and local uncertainty without rollback/resend/automatic rotation. Static references and Source implementation do not themselves certify completed execution or platform/host/custody qualification. Sixteen independently frozen executable argument/diagnostic cases have their separate immutable JSON/TSV inputs; positive real-CLI/checked-socket/authenticated-authority composition uses explicitly synthetic accepted time and retains its distinct proof limits. Current whole-file identities do not certify execution of every case or replace current stage/host/platform/network evidence. Independent owner references additionally fix18 both-profile positive cases,37 argv cases and exactly3 same-argv historical current qualifications. The owning current synthetic executable checks and final acceptance remain separate from these fixed answers and full selected-target/host/network proof. Protected credential output now has bounded local focused filesystem, formatter/stdout, parser, argv and both-profile actual owner-child checks, with locked/offline build, strict all-target Clippy/format and actual one-package/one-node/zero-dependency metadata. These local checks do not constitute full-suite/final-stage acceptance, selected-platform/independent-host/current-network/custody or full M6 qualification. Explicit fresh initialization now reuses the existing public FIFO reader and OS-backed creator as a separate short-lived owner, with locked writer/input dropped before a fixed no-ID result. Its five independent product fixtures specify47 argv,8 exact HELP chains,2 public phrase inputs,3 distinct fresh worlds,7 preservation setups and9 failure cuts. These are static contracts and implementation scope, not a claim that new tests have passed. Existing/incomplete nodes and uncertain two-file/stdout outcomes never trigger retry/repair/rollback. Actual local fixture evidence cannot substitute for operator custody, selected Linux/macOS entropy/filesystem/lifecycle, independent host/MCP, public-network/value or full qualification. A sixth immutable filename setup qualification now distinguishes opaque OsString admission from namespace creatability: original captured success requires a creatable name; an independently established local macOS errno92 setup requires explicit portable chipnet success plus literal opaque unavailable/whole-parent preservation. All original properties/inputs/lifecycles and creatable-namespace/Linux obligations remain unchanged. Static qualification does not retroactively pass a failed focused run or establish repaired execution, universal filename support or platform/custody/full qualification. Vault-passphrase rotation now composes one existing SDK call through authenticated pinned unlocked-owner CLI/protocol with protected raw FIFO, preserved identities/sessions and metadata-only exact-Snapshot/latest-time Unlocked acknowledgment. Ten independently frozen product files own25 requests,21 replies,36 argv,8 input recipes, exact8+1+1 HELP successors and3 complete-state answers. Implementation/static identity does not certify new test or actual-process execution; full authenticated State/floor, role/phase/proof/expiry/relay/uncertainty/descriptor and actual restart/key-usability evidence remain separately required. Closed-fd0 is an unexecuted OS recipe, not an unsafe/FFI/helper exception. Explicit offline encrypted-package recovery now composes one existing SDK call with a narrow two-phrase raw u16LE FIFO/exact-EOF reader, bounded regular encrypted input and fixed nonsecret recovered result after all-input/locked-writer disposal on every outcome. The six independently frozen products own46 argv,24 frame literals,9 stream/6 descriptor recipes, exact8+init/diagnostic HELP successors and seven existing recovery1/2/3 selections. Current source and static identity do not certify new compiled/test/actual-process passes. Existing authenticated independent-data SDK conformance remains the deeper State tier; public/header/key-usability/restart observations do not independently decode a complete random new epoch/floor. Incomplete-history recovery, remaining frontier/control/lost-unlock-ACK pins, independent host, selected Linux/macOS and authorized network/value/full qualification remain open. Terminal/actually closed-fd0 recipes are not executed claims or unsafe/helper exceptions. Explicit fixed-purpose owner inspection now has Source implementation using the checked opaque owner key, existing server-MAC kernel, Ready and correlated profile/pair-bound OwnerStatus; ordinary pinned APIs/catalogs stay unchanged. Six independently frozen products own44argv/110auth/16inherited-message/33reply cases and exact eleven H7 successors. Current source/static identity does not certify new compiled/test/actual-process passes. Only a complete authenticated delivered pair can feed a later explicit pinned command; no readiness, true RPCsocketloss, hidden-State/floor/session, frontier restore, totaldeadline, latest-ever/antirollback, host/platform/network/value or full M6 proof follows.",
+  "current_implementation_evidence_status": "Owner policy/enforcement, exact approval/rejection, Required ordinary signing/handoff, consumed owner extra relay and complete-history Enable are implemented under bounded local qualification. The prior complete-history Enable synthetic consumers preserve complete history, immutable receipts, incomplete real-package restrictions, exact live-expiry normalization and an actual acquired owner admission/ticket plus future Handoff/End reserve at explicitly projected counters. That prior baseline recorded focused wallet 10/10 and complete local suite 493 pass / 0 failed / 0 ignored / 0 filtered across 29 result groups; strict all-target Clippy/build/format and actual one-package/one-resolve-node/zero-declared-dependency/zero-edge metadata pass. Final boundary/stage acceptance is separate evidence. Complete restricted input consumption supplies no recognized-restore producer; the historical Enable checkpoint left winning-fork, full owner/payment CLI/MCP, independent host, selected Linux/macOS and authorized named-Chipnet qualification open. The earlier scoped agent executable admitted the existing seven reads and five effects with its then-current separate owner surface. At the accepted export checkpoint, the ordinary owner executable contract had23 methods, agent12 and locked3. Protected enrollment/rotation adds only two conditional unlocked-owner methods with the explicit output pair; owner prepare/submit remain excluded. The writer-free raw32 sink and keyless written/consumed projection preserve consumed-first receipts and local uncertainty without rollback/resend/automatic rotation. Static references and Source implementation do not themselves certify completed execution or platform/host/custody qualification. Sixteen independently frozen executable argument/diagnostic cases have their separate immutable JSON/TSV inputs; positive real-CLI/checked-socket/authenticated-authority composition uses explicitly synthetic accepted time and retains its distinct proof limits. Current whole-file identities do not certify execution of every case or replace current stage/host/platform/network evidence. Independent owner references additionally fix18 both-profile positive cases,37 argv cases and exactly3 same-argv historical current qualifications. The owning current synthetic executable checks and final acceptance remain separate from these fixed answers and full selected-target/host/network proof. Protected credential output now has bounded local focused filesystem, formatter/stdout, parser, argv and both-profile actual owner-child checks, with locked/offline build, strict all-target Clippy/format and actual one-package/one-node/zero-dependency metadata. These local checks do not constitute full-suite/final-stage acceptance, selected-platform/independent-host/current-network/custody or full M6 qualification. Explicit fresh initialization now reuses the existing public FIFO reader and OS-backed creator as a separate short-lived owner, with locked writer/input dropped before a fixed no-ID result. Its five independent product fixtures specify47 argv,8 exact HELP chains,2 public phrase inputs,3 distinct fresh worlds,7 preservation setups and9 failure cuts. These are static contracts and implementation scope, not a claim that new tests have passed. Existing/incomplete nodes and uncertain two-file/stdout outcomes never trigger retry/repair/rollback. Actual local fixture evidence cannot substitute for operator custody, selected Linux/macOS entropy/filesystem/lifecycle, independent host/MCP, public-network/value or full qualification. A sixth immutable filename setup qualification now distinguishes opaque OsString admission from namespace creatability: original captured success requires a creatable name; an independently established local macOS errno92 setup requires explicit portable chipnet success plus literal opaque unavailable/whole-parent preservation. All original properties/inputs/lifecycles and creatable-namespace/Linux obligations remain unchanged. Static qualification does not retroactively pass a failed focused run or establish repaired execution, universal filename support or platform/custody/full qualification. Vault-passphrase rotation now composes one existing SDK call through authenticated pinned unlocked-owner CLI/protocol with protected raw FIFO, preserved identities/sessions and metadata-only exact-Snapshot/latest-time Unlocked acknowledgment. Ten independently frozen product files own25 requests,21 replies,36 argv,8 input recipes, exact8+1+1 HELP successors and3 complete-state answers. Implementation/static identity does not certify new test or actual-process execution; full authenticated State/floor, role/phase/proof/expiry/relay/uncertainty/descriptor and actual restart/key-usability evidence remain separately required. Closed-fd0 is an unexecuted OS recipe, not an unsafe/FFI/helper exception. Explicit offline encrypted-package recovery now composes one existing SDK call with a narrow two-phrase raw u16LE FIFO/exact-EOF reader, bounded regular encrypted input and fixed nonsecret recovered result after all-input/locked-writer disposal on every outcome. The six independently frozen products own46 argv,24 frame literals,9 stream/6 descriptor recipes, exact8+init/diagnostic HELP successors and seven existing recovery1/2/3 selections. Current source and static identity do not certify new compiled/test/actual-process passes. Existing authenticated independent-data SDK conformance remains the deeper State tier; public/header/key-usability/restart observations do not independently decode a complete random new epoch/floor. Incomplete-history recovery, remaining frontier/control/lost-unlock-ACK pins, independent host, selected Linux/macOS and authorized network/value/full qualification remain open. Terminal/actually closed-fd0 recipes are not executed claims or unsafe/helper exceptions. Explicit fixed-purpose owner inspection now has Source implementation using the checked opaque owner key, existing server-MAC kernel, Ready and correlated profile/pair-bound OwnerStatus; ordinary pinned APIs/catalogs stay unchanged. Six independently frozen products own44argv/110auth/16inherited-message/33reply cases and exact eleven H7 successors. Current source/static identity does not certify new compiled/test/actual-process passes. Only a complete authenticated delivered pair can feed a later explicit pinned command; no readiness, true RPCsocketloss, hidden-State/floor/session, frontier restore, totaldeadline, latest-ever/antirollback, host/platform/network/value or full M6 proof follows. M5-B8 adds one pinned owner allocation frontier method and two independent static inputs. Local executable tests observed exact frontier reads on both restored profiles across intact restart and a fresh mainnet empty range. The retained ends and discovery flag do not establish restored history or spend readiness. Current server and ordinary owner method counts are 29 and 25; conditional credential 2, locked 3 and agent 12 are unchanged. M5-B9A adds a held-owner SDK read of historical output creations in one complete selected block over an explicit child interval. Focused checks cover the authentic mainnet checkpoint no-match, synthetic matcher and parsed wider-record refusal. The observation does not mutate retained wallet state, establish complete discovery, prove mined wallet ownership or add a CLI/MCP method. M5-B9B applies the same held-owner recovery observation to 1–32 consecutive selected bodies. Affected tests cover the three authentic mainnet bodies and their window-order cases, synthetic 4+1 matching, exact aggregate match cap and late refusal. The reference bodies and matcher fixtures do not establish complete recovery, live qualification or historical mined wallet ownership. M2-D3 adds a local Chipnet fixture with two archived common bodies and three independently mined coinbase-only test bodies. The owning synchronization group verified real production header admission, the tie and resumed cursor over owned loopback, rollback before replacement bodies, and exact canonical accounting after reopen and direct replay. The fixture has no spend, matured funding, signed-payment liability, public-peer, current-freshness or full M6 evidence. The isolated M4-E test passed with ordinarily admitted mature funding, the exact guarded loopback transaction frame, mined confirmation and early durable liability restoration. It retained one ended Attempt and one invalidation after intact reopen and known-winner reconciliation. The payment uses explicit historical clock samples and permanently exposed fixture material. Independent host, actual current-network and selected-platform qualification remain separate. The one-block owner recovery discovery path adds one pinned owner method and uses the existing checked local connection and exact selected peer acquisition. It passed its affected local wire, client, wallet, authority, connection and actual foreground CLI tests. The published response remains a historical observation. The separate matcher, prefix and deadline cases have distinct evidence from actual process and loopback execution.",
   "current_legacy_reference_qualifications": [
     {
       "path": "tests/fixtures/coverage-boundaries-v1.tsv",

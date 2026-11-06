@@ -195,7 +195,8 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
         }
         ReadRequest::ListAccounts { wallet_id }
         | ReadRequest::ListIntegrations { wallet_id }
-        | ReadRequest::GetRecoveryStatus { wallet_id } => wallet_id,
+        | ReadRequest::GetRecoveryStatus { wallet_id }
+        | ReadRequest::GetAllocationFrontiers { wallet_id } => wallet_id,
         ReadRequest::GetBalance {
             wallet_id,
             account_id,
@@ -446,4 +447,74 @@ fn fixed_wire_json_boundaries_remain_distinct_from_schema_admission() {
             ));
         }
     }
+}
+
+#[test]
+fn owner_frontier_request_schema_matches_independent_wire_bytes() {
+    use crate::wallet::ReadRequest;
+    let fixture = json::parse(
+        include_bytes!("../../tests/fixtures/runtime-owner-frontiers-v1.json"),
+        Limits::WIRE,
+    )
+    .unwrap();
+    let rejection = field(field(&fixture, "wire_errors"), "invalidArguments");
+    for row in array(field(&fixture, "wire_request_cases")) {
+        let payload = text_field(row, "payload_utf8").as_bytes();
+        assert_eq!(
+            bytes(text_field(row, "length_prefix_u32be_hex")),
+            u32::try_from(payload.len()).unwrap().to_be_bytes(),
+        );
+        let profile = match text_field(row, "profile") {
+            "mainnet" => Profile::Mainnet,
+            "chipnet" => Profile::Chipnet,
+            _ => panic!("fixture profile"),
+        };
+        let decoded = decode_request(payload, profile);
+        match text_field(row, "decode") {
+            "recognized" => {
+                let request = decoded.unwrap();
+                assert_eq!(request.command.method(), "get_allocation_frontiers");
+                let Command::Read(read @ ReadRequest::GetAllocationFrontiers { .. }) =
+                    &request.command
+                else {
+                    panic!("expected a frontier read");
+                };
+                let input = json::parse(payload, Limits::WIRE).unwrap();
+                assert_read_params(read, field(&input, "params"));
+                assert!(request.command.normalized().unwrap().is_none());
+                assert_eq!(
+                    encode_request(&request, profile).unwrap().as_bytes(),
+                    payload
+                );
+            }
+            "reply:invalidArguments" => {
+                let Err(RequestError::Reply { id, code }) = decoded else {
+                    panic!("expected a fixed rejection");
+                };
+                assert_eq!(code, RefusalCode::InvalidArguments);
+                let result = encode_error_reply(
+                    &id,
+                    SafeError {
+                        code,
+                        operation_id: None,
+                    },
+                )
+                .unwrap();
+                assert_eq!(
+                    result.as_bytes(),
+                    text_field(rejection, "payload_utf8").as_bytes(),
+                );
+            }
+            "close" => assert!(matches!(decoded, Err(RequestError::Close))),
+            _ => panic!("fixture outcome"),
+        }
+    }
+    // The fixture's CLI correlation is not a method-wide wire restriction.
+    let other_correlation = text_field(
+        case(&fixture, "wire_request_cases", "mainnet-owner"),
+        "payload_utf8",
+    )
+    .replacen("\"cli\"", "\"owner-read\"", 1);
+    let request = decode_request(other_correlation.as_bytes(), Profile::Mainnet).unwrap();
+    assert_eq!(request.id.as_str(), "owner-read");
 }

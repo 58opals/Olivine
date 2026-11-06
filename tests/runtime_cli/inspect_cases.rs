@@ -195,9 +195,13 @@ pub(crate) fn bytes(text: &str) -> Vec<u8> {
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
-fn successor(prior: &[u8]) -> Vec<u8> {
+fn successor(prior: &[u8]) -> &'static [u8] {
     assert_eq!(prior, PRIOR_HELP, "exact independently frozen predecessor");
-    HELP.to_vec()
+    HELP
+}
+pub(crate) fn mcp_help(prior: &[u8]) -> &'static [u8] {
+    assert_eq!(prior, HELP, "exact independently frozen inspection HELP");
+    include_bytes!("../fixtures/runtime-mcp-help-v1.txt")
 }
 pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> Vec<u8> {
     assert_eq!(historical.len(), 6);
@@ -272,7 +276,7 @@ pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> V
         .find(|r| (r[0], r[1], r[2]) == (corpus, historical[0], historical[2]))
         .unwrap();
     assert_eq!((row[6], row[7]), (historical[4], historical[5]));
-    successor(prior)
+    mcp_help(successor(prior)).to_vec()
 }
 pub(crate) fn initialize_help(historical: &[&str], prior: &[u8]) -> Vec<u8> {
     assert_eq!(historical.len(), 7);
@@ -290,7 +294,7 @@ pub(crate) fn initialize_help(historical: &[&str], prior: &[u8]) -> Vec<u8> {
         include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt")
     );
     assert_eq!((historical[5], historical[6]), ("", "0"));
-    successor(prior)
+    mcp_help(successor(prior)).to_vec()
 }
 pub(crate) fn recover_help(id: &str, arguments: &[Vec<u8>], prior: &[u8]) -> Vec<u8> {
     assert_eq!(id, "recover-help");
@@ -298,12 +302,12 @@ pub(crate) fn recover_help(id: &str, arguments: &[Vec<u8>], prior: &[u8]) -> Vec
         arguments,
         [b"runtime".to_vec(), b"recover".to_vec(), b"--help".to_vec()]
     );
-    successor(prior)
+    mcp_help(successor(prior)).to_vec()
 }
 pub(crate) fn diagnostic_help(record: &str, id: &str, prior: &[u8]) -> Vec<u8> {
     assert_eq!(
         (record, id),
         ("tests/fixtures/runtime-cli-v1.json#/diagnostics/3", "help")
     );
-    successor(prior)
+    successor(prior).to_vec()
 }

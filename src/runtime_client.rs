@@ -16,13 +16,15 @@ use std::{
     },
     path::Path,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub use crate::wallet_disk::credential_output::{CredentialName, CredentialOutput};
 
 type Result<T> = std::result::Result<T, ClientError>;
 const PAUSE: Duration = Duration::from_millis(1);
+const DISCOVERY_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+const BRIDGE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Trusted public context, configured independently of the incoming challenge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +57,44 @@ pub fn owner_request(
         Credentials::Owner(key, context),
         request,
     )
+}
+
+/// Ask an explicitly pinned unlocked owner endpoint for one historical block.
+/// A successful reply has been checked against the original selection and scope.
+pub fn owner_recovery_discovery(
+    directory: &Path,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    id: wire::CorrelationId,
+    request: wire::RecoveryDiscoveryRequest,
+) -> Result<Reply> {
+    if request.wallet_id != wallet_id {
+        return Err(ClientError);
+    }
+    wire::ExpectedServer::unlocked_owner(profile, wallet_id, recovery_generation)
+        .map_err(|_| ClientError)?;
+    let body = wire::encode_recovery_discovery_request(&id, &request).map_err(|_| ClientError)?;
+    let credentials = Credentials::Owner(
+        local_client::read_owner_bootstrap(directory)?,
+        OwnerContext::Unlocked {
+            wallet_id,
+            recovery_generation,
+        },
+    );
+    let (response, _) = exchange_frame(
+        directory,
+        profile,
+        credentials,
+        body,
+        Some(DISCOVERY_REPLY_TIMEOUT),
+        None,
+    )?;
+    let reply = received_reply(&response, &id, None, None)?;
+    reply
+        .validate_recovery_discovery(profile, &request)
+        .map_err(|_| ClientError)?;
+    Ok(reply)
 }
 
 /// Authenticate the selected owner-bootstrap key and inspect its current context.
@@ -109,6 +149,79 @@ fn integration_with(
         Credentials::Integration(credential, wallet_id, recovery_generation),
         request,
     )
+}
+
+pub(crate) struct BridgeControl<'a> {
+    pub(crate) stopped: &'a dyn Fn() -> bool,
+    pub(crate) claim_application: &'a dyn Fn() -> bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BridgeExchangeError {
+    Unavailable,
+    InvalidReply,
+}
+
+/// Constructed only after a complete, correlated integration exchange.
+pub(crate) struct VerifiedIntegrationReply(Reply);
+
+impl VerifiedIntegrationReply {
+    pub(crate) fn into_reply(self) -> Reply {
+        self.0
+    }
+}
+
+pub(crate) fn bridge_integration_request(
+    directory: &Path,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    request: Request,
+    control: BridgeControl<'_>,
+) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
+    bridge_integration_with(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        local_client::integration_credentials,
+        request,
+        control,
+    )
+}
+
+fn bridge_integration_with(
+    directory: &Path,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credentials: impl FnOnce() -> Result<IntegrationCredentials>,
+    request: Request,
+    control: BridgeControl<'_>,
+) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
+    use BridgeExchangeError::{InvalidReply, Unavailable};
+
+    if (control.stopped)() {
+        return Err(Unavailable);
+    }
+    wire::ExpectedServer::integration(profile, wallet_id, recovery_generation)
+        .map_err(|_| Unavailable)?;
+    let credential = credentials().map_err(|_| Unavailable)?;
+    let id = request.id.clone();
+    let body = wire::encode_request(&request, profile).map_err(|_| Unavailable)?;
+    drop(request);
+    let (response, _) = exchange_frame(
+        directory,
+        profile,
+        Credentials::Integration(credential, wallet_id, recovery_generation),
+        body,
+        Some(BRIDGE_REPLY_TIMEOUT),
+        Some(control),
+    )
+    .map_err(|_| Unavailable)?;
+    decode_correlated_reply(&response, &id)
+        .map(VerifiedIntegrationReply)
+        .map_err(|_| InvalidReply)
 }
 
 enum Credentials {
@@ -209,14 +322,43 @@ fn exchange(
     };
     let body = wire::encode_request(&request, profile).map_err(|_| ClientError)?;
     drop(request);
+    let (response, inspection) = exchange_frame(directory, profile, credentials, body, None, None)?;
+    if let Some(owner) = inspection {
+        return received_inspection_reply(&response, &owner);
+    }
+    received_reply(
+        &response,
+        &id,
+        export_filename.as_deref(),
+        rotation_status.as_ref(),
+    )
+}
+
+fn exchange_frame(
+    directory: &Path,
+    profile: Profile,
+    credentials: Credentials,
+    body: Frame,
+    response_timeout: Option<Duration>,
+    control: Option<BridgeControl<'_>>,
+) -> Result<(Frame, Option<wire::AuthenticatedOwner>)> {
+    let stopped = || control.as_ref().is_some_and(|control| (control.stopped)());
+    if stopped() {
+        return Err(ClientError);
+    }
     let hello = credentials.hello()?;
     let role = credentials.role();
+    if stopped() {
+        return Err(ClientError);
+    }
     let mut stream = connect_checked(directory, credentials.endpoint())?;
     write(
         &mut stream,
         wire::encode_auth(&AuthMessage::Hello(hello.clone())).map_err(|_| ClientError)?,
+        &stopped,
+        || !stopped(),
     )?;
-    let frame = read(&mut stream)?;
+    let frame = read_with_stop(&mut stream, None, &stopped)?;
     let AuthMessage::Challenge(challenge) =
         wire::decode_auth(frame.as_bytes(), role).map_err(|_| ClientError)?
     else {
@@ -227,8 +369,10 @@ fn exchange(
     write(
         &mut stream,
         wire::encode_auth(&AuthMessage::Authenticate(proof)).map_err(|_| ClientError)?,
+        &stopped,
+        || !stopped(),
     )?;
-    let ready = read(&mut stream)?;
+    let ready = read_with_stop(&mut stream, None, &stopped)?;
     if !matches!(
         wire::decode_auth(ready.as_bytes(), role),
         Ok(AuthMessage::Ready)
@@ -238,17 +382,16 @@ fn exchange(
     stream
         .switch_to_application_frames()
         .map_err(|_| ClientError)?;
-    write(&mut stream, body)?;
-    let response = read(&mut stream)?;
-    if let Some(owner) = inspection {
-        return received_inspection_reply(&response, &owner);
-    }
-    received_reply(
-        &response,
-        &id,
-        export_filename.as_deref(),
-        rotation_status.as_ref(),
-    )
+    write(&mut stream, body, &stopped, || {
+        control
+            .as_ref()
+            .is_none_or(|control| (control.claim_application)())
+    })?;
+    let deadline = match response_timeout {
+        Some(timeout) => Some(Instant::now().checked_add(timeout).ok_or(ClientError)?),
+        None => None,
+    };
+    Ok((read_with_stop(&mut stream, deadline, &stopped)?, inspection))
 }
 
 fn received_inspection_reply(response: &Frame, owner: &wire::AuthenticatedOwner) -> Result<Reply> {
@@ -274,10 +417,7 @@ fn received_reply(
     export_filename: Option<&str>,
     rotation_status: Option<&wire::OwnerStatus>,
 ) -> Result<Reply> {
-    let reply = wire::decode_reply(response.as_bytes()).map_err(|_| ClientError)?;
-    if reply.id() != id {
-        return Err(ClientError);
-    }
+    let reply = decode_correlated_reply(response, id)?;
     if let Some(expected) = rotation_status
         && reply.error().is_none()
     {
@@ -297,6 +437,14 @@ fn received_reply(
         // The typed decoder consumes its public DATA. Reparse these same held
         // bytes to preserve the existing Reply API without retaining secrets.
         return wire::decode_reply(response.as_bytes()).map_err(|_| ClientError);
+    }
+    Ok(reply)
+}
+
+fn decode_correlated_reply(response: &Frame, id: &wire::CorrelationId) -> Result<Reply> {
+    let reply = wire::decode_reply(response.as_bytes()).map_err(|_| ClientError)?;
+    if reply.id() != id {
+        return Err(ClientError);
     }
     Ok(reply)
 }
@@ -326,23 +474,47 @@ fn connect_checked(directory: &Path, basename: &str) -> Result<FramedStream> {
     Ok(stream)
 }
 
-fn write(stream: &mut FramedStream, frame: Frame) -> Result<()> {
+fn write(
+    stream: &mut FramedStream,
+    frame: Frame,
+    stopped: &dyn Fn() -> bool,
+    claim_start: impl FnOnce() -> bool,
+) -> Result<()> {
+    if !claim_start() {
+        return Err(ClientError);
+    }
     let mut status = stream.start_write(frame).map_err(|_| ClientError)?;
     loop {
         match status {
             WriteStatus::Complete => return Ok(()),
             WriteStatus::Pending { .. } => {
                 thread::sleep(PAUSE);
+                if stopped() {
+                    return Err(ClientError);
+                }
                 status = stream.poll_write().map_err(|_| ClientError)?;
             }
         }
     }
 }
-fn read(stream: &mut FramedStream) -> Result<Frame> {
+#[cfg(test)]
+fn read(stream: &mut FramedStream, deadline: Option<Instant>) -> Result<Frame> {
+    read_with_stop(stream, deadline, &|| false)
+}
+
+fn read_with_stop(
+    stream: &mut FramedStream,
+    deadline: Option<Instant>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Frame> {
+    let unavailable = || stopped() || deadline.is_some_and(|deadline| Instant::now() >= deadline);
     loop {
+        if unavailable() {
+            return Err(ClientError);
+        }
         match stream.poll_read().map_err(|_| ClientError)? {
-            ReadStatus::Frame(frame) => return Ok(frame),
-            ReadStatus::Closed => return Err(ClientError),
+            ReadStatus::Frame(frame) if !unavailable() => return Ok(frame),
+            ReadStatus::Frame(_) | ReadStatus::Closed => return Err(ClientError),
             ReadStatus::Pending => thread::sleep(PAUSE),
         }
     }
@@ -350,6 +522,9 @@ fn read(stream: &mut FramedStream) -> Result<Frame> {
 
 #[cfg(test)]
 mod conformance;
+
+#[cfg(test)]
+mod discovery_conformance;
 
 #[cfg(test)]
 mod passphrase_conformance;

@@ -971,6 +971,64 @@ fn recovery2_preserves_actual_and_watched_frontiers_as_distinct_restricted_input
             && state.scan.transaction_history.is_empty()
     );
     assert!(state.observation.is_none() && restored.authority().unwrap().proof.is_none());
+
+    let reference = json::parse(
+        include_bytes!("../../tests/fixtures/runtime-owner-frontiers-v1.json"),
+        Limits::WIRE,
+    )
+    .unwrap();
+    let request = ReadRequest::GetAllocationFrontiers {
+        wallet_id: state.wallet_id,
+    };
+    let before = restored.current_bytes().unwrap();
+    let attempt = restored
+        .auth_attempt_with(AuthRole::Owner, &mut recovery_entropy, Instant::now())
+        .unwrap();
+    let pending = restored
+        .owner_challenge_with(attempt, [0x65; 32], &mut recovery_entropy)
+        .unwrap();
+    let proof = pending
+        .challenge()
+        .client_proof_after_server_check(&[0x91; 32])
+        .unwrap();
+    let owner = restored.authenticate_owner(pending, proof).unwrap();
+    let actor = ReadSession::Owner(&owner);
+    let mut check_frontiers = |wallet: &mut Wallet, id: &str| {
+        let row = array(field(&reference, "success_cases"))
+            .iter()
+            .find(|row| text(field(row, "id")) == id)
+            .unwrap();
+        let context = wallet
+            .read_barrier_with(actor, None, None, &mut recovery_entropy, ordinary_publish)
+            .unwrap();
+        let projected = wallet
+            .project_read(actor, None, &context, &request)
+            .unwrap();
+        let frame = crate::local_protocol::encode_read_reply(
+            &crate::local_protocol::CorrelationId::new("cli").unwrap(),
+            projected,
+        )
+        .unwrap();
+        assert_eq!(
+            frame.as_bytes(),
+            text(field(row, "payload_utf8")).as_bytes()
+        );
+        assert_eq!(wallet.current_bytes().unwrap(), before);
+    };
+    check_frontiers(&mut restored, "mainnet-restored-static");
+
+    // Validate the synthetic projection operand without persisting it or deriving
+    // the exhausted ranges. The actual restored store remains byte-identical.
+    let unlocked = restored.unlocked.as_mut().unwrap();
+    let mut exhausted = unlocked.state.clone();
+    exhausted.receive_next = crate::bip32::EXHAUSTED;
+    exhausted.change_next = crate::bip32::EXHAUSTED;
+    exhausted.change_watch_next = None;
+    exhausted.discovery_complete = false;
+    let mut header = unlocked.header.clone();
+    header.plaintext_schema = exhausted.snapshot_schema();
+    unlocked.state = State::decode(&exhausted.encode().unwrap(), &header).unwrap();
+    check_frontiers(&mut restored, "mainnet-restricted-exhausted");
 }
 
 #[test]

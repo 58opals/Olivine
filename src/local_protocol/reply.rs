@@ -101,7 +101,7 @@ impl SafeError {
     pub fn message(self) -> &'static str {
         safe_message(self.code)
     }
-    fn value(self) -> Result<Value> {
+    pub(super) fn value(self) -> Result<Value> {
         if self.operation_id == Some([0; 16]) {
             return Err(CodecError::InvalidArguments);
         }
@@ -174,16 +174,75 @@ impl Reply {
             Outcome::Success(_) => None,
         }
     }
+    pub(crate) fn validate_recovery_discovery(
+        &self,
+        profile: Profile,
+        request: &RecoveryDiscoveryRequest,
+    ) -> Result<()> {
+        match &self.outcome {
+            Outcome::Success(result) => discovery::validate_result(result, profile, request),
+            Outcome::Error(error)
+                if error.operation_id.is_none()
+                    && matches!(
+                        error.code,
+                        RefusalCode::InvalidArguments
+                            | RefusalCode::Unavailable
+                            | RefusalCode::Busy
+                            | RefusalCode::UnsupportedData
+                    ) =>
+            {
+                Ok(())
+            }
+            Outcome::Error(_) => Err(CodecError::InvalidArguments),
+        }
+    }
     /// Returns the existing SDK/MCP public-result representation, not a frame.
     pub fn into_public_json(self) -> Result<Vec<u8>> {
-        let value = match self.outcome {
+        json::encode(&self.into_public_value()?, Limits::WIRE)
+            .map_err(|_| CodecError::UnsupportedData)
+    }
+
+    pub(super) fn into_public_value(self) -> Result<Value> {
+        Ok(match self.outcome {
             Outcome::Success(data) => object([("ok", Value::Bool(true)), ("data", data)]),
             Outcome::Error(error) => {
                 object([("ok", Value::Bool(false)), ("error", error.value()?)])
             }
-        };
-        json::encode(&value, Limits::WIRE).map_err(|_| CodecError::UnsupportedData)
+        })
     }
+
+    /// Returns an already disclosed payment preview's fee in satoshis and size in bytes.
+    /// No additional authority or current fee quote follows from this projection.
+    pub fn payment_fee_and_size(&self) -> Option<(u64, u32)> {
+        fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+            let Value::Object(fields) = value else {
+                return None;
+            };
+            fields
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value)
+        }
+
+        let Outcome::Success(data) = &self.outcome else {
+            return None;
+        };
+        let operation = field(data, "operation")?;
+        if !matches!(field(operation, "kind"), Some(Value::String(kind)) if kind == "payment") {
+            return None;
+        }
+        let preview = field(operation, "preview")?;
+        let value = |name| {
+            let Value::String(text) = field(preview, name)? else {
+                return None;
+            };
+            decimal_text(text).ok()
+        };
+        let fee = value("fee_sat")?;
+        let size = u32::try_from(value("serialized_size")?).ok()?;
+        (fee > 0 && size > 0).then_some((fee, size))
+    }
+
     pub fn into_owner_status(self) -> Result<OwnerStatus> {
         OwnerStatus::decode(self.into_data()?)
     }
@@ -316,6 +375,13 @@ pub fn decode_reply(payload: &[u8]) -> Result<Reply> {
 
 pub fn encode_read_reply(id: &CorrelationId, response: ReadResponse) -> Result<Frame> {
     encode_data_reply(id, response.into_data())
+}
+
+pub(crate) fn encode_recovery_discovery_reply(
+    id: &CorrelationId,
+    observation: crate::wallet::DiscoveryBlockObservation,
+) -> Result<Frame> {
+    encode_data_reply(id, discovery::result_value(observation)?)
 }
 pub fn encode_owner_status_reply(id: &CorrelationId, status: OwnerStatus) -> Result<Frame> {
     encode_data_reply(id, status.value()?)

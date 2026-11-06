@@ -39,6 +39,8 @@ pub use crate::wallet_scan::{
 };
 
 mod auth;
+mod discovery;
+pub use discovery::{DiscoveryBlockObservation, DiscoveryOutputObservation};
 #[cfg(test)]
 mod authority_conformance;
 #[cfg(test)]
@@ -485,29 +487,44 @@ fn watch_scripts(state: &State) -> Result<Vec<Watch>> {
     watches
         .try_reserve_exact(candidates as usize)
         .map_err(|_| Error::ResourceUnavailable)?;
-    for (change, end, chain) in [
-        (false, state.receive_next, DerivationChain::Receive),
-        (true, state.change_watch_end(), DerivationChain::Change),
+    for (chain, end) in [
+        (DerivationChain::Receive, state.receive_next),
+        (DerivationChain::Change, state.change_watch_end()),
     ] {
-        if end == 0 {
-            continue;
-        }
-        let branch = bip32::account(&state.seed, state.profile == Profile::Chipnet, change)
-            .map_err(|_| Error::Derivation)?;
-        for child_index in 0..end {
-            let key = match branch.child(child_index) {
-                Ok(key) => key,
-                Err(bip32::Error::InvalidChild) => continue,
-                Err(_) => return Err(Error::Derivation),
-            };
-            watches.push(Watch {
-                chain,
-                child_index,
-                script: cashaddr::p2pkh_script(&cashaddr::hash160(&key.public_key())),
-            });
-        }
+        append_watch_scripts(&state.seed, state.profile, chain, 0..end, &mut watches)?;
     }
     Ok(watches)
+}
+
+fn append_watch_scripts(
+    seed: &[u8; 32],
+    profile: Profile,
+    chain: DerivationChain,
+    children: std::ops::Range<u32>,
+    watches: &mut Vec<Watch>,
+) -> Result<()> {
+    if children.is_empty() {
+        return Ok(());
+    }
+    let branch = bip32::account(
+        seed,
+        profile == Profile::Chipnet,
+        chain == DerivationChain::Change,
+    )
+    .map_err(|_| Error::Derivation)?;
+    for child_index in children {
+        let key = match branch.child(child_index) {
+            Ok(key) => key,
+            Err(bip32::Error::InvalidChild) => continue,
+            Err(_) => return Err(Error::Derivation),
+        };
+        watches.push(Watch {
+            chain,
+            child_index,
+            script: cashaddr::p2pkh_script(&cashaddr::hash160(&key.public_key())),
+        });
+    }
+    Ok(())
 }
 
 /// A valid standalone snapshot cannot establish that an earlier fixed intent
@@ -3977,6 +3994,35 @@ mod tests {
         ));
         assert!(!path.exists());
     }
+
+    #[test]
+    fn partial_final_nonce_does_not_publish_a_new_wallet() {
+        struct PartialNonce(FixtureEntropy);
+        impl Entropy for PartialNonce {
+            fn fill(&mut self, out: &mut [u8]) -> io::Result<()> {
+                if out.len() == 24 {
+                    out[..8].fill(0xa7);
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                self.0.fill(out)
+            }
+        }
+
+        let scratch = Scratch::new();
+        let path = scratch.path("partial-nonce");
+        assert!(matches!(
+            Wallet::create_with(
+                &path,
+                Profile::Chipnet,
+                PASS,
+                &mut PartialNonce(FixtureEntropy(1)),
+                Clock::Healthy(100)
+            ),
+            Err(Error::Entropy(error)) if error.kind() == io::ErrorKind::UnexpectedEof
+        ));
+        assert!(fs::read_dir(&scratch.0).unwrap().next().is_none());
+    }
+
     fn exposed_authority_wallet(path: &Path, profile: Profile) -> (Wallet, Vec<u8>) {
         let (id, plaintext) = match profile {
             Profile::Mainnet => (
