@@ -1,6 +1,6 @@
 # Authorized reads and retained synchronization
 
-Olivine implements the read and non-payment synchronization contracts as Rust library capabilities. They reuse the [credential/receive authority](Authority.md), [canonical records](ProtocolRecords.md), [scanner](Scanning.md) and [synchronization mechanisms](Synchronization.md). The [foreground runtime/read-only clients](Runtime.md) now compose these mechanisms with actual descriptor ownership, reserved owner scheduling and guarded initial/resumed writes. Full owner/payment workflows, stdio MCP and selected deployment qualification remain pending.
+Olivine implements the read and non-payment synchronization contracts as Rust library capabilities. They reuse the [credential/receive authority](Authority.md), [canonical records](ProtocolRecords.md), [scanner](Scanning.md) and [synchronization mechanisms](Synchronization.md). The [foreground runtime](Runtime.md) composes these mechanisms with actual descriptor ownership, reserved owner scheduling and guarded initial/resumed writes. The scoped CLI and [stdio MCP bridge](Runtime.md#mcp-stdio-bridge) expose these reads and synchronization through that authority.
 
 ## Pure projections and disclosure
 

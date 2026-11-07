@@ -1,6 +1,6 @@
 # Local wire library
 
-Olivine implements the fixed local version-1 framing and typed message codecs in pure safe Rust/std, with zero third-party dependencies. The library reuses the owned bounded JSON parser, address/request normalization and existing public projections. [LocalProtocol](LocalProtocol.md) and [ProtocolRecords](ProtocolRecords.md) define the exact bytes, schemas and owner data. [Owned endpoint and client-input library mechanisms](LocalBoundaries.md) are also implemented. The [foreground runtime/read-only CLI](Runtime.md) now supplies descriptor-owned dispatch and protected client workflows. Full owner/payment/MCP flows and selected deployment qualification remain pending.
+Olivine implements the fixed local version-1 framing and typed message codecs in pure safe Rust/std, with zero third-party dependencies. The library reuses the owned bounded JSON parser, address/request normalization and existing public projections. [LocalProtocol](LocalProtocol.md) and [ProtocolRecords](ProtocolRecords.md) define the exact bytes, schemas and owner data. [Owned endpoint and client-input library mechanisms](LocalBoundaries.md) are also implemented. The [foreground runtime](Runtime.md) supplies descriptor-owned dispatch for the scoped CLI and [stdio MCP bridge](Runtime.md#mcp-stdio-bridge).
 
 ```mermaid
 flowchart LR

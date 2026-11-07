@@ -1,6 +1,6 @@
 # Owned local endpoints and client credential boundaries
 
-Olivine implements a safe Rust/std library for writer-leased Unix endpoints, narrow owner/client credential inputs, ordinary pinned server-proof verification and the explicit status-only inspection contract. It uses zero third-party dependencies and the existing [wire codecs](LocalWire.md), [wallet authority](Wallet.md) and [protocol contract](LocalProtocol.md). The [foreground runtime](Runtime.md) composes these primitives with unsubmitted prepare/cancel dispatch, reserved owner scheduling, guarded descriptor/session writes and read-only clients. Full owner/payment/MCP workflows and selected deployment qualification remain pending.
+Olivine implements a safe Rust/std library for writer-leased Unix endpoints, narrow owner/client credential inputs, ordinary pinned server-proof verification and the explicit status-only inspection contract. It uses zero third-party dependencies and the existing [wire codecs](LocalWire.md), [wallet authority](Wallet.md) and [protocol contract](LocalProtocol.md). The [foreground runtime](Runtime.md) composes these primitives with unsubmitted prepare/cancel dispatch, reserved owner scheduling, guarded descriptor/session writes and scoped CLI clients. The [stdio MCP bridge](Runtime.md#mcp-stdio-bridge) uses the same integration credential and descriptor boundaries.
 
 ```mermaid
 flowchart LR

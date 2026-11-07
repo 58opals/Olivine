@@ -276,22 +276,16 @@ impl Poly1305 {
         h[1] += h[0] >> 26;
         h[0] &= LIMB_MASK;
 
-        // Compute h-p = h+5-2^130 and select it only without underflow.
-        let mut reduced = [0; 5];
-        reduced[0] = h[0] + 5;
-        for index in 1..5 {
-            reduced[index] = h[index] + (reduced[index - 1] >> 26);
-            reduced[index - 1] &= LIMB_MASK;
-        }
-        reduced[4] = reduced[4].wrapping_sub(1 << 26);
-        let mask = (reduced[4] >> 63).wrapping_sub(1);
-        for (word, reduced) in h.iter_mut().zip(reduced) {
-            *word = (*word & !mask) | (reduced & mask);
-        }
+        // The carry of h + 5 into bit 130 indicates that h is at least 2^130 - 5.
+        // Subtracting that modulus adds 5 to the tag value modulo 2^128.
+        let reduction_carry = h.iter().fold(5, |carry, &word| (word + carry) >> 26);
         let value = h.iter().enumerate().fold(0_u128, |sum, (index, word)| {
             sum.wrapping_add((*word as u128) << (26 * index))
         });
-        value.wrapping_add(self.pad).to_le_bytes()
+        value
+            .wrapping_add(u128::from(5 * reduction_carry))
+            .wrapping_add(self.pad)
+            .to_le_bytes()
     }
 }
 
