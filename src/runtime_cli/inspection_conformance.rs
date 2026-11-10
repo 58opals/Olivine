@@ -11,7 +11,7 @@ pub(super) mod cases;
 #[test]
 fn inspection_native_argv_is_closed_and_preserves_nonempty_opaque_paths() {
     assert_eq!(HELP.as_bytes(), cases::mcp_help(cases::HELP));
-    assert_eq!(HELP.len(), 1400);
+    assert_eq!(HELP.len(), 1604);
     assert_eq!(USAGE.as_bytes(), cases::USAGE);
     assert_eq!(USAGE.len(), 56);
     assert_eq!(UNAVAILABLE.len(), 89);

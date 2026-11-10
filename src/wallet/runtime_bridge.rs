@@ -41,6 +41,11 @@ impl Wallet {
         self.maintain_relay_wait(sample)
     }
 
+    pub(crate) fn runtime_payment_idle(&self) -> bool {
+        self.authority()
+            .is_ok_and(|unlocked| payments::active_id(&unlocked.state).is_none())
+    }
+
     pub(crate) fn runtime_relay_run_target(
         &mut self,
         operation_id: Option<[u8; 16]>,

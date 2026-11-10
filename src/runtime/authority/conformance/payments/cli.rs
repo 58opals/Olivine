@@ -199,7 +199,7 @@ impl Driver {
         let (mut monitor, instant) = clock(a, utc);
         let initial = sample(&mut monitor, a, utc, instant, 0);
         a.wallet
-            .begin_sync(a.headers.as_ref().unwrap().chain(), &initial)
+            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
             .unwrap();
         a.wallet
             .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)

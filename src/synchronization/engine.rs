@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     contextual::Profile,
+    peer::Connection,
     wallet::{RuntimeContext, payments::RelayRunTarget},
     wallet_scan::ChainPoint,
 };
@@ -39,6 +40,7 @@ pub struct Work {
     deadline: Instant,
     dispatch: Sample,
     floor: u64,
+    connection: Option<Connection>,
 }
 
 /// Unforgeable safe-Rust result envelope, including the acquisition's failure.
@@ -47,30 +49,40 @@ pub struct Completion {
     number: u64,
     outcome: Result<Acquired, Error>,
     receipt: Result<Sample, runtime_clock::Error>,
+    connection: Option<Connection>,
 }
 
 impl Work {
-    pub fn execute(self) -> Completion {
+    pub fn execute(mut self) -> Completion {
+        let mut retained = None;
         let outcome = (|| {
             let timeout = request_timeout(self.deadline)?;
-            match self.request {
-                Request::Headers(request) => header_download::acquire_prepared(
-                    self.peer,
-                    request,
-                    header_download::AcquireLimits {
-                        timeout,
-                        ..Default::default()
-                    },
-                )
-                .map(Acquired::Headers)
-                .map_err(Error::Acquire),
-                Request::Block {
-                    profile,
-                    header,
-                    spool,
-                } => block_download::acquire(
-                    self.peer,
-                    profile,
+            let profile = match &self.request {
+                Request::Headers(request) => request.profile(),
+                Request::Block { profile, .. } => *profile,
+            };
+            // Both acquisition profiles use the same finite receive allowance.
+            let budget = header_download::AcquireLimits::default().max_received_bytes;
+            let mut connection = if let Some(mut connection) = self.connection.take() {
+                let deadline = Instant::now()
+                    .checked_add(timeout)
+                    .ok_or(Error::InvalidLimits)?
+                    .min(self.deadline);
+                connection.begin_request(self.peer, profile, deadline, budget)?;
+                connection
+            } else {
+                let mut connection = Connection::open(self.peer, profile, timeout, budget)?;
+                // Initial handshake stays inside the original request deadline
+                // and receive allowance; it is never rearmed after admission.
+                connection.limit_deadline(self.deadline);
+                connection
+            };
+            let acquired = match self.request {
+                Request::Headers(request) => {
+                    header_download::acquire_on(&mut connection, request).map(Acquired::Headers)
+                }
+                Request::Block { header, spool, .. } => block_download::acquire_on(
+                    &mut connection,
                     &header,
                     &spool,
                     block_download::AcquireLimits {
@@ -78,9 +90,10 @@ impl Work {
                         ..Default::default()
                     },
                 )
-                .map(Acquired::Block)
-                .map_err(Error::Acquire),
-            }
+                .map(Acquired::Block),
+            }?;
+            retained = Some(connection);
+            Ok(acquired)
         })();
         // Capture receipt here, not when a queued completion is later applied.
         let receipt = self.dispatch.refresh(self.floor);
@@ -89,6 +102,7 @@ impl Work {
             number: self.number,
             outcome,
             receipt,
+            connection: retained,
         }
     }
 }
@@ -175,6 +189,7 @@ pub struct SyncRun {
     evidence_probe_needed: bool,
     relay_operation: Option<[u8; 16]>,
     relay_target: Option<RelayRunTarget>,
+    connection: Option<Connection>,
 }
 
 impl SyncRun {
@@ -223,6 +238,7 @@ impl SyncRun {
             evidence_probe_needed: false,
             relay_operation,
             relay_target: None,
+            connection: None,
         })
     }
 
@@ -258,7 +274,10 @@ impl SyncRun {
             self.context = Some(wallet.capture_runtime_context()?);
         }
         // Stale lifecycle evidence must never cause a safety-status write.
-        self.validate_context(wallet)?;
+        if let Err(error) = self.validate_context(wallet) {
+            self.connection = None;
+            return Err(error);
+        }
         match self.next_current(store, wallet, clock) {
             Ok(step) => Ok(step),
             Err(error) => Err(self.fail(error, wallet)),
@@ -464,6 +483,7 @@ impl SyncRun {
             deadline: self.deadline,
             dispatch,
             floor,
+            connection: self.connection.take(),
         }))
     }
 
@@ -481,6 +501,7 @@ impl SyncRun {
             return Err(Error::InvalidWork);
         }
         if let Err(error) = self.validate_context(wallet) {
+            self.connection = None;
             self.phase = Phase::Done;
             self.flight = None;
             return Err(error);
@@ -489,6 +510,7 @@ impl SyncRun {
         match self.accept_current(flight.expected, completion, store, wallet, clock) {
             Ok(()) => Ok(()),
             Err(error @ (Error::InvalidWork | Error::StaleWork)) => {
+                self.connection = None;
                 self.phase = Phase::Done;
                 Err(error)
             }
@@ -532,7 +554,11 @@ impl SyncRun {
             Acquired::Block(payload) => Parsed::Block(payload.parse(Default::default())?),
         };
         let now = sample(clock, wallet, self.deadline)?;
-        self.apply_sampled(expected, parsed, receipt, &now, store, wallet)
+        self.apply_sampled(expected, parsed, receipt, &now, store, wallet)?;
+        // Framing/body/source/lifecycle and authoritative publication have all
+        // passed. This descriptor carries no authority of its own.
+        self.connection = completion.connection;
+        Ok(())
     }
 
     fn apply_sampled(
@@ -669,6 +695,7 @@ impl SyncRun {
             });
         }
         self.phase = Phase::Done;
+        self.connection = None;
         Ok(SyncProgress {
             admitted_headers: self.admitted_headers,
             scanned_blocks: self.scanned_blocks,
@@ -703,6 +730,7 @@ impl SyncRun {
     fn fail(&mut self, error: Error, wallet: &mut Wallet) -> Error {
         self.reconciliation = None;
         self.phase = Phase::Done;
+        self.connection = None;
         let status = match &error {
             Error::Clock(_) => Availability::ClockUncertain,
             Error::Unsupported

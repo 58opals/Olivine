@@ -79,6 +79,23 @@ pub(super) fn protected_source(
     file: &str,
     schema: u32,
 ) -> (fixtures::Scratch, Wallet, ChainStore) {
+    protected_source_with_receive_scope(profile, file, schema, false)
+}
+
+pub(super) fn protected_receive_covered_source(
+    profile: Profile,
+    file: &str,
+    schema: u32,
+) -> (fixtures::Scratch, Wallet, ChainStore) {
+    protected_source_with_receive_scope(profile, file, schema, true)
+}
+
+fn protected_source_with_receive_scope(
+    profile: Profile,
+    file: &str,
+    schema: u32,
+    receive_covered: bool,
+) -> (fixtures::Scratch, Wallet, ChainStore) {
     let scratch = fixtures::Scratch::new();
     let network = if profile == Profile::Mainnet {
         "mainnet"
@@ -103,7 +120,20 @@ pub(super) fn protected_source(
     )
     .unwrap();
     let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
-    State::decode(raw, &header).expect("sealed admitted fixture");
+    let mut state = State::decode(raw, &header).expect("sealed admitted fixture");
+    let covered;
+    let raw = if receive_covered {
+        // A declared conditional input for scheduling kernels, not a scan or
+        // live proof. Retain the independent legacy vector without rewriting it.
+        state.receive_watch_next = Some(64);
+        header.plaintext_schema = 4;
+        header.nonce = [0xe5; 24];
+        covered = state.encode().unwrap();
+        State::decode(&covered, &header).unwrap();
+        covered.as_slice()
+    } else {
+        raw
+    };
     let mut sealed = header.encode(raw.len()).unwrap().to_vec();
     sealed.extend(
         crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &sealed, raw).unwrap(),
@@ -477,16 +507,25 @@ fn public_request(listener: &std::net::TcpListener) -> (std::net::TcpStream, Str
             .is_empty()
     );
     crate::peer::wire::write_message(&mut stream, Profile::Mainnet, "verack", &[]).unwrap();
-    let request =
-        crate::peer::wire::read_header(&mut stream, Profile::Mainnet, &mut budget).unwrap();
-    let command = request.command().to_owned();
-    let body = crate::peer::wire::read_control_payload(&mut stream, &request).unwrap();
+    let (command, body) = public_next_request(&mut stream);
     (stream, command, body)
+}
+
+fn public_next_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
+    let mut budget = 2 * 1024 * 1024;
+    let request = crate::peer::wire::read_header(stream, Profile::Mainnet, &mut budget).unwrap();
+    let command = request.command().to_owned();
+    let body = crate::peer::wire::read_control_payload(stream, &request).unwrap();
+    (command, body)
 }
 
 #[test]
 fn real_requested_budget_completion_yields_once_then_reconstructs_same_running_request() {
-    let (scratch, mut wallet, mut store) = known(Profile::Mainnet, false);
+    let (scratch, mut wallet, mut store) = protected_receive_covered_source(
+        Profile::Mainnet,
+        "relay-admission-mainnet-ended-local-write-plaintext-v1.json",
+        3,
+    );
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = std::thread::spawn(move || {
@@ -672,8 +711,7 @@ fn controller_carries_failed_historical_cursor_into_successor_and_wraps_to_authe
             assert_eq!(command, "getheaders");
             crate::peer::wire::write_message(&mut stream, Profile::Mainnet, "headers", &[0])
                 .unwrap();
-            drop(stream);
-            let (mut stream, command, request) = public_request(&listener);
+            let (command, request) = public_next_request(&mut stream);
             assert_eq!(command, "getdata");
             assert_eq!(&request[..5], &[1, 2, 0, 0, 0]);
             assert_eq!(

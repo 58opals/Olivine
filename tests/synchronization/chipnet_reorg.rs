@@ -64,15 +64,38 @@ fn recover_fixture() -> Fixture {
     fixture
 }
 
-fn assert_scope(fixture: &Fixture, wallet: &Wallet, checkpoint: ChainPoint) {
+fn assert_scope(fixture: &Fixture, wallet: &Wallet, checkpoint: ChainPoint, schema: u32) {
     let raw = fs::read(fixture.wallet.join("wallet.oliv")).unwrap();
-    assert_eq!(&raw[120..124], &3_u32.to_le_bytes());
+    assert_eq!(&raw[120..124], &schema.to_le_bytes());
     let info = wallet.info().unwrap();
     assert_eq!(info.profile, CHIPNET);
     assert_eq!(info.birthday_height, checkpoint.height);
     assert_eq!(info.birthday_hash, checkpoint.hash);
     assert_eq!((info.receive_next, info.change_next), (3, 1));
     assert!(info.discovery_complete && info.restricted && !info.authority_history_complete);
+}
+
+fn establish_receive_scope(fixture: &Fixture, wallet: &mut Wallet, store: &mut ChainStore) {
+    // Establish the expanded requested scope before the actual inclusive body
+    // scan below. An empty peer response alone must not establish coverage.
+    let data = include_str!("../fixtures/headers-wire-v1.tsv");
+    let progress = run(
+        fixture,
+        store,
+        wallet,
+        &mut ClockMonitor::new(0).unwrap(),
+        SyncLimits {
+            max_header_batches: 1,
+            ..limit(0)
+        },
+        vec![exact(
+            row(data, "chipnet-getheaders-checkpoint")[5],
+            row(data, "chipnet-headers-empty")[5],
+        )],
+    )
+    .unwrap();
+    assert!(!progress.view.scan_complete);
+    assert_eq!(progress.scanned_blocks, 0);
 }
 
 fn tip(point: ChainPoint, work: u64) -> Tip {
@@ -213,8 +236,9 @@ fn mined_chipnet_tie_reopens_at_download_cursor_and_winner_reconciles_before_bod
 
     let f = recover_fixture();
     let mut wallet = f.unlock();
-    assert_scope(&f, &wallet, checkpoint);
+    assert_scope(&f, &wallet, checkpoint, 3);
     let mut store = f.store();
+    establish_receive_scope(&f, &mut wallet, &mut store);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -296,7 +320,7 @@ fn mined_chipnet_tie_reopens_at_download_cursor_and_winner_reconciles_before_bod
     drop(store);
     let mut wallet = f.unlock();
     let mut store = f.reopen_store();
-    assert_scope(&f, &wallet, checkpoint);
+    assert_scope(&f, &wallet, checkpoint, 4);
     assert_eq!(store.chain().tip(&b.hash), Some(b_tip));
     assert_eq!(store.chain().selected_tip(), a_tip);
     assert_losing(&wallet, &wallet.sync_view(&store).unwrap());
@@ -358,7 +382,7 @@ fn mined_chipnet_tie_reopens_at_download_cursor_and_winner_reconciles_before_bod
     drop(store);
     let reopened_wallet = f.unlock();
     let reopened_store = f.reopen_store();
-    assert_scope(&f, &reopened_wallet, checkpoint);
+    assert_scope(&f, &reopened_wallet, checkpoint, 4);
     assert_eq!(reopened_store.chain().selected_path(), winner_path);
     assert_eq!(reopened_store.chain().selected_tip(), winner_tip);
     assert_eq!(reopened_store.chain().tip(&a.hash), Some(a_tip));
@@ -370,7 +394,8 @@ fn mined_chipnet_tie_reopens_at_download_cursor_and_winner_reconciles_before_bod
     let control = recover_fixture();
     let mut direct_wallet = control.unlock();
     let mut direct_store = control.store();
-    assert_scope(&control, &direct_wallet, checkpoint);
+    assert_scope(&control, &direct_wallet, checkpoint, 3);
+    establish_receive_scope(&control, &mut direct_wallet, &mut direct_store);
     direct_store
         .replay_batch(&[shared_header, b_header, b2_header])
         .unwrap();

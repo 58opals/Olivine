@@ -29,6 +29,36 @@ fn operation(bytes: &[u8]) -> crate::json::Value {
 }
 
 #[test]
+fn owner_frame_byte_progress_keeps_the_foreground_runnable() {
+    let scratch = Scratch::new();
+    let profile = crate::contextual::Profile::Mainnet;
+    let mut runtime = fixture_runtime(&scratch, profile, true);
+    let mut owner = authenticated(&mut runtime, &scratch, AuthRole::Owner, false);
+    assert!(!runtime.step().unwrap());
+
+    let body = br#"{"version":1,"id":"r","method":"get_owner_status","params":{}}"#;
+    let prefix = (body.len() as u32).to_be_bytes();
+    for part in [&prefix[..2], &prefix[2..], &body[..7]] {
+        owner.socket.write_all(part).unwrap();
+        assert!(
+            runtime.step().unwrap(),
+            "received bytes are foreground work"
+        );
+        assert!(
+            owner.poll().is_none(),
+            "an incomplete request cannot dispatch"
+        );
+        assert!(!runtime.step().unwrap(), "an empty read can sleep");
+    }
+    owner.socket.write_all(&body[7..]).unwrap();
+    assert!(runtime.step().unwrap());
+    assert_eq!(
+        owner.receive(&mut runtime),
+        expected_status(profile, "locked")
+    );
+}
+
+#[test]
 fn actual_partial_output_stalls_while_owner_revoke_wins_and_no_suffix_is_written() {
     // Distinct pre-execution realization of the frozen safety-priority row:
     // queue the agent first through the actual parser, then the owner, without
@@ -330,6 +360,35 @@ fn held_request(rt: &mut runtime::Runtime, s: &Scratch, expected: &str) -> TcpSt
     }
     assert!(!rt.authority.drained());
     peer
+}
+
+fn held_next_request(rt: &mut runtime::Runtime, peer: &mut TcpStream, expected: &str) {
+    // Continue the actual admitted stream rather than waiting for another
+    // handshake. Peeking preserves partial framing while the owner pumps work.
+    peer.set_nonblocking(true).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        rt.step().unwrap();
+        let mut first = [0];
+        match peer.peek(&mut first) {
+            Ok(0) => panic!("admitted peer closed before the next request"),
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => panic!("owned loopback next request:{error}"),
+        }
+        assert!(
+            Instant::now() < until,
+            "sync worker never reused owned peer"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    peer.set_nonblocking(false).unwrap();
+    let (command, body) = read_message(peer);
+    assert_eq!(command, expected);
+    assert_eq!(expected, "getdata");
+    assert_eq!(body.len(), 37);
+    assert_eq!(&body[..5], &[1, 2, 0, 0, 0]);
+    assert!(!rt.authority.drained());
 }
 fn release_valid_known_headers(peer: &mut TcpStream) {
     let mut body = vec![2];

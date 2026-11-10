@@ -89,7 +89,7 @@ pub(crate) fn next_watched_change(state: &State) -> Result<Option<(bip32::Key, u
     if state.change_next > end || end > bip32::EXHAUSTED {
         return Err(Error::InvalidState);
     }
-    if u64::from(state.receive_next) + u64::from(end) > wallet_scan::MAX_WATCHES as u64 {
+    if u64::from(state.receive_watch_end()) + u64::from(end) > wallet_scan::MAX_WATCHES as u64 {
         return Err(Error::ResourceUnavailable);
     }
     if state.change_next == end {
@@ -589,7 +589,7 @@ fn selected_inputs_current(state: &State, id: [u8; 16], chain: &Chain) -> Result
     let path = chain.selected_path();
     for input in &preview.inputs {
         let frontier = match input.chain {
-            DerivationChain::Receive => state.receive_next,
+            DerivationChain::Receive => state.receive_watch_end(),
             DerivationChain::Change => state.change_watch_end(),
         };
         let on_path = input
@@ -854,7 +854,7 @@ impl Wallet {
                 return Err(Error::PaymentBlocked(PublicErrorCode::AllocationExhausted));
             }
             if next_watched_change(state)?.is_none() {
-                if u64::from(state.receive_next) + u64::from(state.change_watch_end())
+                if u64::from(state.receive_watch_end()) + u64::from(state.change_watch_end())
                     >= wallet_scan::MAX_WATCHES as u64
                 {
                     return Err(Error::ResourceUnavailable);
@@ -940,7 +940,7 @@ impl Wallet {
         Ok(PrepareAdmission::Planned(PrepareWork {
             operation_id: id,
             planned: planning(state, command),
-            receive_next: state.receive_next,
+            receive_next: state.receive_watch_end(),
             change_next: state.change_next,
         }))
     }
@@ -982,7 +982,7 @@ impl Wallet {
             self.commit_payment_candidate(state, Some(now.utc()), entropy, publish)?;
             return Ok(work.operation_id);
         }
-        let failure = if state.receive_next != work.receive_next
+        let failure = if state.receive_watch_end() != work.receive_next
             || state.change_next != work.change_next
             || !state.scan.complete()
             || self.sync_view_sampled(store, now)?.availability != Availability::Current

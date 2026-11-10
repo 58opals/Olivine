@@ -171,13 +171,14 @@ fn assert_scope(state: &State) {
     assert_eq!(
         (
             state.receive_next,
+            state.receive_watch_next,
             state.change_next,
             state.change_watch_next
         ),
-        (1, 0, Some(64))
+        (1, Some(65), 0, Some(64))
     );
     assert!(state.discovery_complete && state.authority_complete && !state.restricted);
-    assert_eq!(state.snapshot_schema(), 3);
+    assert_eq!(state.snapshot_schema(), 4);
 }
 
 #[test]

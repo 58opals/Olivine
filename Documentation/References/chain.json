@@ -818,7 +818,7 @@
       "role": "independent_static_reference_data_no_runtime_or_build_dependency"
     }
   ],
-  "block_acquisition_api_document": "Documentation/BlockDownload.md records the executed one-shot framing/transport subset, selected peer policy, explicit separate C1 parse, and pending background scheduling/authority-client/host/live qualification. Earlier capture-status fields remain historical.",
+  "block_acquisition_api_document": "Documentation/BlockDownload.md records the implemented bounded one-shot framing/transport API and its shared exchange for the synchronization coordinator's single retained admitted connection. Complete-body parsing and serialized wallet effects remain separate. Host/live qualification and earlier historical capture-status fields retain their distinct scope.",
   "wallet_scan_fixtures": [
     {
       "path": "tests/fixtures/scanner-historical-effects-v1.json",
@@ -833,7 +833,7 @@
       "role": "independent_static_reference_data_no_runtime_or_build_dependency"
     }
   ],
-  "wallet_scan_api_document": "Documentation/Scanning.md records the executed offline selected-chain accounting/undo subset, gross native flows and nullable fees, coverage reset, schema2 publication and distinct synthetic/contextual proof limits. Explicit bounded synchronization is implemented; authority/client exposure, host/live qualification and payment authority remain pending; earlier capture-status fields remain historical.",
+  "wallet_scan_api_document": "Documentation/Scanning.md records selected-chain accounting/undo, gross native flows, nullable fees and schema4 receive coverage distinct from allocated frontiers. Covered allocation preserves original proof age and outstanding accounting; actual range expansion requires inclusive birthday backfill. Legacy snapshot/recovery compatibility and conditional versus actual-body evidence remain explicit. Authority/client/payment mechanisms are implemented; host/live qualification remains separate.",
   "header_acquisition_fixtures": [
     {
       "path": "tests/fixtures/headers-wire-v1.tsv",
@@ -860,7 +860,7 @@
       "role": "independent_static_reference_data_no_runtime_or_build_dependency"
     }
   ],
-  "header_acquisition_api_document": "Documentation/HeaderDownload.md records one-shot Chain/profile-bound getheaders/headers acquisition using the shared concrete peer transport, canonical exponential locators, independent framing/linkage/resource/deadline evidence and separate actual-header store admission. It does not coordinate wallet/header stores or certify live readiness; earlier inventory capture-status fields remain historical.",
+  "header_acquisition_api_document": "Documentation/HeaderDownload.md records one-shot Chain/profile-bound getheaders/headers acquisition, canonical locators, framing/linkage/resource/deadline checks and separate actual-header store admission. The coordinator may reuse one admitted connection for sequential bounded exchanges. The public one-shot API does not coordinate wallet/header stores or certify live readiness; earlier capture-status fields remain historical.",
   "synchronization_fixtures": [
     {
       "path": "tests/fixtures/clock-floor-plaintext-v1.json",
@@ -995,5 +995,5 @@
       "role": "independent_static_reference_data_no_runtime_or_build_dependency"
     }
   ],
-  "synchronization_api_document": "Documentation/Synchronization.md records the implemented bounded owner coordinator, clock/freshness source profile, durable header format2 cursor with strict legacy1 reads, graph-before-wallet ordering, process-local proof and separate authority/client/live qualification. Explicit coordinator logic is implemented; protocol operations, CLI/service/payment authority and exact M6 qualification remain pending."
+  "synchronization_api_document": "Documentation/Synchronization.md records the implemented coordinator, clock/freshness policy, durable header format2 cursor with strict legacy1 reads, graph-before-wallet ordering and process-local proof. Bounded receive/change watch expansion requires inclusive backfill, while covered allocation preserves proof age. One retained peer connection moves through detached public work and validated serialized application; per-request limits and the whole-run deadline remain. Foreground authority/CLI/MCP and payment mechanisms are implemented; independent-host/current-network and full platform qualification remain separate."
 }

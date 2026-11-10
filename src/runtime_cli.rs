@@ -16,10 +16,11 @@ use std::{
     process::ExitCode,
 };
 
-const HELP: &str = "Olivine runtime\nUsage:\n  olivine runtime initialize --profile PROFILE --state-dir DIR\n  olivine runtime recover --profile PROFILE --state-dir NEW_DIR --recovery-package PATH\n  olivine runtime serve --profile PROFILE --state-dir DIR --peer IP:PORT [--chain-store PATH --context PATH]\n  olivine runtime inspect-owner --profile PROFILE --state-dir DIR\n  olivine runtime owner --profile PROFILE --state-dir DIR (--locked | --wallet-id ID --recovery-generation ID) --method METHOD [--params JSON] [--credential-dir DIR --credential-name NAME]\n  olivine runtime agent --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID --method METHOD [--params JSON]\n  olivine runtime mcp --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID\nPROFILE is mainnet or chipnet. Owner unlock, export_recovery and rotate_passphrase read raw FIFO stdin.\nCredential output requires both --credential-dir DIR and --credential-name NAME with unlocked owner enroll_integration or rotate_integration only.\nInitialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.\nRecover requires a new state directory and FIFO stdin with two raw 16..1024-byte phrases: u16LE recovery length/bytes, u16LE new length/bytes, then EOF.\nInspect-owner authenticates the selected local owner-bootstrap key and reads current owner status without prior wallet identity pins.\n";
+const HELP: &str = "Olivine runtime\nUsage:\n  olivine runtime initialize --profile PROFILE --state-dir DIR\n  olivine runtime recover --profile PROFILE --state-dir NEW_DIR --recovery-package PATH\n  olivine runtime recover-endpoints --profile PROFILE --state-dir DIR\n  olivine runtime serve --profile PROFILE --state-dir DIR --peer IP:PORT [--chain-store PATH --context PATH]\n  olivine runtime inspect-owner --profile PROFILE --state-dir DIR\n  olivine runtime owner --profile PROFILE --state-dir DIR (--locked | --wallet-id ID --recovery-generation ID) --method METHOD [--params JSON] [--credential-dir DIR --credential-name NAME]\n  olivine runtime agent --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID --method METHOD [--params JSON]\n  olivine runtime mcp --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID\nPROFILE is mainnet or chipnet. Owner unlock, export_recovery and rotate_passphrase read raw FIFO stdin.\nCredential output requires both --credential-dir DIR and --credential-name NAME with unlocked owner enroll_integration or rotate_integration only.\nInitialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.\nRecover requires a new state directory and FIFO stdin with two raw 16..1024-byte phrases: u16LE recovery length/bytes, u16LE new length/bytes, then EOF.\nInspect-owner authenticates the selected local owner-bootstrap key and reads current owner status without prior wallet identity pins.\nRecover-endpoints acquires a fresh locked writer and removes only recorded stale endpoints; active or ambiguous ownership is refused.\n";
 const USAGE: &str = "invalid runtime arguments; use 'olivine runtime --help'\n";
 const UNAVAILABLE:&[u8]=b"{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n";
 const INITIALIZED: &[u8] = b"{\"ok\":true,\"data\":{\"initialized\":true}}\n";
+const ENDPOINTS_RECOVERED: &[u8] = b"{\"ok\":true,\"data\":{\"endpoints_recovered\":true}}\n";
 const RECOVERY_DISCOVERY_METHOD: &str = "inspect_recovery_discovery_block";
 
 #[cfg(test)]
@@ -55,6 +56,10 @@ enum Action {
         profile: Profile,
         directory: PathBuf,
         package: PathBuf,
+    },
+    RecoverEndpoints {
+        profile: Profile,
+        directory: PathBuf,
     },
     Serve {
         profile: Profile,
@@ -149,6 +154,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                 Some(
                     "initialize"
                         | "recover"
+                        | "recover-endpoints"
                         | "serve"
                         | "inspect-owner"
                         | "owner"
@@ -166,7 +172,14 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
     let kind = text(args.remove(0))?;
     if !matches!(
         kind.as_str(),
-        "initialize" | "recover" | "serve" | "inspect-owner" | "owner" | "agent" | "mcp"
+        "initialize"
+            | "recover"
+            | "recover-endpoints"
+            | "serve"
+            | "inspect-owner"
+            | "owner"
+            | "agent"
+            | "mcp"
     ) {
         return Err(Usage);
     }
@@ -220,6 +233,12 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
             return Err(Usage);
         }
         return Ok(Action::InspectOwner { profile, directory });
+    }
+    if kind == "recover-endpoints" {
+        if !fields.is_empty() {
+            return Err(Usage);
+        }
+        return Ok(Action::RecoverEndpoints { profile, directory });
     }
     if kind == "recover" {
         let package = path(required(&mut fields, "--recovery-package")?)?;
@@ -545,6 +564,15 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             directory,
             package,
         } => recovery::run(profile, &directory, &package),
+        Action::RecoverEndpoints { profile, directory } => {
+            if olivine::wallet::Wallet::recover_local_endpoints(&directory, profile).is_err() {
+                client(Err(local_client::ClientError))
+            } else if stdout(ENDPOINTS_RECOVERED) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         Action::InspectOwner { profile, directory } => {
             let result = runtime_client::inspect_owner(&directory, profile);
             // The one-shot key and socket owners end before stdout is acquired.

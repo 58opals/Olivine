@@ -209,7 +209,7 @@ fn open_protected_envelope(path: &Path, profile: Profile, sealed: &[u8]) -> Wall
     wallet
 }
 
-fn protected_covered_fixture(path: &Path, profile: Profile) -> (Wallet, u64) {
+fn protected_receive_covered_fixture(path: &Path, profile: Profile) -> (Wallet, u64) {
     let name = if profile == Profile::Mainnet {
         "mainnet"
     } else {
@@ -224,16 +224,28 @@ fn protected_covered_fixture(path: &Path, profile: Profile) -> (Wallet, u64) {
         .collect::<Vec<_>>();
     assert_eq!(columns.len(), 13);
     let sealed = bytes(columns[11]);
-    let header = Header::parse(&sealed, profile, Kind::Snapshot).unwrap();
+    let mut header = Header::parse(&sealed, profile, Kind::Snapshot).unwrap();
     assert_eq!(header.plaintext_schema, 3);
     assert_eq!(header.sequence, 43);
-    // The independent input keeps the original effect time, credentials and
-    // selected tip, while explicitly declaring its already-scanned range.
+    // Conditional controller premise: the wider receive range was already
+    // scanned. The frozen schema3 vector stays unchanged, and this synthetic
+    // schema4 input is not evidence of historical funding or actual backfill.
+    let mut state = State::decode(&bytes(columns[10]), &header).unwrap();
+    state.receive_watch_next = Some(64);
+    header.plaintext_schema = 4;
+    header.nonce = [0xe4; 24];
+    let plain = state.encode().unwrap();
+    State::decode(&plain, &header).unwrap();
+    let sealed = Key::derive(PASS, &header.salt)
+        .unwrap()
+        .seal(&header, &plain)
+        .unwrap();
     let (_, _, utc) = fixture(profile, false);
     let wallet = open_protected_envelope(path, profile, &sealed);
     let state = &wallet.authority().unwrap().state;
     assert_eq!(state.last_effect, utc);
     assert_eq!(state.change_watch_next, Some(64));
+    assert_eq!(state.receive_watch_next, Some(64));
     assert!(state.scan.complete());
     (wallet, utc)
 }
@@ -1346,7 +1358,7 @@ fn detached_loopback_keeps_owner_available_and_rechecks_origin_before_applying()
         (Profile::Chipnet, "metadata"),
     ] {
         let scratch = Scratch::new();
-        let (mut wallet, utc) = protected_covered_fixture(&scratch.path("wallet"), profile);
+        let (mut wallet, utc) = protected_receive_covered_fixture(&scratch.path("wallet"), profile);
         let mut store = store(&scratch.path("headers"), profile);
         let (mut literal_clock, start) = monitor(utc);
         let at = sample(&mut literal_clock, start, utc, 0, utc);

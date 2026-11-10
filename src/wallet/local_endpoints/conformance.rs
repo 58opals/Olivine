@@ -76,6 +76,170 @@ fn identity(path: &Path) -> (u64, u64, u32, u32) {
     (m.dev(), m.ino(), m.uid(), m.mode())
 }
 
+fn leave_recorded_stale(root: &Path, profile: Profile) {
+    let wallet = fixture_wallet(root, profile);
+    let mut endpoints = wallet.bind_local_endpoints().unwrap();
+    endpoints.owner.close_listener();
+    endpoints.agent.close_listener();
+    // A controlled kernel premise only. The separate CLI test actually kills
+    // an owned process after ready and observes the persisted stale record.
+    endpoints.owner.path = None;
+    endpoints.agent.path = None;
+    endpoints.record = None;
+    drop(endpoints);
+    drop(wallet);
+}
+
+type Entry = (
+    std::ffi::OsString,
+    (u64, u64, u32, u32),
+    Option<Vec<u8>>,
+    Option<PathBuf>,
+);
+fn inventory(root: &Path) -> Vec<Entry> {
+    let mut entries = fs::read_dir(root)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let metadata = fs::symlink_metadata(&path).unwrap();
+            (
+                entry.file_name(),
+                identity(&path),
+                metadata.is_file().then(|| fs::read(&path).unwrap()),
+                metadata
+                    .file_type()
+                    .is_symlink()
+                    .then(|| fs::read_link(&path).unwrap()),
+            )
+        })
+        .collect::<Vec<_>>();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
+}
+
+#[test]
+fn recorded_stale_recovery_is_locked_preserves_sources_and_finishes_partial_cleanup() {
+    for (profile, partial) in [(Profile::Mainnet, false), (Profile::Chipnet, true)] {
+        let scratch = Scratch::new();
+        let root = scratch.path("w");
+        leave_recorded_stale(&root, profile);
+        let snapshot = fs::read(root.join("wallet.oliv")).unwrap();
+        let bootstrap = fs::read(root.join("owner.bootstrap")).unwrap();
+        let lock = identity(&root.join("wallet.lock"));
+        assert_eq!(
+            fs::metadata(root.join("wallet.lock")).unwrap().len(),
+            ENDPOINT_RECORD_LEN as u64
+        );
+        if partial {
+            fs::remove_file(root.join(OWNER)).unwrap();
+        }
+        Wallet::recover_local_endpoints(&root, profile).unwrap();
+        assert!(!root.join(OWNER).exists() && !root.join(AGENT).exists());
+        assert!(fs::read(root.join("wallet.lock")).unwrap().is_empty());
+        assert_eq!(identity(&root.join("wallet.lock")), lock);
+        assert_eq!(fs::read(root.join("wallet.oliv")).unwrap(), snapshot);
+        assert_eq!(fs::read(root.join("owner.bootstrap")).unwrap(), bootstrap);
+        let wallet = Wallet::open(&root, profile).unwrap();
+        assert!(wallet.is_locked());
+        wallet.bind_local_endpoints().unwrap().close().unwrap();
+        assert!(wallet.is_locked());
+    }
+}
+
+#[test]
+fn recovery_refuses_active_wallet_and_listener_lease_without_mutation() {
+    let scratch = Scratch::new();
+    let root = scratch.path("w");
+    let wallet = fixture_wallet(&root, Profile::Mainnet);
+    let endpoints = wallet.bind_local_endpoints().unwrap();
+    let before = inventory(&root);
+    assert!(Wallet::recover_local_endpoints(&root, Profile::Mainnet).is_err());
+    assert_eq!(inventory(&root), before);
+    drop(wallet);
+    assert!(Wallet::recover_local_endpoints(&root, Profile::Mainnet).is_err());
+    assert_eq!(inventory(&root), before);
+    endpoints.close().unwrap();
+}
+
+#[test]
+fn recovery_preflights_all_recorded_nodes_and_preserves_ambiguous_inputs() {
+    for case in [
+        "missing-record",
+        "corrupt-record",
+        "wrong-root",
+        "wrong-lock",
+        "socket-time",
+        "replacement-socket",
+        "regular",
+        "directory",
+        "symlink",
+        "missing-snapshot",
+        "missing-bootstrap",
+        "missing-lock",
+        "replaced-lock",
+    ] {
+        let scratch = Scratch::new();
+        let root = scratch.path("w");
+        leave_recorded_stale(&root, Profile::Mainnet);
+        let lock = root.join("wallet.lock");
+        let owner = root.join(OWNER);
+        let mut replacement = None;
+        match case {
+            "missing-record" => private_write(&lock, &[]),
+            "corrupt-record" | "wrong-root" | "wrong-lock" | "socket-time" => {
+                let mut encoded: [u8; ENDPOINT_RECORD_LEN] =
+                    fs::read(&lock).unwrap().try_into().unwrap();
+                let index = match case {
+                    "corrupt-record" => ENDPOINT_RECORD_LEN - 1,
+                    "wrong-root" => 8,
+                    "wrong-lock" => 40,
+                    _ => 88,
+                };
+                encoded[index] ^= 1;
+                if case != "corrupt-record" {
+                    let digest = sha256(&encoded[..RECORD_BODY_LEN]);
+                    encoded[RECORD_BODY_LEN..].copy_from_slice(&digest);
+                }
+                private_write(&lock, &encoded);
+            }
+            "replacement-socket" => {
+                fs::rename(&owner, root.join("old-owner")).unwrap();
+                replacement = Some(UnixListener::bind(&owner).unwrap());
+                fs::set_permissions(&owner, fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            "regular" | "directory" | "symlink" => {
+                fs::remove_file(&owner).unwrap();
+                match case {
+                    "regular" => private_write(&owner, b"foreign node"),
+                    "directory" => fs::create_dir(&owner).unwrap(),
+                    _ => symlink("wallet.oliv", &owner).unwrap(),
+                }
+            }
+            "missing-snapshot" => fs::remove_file(root.join("wallet.oliv")).unwrap(),
+            "missing-bootstrap" => fs::remove_file(root.join("owner.bootstrap")).unwrap(),
+            "missing-lock" => fs::remove_file(&lock).unwrap(),
+            "replaced-lock" => {
+                fs::rename(&lock, root.join("old-lock")).unwrap();
+                private_write(&lock, &fs::read(root.join("old-lock")).unwrap());
+            }
+            _ => unreachable!(),
+        }
+        let before = inventory(&root);
+        assert!(
+            Wallet::recover_local_endpoints(&root, Profile::Mainnet).is_err(),
+            "{case}"
+        );
+        assert_eq!(inventory(&root), before, "{case}");
+        drop(replacement);
+    }
+    let scratch = Scratch::new();
+    let empty = scratch.path("empty");
+    fs::DirBuilder::new().mode(0o700).create(&empty).unwrap();
+    assert!(Wallet::recover_local_endpoints(&empty, Profile::Mainnet).is_err());
+    assert!(fs::read_dir(empty).unwrap().next().is_none());
+}
+
 #[test]
 fn both_name_preflight_preserves_every_existing_kind_and_invalid_source() {
     // All 12 preexisting-kind rows: no owner socket is first created merely

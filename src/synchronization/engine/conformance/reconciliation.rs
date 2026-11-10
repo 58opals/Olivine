@@ -83,6 +83,25 @@ pub(super) fn protected(
     file: &str,
     schema: u32,
 ) -> (Wallet, ChainStore) {
+    protected_with_receive_scope(root, profile, file, schema, false)
+}
+
+pub(super) fn protected_receive_covered(
+    root: &Path,
+    profile: Profile,
+    file: &str,
+    schema: u32,
+) -> (Wallet, ChainStore) {
+    protected_with_receive_scope(root, profile, file, schema, true)
+}
+
+fn protected_with_receive_scope(
+    root: &Path,
+    profile: Profile,
+    file: &str,
+    schema: u32,
+    receive_covered: bool,
+) -> (Wallet, ChainStore) {
     use std::os::unix::fs::PermissionsExt;
     let prefix = if profile == Profile::Mainnet {
         "mainnet-snapshot\t"
@@ -106,7 +125,20 @@ pub(super) fn protected(
     )
     .unwrap();
     let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
-    State::decode(raw, &header).expect("sealed conditional wallet input");
+    let mut state = State::decode(raw, &header).expect("sealed conditional wallet input");
+    let covered;
+    let raw = if receive_covered {
+        // This kernel assumes pre-existing coverage of the wider receive
+        // range. It does not establish historical backfill or live freshness.
+        state.receive_watch_next = Some(64);
+        header.plaintext_schema = 4;
+        header.nonce = [0xe8; 24];
+        covered = state.encode().unwrap();
+        State::decode(&covered, &header).unwrap();
+        covered.as_slice()
+    } else {
+        raw
+    };
     let mut sealed = header.encode(raw.len()).unwrap().to_vec();
     sealed.extend(
         crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &sealed, raw).unwrap(),
@@ -281,6 +313,7 @@ fn historical_dispatch_charges_shared_budget_and_failure_keeps_advanced_cursor()
         number: work.number,
         outcome: Err(Error::Acquire(crate::peer::AcquireError::NotFound)),
         receipt: Ok(work.dispatch.clone()),
+        connection: None,
     };
     assert!(matches!(
         run.accept(failure, &mut store, &mut wallet, &mut clock),
@@ -552,6 +585,7 @@ fn actual_work_acquires_authentic_body_then_private_current_kernel_matches_condi
         deadline: Instant::now() + Duration::from_secs(5),
         dispatch: os_clock.sample(floor).unwrap(),
         floor,
+        connection: None,
     };
     assert!(matches!(
         work.execute().outcome,

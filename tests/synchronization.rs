@@ -21,6 +21,8 @@ use std::{
 
 #[path = "synchronization/chipnet_reorg.rs"]
 mod chipnet_reorg;
+#[path = "synchronization/peer_reuse.rs"]
+mod peer_reuse;
 
 type Row = Vec<&'static str>;
 fn bytes(s: &str) -> Vec<u8> {
@@ -161,16 +163,19 @@ fn magic(profile: Profile) -> [u8; 4] {
     }
 }
 fn receive(s: &mut TcpStream, profile: Profile) -> Vec<u8> {
+    try_receive(s, profile).unwrap()
+}
+fn try_receive(s: &mut TcpStream, profile: Profile) -> io::Result<Vec<u8>> {
     let mut h = [0; 24];
-    s.read_exact(&mut h).unwrap();
+    s.read_exact(&mut h)?;
     assert_eq!(h[..4], magic(profile));
     let n = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
     assert!(n <= 4096);
     let mut frame = h.to_vec();
     frame.resize(24 + n, 0);
-    s.read_exact(&mut frame[24..]).unwrap();
+    s.read_exact(&mut frame[24..])?;
     assert_eq!(frame[20..24], sha256d(&frame[24..])[..4]);
-    frame
+    Ok(frame)
 }
 fn send(s: &mut TcpStream, profile: Profile, command: &str, payload: &[u8]) -> io::Result<()> {
     let mut h = magic(profile).to_vec();
@@ -208,29 +213,77 @@ enum Step {
     DelayedHeaders,
     DelayedBody,
     Exact { request: Vec<u8>, reply: Vec<u8> },
+    Fragmented { request: Vec<u8>, reply: Vec<u8> },
+    Disconnect { request: Vec<u8>, partial: Vec<u8> },
+    Closed,
 }
 fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
+    let (address, handle, _) = counted_server(profile, steps);
+    (address, handle)
+}
+
+fn counted_server(
+    profile: Profile,
+    steps: Vec<Step>,
+) -> (
+    SocketAddr,
+    thread::JoinHandle<()>,
+    std::sync::Arc<AtomicU64>,
+) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
+    let connections = std::sync::Arc::new(AtomicU64::new(0));
+    let accepted = connections.clone();
     let handle = thread::spawn(move || {
+        let mut connection: Option<TcpStream> = None;
         for step in steps {
+            if matches!(&step, Step::Closed) {
+                let mut extra = [0];
+                assert_eq!(connection.as_mut().unwrap().read(&mut extra).unwrap(), 0);
+                connection = None;
+                continue;
+            }
             let end = Instant::now() + Duration::from_secs(10);
-            let mut s = loop {
-                match listener.accept() {
-                    Ok((s, _)) => break s,
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < end, "expected next explicit acquisition");
-                        thread::sleep(Duration::from_millis(1))
+            let actual = loop {
+                if connection.is_none() {
+                    let mut stream = loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => break stream,
+                            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                                assert!(Instant::now() < end, "expected next explicit acquisition");
+                                thread::sleep(Duration::from_millis(1))
+                            }
+                            Err(e) => panic!("{e}"),
+                        }
+                    };
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_nodelay(true).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
+                    stream
+                        .set_write_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
+                    handshake(&mut stream, profile);
+                    accepted.fetch_add(1, Ordering::Relaxed);
+                    connection = Some(stream);
+                }
+                match try_receive(connection.as_mut().unwrap(), profile) {
+                    Ok(request) => break request,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                        ) =>
+                    {
+                        connection = None;
+                        assert!(Instant::now() < end, "expected resumed acquisition");
                     }
                     Err(e) => panic!("{e}"),
                 }
             };
-            s.set_nonblocking(false).unwrap();
-            s.set_nodelay(true).unwrap();
-            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            s.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
-            handshake(&mut s, profile);
+            let s = connection.as_mut().unwrap();
             match step {
                 Step::Headers(stage, response) => {
                     let expected = if stage == "cursor2" {
@@ -243,7 +296,7 @@ fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle
                     } else {
                         bytes(headers_wire(&format!("mainnet-getheaders-{stage}"))[5])
                     };
-                    assert_eq!(receive(&mut s, profile), expected);
+                    assert_eq!(actual, expected);
                     s.write_all(&bytes(
                         headers_wire(&format!("mainnet-headers-{response}"))[5],
                     ))
@@ -253,7 +306,7 @@ fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle
                     let request = block_request(height);
                     let expected = bytes(request[3]);
                     assert_eq!(sha256(&expected), fixed(request[4]));
-                    assert_eq!(receive(&mut s, profile), expected);
+                    assert_eq!(actual, expected);
                     if present {
                         assert_eq!(height, 970892);
                         let body = bytes(include_str!("fixtures/mainnet-970892.block.hex"));
@@ -263,16 +316,16 @@ fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle
                                 "7dcffde1f6a679cf405a24cdd97ecdc457919b399260da3afcf2c18ae87da46f"
                             )
                         );
-                        send(&mut s, profile, "block", &body).unwrap()
+                        send(s, profile, "block", &body).unwrap()
                     } else {
                         let mut missing = vec![1];
                         missing.extend(2_u32.to_le_bytes());
                         missing.extend(bytes(request[2]));
-                        send(&mut s, profile, "notfound", &missing).unwrap()
+                        send(s, profile, "notfound", &missing).unwrap()
                     }
                 }
                 Step::MalformedBody => {
-                    assert_eq!(receive(&mut s, profile), bytes(block_request(970892)[3]));
+                    assert_eq!(actual, bytes(block_request(970892)[3]));
                     let r = row(
                         include_str!("fixtures/sync-checkpoint-malformed-body-v1.tsv"),
                         "checkpoint-empty-transactions",
@@ -283,30 +336,44 @@ fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle
                 }
                 Step::DelayedHeaders => {
                     assert_eq!(
-                        receive(&mut s, profile),
+                        actual,
                         bytes(headers_wire("mainnet-getheaders-checkpoint")[5])
                     );
                     thread::sleep(Duration::from_millis(1200));
                     let _ = s.write_all(&bytes(headers_wire("mainnet-headers-empty")[5]));
                 }
                 Step::DelayedBody => {
-                    assert_eq!(receive(&mut s, profile), bytes(block_request(970892)[3]));
+                    assert_eq!(actual, bytes(block_request(970892)[3]));
                     thread::sleep(Duration::from_millis(1200));
                     let _ = send(
-                        &mut s,
+                        s,
                         profile,
                         "block",
                         &bytes(include_str!("fixtures/mainnet-970892.block.hex")),
                     );
                 }
                 Step::Exact { request, reply } => {
-                    assert_eq!(receive(&mut s, profile), request);
+                    assert_eq!(actual, request);
                     s.write_all(&reply).unwrap();
                 }
+                Step::Fragmented { request, reply } => {
+                    assert_eq!(actual, request);
+                    s.write_all(&reply[..7]).unwrap();
+                    thread::sleep(Duration::from_millis(2));
+                    for chunk in reply[7..].chunks(1024) {
+                        s.write_all(chunk).unwrap();
+                    }
+                }
+                Step::Disconnect { request, partial } => {
+                    assert_eq!(actual, request);
+                    s.write_all(&partial).unwrap();
+                    connection = None;
+                }
+                Step::Closed => unreachable!(),
             }
         }
     });
-    (addr, handle)
+    (addr, handle, connections)
 }
 fn run(
     f: &Fixture,

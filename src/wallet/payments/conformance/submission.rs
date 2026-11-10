@@ -6,7 +6,7 @@ mod policy;
 mod reconciliation;
 mod relay;
 mod retry;
-pub(crate) use relay::ready as relay_ready;
+pub(crate) use relay::ready_with_start as relay_ready_with_start;
 
 fn data(name: &str) -> Value {
     json::parse(
@@ -53,6 +53,10 @@ fn payment(wallet: &Wallet) -> &PaymentDetail {
         .unwrap()
 }
 fn scoped(profile: Profile) -> Fixture {
+    scoped_with_start(profile, None)
+}
+
+fn scoped_with_start(profile: Profile, start: Option<Instant>) -> Fixture {
     let (scratch, store) = directory(profile, false);
     let plaintext = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "tests/fixtures/coverage-{}-input-plaintext-v1.json",
@@ -80,7 +84,7 @@ fn scoped(profile: Profile) -> Fixture {
         .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
         .unwrap();
     let utc = wallet.effect_floor().unwrap();
-    let instant = Instant::now();
+    let instant = start.unwrap_or_else(Instant::now);
     let mut clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
     let zero = clock
         .sample_at(utc, Some(Duration::from_secs(utc)), instant)

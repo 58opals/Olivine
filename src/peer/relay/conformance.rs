@@ -34,6 +34,7 @@ fn pair(profile: Profile, payload: &[u8]) -> (Sender, TcpStream) {
         .unwrap();
     let connection = Connection {
         stream,
+        peer: listener.local_addr().unwrap(),
         profile,
         deadline: Instant::now() + Duration::from_secs(3),
         remaining_received: 0,

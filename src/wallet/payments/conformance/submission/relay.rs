@@ -31,7 +31,20 @@ pub(crate) fn ready(
     RelayCandidate,
     crate::peer::relay::TxFrame,
 ) {
-    let mut f = scoped(profile);
+    ready_with_start(profile, None)
+}
+
+pub(crate) fn ready_with_start(
+    profile: Profile,
+    start: Option<Instant>,
+) -> (
+    Fixture,
+    IntegrationSession,
+    FixedEntropy,
+    RelayCandidate,
+    crate::peer::relay::TxFrame,
+) {
+    let mut f = scoped_with_start(profile, start);
     let mut entropy = FixedEntropy::new();
     let session = prepare(&mut f, true, &mut entropy);
     intent(&mut f, &session, &mut entropy);

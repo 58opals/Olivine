@@ -3,6 +3,6 @@ name = "olivine"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "A trusted-peer Bitcoin Cash mainnet headers client"
+description = "A contextual Bitcoin Cash wallet runtime and headers client"
 license = "MIT"
 repository = "https://github.com/58opals/Olivine"

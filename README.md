@@ -1,12 +1,20 @@
 # Olivine
 
-Olivine is independently implemented Bitcoin Cash software written in Rust. Its mainnet headers client connects to one explicitly selected trusted peer, starting from an explicitly supplied trusted checkpoint.
+Olivine is an independently implemented Bitcoin Cash wallet runtime and Rust library. One foreground authority owns a dedicated wallet, its keys and its encrypted state. Owners use authenticated CLI controls, and integrations use scoped CLI or MCP requests to receive and pay.
 
-Olivine completes a `version`/`verack` handshake and downloads batches of up to 2,000 headers. It verifies BCH mainnet message magic, payload bounds, checksums, canonical length encodings, header linkage and each header's proof of work against its declared target. With `--headers-file`, it saves progress locally and resumes from the saved tip. `--sync` catches up automatically, while `--watch` continues polling for new headers. Without either mode, it downloads one batch and exits.
+Wallet synchronization checks required difficulty, header linkage, proof of work and timestamps relative to a pinned checkpoint. It selects the greatest-work admitted branch, acquires complete blocks from an explicitly configured peer and scans watched scripts for wallet accounting. The supported rules and trust assumptions are defined by the [chain profile](Documentation/ChainProfile.md).
 
-The peer still supplies consensus and chain selection for the network downloader. That path checks proof of work against each header's declared target, but does not compute BCH's required difficulty or validate timestamps or accumulated chainwork. The supplied checkpoint remains a trust anchor. A response that does not extend the checkpoint or saved tip stops the download; there is no automatic fork selection or reorganisation recovery. Sync/watch modes retry recognized transient transport failures against the same configured endpoint. Protocol, checksum, proof-of-work, local input and storage failures stop immediately; restart with the same file and original checkpoint to resume.
+## Build and run
 
-The proof-of-work check decodes the header's compact `nBits` target, rejects zero, negative, overflowing or above-mainnet-limit targets, and requires the header's double-SHA256 hash to be no greater than that target. It uses BCH mainnet's exact limit, `00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff`. Checking a declared target alone does not establish that it is the difficulty required at that height.
+Use Rust and Cargo 1.99.1, edition 2024.
+
+```sh
+cargo build --locked --offline
+./target/debug/olivine --help
+./target/debug/olivine runtime --help
+```
+
+Native Apple silicon with macOS 27.2 and local APFS is a first-class runtime target. To initialize a new wallet, start it locked, inspect and unlock it, read owner metadata and shut down, follow the [macOS foreground walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos). See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
 ## Implementation principles
 
@@ -16,7 +24,9 @@ Published specifications, independent test vectors and reference implementations
 
 ## Agent runtime specification
 
-The [independent agent runtime specification](Documentation/AgentRuntime.md) defines a new-wallet BCH receive/pay profile, with [chain inputs](Documentation/ChainProfile.md), [encrypted custody and recovery](Documentation/WalletFormat.md), [local CLI/MCP contracts](Documentation/LocalProtocol.md) and a [pinned reference inventory](Documentation/References/README.md). The Rust library implements cryptography, bounded checkpoint-relative work/branch storage, locked receive-wallet creation/recovery/allocation, offline generated-transaction bytes/planning, complete-block body integrity, bounded block/header transport, durable scan/history/undo and explicit synchronization with checked clock/freshness under compatible snapshot schemas 2/3 with a separate prewatched change range and compatible recovery1/2 and policy-preserving recovery3. The [foreground runtime](Documentation/Runtime.md) owns descriptor authentication, durable unsubmitted prepare/submit/cancel dispatch, internal signing, finite ordinary same-byte peer handoff, exact confirmed/conflicted accounting, populated prior Undo checkpoints and conservative support-loss restoration, reserved owner scheduling, guarded writes and retained public acquisition. Passive maintenance reconciles known admitted payments without changing their watch scope or requiring their former grant. Its explicit runtime serve/owner/agent commands provide scoped wallet reads, owner controls/metadata, all twelve agent methods and nine existing non-secret owner effects alongside the unchanged headers/replay modes. The ordinary owner CLI contract has twenty-six methods, including the [allocation frontier read](Documentation/Runtime.md#owner-allocation-frontiers), unretained encrypted recovery export, vault-passphrase rotation and [one-block recovery discovery](Documentation/Runtime.md#owner-recovery-discovery), and adds enrollment/rotation only with the explicit protected output pair; owner prepare/submit remain excluded. Owner policy selection/enforcement, exact owner approval/rejection and Required signing/ordinary handoff are implemented. Approval records and immutable Attempt captures survive intact restart/rekey without restoring live permission. Consumed owner extra relay uses the existing foreground owner protocol and preserves ordinary allowance and history. Complete-history enablement supports already-complete authenticated Snapshot inputs; a recognized-restore producer remains unavailable. Protected enrollment/rotation writes exactly 32 raw integration MAC-key bytes to a new private file and emits keyless written/consumed metadata; the agent environment grammar does not load that file automatically. Explicit fresh initialization uses protected raw FIFO input, returns a locked new store and emits only a fixed initialized acknowledgment after releasing its writer. Separate [offline encrypted-package recovery](Documentation/Runtime.md#explicit-offline-package-recovery) reads a length-framed pair of protected raw phrases and a bounded regular encrypted file, calls the existing recovery creator once, and drops all inputs and its locked writer before a fixed recovered acknowledgment or generic failure. It creates only a new restricted store; package recovery cannot reconstruct missing authority history, complete lost frontiers or revoke another same-seed store. Owner encrypted export keeps its package inside the held private directory and returns only a typed public receipt under current owner/source and healthy-time guards. Vault-passphrase rotation reuses the SDK and protected FIFO, preserves identity/sessions, and returns pinned Unlocked status under exact postcommit source/latest-time guards; a lost acknowledgment can follow a durable new epoch. The separate [explicit owner inspection contract](Documentation/Runtime.md#explicit-owner-identity-inspection) authenticates the selected checked bootstrap key holder's reported status without prior identity pins, including after lost unlock acknowledgment; its fixed GetOwnerStatus cannot become another request or a readiness permit. Local foreground runs verified the inspection and restart workflow on both profiles with disposable fixtures. The [stdio MCP bridge](Documentation/Runtime.md#mcp-stdio-bridge) exposes the same twelve scoped agent methods through the existing foreground authority. Independent-host and selected deployment qualification remain pending. Store and peer selection are explicit.
+The foreground runtime provides wallet reads, receive requests, synchronization and durable payment operations. The owner controls unlock, grants, revocation, payment policy, approval and recovery. Integrations use the same scoped requests through the CLI and [MCP stdio bridge](Documentation/Runtime.md#mcp-stdio-bridge). The [runtime specification](Documentation/AgentRuntime.md) defines the dedicated-wallet profile, and [Payments](Documentation/Payments.md) distinguishes a relay handoff from confirmed accounting.
+
+Snapshot schema 4 separates the requested receive watch range from the allocation frontier and can retain a separate change watch range. Allocating a receive address within established scan coverage preserves accounting, undo records, payment reservations and the original freshness evidence. Expanding the range requires a scan from the original wallet birthday. Recovery schema 4 preserves requested watch scope and policy, while the restored wallet must establish its own coverage and freshness. Earlier supported snapshots and recovery packages remain readable. See the [wallet format](Documentation/WalletFormat.md) and [synchronization contract](Documentation/Synchronization.md).
 
 ## Read-only contextual header replay
 
@@ -33,16 +43,13 @@ Use `--profile chipnet` with its corresponding context/descendant fixtures. `--c
 
 Replay checks the pinned profile's required difficulty, PoW, signed version, linkage, preceding median time and supported rule interval. It is deterministic and does not reapply today's wall clock to historical headers. The library's separate `Validator::admit_batch` requires an explicit healthy clock for the two-hour future-time admission limit; unavailable clocks and temporarily future headers have distinct typed errors. Both library batch modes leave state unchanged when any header fails. See [ChainProfile](Documentation/ChainProfile.md) for exact checkpoints, ASERT inputs and upper activation cutoffs.
 
-This is a linear validator, not chainwork/fork selection or full-block consensus validation. The network downloader below continues its declared-target-only contract; it does not silently adopt contextual validation or the chipnet network profile from this separate read-only command.
+Replay validates one linear header sequence offline. The foreground wallet runtime uses the separate contextual branch store and [synchronization contract](Documentation/Synchronization.md).
 
-## Build and run
+## Legacy mainnet headers client
 
-Use a stable Rust toolchain with Cargo. The executable currently targets Unix systems, using `/dev/urandom` for its connection nonce:
+The standalone headers client connects to one explicitly selected trusted mainnet peer from a supplied checkpoint. It completes `version`/`verack`, downloads batches of up to 2,000 headers, and checks network magic, framing, checksums, canonical length encodings, linkage and proof of work against each declared target. The peer supplies required difficulty, timestamps and chain selection for this mode. A batch that does not extend the checkpoint or saved tip is refused.
 
-```sh
-cargo build --locked
-cargo run --locked -- --help
-```
+The proof-of-work check rejects zero, negative, overflowing and above-limit compact `nBits` targets. It requires the header's double-SHA256 hash to be no greater than that target and uses the exact mainnet limit, `00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff`.
 
 Supply a peer endpoint, checkpoint height, and the checkpoint's usual displayed 64-character block hash:
 
@@ -53,11 +60,11 @@ cargo run --locked -- \
   --checkpoint-hash YOUR_CHECKPOINT_HASH
 ```
 
-These are placeholders. Select and verify the peer and checkpoint before making a live connection. There is no default peer, DNS seed discovery, automatic checkpoint, wallet, or transaction relay. Use `[IPv6_ADDRESS]:8333` for an IPv6 endpoint. Starting from height H with N returned headers reports height H+N.
+Replace the placeholders with a verified peer and checkpoint before connecting. The client has no DNS seed discovery. Use `[IPv6_ADDRESS]:8333` for an IPv6 endpoint. Starting from height H with N returned headers reports height H+N.
 
 `--timeout-seconds` accepts 1–3,600 seconds and defaults to 30. Connection attempts share one deadline after OS name resolution; the handshake and first download each have their own deadline. Partial frames and unrelated messages do not reset a deadline. All incoming messages are limited to 2 MiB before payload allocation. Errors exit with a nonzero status.
 
-## Save and resume
+### Save and resume
 
 Add `--headers-file PATH` to save progress. The parent directory must already exist. Run the same command again with the same original checkpoint height/hash and file path; Olivine validates the saved file before connecting and requests headers from its saved tip. Without a mode flag, each invocation downloads only one batch. Without a file option, that one-batch download remains in memory.
 
@@ -69,7 +76,7 @@ A companion `PATH.lock` file prevents concurrent writers. It remains on disk; it
 
 The initial storage format is `OLIVHDR1` (8 bytes), BCH mainnet magic (4), original checkpoint height (little-endian u32), checkpoint hash (32 wire-order bytes), header count (little-endian u64), raw 80-byte headers, then a 32-byte double-SHA256 checksum of all preceding bytes. Current height and hash are derived from the validated headers. The format is unchanged: existing valid files remain readable, while an older file containing headers with invalid proof of work is rejected unchanged. Snapshot replacement favors simple recovery; its write cost will need reassessment for large multi-batch historical downloads.
 
-## Catch up and watch
+### Catch up and watch
 
 Add `--sync` and `--headers-file PATH` to catch up and exit. The client reuses one peer connection, saves each valid batch before advancing its locator, and continues until the peer returns no headers. A short nonempty batch does not end catch-up. The peer's advertised height is informational; an empty response means caught up with that peer at that moment.
 
@@ -88,7 +95,7 @@ cargo run --locked -- \
 
 Each headers request receives a fresh response deadline. While waiting to poll, the client handles peer pings and finishes any started message under the normal network timeout before issuing its next request. A slow partial frame can therefore delay a poll by up to that timeout; it cannot reset the timeout indefinitely or be discarded between requests on a healthy connection.
 
-## Reconnect after transport failures
+### Reconnect after transport failures
 
 `--sync` and `--watch` share a budget of three retries per invocation, after backoff delays of 1, 2 and 4 seconds. The initial connection plus three retries permits at most four connection attempts. Saving headers or catching up does not reset the budget, so a repeatedly disconnecting peer cannot keep the run retrying indefinitely. Normal network timeouts still apply to each attempt in addition to backoff delays. One-batch mode remains fail-fast.
 
@@ -113,6 +120,4 @@ Tests use fixed protocol/storage fixtures, real mined BCH header sequences and l
 
 The wire implementation follows the [BCH network message reference](https://documentation.cash/protocol/network/messages.html) and [Bitcoin Cash Node](https://github.com/bitcoin-cash-node/bitcoin-cash-node), including its mainnet message magic and protocol version. The deprecated transaction-count field in each `headers` entry is decoded and ignored, as in BCHN.
 
-Olivine is provided under the [MIT license](LICENSE), copyright 2026 Coda Beatrix. Its SHA-256 implementation follows [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4). There are no third-party Cargo dependencies; see [third-party notices](THIRD_PARTY_NOTICES.md). Cargo registry publication is disabled.
-
-The [local wire library](Documentation/LocalWire.md) and [endpoint/client boundaries](Documentation/LocalBoundaries.md) provide framing/codecs, writer-leased listeners and checked client credential/input/proof primitives. The [foreground runtime and scoped CLI](Documentation/Runtime.md) use them with actual descriptor ownership and current handoff checks. Protected owner enrollment/rotation uses the explicit writer-free raw32 output path and keyless metadata. The separate explicit initialize and recover commands create only new locked stores through their existing owner constructors; ordinary RPC clients remain writer-free. Recovery uses a distinct two-phrase FIFO frame, preserves the encrypted input and existing targets, and does not start a service, unlock for metadata or repair partial publication. Explicit `runtime inspect-owner --profile mainnet|chipnet --state-dir DIR` authenticates a reported complete identity pair, including when unlock loses its acknowledgment at CLI stdout. Later ordinary controls still require explicit pins and fresh authentication. With the wallet unlocked, an authenticated owner can use the explicit pins to read the retained receive and change allocation frontiers and their discovery flag. The authenticated owner can also request [one-block recovery discovery](Documentation/Runtime.md#owner-recovery-discovery). Complete-history restoration requires separate evidence. The owner export contract uses protected FIFO input and a create-only encrypted package in the held private root, with metadata-only receipt delivery. The [stdio MCP bridge](Documentation/Runtime.md#mcp-stdio-bridge) uses the same foreground authority. Independent-host and deployment qualification remain pending.
+Olivine is provided under the [MIT license](LICENSE), copyright 2026 Coda Beatrix. Its SHA-256 implementation follows [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4). Cargo registry publication is disabled. See the [third-party notices](THIRD_PARTY_NOTICES.md) and [pinned reference inventory](Documentation/References/README.md).

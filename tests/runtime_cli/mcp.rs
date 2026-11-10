@@ -113,7 +113,7 @@ fn exact_native_argv_and_help_expectations_run_before_input_or_authority() {
             other => panic!("unknown argv fixture condition {other}"),
         }
         let stdout = match string(row, "stdout") {
-            "@H8@" => HELP,
+            "@H8@" => super::inspect::cases::mcp_help(super::inspect::cases::HELP),
             literal => literal.as_bytes(),
         };
         assert_output(
@@ -133,7 +133,7 @@ fn exact_native_argv_and_help_expectations_run_before_input_or_authority() {
         assert_output(
             Process::spawn(cmd).finish(),
             integer(help, "exit"),
-            HELP,
+            super::inspect::cases::mcp_help(super::inspect::cases::HELP),
             string(help, "stderr").as_bytes(),
             string(row, "id"),
         );

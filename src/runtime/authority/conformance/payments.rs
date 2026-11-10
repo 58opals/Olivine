@@ -234,6 +234,9 @@ fn submission_literal(profile: Profile, stage: &str) -> Vec<u8> {
     .unwrap()
 }
 
+// These conditional kernels retain the frozen legacy watch scope. Warm-up
+// reconciles that scope; refilling receive coverage would require real backfill
+// and invalidate their independent exact-state vectors.
 fn submission_runtime(profile: Profile, capabilities: u32) -> (pc::Scratch, Runtime) {
     let (scratch, store) = pc::directory(profile, false);
     let prefix = format!("{}-schema3-input\t", pc::name(profile));
@@ -314,7 +317,7 @@ fn owner_rotation_expires_unsubmitted_preparation_in_its_single_snapshot() {
     let (mut monitor, instant) = clock(a, utc);
     let initial = sample(&mut monitor, a, utc, instant, 0);
     a.wallet
-        .begin_sync(a.headers.as_ref().unwrap().chain(), &initial)
+        .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
         .unwrap();
     a.wallet
         .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
@@ -437,11 +440,11 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
         let utc = a.wallet.effect_floor().unwrap();
         let (mut monitor, instant) = clock(a, utc);
         let initial = sample(&mut monitor, a, utc, instant, 0);
-        // Warm through the real synchronization entry, without a test-only
-        // cache hook. This adds one publication to the frozen answer's header
-        // sequence; the independent conditional ledger/plaintext is unchanged.
+        // Reconcile the exact legacy scope, then complete its accepted-time
+        // observation. Refilling receive scope would require block backfill;
+        // these frozen vectors intentionally retain their original coverage.
         a.wallet
-            .begin_sync(a.headers.as_ref().unwrap().chain(), &initial)
+            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
             .unwrap();
         a.wallet
             .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
@@ -621,7 +624,7 @@ fn submit_dispatch_requires_submit_capability_while_prepare_remains_authorized()
         let (mut monitor, instant) = clock(a, utc);
         let initial = sample(&mut monitor, a, utc, instant, 0);
         a.wallet
-            .begin_sync(a.headers.as_ref().unwrap().chain(), &initial)
+            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
             .unwrap();
         a.wallet
             .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)

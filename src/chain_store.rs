@@ -6,7 +6,7 @@ use std::{
     fmt,
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, BufReader, BufWriter, Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -80,6 +80,7 @@ pub struct ChainStore {
     download_cursor: chain::Hash,
     sequence: u64,
     digest: [u8; 32],
+    source: Source,
     durability_uncertain: bool,
     lock: File,
 }
@@ -109,8 +110,11 @@ impl ChainStore {
             }
             Err(error) => return Err(error.into()),
         }
+        let source = Source::installed(path, temporary.file.as_ref().unwrap().try_clone()?)?;
         drop(temporary); // Removes only the temporary link owned by this call.
         sync_directory(parent(path)).map_err(Error::DurabilityUncertain)?;
+        source.verify_node(path)?;
+        check_lock(&lock_path, &lock)?;
         Ok(Self {
             path: path.to_owned(),
             lock_path,
@@ -118,6 +122,7 @@ impl ChainStore {
             chain,
             sequence: 1,
             digest,
+            source,
             durability_uncertain: false,
             lock,
         })
@@ -137,6 +142,7 @@ impl ChainStore {
         let lock = acquire_lock(&lock_path, false)?;
         check_lock(&lock_path, &lock)?;
         let snapshot = load(path, profile, context)?;
+        check_lock(&lock_path, &lock)?;
         Ok(Self {
             path: path.to_owned(),
             lock_path,
@@ -144,6 +150,7 @@ impl ChainStore {
             download_cursor: snapshot.download_cursor,
             sequence: snapshot.sequence,
             digest: snapshot.digest,
+            source: snapshot.source,
             durability_uncertain: false,
             lock,
         })
@@ -169,16 +176,40 @@ impl ChainStore {
         self.durability_uncertain
     }
 
-    /// Verify the durable source before dependent accounting or readiness.
-    /// A readable cached graph alone does not acknowledge current durability.
+    /// Verify all actual source bytes and the retained inode before dependent
+    /// accounting or readiness. Unchanged validated bytes need no chain replay.
     pub fn verify_current(&self) -> Result<(), Error> {
+        self.verify_current_read(|| {})
+    }
+
+    fn verify_current_read(&self, after_read: impl FnOnce()) -> Result<(), Error> {
         self.ensure_writable()?;
-        let current = load(&self.path, self.chain.profile(), self.chain.context())?;
-        if current.sequence != self.sequence || current.digest != self.digest {
-            return Err(Error::Invalid(
-                "contextual store changed since it was opened",
-            ));
+        let before = self.source.verify_node(&self.path)?;
+        let mut remaining = self.source.length - CHECKSUM_BYTES as u64;
+        let mut offset = 0;
+        let mut engine = Sha256::new();
+        let mut buffer = [0; 32 * 1024];
+        while remaining != 0 {
+            let count = remaining.min(buffer.len() as u64) as usize;
+            self.source
+                .file
+                .read_exact_at(&mut buffer[..count], offset)?;
+            engine.update(&buffer[..count]);
+            remaining -= count as u64;
+            offset += count as u64;
         }
+        let mut digest = [0; CHECKSUM_BYTES];
+        self.source.file.read_exact_at(&mut digest, offset)?;
+        let mut extra = [0];
+        if digest != self.digest
+            || sha256(&engine.finalize()) != self.digest
+            || self.source.file.read_at(&mut extra, self.source.length)? != 0
+        {
+            return Err(changed_source());
+        }
+        after_read();
+        check_read(&self.path, &self.source.file, &before)?;
+        self.ensure_writable()?;
         Ok(())
     }
 
@@ -256,9 +287,16 @@ impl ChainStore {
             .ok_or(Error::Invalid("contextual store sequence exhausted"))?;
         let (mut temporary, digest) =
             write_snapshot_at(&self.path, &candidate, sequence, download_cursor)?;
+        let source = Source {
+            file: temporary.file.as_ref().unwrap().try_clone()?,
+            length: temporary.file.as_ref().unwrap().metadata()?.len(),
+        };
         self.verify_current()?;
         fs::rename(&temporary.path, &self.path)?;
         temporary.renamed = true;
+        // Keep the installed inode alive even when directory synchronization
+        // is uncertain. Only this writer's temporary inode may be adopted.
+        self.source = source;
         self.chain = candidate;
         self.download_cursor = download_cursor;
         self.sequence = sequence;
@@ -267,6 +305,8 @@ impl ChainStore {
             self.durability_uncertain = true;
             return Err(Error::DurabilityUncertain(error));
         }
+        self.source.verify_node(&self.path)?;
+        self.ensure_writable()?;
         Ok(())
     }
 }
@@ -276,17 +316,97 @@ struct Snapshot {
     download_cursor: chain::Hash,
     sequence: u64,
     digest: [u8; 32],
+    source: Source,
+}
+
+struct Source {
+    file: File,
+    length: u64,
+}
+
+impl Source {
+    fn installed(path: &Path, file: File) -> Result<Self, Error> {
+        let source = Self {
+            length: file.metadata()?.len(),
+            file,
+        };
+        source.verify_node(path)?;
+        Ok(source)
+    }
+
+    fn verify_node(&self, path: &Path) -> Result<fs::Metadata, Error> {
+        let named = fs::symlink_metadata(path)?;
+        let held = self.file.metadata()?;
+        if !named.is_file()
+            || !held.is_file()
+            || !same_read(&named, &held)
+            || named.len() != self.length
+            || held.len() != self.length
+        {
+            return Err(changed_source());
+        }
+        Ok(held)
+    }
+}
+
+fn changed_source() -> Error {
+    Error::Invalid("contextual store changed since it was opened")
+}
+
+fn same_node(left: &fs::Metadata, right: &fs::Metadata) -> bool {
+    (left.dev(), left.ino(), left.uid(), left.mode())
+        == (right.dev(), right.ino(), right.uid(), right.mode())
+}
+
+fn same_read(left: &fs::Metadata, right: &fs::Metadata) -> bool {
+    same_node(left, right)
+        && (
+            left.len(),
+            left.mtime(),
+            left.mtime_nsec(),
+            left.ctime(),
+            left.ctime_nsec(),
+        ) == (
+            right.len(),
+            right.mtime(),
+            right.mtime_nsec(),
+            right.ctime(),
+            right.ctime_nsec(),
+        )
+}
+
+fn open_source(path: &Path) -> Result<(File, fs::Metadata), Error> {
+    let named = fs::symlink_metadata(path)?;
+    if !named.is_file() {
+        return Err(changed_source());
+    }
+    let file = File::open(path)?;
+    let held = file.metadata()?;
+    if !held.is_file() || !same_read(&named, &held) {
+        return Err(changed_source());
+    }
+    Ok((file, held))
+}
+
+fn check_read(path: &Path, file: &File, before: &fs::Metadata) -> Result<(), Error> {
+    let held = file.metadata()?;
+    let named = fs::symlink_metadata(path)?;
+    if !held.is_file()
+        || !named.is_file()
+        || !same_read(before, &held)
+        || !same_read(before, &named)
+    {
+        return Err(changed_source());
+    }
+    Ok(())
 }
 
 fn load(path: &Path, profile: Profile, context: &[[u8; 80]]) -> Result<Snapshot, Error> {
     if !exists_regular(path)? {
         return Err(io::Error::new(io::ErrorKind::NotFound, "contextual store is missing").into());
     }
-    let file = File::open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(Error::Invalid("contextual store is not a regular file"));
-    }
-    let length = file.metadata()?.len();
+    let (file, before) = open_source(path)?;
+    let length = before.len();
     let mut reader = BufReader::new(file);
     let mut prefix = [0; LEGACY_PREFIX_LEN];
     reader.read_exact(&mut prefix)?;
@@ -386,11 +506,14 @@ fn load(path: &Path, profile: Profile, context: &[[u8; 80]]) -> Result<Snapshot,
             "download cursor is absent from the accepted graph",
         ));
     }
+    let file = reader.into_inner();
+    check_read(path, &file, &before)?;
     Ok(Snapshot {
         chain,
         download_cursor,
         sequence,
         digest,
+        source: Source { file, length },
     })
 }
 
@@ -439,7 +562,6 @@ fn write_snapshot_at(
         writer.flush()?;
         writer.get_ref().sync_all()?;
     }
-    temporary.file.take();
     Ok((temporary, digest))
 }
 
@@ -540,6 +662,7 @@ impl TemporaryFile {
         let nonce: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
         let path = suffixed(target, &format!(".tmp-{nonce}"));
         let file = OpenOptions::new()
+            .read(true)
             .write(true)
             .create_new(true)
             .mode(0o600)
@@ -671,6 +794,43 @@ mod tests {
         fs::write(&lock_path, []).unwrap();
         assert!(store.verify_current().is_err());
         assert_eq!(fs::read(&path).unwrap(), committed);
+    }
+
+    #[test]
+    fn source_checks_after_content_read_refuse_intervening_changes() {
+        for change in ["append", "replace", "lock"] {
+            let dir = Directory::new();
+            let path = dir.path();
+            let store = ChainStore::create(&path, Profile::Mainnet, &context()).unwrap();
+            let original = fs::read(&path).unwrap();
+            let result = store.verify_current_read(|| match change {
+                "append" => OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap()
+                    .write_all(&[0])
+                    .unwrap(),
+                "replace" => {
+                    fs::rename(&path, dir.0.join("old-source")).unwrap();
+                    fs::write(&path, &original).unwrap();
+                }
+                "lock" => {
+                    let lock = suffixed(&path, ".lock");
+                    fs::rename(&lock, dir.0.join("old-lock")).unwrap();
+                    fs::write(lock, []).unwrap();
+                }
+                _ => unreachable!(),
+            });
+            assert!(result.is_err(), "{change} after verified bytes");
+            assert_eq!(store.sequence(), 1);
+            assert_eq!(store.chain().header_count(), 0);
+            let expected = if change == "append" {
+                [&original[..], &[0]].concat()
+            } else {
+                original
+            };
+            assert_eq!(fs::read(&path).unwrap(), expected);
+        }
     }
 
     #[test]

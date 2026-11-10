@@ -9,7 +9,7 @@ fn ended(profile: Profile) -> (fixtures::Scratch, Wallet, ChainStore) {
     } else {
         "chipnet"
     };
-    super::reconciliation::protected_source(
+    super::reconciliation::protected_receive_covered_source(
         profile,
         &format!("relay-admission-{network}-ended-local-write-plaintext-v1.json"),
         3,

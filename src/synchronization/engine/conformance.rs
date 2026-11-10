@@ -268,6 +268,7 @@ fn completion(work: &Work) -> Completion {
         number: work.number,
         outcome: Ok(Acquired::Headers(Vec::new())),
         receipt: work.dispatch.refresh(work.floor),
+        connection: None,
     }
 }
 #[test]

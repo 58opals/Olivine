@@ -201,7 +201,8 @@ fn successor(prior: &[u8]) -> &'static [u8] {
 }
 pub(crate) fn mcp_help(prior: &[u8]) -> &'static [u8] {
     assert_eq!(prior, HELP, "exact independently frozen inspection HELP");
-    include_bytes!("../fixtures/runtime-mcp-help-v1.txt")
+    // Preserve the captured MCP successor as a separate historical input.
+    include_bytes!("../fixtures/runtime-endpoint-recovery-help-v1.txt")
 }
 pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> Vec<u8> {
     assert_eq!(historical.len(), 6);

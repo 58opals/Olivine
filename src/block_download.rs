@@ -72,6 +72,17 @@ pub fn acquire(
 ) -> Result<BlockPayload, AcquireError> {
     let mut connection =
         Connection::open(peer, profile, limits.timeout, limits.max_received_bytes)?;
+    acquire_on(&mut connection, expected_header, spool_directory, limits)
+}
+
+/// The coordinator exclusively owns this already admitted connection. An error
+/// discards it; only a complete verified response may be reused.
+pub(crate) fn acquire_on(
+    connection: &mut Connection,
+    expected_header: &[u8; 80],
+    spool_directory: &Path,
+    limits: AcquireLimits,
+) -> Result<BlockPayload, AcquireError> {
     let deadline = connection.deadline();
     let requested = sha256d(expected_header);
     connection.send("getdata", &wire::getdata_payload(&requested))?;
@@ -79,7 +90,7 @@ pub fn acquire(
         let frame = connection.read_frame()?;
         if frame.command() == "block" {
             let payload = receive_block(
-                &mut connection,
+                connection,
                 &frame,
                 expected_header,
                 spool_directory,

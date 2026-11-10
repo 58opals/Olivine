@@ -236,7 +236,7 @@ fn completion_requires_actual_start_terminal_success_and_preserves_original_samp
             } else {
                 "chipnet"
             };
-            let (mut wallet, mut store) = super::reconciliation::protected(
+            let (mut wallet, mut store) = super::reconciliation::protected_receive_covered(
                 &scratch.0,
                 profile,
                 &format!("relay-admission-{network}-ended-local-write-plaintext-v1.json"),

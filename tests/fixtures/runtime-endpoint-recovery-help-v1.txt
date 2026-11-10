@@ -1,0 +1,16 @@
+Olivine runtime
+Usage:
+  olivine runtime initialize --profile PROFILE --state-dir DIR
+  olivine runtime recover --profile PROFILE --state-dir NEW_DIR --recovery-package PATH
+  olivine runtime recover-endpoints --profile PROFILE --state-dir DIR
+  olivine runtime serve --profile PROFILE --state-dir DIR --peer IP:PORT [--chain-store PATH --context PATH]
+  olivine runtime inspect-owner --profile PROFILE --state-dir DIR
+  olivine runtime owner --profile PROFILE --state-dir DIR (--locked | --wallet-id ID --recovery-generation ID) --method METHOD [--params JSON] [--credential-dir DIR --credential-name NAME]
+  olivine runtime agent --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID --method METHOD [--params JSON]
+  olivine runtime mcp --profile PROFILE --state-dir DIR --wallet-id ID --recovery-generation ID
+PROFILE is mainnet or chipnet. Owner unlock, export_recovery and rotate_passphrase read raw FIFO stdin.
+Credential output requires both --credential-dir DIR and --credential-name NAME with unlocked owner enroll_integration or rotate_integration only.
+Initialize creates a fresh locked wallet from raw FIFO stdin; the state directory must not exist.
+Recover requires a new state directory and FIFO stdin with two raw 16..1024-byte phrases: u16LE recovery length/bytes, u16LE new length/bytes, then EOF.
+Inspect-owner authenticates the selected local owner-bootstrap key and reads current owner status without prior wallet identity pins.
+Recover-endpoints acquires a fresh locked writer and removes only recorded stale endpoints; active or ambiguous ownership is refused.

@@ -4,11 +4,74 @@ Status: foreground authority with unsubmitted prepare/submit/cancel, internal ow
 
 One runtime owns one Wallet/writer, its two leased endpoints, optional existing ChainStore, ClockMonitor, retained synchronization controller, at most one detached public acquisition and one relay slot. Relay preparation owns only public connection facts; its nonblocking sender stays on the serialized authority. Only the serialized authority may publish wallet/header state. The shared worker slot owns either detached synchronization Work or the public payload for one recovery discovery. Neither worker owns a wallet, secret, mutable store, session or output. Queued work never acquires authority by itself. No third-party dependency, FFI wrapper, generic transport/provider, automatic installation or service registration is introduced.
 
+## Run the wallet on macOS
+
+Use native Apple silicon with macOS 27.2 and local APFS, and [build the executable](../README.md#build-and-run). Select `mainnet` or `chipnet`, a numeric `IP:PORT` peer for that profile and a new state directory beneath an existing private parent. Use the same executable, profile and state path in both terminals. The examples use shell variables `OLIVINE`, `PROFILE`, `STATE_DIR` and `PEER` for these values.
+
+### Create and start locked
+
+Use a protected FIFO as stdin for initialization. For the named-pipe example below, set `PASSPHRASE_FIFO` to a new path in the private parent and create it once with `mkfifo -m 600 "$PASSPHRASE_FIFO"`. Have a separate owner-controlled writer send 16–1,024 raw passphrase bytes and close the FIFO for each command that reads it. Preserve the exact bytes, including any intentional newline. Use the same passphrase for initialization and unlock. Keep the phrase out of shell arguments, environment variables and regular files. The FIFO redirection waits for its writer. [Initialization input and failure contract](#explicit-fresh-initialization)
+
+```sh
+"$OLIVINE" runtime initialize --profile "$PROFILE" --state-dir "$STATE_DIR" < "$PASSPHRASE_FIFO"
+```
+
+After the `initialized:true` acknowledgment, start the runtime in the first terminal and leave it in the foreground. Startup acquires the writer and begins locked.
+
+```sh
+"$OLIVINE" runtime serve --profile "$PROFILE" --state-dir "$STATE_DIR" --peer "$PEER"
+```
+
+This setup supports the owner lifecycle and metadata reads below. For synchronization and scan-dependent operations, pass `--chain-store PATH --context PATH` together at startup. Supply an existing contextual store created through `ChainStore::create` in the Rust SDK and the profile's eleven verified hexadecimal context headers, oldest first. The legacy `OLIVHDR1` headers file is a separate format. [Contextual acquisition and store contract](HeaderDownload.md)
+
+### Inspect, unlock and use
+
+In the second terminal, authenticate the selected owner bootstrap key and inspect the locked process. Then feed the original passphrase through the protected FIFO to unlock.
+
+```sh
+"$OLIVINE" runtime inspect-owner --profile "$PROFILE" --state-dir "$STATE_DIR"
+"$OLIVINE" runtime owner --profile "$PROFILE" --state-dir "$STATE_DIR" \
+  --locked --method unlock < "$PASSPHRASE_FIFO"
+```
+
+Wait for `unlocked` status with both authenticated identity fields, `wallet_id` and `recovery_generation`. If the acknowledgment was lost or reported `unlocking`, use `inspect-owner` to check the current status. Set `WALLET_ID` and `RECOVERY_GENERATION` from the complete delivered pair. Use them in a new authenticated request to read the receive and change allocation frontiers.
+
+```sh
+"$OLIVINE" runtime owner --profile "$PROFILE" --state-dir "$STATE_DIR" \
+  --wallet-id "$WALLET_ID" --recovery-generation "$RECOVERY_GENERATION" \
+  --method get_allocation_frontiers --params "{\"wallet_id\":\"$WALLET_ID\"}"
+```
+
+This read reports retained allocation and discovery metadata. Spending requires a current checked wallet view and the applicable owner policy and integration grant. [Synchronization and spending readiness](Synchronization.md#state-queries-and-spending-boundary)
+
+### Shut down and restart
+
+Use the unlocked identity pair for orderly shutdown. If the process is locked, use `--locked` in place of both identity options.
+
+```sh
+"$OLIVINE" runtime owner --profile "$PROFILE" --state-dir "$STATE_DIR" \
+  --wallet-id "$WALLET_ID" --recovery-generation "$RECOVERY_GENERATION" --method shutdown
+```
+
+The acknowledgment reports `stopping`. Wait for the foreground process to exit and release its writer before restarting the same store. Restart begins locked.
+
+If abrupt termination left stale endpoints and startup refuses, first verify that the previous process has exited. Then run the explicit recovery action against that same profile and state directory. It removes only endpoints whose recorded identities still match. A refusal leaves ambiguous nodes for operator review.
+
+```sh
+"$OLIVINE" runtime recover-endpoints --profile "$PROFILE" --state-dir "$STATE_DIR"
+```
+
+After `endpoints_recovered:true`, start the same store with `runtime serve` again. [Stale-endpoint recovery contract](#explicit-stale-endpoint-recovery)
+
 ## Connections and guarded output
 
 The [local protocol](LocalProtocol.md) retains eight agent/two owner connections, one request per connection and queue ceilings 32/eight. Connection slots retain their own pending request and therefore need no separate larger broker. Unauthenticated and output-blocked connections count toward their endpoint capacity. Excess accepts close before authentication. Queued authenticated owner safety work precedes agent/background publication; other work rotates fairly. Socket IO is nonblocking, and acquisitions/unfinished joins never block authority ordering. Existing admitted synchronous cryptography/disk work is not preempted. A fixed five-millisecond idle sleep occurs outside ordered work, without a hard host-latency claim.
 
+Quiet locked and unlocked turns can defer full source verification for 50 milliseconds of monotonic time after a successful background check. The first serviced turn at or beyond the interval reads the actual wallet, bootstrap and header sources. Each serviced unlocked background turn still samples the clock and checks for due expiry, synchronization and payment work. A healthy quiet turn uses one complete source check when due and maintains the volatile relay wait. Invalid time or due work takes the full background path on that turn. Authentication, protected output and authority effects retain their own full source checks. Endpoint identity checks continue on each foreground turn. Host scheduling and source-read duration affect when idle source drift is observed.
+
 A connection owns its descriptor and real attempt, consumed challenge or opaque session. The original five-second authentication cap begins before accept and includes challenge/ready writes. Application dispatch begins only after ready fully writes and the framer phase switch succeeds. Request data received where hello/proof is expected fails authentication; merely queued bytes cannot authorize earlier dispatch. Application idle/assembly/write limits retain the original framing semantics.
+
+The runtime makes at most one read per eligible connection on each turn. Consuming bytes of an incomplete frame counts as progress and lets the next turn run immediately. When a turn makes no progress after a productive turn and a connection still awaits input, the runtime yields once and services one more turn. Further turns without progress use the usual sleep.
 
 Each protected write rechecks the current authority required for that reply. Ordinary reads reproject under their existing session, grant, source and time guards. [Owner recovery discovery](#owner-recovery-discovery) instead guards one immutable reply using the owner lifecycle, held sources and original monotonic deadline. Mutations execute once; pending output retains a typed result recipe or actual one-shot credential issue and reuses existing final disclosure checks. It never reenrolls, reallocates or resynchronizes to refresh bytes. Stale output closes, including wholly unsent output; a started frame never receives an error suffix. Original deadlines and durable replay identities remain intact.
 
@@ -33,9 +96,30 @@ Startup is locked. Failed unlock preserves its locked session. Successful decryp
 
 Lock closes admissions, retires contexts/controller and clears unlocked material after prior ordered synchronous work, without waiting for public peer IO. The old lease remains until completion is actually dropped. The sole unlock/lock acknowledgment is bound to the admitted descriptor/request, actual transition and checked post-transition source/bootstrap/lifecycle, then retires that descriptor. An unlock acknowledgment may report unlocking with null or the complete actually validated identity pair; it is no claim of completed startup. During decrypted unlocking only owner status/unlock/lock/shutdown is admitted. Fresh owner challenges use its actual nonzero context; clients retain explicit trusted pins. Old zero-context sessions never become unlocked sessions.
 
-Lock and shutdown first disarm admitted byte emission and durably record its outcome, then durably close active provably-unsubmitted preparations; a failed checkpoint/closure retires the runtime with no positive control acknowledgment. An unfinished public relay handshake is retired and drained without application; joins occur only after it finishes. Shutdown invalidates contexts/controller and clears keys, reports stopping with null identity, stops new admission/scheduling and closes other connections. Final cleanup waits for both its specific acknowledgment to finish/fail/expire and old public acquisition/relay preparation to drain through nonblocking polling. Join only once finished, then close listeners/remove matching owned nodes and release the writer. Stopping is distinct from completed exit. Source/durability uncertainty sends no further protected output and requires failure/reopen. Changed nodes are preserved and cleanup failures reported. Graceful exit uses the owner shutdown command; no signal handler or automatic stale-endpoint recovery is supplied. Abrupt termination can leave stale names that startup refuses unchanged.
+Lock and shutdown first disarm admitted byte emission and durably record its outcome, then durably close active provably-unsubmitted preparations; a failed checkpoint/closure retires the runtime with no positive control acknowledgment. An unfinished public relay handshake is retired and drained without application; joins occur only after it finishes. Shutdown invalidates contexts/controller and clears keys, reports stopping with null identity, stops new admission/scheduling and closes other connections. Final cleanup waits for both its specific acknowledgment to finish/fail/expire and old public acquisition/relay preparation to drain through nonblocking polling. Join only once finished, then close listeners/remove matching owned nodes and release the writer. Stopping is distinct from completed exit. Source/durability uncertainty sends no further protected output and requires failure/reopen. Changed nodes are preserved and cleanup failures reported. Graceful exit uses the owner shutdown command; no signal handler or automatic stale-endpoint cleanup is supplied. Abrupt termination can leave stale names that ordinary startup refuses unchanged. The separately explicit endpoint-recovery operation below can retire only names whose original ownership remains provable.
 
 Cold unavailable/corrupt headers remain absent: conservative owner control/credential-free metadata and operation inspection retain their existing None path. Integration/account projections and dependent effects require the actual current store; no replacement is silently created. Newly observed active source/durability failure cannot become a healthy fallback. Unhealthy time cannot enable new authority/effects, while conservative owner inspection/safety and dedicated cancellation on an existing current authenticated descriptor remain available. Cancellation has its own receipt/current-scope guard and never creates authentication. Initial clock-anchor construction may remain unavailable; retry only until the first anchor succeeds. Never replace an existing rejected anchor to restore health. Active wallet/bootstrap/endpoint/header-source or durability failure retires the runtime; ordinary rejected peer/new data fails its operation while actual sources remain intact.
+
+## Explicit stale-endpoint recovery
+
+`olivine runtime recover-endpoints --profile PROFILE --state-dir DIR` is a local maintenance action, separate from owner RPCs and encrypted-package recovery. `Wallet::recover_local_endpoints(path, profile)` always acquires a fresh existing locked writer. An active Wallet or listener lease prevents acquisition, including when its runtime is locked. The command consumes no stdin, passphrase, authentication session or grant, never decrypts custody, and does not open a header store or contact a peer. Snapshot, bootstrap, grants, payment bytes, admissions, liabilities, request bindings and all clock/freshness evidence remain unchanged. The existing locked-open source checks and temporary UID probe still apply.
+
+After both endpoints are bound and checked, their writer durably records the exact private root, stable lock and socket identities in `wallet.lock`, then synchronizes the private directory before considering the pair ready. The fixed checksummed record contains no secret or authority permit. Socket ctime and nanoseconds supplement device/inode, owner and mode so an unlinked/reused inode cannot silently substitute for the recorded socket. Orderly cleanup removes matching owned names, synchronizes the directory and clears its own record before releasing the writer.
+
+Recovery requires present private regular Snapshot, lock and bootstrap files before normal open can create anything. It verifies the record checksum/version, expected root/lock identity, owner and 0600 socket identities for every present endpoint before removing either one. Source, record, root and endpoint checks repeat before each removal. Only the exact recorded names may be removed; an interrupted cleanup with one already absent may finish while the remaining identity still matches. The directory is synchronized before the matching record is cleared. Successful ownership ends before stdout prints exactly `{"ok":true,"data":{"endpoints_recovered":true}}` plus LF. Exit 0 requires that output to succeed; ordinary start remains a separate locked operation.
+
+```mermaid
+flowchart LR
+    S[Stale names] --> W[Fresh exclusive locked writer]
+    W --> R[Verify recorded identities]
+    R --> C[Remove exact names and sync]
+    C --> L[Separate locked restart]
+    R -->|missing or changed evidence| F[Refuse and preserve]
+```
+
+Missing, malformed or unrecorded ownership, foreign nodes, symlinks, changed socket stamps and replaced root/lock/source identities are refused. No PID check or potentially blocking socket-connect probe guesses that a node is stale. A crash before a complete ownership record becomes durable can leave an ambiguous name that this operation deliberately preserves; older unrecorded stale endpoints likewise require an operator recovery decision outside this command. A failure or lost acknowledgment may follow partial or complete endpoint removal, so it is not a receipt of absence or permission for arbitrary cleanup. This operation does not clear wallet data, repair an invalid store, unlock, restore an old snapshot or renew authority.
+
+macOS on Apple silicon with local APFS is a first-class runtime qualification target. Native process regressions exercise orderly shutdown, second-writer refusal, abrupt termination, explicit endpoint recovery, locked restart and retained admitted-payment evidence using permanently exposed disposable fixtures. Deterministic publication-fault and clock-discontinuity checks have their separate scope. They do not establish arbitrary power-loss guarantees, actual machine sleep/wake behavior, Linux/ext4 qualification, operator custody, independent MCP-host acceptance or live payment confirmation. OS suspension pauses progress; the original clock anchor and absolute grant/preparation bounds must not be replaced to manufacture freshness or extend permission after wake.
 
 ## Supported server methods
 
@@ -58,6 +142,7 @@ Due ordinary retries use that same controller and relay slot. An unlocked foregr
 ```text
 olivine runtime initialize --profile mainnet|chipnet --state-dir DIR
 olivine runtime recover --profile mainnet|chipnet --state-dir NEW_DIR --recovery-package PATH
+olivine runtime recover-endpoints --profile mainnet|chipnet --state-dir DIR
 olivine runtime serve --profile mainnet|chipnet --state-dir DIR --peer IP:PORT
     [--chain-store PATH --context PATH]
 olivine runtime inspect-owner --profile mainnet|chipnet --state-dir DIR
@@ -130,7 +215,7 @@ olivine runtime owner --profile PROFILE --state-dir DIR \
 
 `get_allocation_frontiers` requires the authenticated unlocked owner and the matching wallet ID in the closed params object. The `--locked` and agent forms reject it as invalid syntax, as do malformed params or credential output operands. A different well-formed request wallet ID receives the ordinary `unavailable` scope error after authentication.
 
-The successful CLI response wraps the [six-field frontier projection](ProtocolRecords.md#public-projections-and-results) in the usual `ok`/`data` JSON envelope followed by LF. It reports the exclusive retained allocation ends for receive and change and the retained discovery flag. A separate change watch end can be higher than the change allocation end. Discovery marked incomplete leaves the full issued range unknown.
+The successful CLI response wraps the [six-field frontier projection](ProtocolRecords.md#public-projections-and-results) in the usual `ok`/`data` JSON envelope followed by LF. It reports the exclusive retained allocation ends for receive and change and the retained discovery flag. Requested receive and change watch ends can exceed those allocation ends. Discovery marked incomplete leaves the full issued range unknown.
 
 The immutable read uses the existing [admission and disclosure barriers](ReadsAndSync.md#pure-projections-and-disclosure). A restricted or restored wallet can be read while unlocked, including without an accepted clock sample or a header store. Any held source must pass the existing checks. Normal expiry maintenance can still run at the barriers.
 
@@ -261,12 +346,12 @@ Agent-effect composition tests connect the actual built CLI through checked endp
 
 The separate owning payment test supplies local mined winning-fork and intact-reopen evidence through actual loopback acquisition and guarded relay at explicit historical clock samples. [Payment proof boundary](Payments.md#proof-boundary)
 
-The [owner executable references](../tests/fixtures/runtime-cli-owner-effects-v1.json) specify all nine effects on both profiles, exact public stdout, role/schema denials, retained reply-loss/replay/conflict and selected receipt/End ordering. Receive and synchronize use separate fresh fixture worlds so receive's scan reset cannot be mistaken for the sync-only starting tip. Fresh enable requires the complete restricted authenticated input; fresh owner relay requires actual operation-scoped completion and a matching real Ready with its original transport deadline. These are requirements for the synthetic accepted-time executable composition, not actual-platform, OS-clock, live-peer or independent-host qualification. Execute every row of the unchanged sixteen-row agent admission capture under exactly three [current owner qualifications](../tests/fixtures/runtime-cli-owner-current-qualifications-v1.tsv); historical captures and the original sixty-one-row grammar/help table remain unchanged. The four prior [credential HELP qualifications](../tests/fixtures/runtime-cli-credential-help-current-qualifications-v1.tsv) retain their captured successor. The initializer's captured eight [HELP chains](../tests/fixtures/runtime-cli-initialize-help-current-qualifications-v1.tsv) remain intact. The [export HELP successor](../tests/fixtures/runtime-owner-export-help-current-qualifications-v1.tsv) and [export contract](../tests/fixtures/runtime-owner-export-contract-v1.json) preserve that historical layer, including the initializer's own initialize-help argv and exact diagnostics[3]/id=help selector. Later passphrase/recover layers likewise remain frozen. H7 follows the eleven inspection successors below. The [current MCP help fixture](../tests/fixtures/runtime-mcp-help-v1.txt) adds the MCP usage line to H7. The other fifty-seven old grammar verdicts and all non-HELP credential rows retain their original output.
+The [owner executable references](../tests/fixtures/runtime-cli-owner-effects-v1.json) specify all nine effects on both profiles, exact public stdout, role/schema denials, retained reply-loss/replay/conflict and selected receipt/End ordering. Receive and synchronize use separate fresh fixture worlds so receive's scan reset cannot be mistaken for the sync-only starting tip. Fresh enable requires the complete restricted authenticated input; fresh owner relay requires actual operation-scoped completion and a matching real Ready with its original transport deadline. These are requirements for the synthetic accepted-time executable composition, not actual-platform, OS-clock, live-peer or independent-host qualification. Execute every row of the unchanged sixteen-row agent admission capture under exactly three [current owner qualifications](../tests/fixtures/runtime-cli-owner-current-qualifications-v1.tsv); historical captures and the original sixty-one-row grammar/help table remain unchanged. The four prior [credential HELP qualifications](../tests/fixtures/runtime-cli-credential-help-current-qualifications-v1.tsv) retain their captured successor. The initializer's captured eight [HELP chains](../tests/fixtures/runtime-cli-initialize-help-current-qualifications-v1.tsv) remain intact. The [export HELP successor](../tests/fixtures/runtime-owner-export-help-current-qualifications-v1.tsv) and [export contract](../tests/fixtures/runtime-owner-export-contract-v1.json) preserve that historical layer, including the initializer's own initialize-help argv and exact diagnostics[3]/id=help selector. Later passphrase/recover layers likewise remain frozen. H7 follows the eleven inspection successors below. The [historical MCP help fixture](../tests/fixtures/runtime-mcp-help-v1.txt) adds the MCP usage line to H7. The [current endpoint-recovery help fixture](../tests/fixtures/runtime-endpoint-recovery-help-v1.txt) adds the explicit `recover-endpoints` action and its description. The other fifty-seven old grammar verdicts and all non-HELP credential rows retain their original output.
 
 
 New definitive unsupported scope requires current matching wallet/account/network/capability, and owner expected recovery/current supported policy revision where present. Existing namespace receipts remain authoritative before new target validation. New operation-target refusals require an actual visible payment target; absent/non-payment targets are generic unavailable. Unsupported new intentions compare any expected policy revision to the actual current wallet revision. Complete-history recovery enablement, exact approve/reject, consumed owner extra relay and policy selection/enforcement are implemented. Historical enable refusals remain permanent and fresh matching-generation enablement requires healthy time before any retained refusal or no-op. Historical unsupported approval/reject receipts still replay their original refusal rather than execute the new handler.
 
-New-mode syntax is validated before credential/stdin/file access: invalid pins, flags, method or params produce exit 2 and exactly `invalid runtime arguments; use 'olivine runtime --help'` plus LF on stderr. With valid one-shot CLI syntax, a FIFO, environment, credential, pin or transport failure produces the existing unavailable public error plus LF and exit 1. Wrong passphrase preserves remote keyUnavailable. Foreground failure is exactly `runtime unavailable` plus LF on stderr. Cold headers produce exactly `header store unavailable; owner inspection remains available` plus LF on stderr. Explicit `--help` on the runtime or its subcommands exits 0 with the [current MCP help literal](../tests/fixtures/runtime-mcp-help-v1.txt). The preceding 1,304-byte [H7 help literal](../tests/fixtures/runtime-owner-inspect-help-v1.txt) is recorded below.
+New-mode syntax is validated before credential/stdin/file access: invalid pins, flags, method or params produce exit 2 and exactly `invalid runtime arguments; use 'olivine runtime --help'` plus LF on stderr. With valid one-shot CLI syntax, a FIFO, environment, credential, pin or transport failure produces the existing unavailable public error plus LF and exit 1. Wrong passphrase preserves remote keyUnavailable. Foreground failure is exactly `runtime unavailable` plus LF on stderr. Cold headers produce exactly `header store unavailable; owner inspection remains available` plus LF on stderr. Explicit `--help` on the runtime or its subcommands exits 0 with the [current endpoint-recovery help literal](../tests/fixtures/runtime-endpoint-recovery-help-v1.txt). The historical 1,304-byte [H7 help literal](../tests/fixtures/runtime-owner-inspect-help-v1.txt) is recorded below.
 
 ```text
 Olivine runtime

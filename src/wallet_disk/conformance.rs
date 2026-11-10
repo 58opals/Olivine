@@ -143,7 +143,7 @@ fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
 
 #[test]
 fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
-    for changed in ["key", "root", "descriptor"] {
+    for changed in ["key", "root", "descriptor", "same-inode", "restored"] {
         let scratch = Scratch::new();
         let root = scratch.root();
         let p = root.join("owner.bootstrap");
@@ -163,6 +163,15 @@ fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
                 fs::rename(&root, scratch.0.join("old"))?;
                 DirBuilder::new().mode(0o700).create(&root)?;
                 write(&p, &[0xdd; 32]);
+            }
+            if matches!(changed, "same-inode" | "restored") {
+                fs::write(&p, [0xcc; 32])?;
+                if changed == "restored" {
+                    fs::write(&p, key())?;
+                }
+                // Force a different IO stamp without depending on filesystem
+                // timestamp granularity or waiting for the wall clock.
+                file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))?;
             }
             Ok(())
         });
@@ -221,4 +230,123 @@ fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
     assert!(probe.remove().is_err());
     drop(probe);
     assert_eq!(fs::read(name).unwrap(), b"unexpected");
+}
+
+#[test]
+fn held_source_pins_refuse_identical_replacement_until_explicit_reopen() {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<Directory>();
+    send_sync::<crate::wallet::Wallet>();
+    for name in ["wallet.oliv", "owner.bootstrap"] {
+        let scratch = Scratch::new();
+        let root = scratch.0.join("w");
+        let directory = Directory::create(&root).unwrap();
+        directory
+            .write_new_checked("owner.bootstrap", &key())
+            .unwrap_or_else(|error| panic!("{}", error.error));
+        directory
+            .publish(b"public snapshot bytes", true)
+            .unwrap_or_else(|error| panic!("{}", error.error));
+        let expected = directory.read(name, 64).unwrap();
+        let original = fs::symlink_metadata(root.join(name)).unwrap();
+        let replacement = root.join("replacement");
+        write(&replacement, &expected);
+        fs::rename(&replacement, root.join(name)).unwrap();
+        let actual = fs::symlink_metadata(root.join(name)).unwrap();
+        assert!(!same_node(&original, &actual));
+        assert!(directory.read(name, 64).is_err(), "{name}");
+        if name == "wallet.oliv" {
+            let error = directory.publish(b"overwrite", false).err().unwrap();
+            assert!(!error.uncertain);
+            assert_eq!(fs::read(root.join(name)).unwrap(), expected);
+        }
+        drop(directory);
+        let reopened = Directory::open(&root).unwrap();
+        assert_eq!(reopened.read(name, 64).unwrap(), expected);
+        // Pins retain inode identity, not a lifetime timestamp. Content changes
+        // still reach the owning wallet hash/authentication checks on each read.
+        fs::write(root.join(name), b"same inode changed content").unwrap();
+        assert_eq!(
+            reopened.read(name, 64).unwrap(),
+            b"same inode changed content"
+        );
+        fs::write(root.join(name), &expected).unwrap();
+        assert_eq!(reopened.read(name, 64).unwrap(), expected);
+    }
+}
+
+#[test]
+fn source_read_brackets_reject_inflight_identity_stamp_root_and_writer_changes() {
+    for name in ["wallet.oliv", "owner.bootstrap"] {
+        for changed in ["replacement", "same-inode", "restored", "root", "writer"] {
+            let scratch = Scratch::new();
+            let root = scratch.0.join("w");
+            let directory = Directory::create(&root).unwrap();
+            directory
+                .write_new_checked("owner.bootstrap", &key())
+                .unwrap_or_else(|error| panic!("{}", error.error));
+            directory
+                .publish(b"public snapshot bytes", true)
+                .unwrap_or_else(|error| panic!("{}", error.error));
+            let path = root.join(name);
+            let expected = fs::read(&path).unwrap();
+            let result = directory.read_with(name, 64, |file, out| {
+                read_at_zero(file, out)?;
+                // Exercise mutation after the actual content digest as well
+                // as after read completion, before closing source checks.
+                std::hint::black_box(sha256(out));
+                match changed {
+                    "replacement" => {
+                        let other = root.join("other");
+                        write(&other, &expected);
+                        fs::rename(other, &path)?;
+                    }
+                    "same-inode" | "restored" => {
+                        fs::write(&path, vec![0xcc; expected.len()])?;
+                        if changed == "restored" {
+                            fs::write(&path, &expected)?;
+                        }
+                        file.set_modified(
+                            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1),
+                        )?;
+                    }
+                    "root" => {
+                        fs::rename(&root, scratch.0.join("old"))?;
+                        DirBuilder::new().mode(0o700).create(&root)?;
+                        write(&path, &expected);
+                    }
+                    "writer" => {
+                        fs::remove_file(root.join("wallet.lock"))?;
+                        write(&root.join("wallet.lock"), b"");
+                    }
+                    _ => unreachable!(),
+                }
+                Ok(())
+            });
+            assert!(result.is_err(), "{name}: {changed}");
+        }
+    }
+}
+
+#[test]
+fn held_snapshot_reads_from_zero_and_returns_the_checked_content_digest() {
+    let scratch = Scratch::new();
+    let directory = Directory::create(&scratch.0.join("w")).unwrap();
+    directory
+        .publish(b"abc", true)
+        .unwrap_or_else(|error| panic!("{}", error.error));
+    // Published pins originate in the writer whose cursor is at EOF. Repeated
+    // reads must ignore that cursor and retain the standard SHA-256 abc vector.
+    for _ in 0..3 {
+        let (bytes, digest) = directory.snapshot_with_digest().unwrap();
+        assert_eq!(bytes, b"abc");
+        assert_eq!(
+            digest,
+            [
+                0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+                0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+                0xf2, 0x00, 0x15, 0xad,
+            ]
+        );
+    }
 }

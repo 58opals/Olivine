@@ -184,8 +184,7 @@ fn revoking_payment_origin_while_passive_work_is_held_does_not_make_it_a_caller_
     // A genuine terminal response lets this grant-independent run continue to
     // its historical-body request. No old caller grant is reconstructed.
     send_message(&mut peer, "headers", &[0]);
-    drop(peer);
-    let held_body = held_request(&mut rt, &scratch, "getdata");
+    held_next_request(&mut rt, &mut peer, "getdata");
     owner.request("lock", "{}");
     assert_eq!(
         owner.receive(&mut rt),
@@ -193,7 +192,7 @@ fn revoking_payment_origin_while_passive_work_is_held_does_not_make_it_a_caller_
     );
     owner.expect_closed(&mut rt);
     let wallet = fs::read(scratch.path("w/wallet.oliv")).unwrap();
-    drop(held_body);
+    drop(peer);
     drain(&mut rt);
     crate::wallet_state::fixture_support::assert_exact_bytes(
         &fs::read(scratch.path("w/wallet.oliv")).unwrap(),

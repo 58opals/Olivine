@@ -19,7 +19,7 @@ use client::{Checkpoint, Config};
 use protocol::{display_hash, parse_hash};
 use store::HeaderStore;
 
-const HELP: &str = "Olivine — trusted-peer Bitcoin Cash mainnet headers client
+const HELP: &str = "Olivine — contextual Bitcoin Cash wallet runtime and headers client
 
 Usage:
   olivine --peer HOST:PORT --checkpoint-height HEIGHT --checkpoint-hash HASH
@@ -29,7 +29,9 @@ Usage:
           [--format hex|raw|olivhdr1]
   olivine runtime --help
 
-Connect to one trusted peer, complete version/verack, and request one batch
+Use 'olivine runtime --help' for the foreground wallet and its local clients.
+The legacy headers flags connect to one trusted mainnet peer, complete
+version/verack, and request one batch
 of up to 2,000 headers extending the checkpoint. HASH is the 64-character
 block hash in its usual displayed order. No peer or checkpoint is selected
 automatically. The default timeout is 30 seconds per network phase.

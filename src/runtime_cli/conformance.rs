@@ -23,6 +23,57 @@ const INITIALIZE_HELP_QUALIFICATIONS: &str =
 const LEGACY_CORPUS: &str = "tests/fixtures/runtime-cli-cases-v1.tsv";
 const CREDENTIAL_CORPUS: &str = "tests/fixtures/runtime-cli-credential-argv-v1.tsv";
 
+#[test]
+fn endpoint_recovery_argv_is_explicit_closed_and_has_an_exact_help_successor() {
+    let help = include_bytes!("../../tests/fixtures/runtime-endpoint-recovery-help-v1.txt");
+    assert_eq!(HELP.as_bytes(), help);
+    assert!(HELP.contains("runtime recover-endpoints --profile PROFILE --state-dir DIR"));
+    for profile in ["mainnet", "chipnet"] {
+        let base = [
+            "recover-endpoints",
+            "--profile",
+            profile,
+            "--state-dir",
+            "/tmp/public-only",
+        ];
+        assert!(matches!(
+            parse(base.into_iter().map(OsString::from)),
+            Ok(Action::RecoverEndpoints { .. })
+        ));
+        for extra in [
+            vec!["--peer", "127.0.0.1:9"],
+            vec!["--locked"],
+            vec!["--recovery-package", "package"],
+            vec!["--state-dir", "other"],
+            vec!["--help"],
+        ] {
+            assert!(parse(base.into_iter().chain(extra).map(OsString::from)).is_err());
+        }
+    }
+    for args in [
+        vec!["recover-endpoints"],
+        vec!["recover-endpoints", "--profile", "mainnet"],
+        vec!["recover-endpoints", "--state-dir", "dir"],
+        vec![
+            "recover-endpoints",
+            "--profile",
+            "testnet4",
+            "--state-dir",
+            "dir",
+        ],
+    ] {
+        assert!(parse(args.into_iter().map(OsString::from)).is_err());
+    }
+    assert!(matches!(
+        parse(
+            ["recover-endpoints", "--help"]
+                .into_iter()
+                .map(OsString::from)
+        ),
+        Ok(Action::Help)
+    ));
+}
+
 fn table_rows(table: &str) -> impl Iterator<Item = Vec<&str>> {
     table.lines().skip(1).map(|line| line.split('\t').collect())
 }

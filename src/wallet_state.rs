@@ -1,4 +1,4 @@
-//! Closed wallet state schemas and explicit requested change-watch scope.
+//! Closed wallet state schemas and explicit requested receive/change scope.
 use crate::{
     authority::{AuthorityState, EffectTag, Policy},
     bip32, block, cashaddr,
@@ -53,6 +53,7 @@ pub(crate) struct State {
     pub account: [u8; 16],
     pub seed: [u8; 32],
     pub receive_next: u32,
+    pub receive_watch_next: Option<u32>,
     pub change_next: u32,
     pub change_watch_next: Option<u32>,
     pub discovery_complete: bool,
@@ -170,12 +171,18 @@ pub(crate) fn owner_commitment(key: &[u8; 32]) -> [u8; 32] {
 }
 
 impl State {
+    pub(crate) fn receive_watch_end(&self) -> u32 {
+        self.receive_watch_next.unwrap_or(self.receive_next)
+    }
+
     pub(crate) fn change_watch_end(&self) -> u32 {
         self.change_watch_next.unwrap_or(self.change_next)
     }
 
     pub(crate) fn snapshot_schema(&self) -> u32 {
-        if self.change_watch_next.is_some() {
+        if self.receive_watch_next.is_some() {
+            4
+        } else if self.change_watch_next.is_some() {
             3
         } else {
             2
@@ -257,7 +264,16 @@ impl State {
                 }),
             ),
         ];
-        if let Some(end) = self.change_watch_next {
+        if let Some(end) = self.receive_watch_next {
+            wallet.insert(5, ("receive_watch_next", uint(end)));
+            wallet.insert(
+                7,
+                (
+                    "change_watch_next",
+                    self.change_watch_next.map(uint).unwrap_or(Value::Null),
+                ),
+            );
+        } else if let Some(end) = self.change_watch_next {
             wallet.insert(6, ("change_watch_next", uint(end)));
         }
         let root = obj([
@@ -488,7 +504,7 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=3) {
+        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=4) {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
@@ -504,13 +520,22 @@ impl State {
         w.exact("derivation_profile", string("bip44-v1"))?;
         w.exact("birthday", point(header.profile))?;
         let receive_next = w.u32("receive_next")?;
-        let change_next = w.u32("change_next")?;
-        let change_watch_next = if header.plaintext_schema == 3 {
-            Some(w.u32("change_watch_next")?)
+        let receive_watch_next = if header.plaintext_schema == 4 {
+            Some(w.u32("receive_watch_next")?)
         } else {
             None
         };
+        let change_next = w.u32("change_next")?;
+        let change_watch_next = match header.plaintext_schema {
+            3 => Some(w.u32("change_watch_next")?),
+            4 => match w.take("change_watch_next")? {
+                Value::Null => None,
+                value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
+            },
+            _ => None,
+        };
         if receive_next > bip32::EXHAUSTED
+            || receive_watch_next.is_some_and(|end| end < receive_next || end > bip32::EXHAUSTED)
             || change_next > bip32::EXHAUSTED
             || change_watch_next.is_some_and(|end| end < change_next || end > bip32::EXHAUSTED)
         {
@@ -673,7 +698,7 @@ impl State {
             &scan,
             &branch,
             &change,
-            receive_next,
+            receive_watch_next.unwrap_or(receive_next),
             change_watch_next.unwrap_or(change_next),
         )?;
         root.finish()?;
@@ -685,6 +710,7 @@ impl State {
             account,
             seed,
             receive_next,
+            receive_watch_next,
             change_next,
             change_watch_next,
             discovery_complete,
@@ -965,6 +991,7 @@ pub(crate) struct Recovery {
     pub account: [u8; 16],
     pub seed: [u8; 32],
     pub receive_next: u32,
+    pub receive_watch_next: Option<u32>,
     pub change_next: u32,
     pub change_watch_next: Option<u32>,
     pub default_policy: Policy,
@@ -979,12 +1006,18 @@ impl Drop for Recovery {
     }
 }
 impl Recovery {
+    pub(crate) fn receive_watch_end(&self) -> u32 {
+        self.receive_watch_next.unwrap_or(self.receive_next)
+    }
+
     pub(crate) fn change_watch_end(&self) -> u32 {
         self.change_watch_next.unwrap_or(self.change_next)
     }
 
     pub(crate) fn recovery_schema(&self) -> u32 {
-        if self.default_policy != Policy::Autonomous || self.policy_revision != 1 {
+        if self.receive_watch_next.is_some() {
+            4
+        } else if self.default_policy != Policy::Autonomous || self.policy_revision != 1 {
             3
         } else if self.change_watch_next.is_some() {
             2
@@ -1013,7 +1046,18 @@ impl Recovery {
             ("source_snapshot_hash", hx(&self.source_hash)),
             ("authority_history_complete", Value::Bool(false)),
         ];
-        if self.recovery_schema() == 3 {
+        if self.receive_watch_next.is_some() {
+            rows.insert(6, ("receive_watch_next", uint(self.receive_watch_end())));
+            rows.insert(
+                8,
+                (
+                    "change_watch_next",
+                    self.change_watch_next.map(uint).unwrap_or(Value::Null),
+                ),
+            );
+            rows.insert(9, ("default_policy", string(self.default_policy.as_str())));
+            rows.insert(10, ("policy_revision", uint(self.policy_revision)));
+        } else if self.recovery_schema() == 3 {
             rows.insert(
                 7,
                 (
@@ -1033,7 +1077,7 @@ impl Recovery {
         .map_err(|_| ())
     }
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Recovery || !matches!(header.plaintext_schema, 1..=3) {
+        if header.kind != Kind::Recovery || !matches!(header.plaintext_schema, 1..=4) {
             return Err(());
         }
         let mut o = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
@@ -1049,21 +1093,26 @@ impl Recovery {
         o.exact("derivation_profile", string("bip44-v1"))?;
         o.exact("birthday", point(header.profile))?;
         let receive_next = o.u32("receive_next")?;
+        let receive_watch_next = if header.plaintext_schema == 4 {
+            Some(o.u32("receive_watch_next")?)
+        } else {
+            None
+        };
         let change_next = o.u32("change_next")?;
         let change_watch_next = match header.plaintext_schema {
             1 => None,
             2 => Some(o.u32("change_watch_next")?),
-            3 => match o.take("change_watch_next")? {
+            3 | 4 => match o.take("change_watch_next")? {
                 Value::Null => None,
                 value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
             },
             _ => return Err(()),
         };
-        let (default_policy, policy_revision) = if header.plaintext_schema == 3 {
+        let (default_policy, policy_revision) = if header.plaintext_schema >= 3 {
             let policy = Policy::try_from(o.text("default_policy")?.as_str())?;
             let revision = o.u64("policy_revision")?;
             if Policy::at_revision(revision) != Some(policy)
-                || (policy == Policy::Autonomous && revision == 1)
+                || (header.plaintext_schema == 3 && policy == Policy::Autonomous && revision == 1)
             {
                 return Err(());
             }
@@ -1072,6 +1121,7 @@ impl Recovery {
             (Policy::Autonomous, 1)
         };
         if receive_next > bip32::EXHAUSTED
+            || receive_watch_next.is_some_and(|end| end < receive_next || end > bip32::EXHAUSTED)
             || change_next > bip32::EXHAUSTED
             || change_watch_next.is_some_and(|end| end < change_next || end > bip32::EXHAUSTED)
         {
@@ -1090,6 +1140,7 @@ impl Recovery {
             account,
             seed,
             receive_next,
+            receive_watch_next,
             change_next,
             change_watch_next,
             default_policy,

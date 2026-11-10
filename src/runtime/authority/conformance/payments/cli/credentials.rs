@@ -242,7 +242,7 @@ fn driver(profile: Profile, refs: &Value) -> (Driver, Value) {
     let accepted = driver.tick();
     let a = &mut driver.runtime.authority;
     a.wallet
-        .begin_sync(a.headers.as_ref().unwrap().chain(), &accepted)
+        .sync_reconcile(a.headers.as_ref().unwrap().chain(), &accepted)
         .unwrap();
     assert_eq!(a.wallet.info().unwrap().sequence, 44);
     a.wallet

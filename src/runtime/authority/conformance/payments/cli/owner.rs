@@ -428,7 +428,7 @@ fn pending(profile: Profile) -> (Driver, pc::FixedEntropy) {
     let initial = observe(&mut driver, 0);
     let a = &mut driver.runtime.authority;
     a.wallet
-        .begin_sync(a.headers.as_ref().unwrap().chain(), &initial)
+        .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
         .unwrap();
     a.wallet
         .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)

@@ -1,5 +1,6 @@
 use std::{
     fs,
+    os::unix::fs::symlink,
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -243,4 +244,82 @@ fn independent_format2_refusals_never_rewrite_the_source() {
         count += 1;
     }
     assert_eq!(count, 8);
+}
+
+#[test]
+fn active_source_reads_all_bytes_and_rejects_same_inode_changes() {
+    let dir = Directory::new();
+    let path = dir.path();
+    let (context, descendants, _) = fixtures(Profile::Mainnet);
+    let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
+    store.replay_batch(&descendants).unwrap();
+    let original = fs::read(&path).unwrap();
+    let graph = store.chain().clone();
+    for case in [
+        "valid-sequence",
+        "header",
+        "checksum",
+        "truncated",
+        "trailing",
+    ] {
+        let mut changed = original.clone();
+        match case {
+            "valid-sequence" => {
+                changed[32..40].copy_from_slice(&3_u64.to_le_bytes());
+                checksum(&mut changed);
+            }
+            "header" => {
+                changed[104 + 880 + 76] ^= 1;
+                checksum(&mut changed);
+            }
+            "checksum" => *changed.last_mut().unwrap() ^= 1,
+            "truncated" => {
+                changed.pop();
+            }
+            "trailing" => changed.push(0),
+            _ => unreachable!(),
+        }
+        // Overwrite the same inode, retaining its path and file identity.
+        fs::write(&path, &changed).unwrap();
+        assert!(store.verify_current().is_err(), "{case}");
+        assert_eq!(fs::read(&path).unwrap(), changed);
+        assert_eq!(store.sequence(), 2);
+        assert_eq!(store.chain(), &graph);
+        fs::write(&path, &original).unwrap();
+        store.verify_current().unwrap();
+    }
+}
+
+#[test]
+fn identical_replacement_requires_explicit_reopen_and_symlinks_are_refused() {
+    for replacement in ["identical", "symlink", "directory"] {
+        let dir = Directory::new();
+        let path = dir.path();
+        let (context, descendants, _) = fixtures(Profile::Mainnet);
+        let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
+        store.replay_batch(&descendants).unwrap();
+        let original = fs::read(&path).unwrap();
+        let graph = store.chain().clone();
+        let old = dir.0.join("old-source");
+        fs::rename(&path, &old).unwrap();
+        match replacement {
+            "identical" => fs::write(&path, &original).unwrap(),
+            "symlink" => symlink(&old, &path).unwrap(),
+            "directory" => fs::create_dir(&path).unwrap(),
+            _ => unreachable!(),
+        }
+        assert!(store.verify_current().is_err(), "{replacement}");
+        assert_eq!(fs::read(&old).unwrap(), original);
+        assert_eq!(store.chain(), &graph);
+        drop(store);
+        let reopened = ChainStore::open(&path, Profile::Mainnet, &context);
+        if replacement == "identical" {
+            let reopened = reopened.unwrap();
+            reopened.verify_current().unwrap();
+            assert_eq!(reopened.chain(), &graph);
+            assert_eq!(reopened.sequence(), 2);
+        } else {
+            assert!(reopened.is_err(), "{replacement}");
+        }
+    }
 }

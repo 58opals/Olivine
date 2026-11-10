@@ -1,5 +1,6 @@
 //! Scope-specific owner/publisher checks over independently frozen exposed
 //! ledger inputs. Private accepted times are policy evidence, never live funds.
+mod receive;
 use super::payments::conformance as old;
 use super::*;
 use crate::{
@@ -1051,7 +1052,7 @@ fn legacy_catching_up_upgrade_is_a_real_publication_when_old_fields_match() {
         "new scope is a durable transition even when every legacy comparison field matches"
     );
     let header = Header::parse(&f.raw(), f.profile, Kind::Snapshot).unwrap();
-    assert_eq!(header.plaintext_schema, 3);
+    assert_eq!(header.plaintext_schema, 4);
     assert_eq!(
         f.wallet.authority().unwrap().state.change_watch_next,
         Some(64)

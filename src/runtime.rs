@@ -94,6 +94,7 @@ impl Runtime {
     /// Runs in the foreground until an authenticated shutdown or fatal failure.
     /// Public acquisition drains before the listeners and writer are released.
     pub fn run(mut self) -> Result<()> {
+        let mut retry_input = false;
         loop {
             let progress = match self.step() {
                 Ok(progress) => progress,
@@ -110,8 +111,21 @@ impl Runtime {
                 break;
             }
             if !progress {
-                thread::sleep(IDLE_SLEEP);
+                // A peer can be sending the next frame after a productive
+                // turn. Give input one recheck before falling back to sleep.
+                if retry_input
+                    && self
+                        .connections
+                        .iter()
+                        .flatten()
+                        .any(Connection::awaits_frame)
+                {
+                    thread::yield_now();
+                } else {
+                    thread::sleep(IDLE_SLEEP);
+                }
             }
+            retry_input = progress;
         }
 
         let failed = self.authority.failed();

@@ -545,12 +545,17 @@ impl RetainedSynchronizer {
         if self.active.is_some() || wallet.sync_work_lease.upgrade().is_some() {
             return Ok(());
         }
+        self.active = self
+            .due_purpose(wallet, now)?
+            .map(|purpose| Active { purpose, run: None });
+        Ok(())
+    }
+
+    fn due_purpose(&self, wallet: &Wallet, now: Instant) -> SyncResult<Option<RunPurpose>> {
         if self.passive_due(wallet, now)? {
-            self.active = Some(Active {
-                purpose: RunPurpose::Passive { resume: None },
-                run: None,
-            });
-        } else if let Some(id) = wallet
+            return Ok(Some(RunPurpose::Passive { resume: None }));
+        }
+        Ok(wallet
             .authority()?
             .state
             .authority
@@ -564,15 +569,21 @@ impl RetainedSynchronizer {
                         ..
                     }
                 )
-                .then_some(op.operation_id)
-            })
-        {
-            self.active = Some(Active {
-                purpose: RunPurpose::Requested(Some(id)),
-                run: None,
-            });
-        }
-        Ok(())
+                .then_some(RunPurpose::Requested(Some(op.operation_id)))
+            }))
+    }
+
+    /// In-memory scheduling hint for the foreground owner. The public
+    /// next/accept paths retain their own full checks.
+    pub(crate) fn idle_without_work(&self, wallet: &Wallet) -> bool {
+        self.active.is_none()
+            && wallet.sync_work_lease.upgrade().is_none()
+            && self.reconciliation.is_none()
+            && self.owner_relay_nudge.is_none()
+            && wallet.validate_runtime_context(&self.context).is_ok()
+            && self
+                .due_purpose(wallet, Instant::now())
+                .is_ok_and(|purpose| purpose.is_none())
     }
 
     fn current(&self, wallet: &Wallet, store: &ChainStore) -> SyncResult<()> {

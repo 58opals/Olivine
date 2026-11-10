@@ -24,6 +24,7 @@ use std::{
     net::SocketAddr,
     path::PathBuf,
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 pub(super) mod discovery;
@@ -31,6 +32,8 @@ mod relay;
 use relay::RelaySlot;
 
 type WalletResult<T> = std::result::Result<T, wallet::Error>;
+
+const IDLE_SOURCE_INTERVAL: Duration = Duration::from_millis(50);
 
 pub(super) enum Session {
     Owner(OwnerSession),
@@ -130,6 +133,7 @@ pub(super) struct Authority {
     controller: Option<RetainedSynchronizer>,
     worker: Option<Acquisition>,
     relay: Option<RelaySlot>,
+    next_idle_source_check: Instant,
     phase: ProcessState,
     failure: Option<Error>,
 }
@@ -161,6 +165,7 @@ impl Authority {
                 controller: None,
                 worker: None,
                 relay: None,
+                next_idle_source_check: Instant::now(),
                 phase: ProcessState::Locked,
                 failure: None,
             },
@@ -1242,6 +1247,23 @@ impl Authority {
         }
     }
 
+    fn idle_without_work(&self) -> bool {
+        self.drained()
+            && self.wallet.runtime_payment_idle()
+            && self
+                .controller
+                .as_ref()
+                .is_some_and(|controller| controller.idle_without_work(&self.wallet))
+    }
+
+    fn refresh_relay_wait(&mut self, sample: Option<&Sample>) -> Result<()> {
+        if self.wallet.runtime_relay_wait(sample).is_err() {
+            self.fail(Error);
+            return Err(Error);
+        }
+        Ok(())
+    }
+
     /// Never waits for acquisition or joins an unfinished worker. Stopping and
     /// failed authorities drain public results without source checks or apply.
     pub(super) fn background_step(&mut self, signing_allowed: bool) -> Result<bool> {
@@ -1297,7 +1319,25 @@ impl Authority {
         if self.phase == ProcessState::Stopping {
             return Ok(progress);
         }
+        // Defer the idle check only on a turn that can finish without an
+        // authority effect. Requests and active work keep their own guards.
+        let idle_check_due = Instant::now() >= self.next_idle_source_check;
+        let mut idle_time_rejected = false;
+        if !progress && !idle_check_due {
+            if self.phase == ProcessState::Locked && self.drained() {
+                return Ok(false);
+            }
+            if self.phase == ProcessState::Unlocked && self.idle_without_work() {
+                let sample = self.sample();
+                if sample.is_some() && !self.wallet.runtime_expiry_due(sample.as_ref()) {
+                    self.refresh_relay_wait(sample.as_ref())?;
+                    return Ok(false);
+                }
+                idle_time_rejected = sample.is_none();
+            }
+        }
         self.sources().map_err(|_| Error)?;
+        self.next_idle_source_check = Instant::now() + IDLE_SOURCE_INTERVAL;
         if self.phase == ProcessState::Unlocking {
             return self
                 .startup()
@@ -1307,7 +1347,13 @@ impl Authority {
         if self.phase != ProcessState::Unlocked {
             return Ok(progress);
         }
-        let sample = self.sample();
+        // Keep a rejected observation for the original expiry decision. A
+        // healthy observation of due work gets a fresh post-verification sample.
+        let sample = if idle_time_rejected {
+            None
+        } else {
+            self.sample()
+        };
         if self.wallet.runtime_expiry_due(sample.as_ref()) {
             let result = self.wallet.runtime_expire(sample.as_ref(), &mut OsEntropy);
             self.stop_invalid_relay_with(sample.as_ref(), &mut OsEntropy)
@@ -1318,15 +1364,20 @@ impl Authority {
                 return Err(Error);
             }
             progress = true;
+        } else if idle_check_due && !progress && sample.is_some() && self.idle_without_work() {
+            // The initial guard verified actual sources on this turn. Quiet
+            // maintenance changes only the in-memory relay wait.
+            self.refresh_relay_wait(sample.as_ref())?;
+            return Ok(false);
         }
         // Startup has reconciled and normalized the canonical liability. The
         // first healthy accepted sample establishes a lost/restarted wait;
         // every run below therefore starts after this refresh.
         self.sources().map_err(|_| Error)?;
         let sample = self.sample();
-        if self.wallet.runtime_relay_wait(sample.as_ref()).is_err() {
-            self.fail(Error);
-            return Err(Error);
+        self.refresh_relay_wait(sample.as_ref())?;
+        if sample.is_some() && self.idle_without_work() {
+            return Ok(progress);
         }
         if self.worker.is_none()
             && let (Some(controller), Some(headers), Some(clock)) =

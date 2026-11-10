@@ -368,14 +368,14 @@ fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds
                     decode(&legacy, &legacy_header).is_ok()
                 }
                 "unknown-schema" => {
-                    h.plaintext_schema = 4;
+                    h.plaintext_schema = 5;
                     assert!(h.encode(1).is_err());
                     h.kind = Kind::Recovery;
                     h.plaintext_schema = 3;
                     // This frozen row's Recovery3 rejection is historical:
                     // D2A accepts its header framing; body validation is separate.
                     assert!(h.encode(1).is_ok());
-                    h.plaintext_schema = 4;
+                    h.plaintext_schema = 5;
                     assert!(h.encode(1).is_err());
                     count += 1;
                     continue;
@@ -485,5 +485,167 @@ fn independent_full_prefix_preview_can_select_an_unallocated_watched_input() {
                 .iter()
                 .any(|a| a.chain == DerivationChain::Change && a.index == 1)
         );
+    }
+}
+
+fn receive_scope(v: &mut Value, header: &mut Header, end: &str) {
+    *at(v, "schema_version") = Value::Number("4".into());
+    header.plaintext_schema = 4;
+    let Value::Object(wallet) = at(v, "wallet") else {
+        panic!("wallet object")
+    };
+    wallet.insert(5, ("receive_watch_next".into(), Value::String(end.into())));
+}
+
+#[test]
+fn receive_scope_codec_accepts_unallocated_scan_paths_without_fabricating_allocations() {
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        let (mut v, mut h) = snapshot(profile, false);
+        receive_scope(&mut v, &mut h, "64");
+        let network = if profile == Profile::Mainnet {
+            "1"
+        } else {
+            "2"
+        };
+        let literal = include_str!("../../tests/fixtures/credential-receive-paths-v1.tsv")
+            .lines()
+            .find(|line| line.starts_with(&format!("{network}\t3\t")))
+            .unwrap();
+        let script = literal.split('\t').nth(3).unwrap();
+        for undo in [false, true] {
+            let coin = if undo { spent(&mut v) } else { live(&mut v) };
+            put(coin, "chain", "receive");
+            put(coin, "child_index", "3");
+            put(coin, "script_hex", script);
+        }
+        let expected = json::encode(&v, Limits::SNAPSHOT).unwrap();
+        let state = State::decode(&expected, &h).unwrap();
+        assert_eq!(state.snapshot_schema(), 4);
+        assert_eq!((state.receive_next, state.receive_watch_end()), (3, 64));
+        assert_eq!(state.encode().unwrap(), expected);
+        assert!(
+            state
+                .scan
+                .utxos
+                .iter()
+                .any(|coin| { coin.chain == DerivationChain::Receive && coin.child_index == 3 })
+        );
+        assert!(state.allocations.iter().all(|allocation| {
+            allocation.chain != DerivationChain::Receive || allocation.index < 3
+        }));
+        for undo in [false, true] {
+            let (mut one, mut header) = snapshot(profile, false);
+            receive_scope(&mut one, &mut header, "3");
+            let coin = if undo {
+                spent(&mut one)
+            } else {
+                live(&mut one)
+            };
+            put(coin, "chain", "receive");
+            put(coin, "child_index", "3");
+            put(coin, "script_hex", script);
+            assert!(
+                decode(&one, &header).is_err(),
+                "each live/undo path respects its exclusive watched end"
+            );
+        }
+        for value in [
+            Value::Null,
+            Value::String("2".into()),
+            Value::String("2147483649".into()),
+            Value::String("064".into()),
+        ] {
+            let mut bad = v.clone();
+            *at(at(&mut bad, "wallet"), "receive_watch_next") = value;
+            assert!(decode(&bad, &h).is_err());
+        }
+        let mut end = v.clone();
+        put(at(&mut end, "wallet"), "receive_watch_next", "3");
+        assert!(
+            decode(&end, &h).is_err(),
+            "watch end is exclusive for live and undo paths"
+        );
+        let mut missing = v.clone();
+        remove(at(&mut missing, "wallet"), "receive_watch_next");
+        assert!(decode(&missing, &h).is_err());
+        let mut legacy = h.clone();
+        legacy.plaintext_schema = 3;
+        *at(&mut v, "schema_version") = Value::Number("3".into());
+        assert!(
+            decode(&v, &legacy).is_err(),
+            "legacy schema does not silently accept new scope"
+        );
+        let (mut nullable, mut header) = snapshot(profile, false);
+        empty_restricted(&mut nullable, 0, 64);
+        receive_scope(&mut nullable, &mut header, "64");
+        *at(at(&mut nullable, "wallet"), "change_watch_next") = Value::Null;
+        let expected = json::encode(&nullable, Limits::SNAPSHOT).unwrap();
+        let state = State::decode(&expected, &header).unwrap();
+        assert_eq!(state.change_watch_next, None);
+        assert_eq!(state.encode().unwrap(), expected);
+    }
+}
+
+#[test]
+fn recovery4_codec_keeps_receive_scope_and_optional_change_scope_with_policy() {
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        for (policy, revision) in [
+            ("autonomous", "1"),
+            ("approvalRequired", "2"),
+            ("autonomous", "3"),
+        ] {
+            for change in [Value::Null, Value::String("64".into())] {
+                let (mut v, mut h) = recovery(profile);
+                *at(&mut v, "schema_version") = Value::Number("4".into());
+                h.plaintext_schema = 4;
+                let Value::Object(fields) = &mut v else {
+                    panic!("recovery object")
+                };
+                fields.insert(6, ("receive_watch_next".into(), Value::String("64".into())));
+                fields.insert(9, ("default_policy".into(), Value::String(policy.into())));
+                fields.insert(
+                    10,
+                    ("policy_revision".into(), Value::String(revision.into())),
+                );
+                *at(&mut v, "change_watch_next") = change.clone();
+                let encoded = json::encode(&v, Limits::SNAPSHOT).unwrap();
+                let restored = Recovery::decode(&encoded, &h).unwrap();
+                assert_eq!(restored.recovery_schema(), 4);
+                assert_eq!(
+                    (restored.receive_next, restored.receive_watch_end()),
+                    (3, 64)
+                );
+                assert_eq!(restored.change_watch_next.is_none(), change == Value::Null);
+                assert_eq!(restored.encode(profile).unwrap(), encoded);
+                for value in [
+                    Value::Null,
+                    Value::String("2".into()),
+                    Value::String("2147483649".into()),
+                ] {
+                    let mut bad = v.clone();
+                    *at(&mut bad, "receive_watch_next") = value;
+                    assert!(
+                        Recovery::decode(&json::encode(&bad, Limits::SNAPSHOT).unwrap(), &h)
+                            .is_err()
+                    );
+                }
+                let mut missing = v.clone();
+                remove(&mut missing, "change_watch_next");
+                assert!(
+                    Recovery::decode(&json::encode(&missing, Limits::SNAPSHOT).unwrap(), &h)
+                        .is_err()
+                );
+                let mut maximum = v.clone();
+                put(&mut maximum, "receive_watch_next", "2147483648");
+                let bound = json::encode(&maximum, Limits::SNAPSHOT).unwrap();
+                assert_eq!(
+                    Recovery::decode(&bound, &h)
+                        .unwrap()
+                        .encode(profile)
+                        .unwrap(),
+                    bound
+                );
+            }
+        }
     }
 }

@@ -1090,7 +1090,7 @@ pub(super) fn validate(state: &State) -> Result<()> {
         for input in &v.inputs {
             let ordering = (input.amount_sat, input.outpoint.txid, input.outpoint.index);
             let (branch, frontier) = match input.chain {
-                DerivationChain::Receive => (&receive, state.receive_next),
+                DerivationChain::Receive => (&receive, state.receive_watch_end()),
                 DerivationChain::Change => (&change, state.change_watch_end()),
             };
             if previous.is_some_and(|p| p >= ordering)

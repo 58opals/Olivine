@@ -37,6 +37,7 @@ const AGENT_KEY: &str = "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9faf
 const UNAVAILABLE: &[u8] = b"{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"Unavailable.\",\"operation_id\":null}}\n";
 const FAILURE: &[u8] = b"runtime unavailable\n";
 const COLD: &[u8] = b"header store unavailable; owner inspection remains available\n";
+const ENDPOINTS_RECOVERED: &[u8] = b"{\"ok\":true,\"data\":{\"endpoints_recovered\":true}}\n";
 const POST_STARTUP: &str = include_str!("fixtures/runtime-post-startup-v1.tsv");
 const CLI_CASES: &str = include_str!("fixtures/runtime-cli-cases-v1.tsv");
 const CLI_EFFECT_CASES: &str = include_str!("fixtures/runtime-cli-agent-effects-v1.tsv");
@@ -220,6 +221,18 @@ impl Fixture {
             "--context".into(),
             self.directory.join("context.hex").into_os_string(),
         ]
+    }
+
+    fn recover_endpoints(&self) -> Output {
+        Process::spawn(command(&[
+            "runtime".into(),
+            "recover-endpoints".into(),
+            "--profile".into(),
+            name(self.profile).into(),
+            "--state-dir".into(),
+            self.directory.clone().into_os_string(),
+        ]))
+        .finish()
     }
 
     fn start(&self) -> Process {
@@ -1239,7 +1252,7 @@ fn foreground_processes_publish_exact_reads_and_retire_control_descriptors() {
 }
 
 #[test]
-fn cold_header_inspection_survives_and_abrupt_stale_endpoints_are_preserved() {
+fn cold_header_inspection_survives_and_recorded_stale_endpoints_recover_locked() {
     let fixture = Fixture::new(Profile::Mainnet);
     fs::write(
         fixture.directory.join("headers.dat"),
@@ -1247,6 +1260,27 @@ fn cold_header_inspection_survives_and_abrupt_stale_endpoints_are_preserved() {
     )
     .unwrap();
     let mut server = fixture.start();
+    // Socket names exist before their ownership record is durably published.
+    // A handled request proves the foreground completed endpoint publication.
+    assert_output(
+        fixture.client(true, true, "get_owner_status", None, None),
+        0,
+        &status(fixture.profile, "locked", false),
+        b"",
+        "cold-header foreground ready",
+    );
+    let live_record = fs::read(fixture.directory.join("wallet.lock")).unwrap();
+    assert_output(
+        fixture.recover_endpoints(),
+        1,
+        UNAVAILABLE,
+        b"",
+        "active writer refuses recovery",
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("wallet.lock")).unwrap(),
+        live_record
+    );
     assert_output(
         fixture.client(true, true, "unlock", None, Some(PASS)),
         0,
@@ -1321,5 +1355,181 @@ fn cold_header_inspection_survives_and_abrupt_stale_endpoints_are_preserved() {
         fs::read(fixture.directory.join("wallet.oliv")).unwrap(),
         snapshot
     );
+    let headers = fs::read(fixture.directory.join("headers.dat")).unwrap();
+    let bootstrap = fs::read(fixture.directory.join("owner.bootstrap")).unwrap();
+    assert_output(
+        fixture.recover_endpoints(),
+        0,
+        ENDPOINTS_RECOVERED,
+        b"",
+        "recorded stale endpoints recovered",
+    );
+    assert!(!fixture.directory.join("owner.sock").exists());
+    assert!(!fixture.directory.join("agent.sock").exists());
+    assert!(
+        fs::read(fixture.directory.join("wallet.lock"))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("wallet.oliv")).unwrap(),
+        snapshot
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("headers.dat")).unwrap(),
+        headers
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("owner.bootstrap")).unwrap(),
+        bootstrap
+    );
+    let restarted = fixture.start();
+    assert_output(
+        fixture.client(true, true, "get_owner_status", None, None),
+        0,
+        &status(fixture.profile, "locked", false),
+        b"",
+        "recovered restart is locked",
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("wallet.oliv")).unwrap(),
+        snapshot
+    );
+    assert_output(
+        fixture.client(true, true, "shutdown", None, None),
+        0,
+        &status(fixture.profile, "stopping", false),
+        b"",
+        "recovered locked shutdown",
+    );
+    assert_output(
+        restarted.finish(),
+        0,
+        b"",
+        COLD,
+        "recovered foreground exit",
+    );
+    fixture.assert_no_peer_connection();
+}
+
+#[test]
+fn native_crash_recovery_retains_admitted_payment_bytes_counts_and_liability() {
+    const OPERATION: &str = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
+    // Conditional, permanently exposed admitted ledger. This is preservation
+    // evidence, not a real funding, signature-production or relay observation.
+    let plain =
+        include_bytes!("fixtures/relay-admission-mainnet-ended-local-write-plaintext-v1.json");
+    let plain = plain.strip_suffix(b"\n").unwrap_or(plain);
+    // Header/key assembly follows the frozen public envelope vector; no
+    // private custody API or production test export is needed.
+    let vector = include_str!("fixtures/custody-envelope-v1.tsv")
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .find(|row| row[0] == "mainnet-snapshot")
+        .unwrap();
+    let original = bytes(vector[11]);
+    let mut header: [u8; 128] = original[..128].try_into().unwrap();
+    header[104..112].copy_from_slice(&61_u64.to_le_bytes());
+    header[112..120].copy_from_slice(&(plain.len() as u64).to_le_bytes());
+    header[120..124].copy_from_slice(&3_u32.to_le_bytes());
+    let mut nonce = [0; 24];
+    std::fs::File::open("/dev/urandom")
+        .unwrap()
+        .read_exact(&mut nonce)
+        .unwrap();
+    header[80..104].copy_from_slice(&nonce);
+    let prk = olivine::hkdf::hkdf_sha256_extract(&header[16..32], &bytes(vector[4]));
+    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
+    info.extend(&header[12..16]);
+    info.extend(&header[32..48]);
+    let mut key = [0; 32];
+    olivine::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
+    let mut encoded = header.to_vec();
+    encoded.extend(olivine::chacha20poly1305::seal(&key, &nonce, &header, plain).unwrap());
+    let hex: String = encoded.iter().map(|byte| format!("{byte:02x}")).collect();
+    let fixture = Fixture::with_snapshot(Profile::Mainnet, Some(&hex));
+    fs::write(
+        fixture.directory.join("headers.dat"),
+        b"public cold header fixture",
+    )
+    .unwrap();
+    let mut server = fixture.start();
+    assert_output(
+        fixture.client(true, true, "unlock", None, Some(PASS)),
+        0,
+        &status(fixture.profile, "unlocked", true),
+        b"",
+        "admitted fixture unlock",
+    );
+    let operation = params("get_operation", OPERATION, "");
+    let before = fixture.client(true, false, "get_operation", Some(&operation), None);
+    assert!(before.status.success());
+    assert!(before.stderr.is_empty());
+    let public = std::str::from_utf8(&before.stdout).unwrap();
+    for field in [
+        "\"state\":\"uncertain\"",
+        "\"ordinary_admissions\":\"1\"",
+        "\"owner_admissions\":\"0\"",
+        "\"liability_held\":true",
+        "\"preview_digest\":\"f5e46b64985ee15db9b33dcbdd6246872d9f8361d9dda4caf8d09b1de975df41\"",
+    ] {
+        assert!(public.contains(field), "{field}");
+    }
+    let snapshot = fs::read(fixture.directory.join("wallet.oliv")).unwrap();
+    let nonce: [u8; 24] = snapshot[80..104].try_into().unwrap();
+    let decoded =
+        olivine::chacha20poly1305::open(&key, &nonce, &snapshot[..128], &snapshot[128..]).unwrap();
+    let decoded = std::str::from_utf8(&decoded).unwrap();
+    assert!(decoded.contains("\"signed_transaction_digest\":\"222bbb6a8bd64dae552740eccc41bb0e0c41dae27c3edc5552ef98345f29cb0e\""));
+    assert!(decoded.contains("\"transport_outcome\":\"localWriteComplete\""));
+    server.child.kill().unwrap();
+    let killed = server.finish();
+    assert!(!killed.status.success());
+    assert_eq!(killed.stderr, COLD);
+    assert_output(
+        fixture.recover_endpoints(),
+        0,
+        ENDPOINTS_RECOVERED,
+        b"",
+        "admitted fixture endpoint recovery",
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("wallet.oliv")).unwrap(),
+        snapshot
+    );
+    let restarted = fixture.start();
+    assert_output(
+        fixture.client(true, true, "get_owner_status", None, None),
+        0,
+        &status(fixture.profile, "locked", false),
+        b"",
+        "admitted fixture locked restart",
+    );
+    assert_eq!(
+        fs::read(fixture.directory.join("wallet.oliv")).unwrap(),
+        snapshot
+    );
+    assert_output(
+        fixture.client(true, true, "unlock", None, Some(PASS)),
+        0,
+        &status(fixture.profile, "unlocked", true),
+        b"",
+        "admitted fixture explicit unlock",
+    );
+    assert_output(
+        fixture.client(true, false, "get_operation", Some(&operation), None),
+        0,
+        &before.stdout,
+        b"",
+        "admitted payment remains the same operation",
+    );
+    assert_output(
+        fixture.client(true, false, "shutdown", None, None),
+        0,
+        &status(fixture.profile, "stopping", false),
+        b"",
+        "admitted fixture shutdown",
+    );
+    assert_output(restarted.finish(), 0, b"", COLD, "admitted fixture retired");
     fixture.assert_no_peer_connection();
 }

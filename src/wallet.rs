@@ -276,14 +276,14 @@ struct Unlocked {
 /// Public scripts only. The containing unlocked owner supplies seed identity;
 /// publication drops this cache if that identity changes.
 struct WatchCache {
-    receive_next: u32,
+    receive_watch_next: u32,
     change_watch_next: u32,
     watches: Vec<Watch>,
 }
 
 impl WatchCache {
     fn matches(&self, state: &State) -> bool {
-        self.receive_next == state.receive_next
+        self.receive_watch_next == state.receive_watch_end()
             && self.change_watch_next == state.change_watch_end()
     }
 
@@ -479,7 +479,7 @@ fn ordinary_publish(
 }
 
 fn watch_scripts(state: &State) -> Result<Vec<Watch>> {
-    let candidates = u64::from(state.receive_next) + u64::from(state.change_watch_end());
+    let candidates = u64::from(state.receive_watch_end()) + u64::from(state.change_watch_end());
     if candidates > wallet_scan::MAX_WATCHES as u64 {
         return Err(Error::ResourceUnavailable);
     }
@@ -488,7 +488,7 @@ fn watch_scripts(state: &State) -> Result<Vec<Watch>> {
         .try_reserve_exact(candidates as usize)
         .map_err(|_| Error::ResourceUnavailable)?;
     for (chain, end) in [
-        (DerivationChain::Receive, state.receive_next),
+        (DerivationChain::Receive, state.receive_watch_end()),
         (DerivationChain::Change, state.change_watch_end()),
     ] {
         append_watch_scripts(&state.seed, state.profile, chain, 0..end, &mut watches)?;
@@ -1056,7 +1056,7 @@ fn freshness_context<'a>(
         spending_gate_clear: payments::spending_gate_clear(state),
         change_covered: state.change_watch_next.is_none()
             || watch_cache.is_some_and(|cache| cache.change_covered(state)),
-        receive_next: state.receive_next,
+        receive_next: state.receive_watch_end(),
         change_watch_next: state.change_watch_end(),
         last_effect: state.last_effect,
         observation: state.observation.as_ref(),
@@ -1107,6 +1107,7 @@ impl Wallet {
             account,
             seed: seed.0,
             receive_next: 0,
+            receive_watch_next: None,
             change_next: 0,
             change_watch_next: None,
             discovery_complete: true,
@@ -1448,7 +1449,7 @@ impl Wallet {
         {
             let watches = watch_scripts(state)?;
             self.unlocked.as_mut().ok_or(Error::Locked)?.watch_cache = Some(WatchCache {
-                receive_next: state.receive_next,
+                receive_watch_next: state.receive_watch_end(),
                 change_watch_next: state.change_watch_end(),
                 watches,
             });
@@ -1498,18 +1499,31 @@ impl Wallet {
 
     pub(crate) fn begin_sync(&mut self, chain: &Chain, sample: &Sample) -> Result<()> {
         let mut state = self.sync_candidate(chain, sample)?;
+        let old_receive_end = state.receive_watch_end();
         let old_end = state.change_watch_end();
+        if payments::active_id(&state).is_none()
+            && (state.receive_watch_next.is_none() || state.receive_next == old_receive_end)
+        {
+            let maximum =
+                (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.change_watch_end());
+            let end = old_receive_end
+                .saturating_add(64)
+                .min(maximum)
+                .max(old_receive_end);
+            state.receive_watch_next = Some(end);
+        }
         if payments::active_id(&state).is_none()
             && (state.change_watch_next.is_none() || !payments::change_covered(&state))
         {
             // Refill outside any preparation lifetime. At the local limit,
             // continue synchronizing the existing scope without claiming that
             // another change candidate exists.
-            let maximum = (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.receive_next);
+            let maximum =
+                (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.receive_watch_end());
             let end = old_end.saturating_add(64).min(maximum).max(old_end);
             state.change_watch_next = Some(end);
         }
-        if state.change_watch_end() != old_end {
+        if state.change_watch_end() != old_end || state.receive_watch_end() != old_receive_end {
             payments::invalidate_watch(&mut state)?;
             state.scan.reset();
         }
@@ -1626,7 +1640,7 @@ impl Wallet {
             chain,
             &state.scan,
             state.discovery_complete,
-            state.receive_next,
+            state.receive_watch_end(),
             state.change_watch_end(),
             observed,
         )
@@ -1752,6 +1766,7 @@ impl Wallet {
     ) -> Result<()> {
         let unlocked = self.authority()?;
         if state.scan == unlocked.state.scan
+            && state.receive_watch_next == unlocked.state.receive_watch_next
             && state.change_watch_next == unlocked.state.change_watch_next
             && state.observation == unlocked.state.observation
             && state.availability == unlocked.state.availability
@@ -1940,7 +1955,6 @@ impl Wallet {
                 _ => Err(Error::InvalidState),
             };
         }
-        self.clear_proof();
         let unlocked = self.authority()?;
         if account != unlocked.state.account {
             return Err(Error::AccountMismatch);
@@ -1953,11 +1967,6 @@ impl Wallet {
         }
         let now = effect_time(clock, unlocked.state.last_effect)?;
         let mut state = unlocked.state.clone();
-        let mut header = unlocked.header.clone();
-        state.sequence = state
-            .sequence
-            .checked_add(1)
-            .ok_or(Error::SequenceExhausted)?;
         let branch = bip32::account(&state.seed, self.profile == Profile::Chipnet, false)
             .map_err(|_| Error::Derivation)?;
         let (child, index, next) = branch.next(state.receive_next).map_err(|e| {
@@ -2032,13 +2041,24 @@ impl Wallet {
         let response = projection(&state, &allocation)?;
         state.allocations.push(allocation);
         state.receive_next = next;
-        payments::invalidate_watch(&mut state)?;
-        state.scan.reset();
-        state.availability = Availability::Unavailable;
+        if let Some(end) = &mut state.receive_watch_next {
+            *end = (*end).max(next);
+        }
+        if state.receive_watch_end() != unlocked.state.receive_watch_end() {
+            if u64::from(state.receive_watch_end()) + u64::from(state.change_watch_end())
+                > wallet_scan::MAX_WATCHES as u64
+            {
+                return Err(Error::ResourceUnavailable);
+            }
+            // A new script outside the established range has no historical
+            // coverage. Retain all authority and restore affected liabilities
+            // before requiring genuine inclusive backfill.
+            payments::invalidate_watch(&mut state)?;
+            state.scan.reset();
+            state.availability = Availability::Unavailable;
+        }
         state.last_effect = now;
-        header.sequence = state.sequence;
-        header.nonce = self.next_nonce(entropy)?;
-        self.commit(state, header, None, publish)?;
+        self.commit_payment_candidate(state, Some(now), entropy, publish)?;
         Ok(response)
     }
 
@@ -2103,6 +2123,7 @@ impl Wallet {
             account: state.account,
             seed: state.seed,
             receive_next: state.receive_next,
+            receive_watch_next: state.receive_watch_next,
             change_next: state.change_next,
             change_watch_next: state.change_watch_next,
             default_policy: state.default_policy,
@@ -2204,6 +2225,7 @@ impl Wallet {
             account: recovery.account,
             seed: recovery.seed,
             receive_next: recovery.receive_next,
+            receive_watch_next: recovery.receive_watch_next,
             change_next: recovery.change_next,
             change_watch_next: recovery.change_watch_next,
             discovery_complete: recovery.frontiers_complete,
@@ -2237,8 +2259,11 @@ impl Wallet {
     }
     fn current_bytes(&self) -> Result<Vec<u8>> {
         self.available()?;
-        let bytes = self.directory.snapshot().map_err(Error::Storage)?;
-        if sha256(&bytes) != self.disk_hash {
+        let (bytes, digest) = self
+            .directory
+            .snapshot_with_digest()
+            .map_err(Error::Storage)?;
+        if digest != self.disk_hash {
             return Err(Error::ExternalChange);
         }
         Ok(bytes)
@@ -2485,7 +2510,8 @@ impl Wallet {
             && state.account == unlocked.state.account
             && state.generation == unlocked.state.generation
             && state.seed == unlocked.state.seed
-            && state.receive_next == unlocked.state.receive_next
+            && state.receive_watch_end() == unlocked.state.receive_watch_end()
+            && state.receive_watch_next == unlocked.state.receive_watch_next
             && state.change_watch_next == unlocked.state.change_watch_next
             && state.change_watch_end() == unlocked.state.change_watch_end()
             && state.scan == unlocked.state.scan
@@ -2927,7 +2953,9 @@ mod tests {
             let observed = clock
                 .sample_at(base, Some(Duration::from_secs(base)), monotonic)
                 .unwrap();
-            wallet.begin_sync(&chain, &observed).unwrap();
+            // This timing kernel retains the fixture's exact proven scope;
+            // requested receive-range expansion has separate backfill checks.
+            wallet.sync_reconcile(&chain, &observed).unwrap();
             let body = clock
                 .sample_at(
                     wallet.effect_floor().unwrap(),

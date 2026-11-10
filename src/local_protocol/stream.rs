@@ -131,6 +131,14 @@ impl FramedStream {
             .poll_read_with(&mut self.stream, Instant::now(), Instant::now)
     }
 
+    /// Bytes consumed in the current frame, including its length prefix.
+    pub(crate) fn read_progress(&self) -> usize {
+        match &self.framing.input {
+            Input::Prefix { used, .. } => *used,
+            Input::Body { used, .. } => 4 + *used,
+        }
+    }
+
     /// Pending discovery accepts no further input. Only WouldBlock keeps it alive.
     pub(crate) fn pending_is_quiet(&mut self) -> bool {
         self.stream

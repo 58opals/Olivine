@@ -62,6 +62,10 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    pub(crate) fn profile(&self) -> crate::contextual::Profile {
+        self.profile
+    }
+
     pub(crate) fn prepare(chain: &Chain, tip: &Hash) -> Result<Self, AcquireError> {
         let path = chain.path_to(tip).ok_or(AcquireError::Protocol(
             "header locator tip is absent from the accepted graph",
@@ -87,6 +91,15 @@ pub(crate) fn acquire_prepared(
         limits.timeout,
         limits.max_received_bytes,
     )?;
+    acquire_on(&mut connection, request)
+}
+
+/// One exchange on an exclusively held admitted connection. The caller drops
+/// the connection on any error rather than carrying partial framing forward.
+pub(crate) fn acquire_on(
+    connection: &mut Connection,
+    request: Request,
+) -> Result<Vec<[u8; 80]>, AcquireError> {
     check_deadline(connection.deadline())?;
     connection.send("getheaders", &request.payload)?;
     loop {

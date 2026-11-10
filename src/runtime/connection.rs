@@ -109,6 +109,13 @@ impl Connection {
             )
     }
 
+    pub(super) fn awaits_frame(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Hello(_) | Phase::Proof(_) | Phase::Application(_)
+        )
+    }
+
     /// Reading queues intentions only. The runtime chooses their authority order.
     pub(super) fn poll_input(&mut self, authority: &mut Authority) -> Result<bool> {
         if let Phase::Discovering { checked_input, .. } = &mut self.phase {
@@ -119,14 +126,12 @@ impl Connection {
             self.phase = Phase::Closed;
             return Ok(true);
         }
-        if !matches!(
-            self.phase,
-            Phase::Hello(_) | Phase::Proof(_) | Phase::Application(_)
-        ) {
+        if !self.awaits_frame() {
             return Ok(false);
         }
+        let before = self.stream.read_progress();
         let frame = match self.stream.poll_read() {
-            Ok(ReadStatus::Pending) => return Ok(false),
+            Ok(ReadStatus::Pending) => return Ok(self.stream.read_progress() != before),
             Ok(ReadStatus::Frame(frame)) => frame,
             Ok(ReadStatus::Closed) | Err(_) => {
                 self.phase = Phase::Closed;

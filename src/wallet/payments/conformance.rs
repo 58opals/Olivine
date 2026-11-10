@@ -15,7 +15,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::Instant,
 };
-pub(crate) use submission::relay_ready;
+pub(crate) use submission::relay_ready_with_start;
 
 pub(crate) const PASS: &[u8] = b"olivine synthetic passphrase";
 pub(crate) const OP: [u8; 16] = [

@@ -1,19 +1,57 @@
 //! Private-directory, exclusive-writer and snapshot publication boundary.
-use crate::custody::MAX_PLAINTEXT;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use crate::{custody::MAX_PLAINTEXT, hash::sha256};
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 pub(crate) mod credential_output;
+pub(crate) const ENDPOINT_RECORD_LEN: usize = 168;
 pub(crate) struct Directory {
     pub path: PathBuf,
     owner: u32,
     _lock: File,
     directory: File,
+    sources: Mutex<SourcePins>,
+}
+
+#[derive(Default)]
+struct SourcePins {
+    snapshot: Option<File>,
+    bootstrap: Option<File>,
+}
+impl SourcePins {
+    fn get(&self, name: &str) -> Option<&Option<File>> {
+        match name {
+            "wallet.oliv" => Some(&self.snapshot),
+            "owner.bootstrap" => Some(&self.bootstrap),
+            _ => None,
+        }
+    }
+
+    fn verify(&self, name: &str, metadata: &fs::Metadata) -> io::Result<()> {
+        if let Some(pin) = self.get(name) {
+            let held = pin.as_ref().ok_or_else(invalid)?.metadata()?;
+            if !same_node(&held, metadata) {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
+    fn adopt(&mut self, name: &str, file: File) {
+        match name {
+            "wallet.oliv" => self.snapshot = Some(file),
+            "owner.bootstrap" => self.bootstrap = Some(file),
+            _ => {}
+        }
+    }
 }
 /// Keeps only the existing directory identity and writer lock alive. It cannot
 /// read/publish wallet state, unlock the lock, or expose either descriptor.
@@ -42,6 +80,60 @@ fn private_file(meta: &fs::Metadata, owner: u32) -> io::Result<()> {
 fn same_node(left: &fs::Metadata, right: &fs::Metadata) -> bool {
     (left.dev(), left.ino(), left.uid(), left.mode())
         == (right.dev(), right.ino(), right.uid(), right.mode())
+}
+fn same_read(left: &fs::Metadata, right: &fs::Metadata) -> bool {
+    same_node(left, right)
+        && (
+            left.len(),
+            left.mtime(),
+            left.mtime_nsec(),
+            left.ctime(),
+            left.ctime_nsec(),
+        ) == (
+            right.len(),
+            right.mtime(),
+            right.mtime_nsec(),
+            right.ctime(),
+            right.ctime_nsec(),
+        )
+}
+fn check_named_leaf(path: &Path, owner: u32, held: &File) -> io::Result<fs::Metadata> {
+    let metadata = held.metadata()?;
+    let named = fs::symlink_metadata(path)?;
+    private_file(&metadata, owner)?;
+    private_file(&named, owner)?;
+    if !same_read(&metadata, &named) {
+        return Err(invalid());
+    }
+    Ok(metadata)
+}
+fn pin_existing(path: &Path, owner: u32) -> io::Result<Option<File>> {
+    let before = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    private_file(&before, owner)?;
+    let file = File::open(path)?;
+    if !same_read(&before, &check_named_leaf(path, owner, &file)?) {
+        return Err(invalid());
+    }
+    Ok(Some(file))
+}
+fn read_at_zero(file: &File, out: &mut [u8]) -> io::Result<()> {
+    file.read_exact_at(out, 0)?;
+    let mut extra = [0; 1];
+    loop {
+        match file.read_at(&mut extra, out.len() as u64) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {
+                extra.fill(0);
+                return Err(invalid());
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
 }
 pub(crate) fn verify_directory(path: &Path, owner: u32, directory: &File) -> io::Result<()> {
     let held = directory.metadata()?;
@@ -93,6 +185,64 @@ impl WriterLease {
     pub(crate) fn verify_current(&self) -> io::Result<()> {
         verify_writer(&self.path, self.owner, &self.directory, &self.lock)
     }
+
+    pub(crate) fn endpoint_context(&self) -> io::Result<(fs::Metadata, fs::Metadata)> {
+        self.verify_current()?;
+        let context = (self.directory.metadata()?, self.lock.metadata()?);
+        self.verify_current()?;
+        Ok(context)
+    }
+
+    pub(crate) fn endpoint_record(&self) -> io::Result<[u8; ENDPOINT_RECORD_LEN]> {
+        self.verify_current()?;
+        let before = self.lock.metadata()?;
+        if before.len() != ENDPOINT_RECORD_LEN as u64 {
+            return Err(invalid());
+        }
+        let mut record = [0; ENDPOINT_RECORD_LEN];
+        self.lock.read_exact_at(&mut record, 0)?;
+        let mut extra = [0];
+        if self.lock.read_at(&mut extra, ENDPOINT_RECORD_LEN as u64)? != 0
+            || !same_read(&before, &self.lock.metadata()?)
+        {
+            return Err(invalid());
+        }
+        self.verify_current()?;
+        Ok(record)
+    }
+
+    pub(crate) fn write_endpoint_record(
+        &self,
+        record: &[u8; ENDPOINT_RECORD_LEN],
+    ) -> io::Result<()> {
+        self.verify_current()?;
+        self.lock.write_all_at(record, 0)?;
+        self.lock.set_len(ENDPOINT_RECORD_LEN as u64)?;
+        self.lock.sync_all()?;
+        self.directory.sync_all()?;
+        if &self.endpoint_record()? != record {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sync_endpoint_directory(&self) -> io::Result<()> {
+        self.verify_current()?;
+        self.directory.sync_all()?;
+        self.verify_current()
+    }
+
+    pub(crate) fn clear_endpoint_record(
+        &self,
+        expected: &[u8; ENDPOINT_RECORD_LEN],
+    ) -> io::Result<()> {
+        if &self.endpoint_record()? != expected {
+            return Err(invalid());
+        }
+        self.lock.set_len(0)?;
+        self.lock.sync_all()?;
+        self.verify_current()
+    }
 }
 impl Directory {
     pub fn create(path: &Path) -> io::Result<Self> {
@@ -132,12 +282,54 @@ impl Directory {
             owner,
             _lock: lock,
             directory,
+            sources: Mutex::new(SourcePins::default()),
         };
+        result.ensure_current()?;
+        {
+            let mut sources = result.sources.lock().map_err(|_| invalid())?;
+            sources.snapshot = pin_existing(&path.join("wallet.oliv"), owner)?;
+            sources.bootstrap = pin_existing(&path.join("owner.bootstrap"), owner)?;
+        }
         result.ensure_current()?;
         Ok(result)
     }
     fn ensure_current(&self) -> io::Result<()> {
         verify_writer(&self.path, self.owner, &self.directory, &self._lock)
+    }
+    fn verify_destination(
+        &self,
+        sources: &SourcePins,
+        name: &str,
+        allow_absent: bool,
+    ) -> io::Result<()> {
+        let Some(pin) = sources.get(name) else {
+            return Ok(());
+        };
+        if pin.is_some() {
+            let named = fs::symlink_metadata(self.path.join(name))?;
+            private_file(&named, self.owner)?;
+            sources.verify(name, &named)
+        } else if allow_absent {
+            match fs::symlink_metadata(self.path.join(name)) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+                Ok(_) => Err(invalid()),
+            }
+        } else {
+            Err(invalid())
+        }
+    }
+    fn adopt_owned_source(
+        &self,
+        sources: &mut SourcePins,
+        name: &str,
+        held: File,
+    ) -> io::Result<()> {
+        self.ensure_current()?;
+        check_named_leaf(&self.path.join(name), self.owner, &held)?;
+        self.ensure_current()?;
+        sources.adopt(name, held);
+        Ok(())
     }
     pub(crate) fn writer_lease(&self) -> io::Result<WriterLease> {
         self.ensure_current()?;
@@ -151,34 +343,86 @@ impl Directory {
         Ok(lease)
     }
     pub fn read(&self, name: &str, limit: usize) -> io::Result<Vec<u8>> {
+        self.read_with(name, limit, |file, out| read_at_zero(file, out))
+    }
+    fn read_with(
+        &self,
+        name: &str,
+        limit: usize,
+        read: impl FnOnce(&File, &mut Vec<u8>) -> io::Result<()>,
+    ) -> io::Result<Vec<u8>> {
+        let sources = self.sources.lock().map_err(|_| invalid())?;
         self.ensure_current()?;
         let path = self.path.join(name);
-        private_file(&fs::symlink_metadata(&path)?, self.owner)?;
-        let file = File::open(path)?;
-        let meta = file.metadata()?;
-        private_file(&meta, self.owner)?;
-        if meta.len() > limit as u64 {
+        let before = fs::symlink_metadata(&path)?;
+        private_file(&before, self.owner)?;
+        let opened;
+        let file = match sources.get(name) {
+            Some(pin) => pin.as_ref().ok_or_else(invalid)?,
+            None => {
+                opened = File::open(&path)?;
+                &opened
+            }
+        };
+        let held = file.metadata()?;
+        private_file(&held, self.owner)?;
+        if !same_read(&before, &held) || held.len() > limit as u64 {
             return Err(invalid());
         }
         let mut out = Vec::new();
-        file.take(limit as u64 + 1).read_to_end(&mut out)?;
-        if out.len() > limit {
-            return Err(invalid());
+        out.try_reserve_exact(held.len() as usize)
+            .map_err(|_| io::Error::other("wallet read allocation unavailable"))?;
+        out.resize(held.len() as usize, 0);
+        let outcome = (|| {
+            read(file, &mut out)?;
+            let after = file.metadata()?;
+            let named_after = fs::symlink_metadata(&path)?;
+            private_file(&after, self.owner)?;
+            private_file(&named_after, self.owner)?;
+            if !same_read(&before, &after)
+                || !same_read(&before, &named_after)
+                || out.len() as u64 != held.len()
+            {
+                return Err(invalid());
+            }
+            self.ensure_current()
+        })();
+        if let Err(error) = outcome {
+            out.fill(0);
+            return Err(error);
         }
         Ok(out)
     }
     pub fn snapshot(&self) -> io::Result<Vec<u8>> {
         self.read("wallet.oliv", MAX_PLAINTEXT + 144)
     }
+    pub(crate) fn snapshot_with_digest(&self) -> io::Result<(Vec<u8>, [u8; 32])> {
+        let mut digest = [0; 32];
+        let bytes = self.read_with("wallet.oliv", MAX_PLAINTEXT + 144, |file, out| {
+            read_at_zero(file, out)?;
+            // Hash the actual bytes before the closing source checks. Holding
+            // the pin mutex preserves this descriptor without sharing a cursor.
+            digest = sha256(out);
+            Ok(())
+        })?;
+        Ok((bytes, digest))
+    }
     pub fn write_new_checked(&self, name: &str, bytes: &[u8]) -> Result<(), PublishError> {
-        let prepare = || -> io::Result<Temporary> {
+        let mut sources = self.sources.lock().map_err(|_| PublishError {
+            error: invalid(),
+            uncertain: false,
+        })?;
+        let prepare = || -> io::Result<(Temporary, File)> {
             self.ensure_current()?;
+            self.verify_destination(&sources, name, true)?;
             let mut temp = Temporary::create(&self.path)?;
             temp.write(bytes)?;
+            let installed = temp.file.as_ref().unwrap().try_clone()?;
             self.ensure_current()?;
-            Ok(temp)
+            self.verify_destination(&sources, name, true)?;
+            Ok((temp, installed))
         };
-        let temp = prepare().map_err(|error| PublishError {
+        let (temp, installed) = prepare().map_err(|error| PublishError {
             error,
             uncertain: false,
         })?;
@@ -187,9 +431,15 @@ impl Directory {
             uncertain: false,
         })?;
         drop(temp);
+        self.adopt_owned_source(&mut sources, name, installed)
+            .map_err(|error| PublishError {
+                error,
+                uncertain: true,
+            })?;
         self.directory
             .sync_all()
             .and_then(|()| self.ensure_current())
+            .and_then(|()| self.verify_destination(&sources, name, false))
             .map_err(|error| PublishError {
                 error,
                 uncertain: true,
@@ -204,14 +454,21 @@ impl Directory {
         create_only: bool,
         sync_directory: impl FnOnce() -> io::Result<()>,
     ) -> Result<(), PublishError> {
-        let prepare = || -> io::Result<Temporary> {
+        let mut sources = self.sources.lock().map_err(|_| PublishError {
+            error: invalid(),
+            uncertain: false,
+        })?;
+        let prepare = || -> io::Result<(Temporary, File)> {
             self.ensure_current()?;
+            self.verify_destination(&sources, "wallet.oliv", create_only)?;
             let mut temp = Temporary::create(&self.path)?;
             temp.write(bytes)?;
+            let installed = temp.file.as_ref().unwrap().try_clone()?;
             self.ensure_current()?;
-            Ok(temp)
+            self.verify_destination(&sources, "wallet.oliv", create_only)?;
+            Ok((temp, installed))
         };
-        let mut temp = prepare().map_err(|error| PublishError {
+        let (mut temp, installed) = prepare().map_err(|error| PublishError {
             error,
             uncertain: false,
         })?;
@@ -231,8 +488,14 @@ impl Directory {
             temp.path = PathBuf::new();
         }
         drop(temp);
+        self.adopt_owned_source(&mut sources, "wallet.oliv", installed)
+            .map_err(|error| PublishError {
+                error,
+                uncertain: true,
+            })?;
         sync_directory()
             .and_then(|()| self.ensure_current())
+            .and_then(|()| self.verify_destination(&sources, "wallet.oliv", false))
             .map_err(|error| PublishError {
                 error,
                 uncertain: true,
@@ -274,7 +537,7 @@ fn read_owner_bootstrap_with(
     let mut file = File::open(&key_path)?;
     let held = file.metadata()?;
     private_file(&held, owner)?;
-    if held.len() != 32 || !same_node(&named, &held) {
+    if held.len() != 32 || !same_read(&named, &held) {
         return Err(invalid());
     }
     let mut bytes = [0; 32];
@@ -287,8 +550,8 @@ fn read_owner_bootstrap_with(
         private_file(&held_after, owner)?;
         if after.len() != 32
             || held_after.len() != 32
-            || !same_node(&named, &after)
-            || !same_node(&named, &held_after)
+            || !same_read(&named, &after)
+            || !same_read(&named, &held_after)
         {
             return Err(invalid());
         }

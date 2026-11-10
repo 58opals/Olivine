@@ -23,6 +23,7 @@ use crate::{
 };
 use std::{
     fs, io,
+    os::unix::fs::MetadataExt,
     time::{Duration, Instant},
 };
 
@@ -725,11 +726,88 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
 }
 
 #[test]
+fn quiet_background_checks_same_inode_changes_when_due() {
+    for unlocked_phase in [false, true] {
+        let scratch = Scratch::new();
+        let mut runtime = fixture_runtime(&scratch, Profile::Mainnet, true);
+        if unlocked_phase {
+            runtime = unlock_existing(runtime);
+        }
+        let authority = &mut runtime.authority;
+        let phase = authority.phase();
+        let wallet_path = scratch.path("w/wallet.oliv");
+        let wallet_before = fs::read(&wallet_path).unwrap();
+        let headers_path = scratch.path("headers");
+        let inode = fs::metadata(&headers_path).unwrap().ino();
+        let mut changed = fs::read(&headers_path).unwrap();
+        changed[0] ^= 1;
+        fs::write(&headers_path, &changed).unwrap();
+        assert_eq!(fs::metadata(&headers_path).unwrap().ino(), inode);
+
+        authority.next_idle_source_check = Instant::now() + Duration::from_secs(60);
+        assert_eq!(authority.background_step(true), Ok(false));
+        assert_eq!(authority.phase(), phase);
+        authority.next_idle_source_check = Instant::now();
+        assert_eq!(authority.background_step(true), Err(Error));
+        assert!(authority.failed());
+        assert!(authority.wallet.is_locked());
+        assert!(authority.drained());
+        assert_eq!(fs::read(wallet_path).unwrap(), wallet_before);
+        assert_eq!(fs::read(headers_path).unwrap(), changed);
+    }
+}
+
+#[test]
+fn invalid_clock_and_queued_sync_check_sources_inside_idle_interval() {
+    for queue_sync in [false, true] {
+        let scratch = Scratch::new();
+        let profile = Profile::Mainnet;
+        let mut runtime = unlocked(&scratch, profile);
+        let authority = &mut runtime.authority;
+        let accepted = authority.sample().unwrap();
+        if queue_sync {
+            let owner = owner_session(authority, Some(&accepted));
+            let (queued, _) = ok(authority.dispatch_with(
+                &owner,
+                request(Command::Synchronize(SynchronizeRequest {
+                    wallet_id: WALLET,
+                    account_id: ACCOUNT,
+                    profile,
+                    request_key: [0xdd; 32],
+                })),
+                Some(&accepted),
+                &mut FixtureEntropy::new(),
+            ));
+            assert_eq!(text(field(&data(&queued), "operation"), "state"), "queued");
+        } else {
+            authority.clock = Some(
+                ClockMonitor::start_at(
+                    authority.wallet.effect_floor().unwrap(),
+                    Some(Duration::from_secs(accepted.utc())),
+                    Instant::now() + Duration::from_secs(60),
+                )
+                .unwrap(),
+            );
+        }
+
+        let wallet_path = scratch.path("w/wallet.oliv");
+        let wallet_before = fs::read(&wallet_path).unwrap();
+        fs::write(scratch.path("w/owner.bootstrap"), [0x77; 32]).unwrap();
+        authority.next_idle_source_check = Instant::now() + Duration::from_secs(60);
+        assert_eq!(authority.background_step(true), Err(Error));
+        assert!(authority.failed());
+        assert!(authority.drained());
+        assert_eq!(fs::read(wallet_path).unwrap(), wallet_before);
+    }
+}
+
+#[test]
 fn valid_bootstrap_replacement_while_locked_is_fatal_without_wallet_publication() {
     let scratch = Scratch::new();
     let mut runtime = fixture_runtime(&scratch, Profile::Mainnet, true);
     let snapshot = fs::read(scratch.path("w").join("wallet.oliv")).unwrap();
     fs::write(scratch.path("w").join("owner.bootstrap"), [0x77; 32]).unwrap();
+    runtime.authority.next_idle_source_check = Instant::now() + Duration::from_secs(60);
     assert!(matches!(
         runtime.authority.begin_auth(AuthRole::Owner),
         Err(BoundaryError::Fatal(_))

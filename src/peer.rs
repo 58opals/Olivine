@@ -59,6 +59,7 @@ impl std::error::Error for AcquireError {
 
 pub(crate) struct Connection {
     stream: TcpStream,
+    peer: SocketAddr,
     profile: Profile,
     deadline: Instant,
     remaining_received: u64,
@@ -86,12 +87,35 @@ impl Connection {
                 .map_err(AcquireError::Network)?;
         let mut connection = Self {
             stream,
+            peer,
             profile,
             deadline,
             remaining_received: max_received_bytes,
         };
         connection.handshake(nonce, timestamp)?;
         Ok(connection)
+    }
+
+    /// Only the owner of a fully consumed successful exchange can start the
+    /// next request. Control traffic and partial reads never renew this bound.
+    pub(crate) fn begin_request(
+        &mut self,
+        peer: SocketAddr,
+        profile: Profile,
+        deadline: Instant,
+        max_received_bytes: u64,
+    ) -> Result<(), AcquireError> {
+        if self.peer != peer || self.profile != profile {
+            return Err(AcquireError::Protocol("reused peer identity differs"));
+        }
+        check_deadline(deadline)?;
+        self.deadline = deadline;
+        self.remaining_received = max_received_bytes;
+        Ok(())
+    }
+
+    pub(crate) fn limit_deadline(&mut self, deadline: Instant) {
+        self.deadline = self.deadline.min(deadline);
     }
 
     pub(crate) fn deadline(&self) -> Instant {

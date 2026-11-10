@@ -94,6 +94,8 @@ pub(crate) struct Context<'a> {
     pub(crate) restricted: bool,
     pub(crate) spending_gate_clear: bool,
     pub(crate) change_covered: bool,
+    // Effective watched end. Allocation inside this range does not renew or
+    // invalidate the original coverage proof.
     pub(crate) receive_next: u32,
     pub(crate) change_watch_next: u32,
     pub(crate) last_effect: u64,

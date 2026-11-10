@@ -48,7 +48,11 @@ impl Trace {
             // intact. A reopened signed record deliberately has no live marker.
             // Its qualified initial CoreCurrent is only a preparation premise;
             // the requested engine run below establishes the admission view.
-            let (mut ready, _, _, _, _) = pc::relay_ready(profile);
+            // The accepted timeline reaches 5.9 seconds before bookkeeping.
+            // Start this conditional monitor in the past so actual scheduler
+            // bookkeeping cannot precede that premise on fast Release builds.
+            let start = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+            let (mut ready, _, _, _, _) = pc::relay_ready_with_start(profile, Some(start));
             let coordinator = RetainedSynchronizer::open(
                 &mut ready.wallet,
                 "127.0.0.1:1".parse().unwrap(),

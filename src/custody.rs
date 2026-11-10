@@ -98,7 +98,13 @@ mod tests {
                 Err(Error::Authentication)
             );
             assert_eq!(key.open(&changed_header, &expected), Err(Error::Format));
-            for schema in [0u32, 4] {
+            changed[120..124].copy_from_slice(&4u32.to_le_bytes());
+            let changed_header = Header::parse(&changed, profile, kind).unwrap();
+            assert_eq!(
+                key.open(&changed_header, &changed),
+                Err(Error::Authentication)
+            );
+            for schema in [0u32, 5] {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
                 assert!(Header::parse(&changed, profile, kind).is_err());
             }
@@ -190,7 +196,7 @@ mod tests {
                         key.open(&old_schema_header, &changed),
                         Err(Error::Authentication)
                     );
-                    changed[120..124].copy_from_slice(&4u32.to_le_bytes());
+                    changed[120..124].copy_from_slice(&5u32.to_le_bytes());
                     assert!(Header::parse(&changed, profile, kind).is_err());
                 }
             }
@@ -230,7 +236,7 @@ impl Header {
             || self.recovery_generation == [0; 16]
             || !matches!(
                 (self.kind, self.plaintext_schema),
-                (Kind::Snapshot, 1..=3) | (Kind::Recovery, 1..=3)
+                (Kind::Snapshot, 1..=4) | (Kind::Recovery, 1..=4)
             )
         {
             return Err(Error::Format);
