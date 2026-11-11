@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "kind": "chipnet-watch-density",
+  "provenance": "Locally mined child of the existing isolated Chipnet M4E winning branch. The coinbase and watched outputs are synthetic public test data.",
+  "body_fixture": {
+    "file": "chipnet-325731-watch-density-v2.block.hex",
+    "bytes": 41123,
+    "sha256": "9296bad04d16b635f929c29a81f0536cbf6565220e673db6e99619cd2851bf26"
+  },
+  "selected_prefix_fixture": {
+    "manifest": "chipnet-m4e-admitted-reorg-v1.json",
+    "selected_height": 325730,
+    "block_count": 104,
+    "decoded_sha256": "16fcd40c872e15ce6e63c75f5b6137c84dda956adf9c6ae152f8687fa7f16749"
+  },
+  "profile": "chipnet",
+  "checkpoint_height": 325627,
+  "parent_mtp": 1790831159,
+  "parent_timestamp": 1790837164,
+  "parent_display_hash": "00000000cdde12fa57224a72ec9086ad31ee3d3d639d76e9198388a087b9496b",
+  "height": 325731,
+  "timestamp": 1790838365,
+  "bits": "1d00ffff",
+  "nonce": 2228211241,
+  "coinbase_extra_nonce": 1,
+  "block_display_hash": "0000000077beeccb1e347cd03299505f4ddfa9cf08384958964b8c2efb1dc683",
+  "block_decoded_sha256": "1bdd79317e9c76156372c5b0ee501278a3839d9214925064f2d726a33260f5f1",
+  "block_decoded_bytes": 20561,
+  "coinbase_display_txid": "8add7e13f7916908b643582400b980b2c4253e6dc62b7f0c48659147fc56a133",
+  "watch_script": "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac",
+  "coinbase_outpoints": 600,
+  "satoshis_by_index": {
+    "first": 1000,
+    "step": 1,
+    "last": 1599
+  },
+  "coinbase_total_satoshis": 779700,
+  "selected_path_decoded_sha256": "df916f97628814af515e977a32374b57dcd513e11fc1ce363708401fec0812f1",
+  "selected_path_decoded_bytes": 115752,
+  "selected_path_block_count": 105,
+  "expected_fork_script_view": {
+    "history": 3,
+    "utxos": 602,
+    "retained_records": 1312,
+    "satoshis": 784705,
+    "immature_satoshis": 779700
+  },
+  "expected_expanded_checkpoint_script_view": {
+    "history": 4,
+    "utxos": 603,
+    "retained_records": 1315,
+    "satoshis": 1374525,
+    "immature_satoshis": 779700
+  }
+}

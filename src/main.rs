@@ -28,8 +28,10 @@ Usage:
   olivine verify-headers --profile mainnet|chipnet --context PATH --headers PATH
           [--format hex|raw|olivhdr1]
   olivine runtime --help
+  olivine watch-only --help
 
 Use 'olivine runtime --help' for the foreground wallet and its local clients.
+Use 'olivine watch-only --help' for the local historical chain reader.
 The legacy headers flags connect to one trusted mainnet peer, complete
 version/verack, and request one batch
 of up to 2,000 headers extending the checkpoint. HASH is the 64-character
@@ -357,8 +359,13 @@ fn store_error(error: io::Error) -> io::Error {
 }
 
 fn main() -> ExitCode {
-    if env::args_os().nth(1).is_some_and(|arg| arg == "runtime") {
-        return runtime_cli::run(env::args_os().skip(2));
+    if let Some(command) = env::args_os().nth(1) {
+        if command == "runtime" {
+            return runtime_cli::run(env::args_os().skip(2));
+        }
+        if command == "watch-only" {
+            return olivine::watch_only::run(env::args_os().skip(2));
+        }
     }
     match run() {
         Ok(()) => ExitCode::SUCCESS,

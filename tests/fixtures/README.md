@@ -155,6 +155,12 @@ At selected height 325727 B and B2 are both immature. At 325728 B reaches 100 co
 
 The owning test matched the exact socket frame and the selected headers and bodies. It earned Current from actual terminal responses under explicit historical samples, settled the exact payment, and observed the durable claim restoration before fetching the replacement bodies. After intact reopen and duplicate winner admission followed by ordinary reconciliation, the operation retained its one ended attempt and one invalidation. [Payment proof boundary](../../Documentation/Payments.md#proof-boundary)
 
+## Isolated Chipnet watch fixtures
+
+The [output-density manifest](chipnet-watch-density-v2.json) pins a locally mined block with 600 watched outputs from one coinbase transaction. The [transaction-history manifest](chipnet-watch-history-v1.json) pins competing blocks at height 325731 with 100 and 500 watched transactions, plus a winning extension at height 325732 that takes the selected history to 1,025 rows. Each history path retains one unspent watched satoshi.
+
+The history transactions spend a synthetic coinbase output at maturity and use public fixture signing keys. Independent verification covers proof of work, Merkle roots, canonical transaction order, signed spends and the exact ordered history and terminal outpoint. The loopback tests exercise selected-path refusal, interrupted reorganization, the version 1 reply limit, complete version 2 paging and offline reopen.
+
 ## Recovery discovery block references
 
 [The independent discovery reference](recovery-discovery-block-v1.json) defines an empty result for the authentic [mainnet checkpoint body at height 970892](mainnet-970892.block.hex) over a nonempty receive interval of two independently derived scripts. The synthetic complete body specifies eight positive matching cases across both profiles and branches. They cover raw interval edges, plain and token-bearing outputs, coinbase and same-block-spent creations, and serialized order. The synthetic body supplies matcher expectations. The authentic case supplies the trusted checkpoint and selected-path SDK control.

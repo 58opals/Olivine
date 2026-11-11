@@ -444,13 +444,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 14966,
-      "sha256": "5e678da9cdfc85e3a4a2a7ee2ab9fde6659af92dbc5b07c6f6885e1f3c18314b"
+      "bytes": 15250,
+      "sha256": "89459fd98fb7ec9771fe877500fe8d22f05293c797e1b627f2681b1c7a9638be"
     },
     {
       "path": "tests/fixtures/README.md",
-      "bytes": 132907,
-      "sha256": "1abe76dbeda93a9a29ae43d49a62709589510b66fd9c2ebf4d15f966ee89a523"
+      "bytes": 133794,
+      "sha256": "b75b887845c9b0c1b7edaef4d72ad65f125dc200d9a159f3ea4338dfcde93d9d"
     },
     {
       "path": "tests/fixtures/payment-fixtures-v1.json",
@@ -1074,8 +1074,8 @@
     },
     {
       "path": "src/wallet_scan.rs",
-      "bytes": 29652,
-      "sha256": "f82ad7e69ec7ac0e6c6ad52539bfc01918c79a41b2ada5aa58817f6bb953773a"
+      "bytes": 32684,
+      "sha256": "987006691ab5395126c63f1c1c5e259646424e62caf92aa360408b866166eb28"
     },
     {
       "path": "tests/fixtures/recovery-discovery-block-v1.json",
@@ -1369,8 +1369,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 16113,
-      "sha256": "99863b94c997c272d63e8b7fd76116cc0017ca49e93257d6939417ab0c3e1e56"
+      "bytes": 16360,
+      "sha256": "56534922937a0f82adb797952f2193e6053b4d6fde976b9c980badd76fe893be"
     },
     {
       "path": "src/wallet/sync_operations.rs",

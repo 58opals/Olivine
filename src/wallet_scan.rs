@@ -131,6 +131,13 @@ pub(crate) struct ScanState {
     pub(crate) undo: Vec<Undo>,
 }
 
+/// Transient index for a sequence of applications on one admitted path.
+pub(crate) struct BatchIndex {
+    transactions: std::collections::BTreeSet<[u8; 32]>,
+    satoshis: u64,
+    records: usize,
+}
+
 fn birthday(profile: Profile) -> ChainPoint {
     ChainPoint {
         height: profile.checkpoint_height(),
@@ -390,6 +397,43 @@ impl ScanState {
         Ok(observations)
     }
 
+    pub(crate) fn batch_index(&self) -> Result<BatchIndex> {
+        let satoshis = self
+            .utxos
+            .iter()
+            .try_fold(0, |total, row| amount_add(total, row.amount_sat))?;
+        Ok(BatchIndex {
+            transactions: self
+                .transaction_history
+                .iter()
+                .map(|row| row.txid)
+                .collect(),
+            satoshis,
+            records: self.record_count()?,
+        })
+    }
+
+    /// Apply the next body after reconciling once to this exact selected path.
+    pub(crate) fn apply_reconciled(
+        &mut self,
+        chain: &Chain,
+        path: &[[u8; 32]],
+        block: &Block<'_>,
+        watches: &[Watch],
+        index: &mut BatchIndex,
+    ) -> Result<usize> {
+        let tip = chain.selected_tip();
+        if self.selected_tip.hash != tip.hash
+            || self.selected_tip.height != tip.height
+            || path.last() != Some(&tip.hash)
+        {
+            return Err(Error::ChainMismatch);
+        }
+        let point = selected_block_point(chain, block, path)?;
+        self.apply_indexed(point, block, watches, Some(index))?;
+        Ok(index.records)
+    }
+
     /// Actual accounting transition. Its point is already selected/admitted by
     /// the production caller; private synthetic tests do not constitute PoW.
     fn apply_validated(
@@ -398,10 +442,22 @@ impl ScanState {
         block: &Block<'_>,
         watches: &[Watch],
     ) -> Result<()> {
+        self.apply_indexed(point, block, watches, None)
+    }
+
+    fn apply_indexed(
+        &mut self,
+        point: ChainPoint,
+        block: &Block<'_>,
+        watches: &[Watch],
+        mut index: Option<&mut BatchIndex>,
+    ) -> Result<()> {
         if block.hash() != point.hash {
             return Err(Error::ChainMismatch);
         }
-        if self.undo.iter().any(|row| row.block == point) {
+        if self.scan_tip.is_some_and(|tip| point.height <= tip.height)
+            && self.undo.iter().any(|row| row.block == point)
+        {
             return Ok(());
         }
         if point.height > self.selected_tip.height
@@ -422,8 +478,11 @@ impl ScanState {
                 profile_for(point).map_err(|_| Error::OutOfOrder)?;
             }
         }
-        let changes = account(self, block, point, watches)?;
-        let old_count = self.record_count()?;
+        let changes = account(self, block, point, watches, index.as_deref())?;
+        let old_count = match index.as_ref() {
+            Some(index) => index.records,
+            None => self.record_count()?,
+        };
         let next_count = old_count
             .checked_sub(changes.spent_utxos.len())
             .and_then(|n| n.checked_add(changes.created.len() * 2))
@@ -440,16 +499,30 @@ impl ScanState {
         let mut created_outpoints = Vec::new();
         reserve(&mut created_outpoints, changes.created.len())?;
         created_outpoints.extend(changes.created.iter().map(|coin| coin.outpoint));
-        self.utxos.retain(|coin| {
-            changes
-                .spent_utxos
-                .binary_search_by_key(&coin.outpoint, |row| row.outpoint)
-                .is_err()
-        });
-        self.utxos.extend(changes.created);
-        self.utxos.sort_unstable_by_key(|coin| coin.outpoint);
-        self.transaction_history.extend(changes.history);
-        self.transaction_history.sort_unstable_by(history_order);
+        if !changes.spent_utxos.is_empty() {
+            self.utxos.retain(|coin| {
+                changes
+                    .spent_utxos
+                    .binary_search_by_key(&coin.outpoint, |row| row.outpoint)
+                    .is_err()
+            });
+        }
+        if !changes.created.is_empty() {
+            self.utxos.extend(changes.created);
+            self.utxos.sort_unstable_by_key(|coin| coin.outpoint);
+        }
+        if let Some(index) = index.as_mut() {
+            index.records = next_count;
+            index.satoshis = changes.total;
+            index
+                .transactions
+                .extend(changes.history.iter().map(|row| row.txid));
+        }
+        if !changes.history.is_empty() {
+            // A contiguous next block precedes every earlier height in the
+            // canonical descending-height history. Account sorted its new rows.
+            self.transaction_history.splice(..0, changes.history);
+        }
         self.undo.push(Undo {
             block: point,
             created_outpoints,
@@ -627,6 +700,7 @@ struct Changes {
     created: Vec<Utxo>,
     spent_utxos: Vec<Utxo>,
     history: Vec<TransactionRecord>,
+    total: u64,
 }
 
 struct Creation<'a> {
@@ -653,6 +727,7 @@ fn account(
     block: &Block<'_>,
     point: ChainPoint,
     watches: &[Watch],
+    index: Option<&BatchIndex>,
 ) -> Result<Changes> {
     if watches.len() > MAX_WATCHES {
         return Err(Error::ResourceUnavailable);
@@ -678,11 +753,17 @@ fn account(
     reserve(&mut effects, block.transactions().len())?;
     effects.resize_with(block.transactions().len(), Effect::default);
     let mut prior_transactions = Vec::new();
-    reserve(&mut prior_transactions, state.transaction_history.len())?;
-    prior_transactions.extend(state.transaction_history.iter().map(|row| row.txid));
-    prior_transactions.sort_unstable();
+    if index.is_none() {
+        reserve(&mut prior_transactions, state.transaction_history.len())?;
+        prior_transactions.extend(state.transaction_history.iter().map(|row| row.txid));
+        prior_transactions.sort_unstable();
+    }
     for (tx_index, tx) in block.transactions().iter().enumerate() {
-        if prior_transactions.binary_search(&tx.txid()).is_ok() {
+        let duplicate = match index {
+            Some(index) => index.transactions.contains(&tx.txid()),
+            None => prior_transactions.binary_search(&tx.txid()).is_ok(),
+        };
+        if duplicate {
             return Err(Error::DuplicateOutpoint);
         }
         for (index, output) in tx.outputs().iter().enumerate() {
@@ -817,23 +898,31 @@ fn account(
         }
     }
     history.sort_unstable_by(history_order);
-    let mut total = 0;
-    for coin in state
-        .utxos
-        .iter()
-        .filter(|coin| {
-            spent_utxos
-                .binary_search_by_key(&coin.outpoint, |row| row.outpoint)
-                .is_err()
-        })
-        .chain(&created)
-    {
-        total = amount_add(total, coin.amount_sat)?;
-    }
+    let total = match index {
+        Some(index) => {
+            let after_spend = spent_utxos.iter().try_fold(index.satoshis, |total, row| {
+                total.checked_sub(row.amount_sat).ok_or(Error::InvalidState)
+            })?;
+            created
+                .iter()
+                .try_fold(after_spend, |total, row| amount_add(total, row.amount_sat))?
+        }
+        None => state
+            .utxos
+            .iter()
+            .filter(|coin| {
+                spent_utxos
+                    .binary_search_by_key(&coin.outpoint, |row| row.outpoint)
+                    .is_err()
+            })
+            .chain(&created)
+            .try_fold(0, |total, row| amount_add(total, row.amount_sat))?,
+    };
     Ok(Changes {
         created,
         spent_utxos,
         history,
+        total,
     })
 }
 

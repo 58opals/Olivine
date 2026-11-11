@@ -26,6 +26,8 @@ Published specifications, independent test vectors and reference implementations
 
 The foreground runtime provides wallet reads, receive requests, synchronization and durable payment operations. The owner controls unlock, grants, revocation, payment policy, approval and recovery. Integrations use the same scoped requests through the CLI and [MCP stdio bridge](Documentation/Runtime.md#mcp-stdio-bridge). The [runtime specification](Documentation/AgentRuntime.md) defines the dedicated-wallet profile, and [Payments](Documentation/Payments.md) distinguishes a relay handoff from confirmed accounting.
 
+The separate [local historical chain reader](Documentation/WatchOnly.md) verifies bounded checkpoint-inclusive history for registered public scripts over an inherited pipe session. It exposes coherent historical balance, history and UTXO observations without opening wallet custody.
+
 Snapshot schema 4 separates the requested receive watch range from the allocation frontier and can retain a separate change watch range. Allocating a receive address within established scan coverage preserves accounting, undo records, payment reservations and the original freshness evidence. Expanding the range requires a scan from the original wallet birthday. Recovery schema 4 preserves requested watch scope and policy, while the restored wallet must establish its own coverage and freshness. Earlier supported snapshots and recovery packages remain readable. See the [wallet format](Documentation/WalletFormat.md) and [synchronization contract](Documentation/Synchronization.md).
 
 ## Read-only contextual header replay
