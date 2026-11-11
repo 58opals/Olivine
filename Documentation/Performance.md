@@ -31,3 +31,16 @@ Run the normal Release executable against a disposable historical fixture, with 
 Separate startup publications from steady-state observations. For example, unlock reconciles retained unfinished synchronization rows before ordinary service begins. Compare snapshot lengths and hashes at the phase boundaries. Count successful source-read lengths or publication lengths when instrumenting logical IO, and label those counts separately from physical disk activity. Instrumented runs can explain source checking and syscall wall durations, while uninstrumented runs supply the primary latency and CPU comparison. Sampled process snapshots can miss short-lived descriptor or worker peaks. Historical fixture runs retain the ordinary freshness rules and report their actual availability.
 
 For idle cadence comparisons, use repeated matched multi-minute windows with zero and 83 historical accounting rows and a third shape that retains more terminal request and operation records at the same 83 rows. Exclude RPCs from the quiet windows. Report the first authenticated status request after idle separately from subsequent requests, and include sample counts with latency medians and tails. Record the host power and load conditions, the elapsed sample span, the observer cadence and the time charged to its helpers. Compare wall time and monotonic elapsed time when judging interruptions. A diagnostic build can count idle turns, socket polling waits and logical full-source reads separately from the normal Release CPU and latency measurements.
+
+## Open macOS idle-CPU follow-up
+
+The November 11, 2026 comparison of the MCP and owner-approval changes against the preceding implementation used normal Release executables on an Apple M1 Max, macOS 27.2.1 and APFS. The largest matched fixture retained 83 historical accounting rows plus additional terminal request and operation records. Two matched pairs used 120-second quiet windows, with the executable order reversed in the second pair.
+
+| Unlocked quiet window | Baseline CPU, percent of one core | Updated CPU, percent of one core | Increase, percentage points |
+| --- | ---: | ---: | ---: |
+| Baseline then updated | 9.124 | 9.551 | 0.427 |
+| Updated then baseline | 8.613 | 9.247 | 0.634 |
+
+The idle-CPU increase remains unexplained and is an open performance issue. Locked-window results varied in direction. In the separate matched warm-request measurements for the same fixture shape, MCP history p95 changed from 160.02 ms to 160.77 ms across 96 samples per executable. Those latency results do not establish idle-CPU neutrality.
+
+The follow-up is to attribute and reduce the unlocked idle increase on this Mac, repeating matched quiet windows and warm-request measurements with unchanged fixture bytes. Preserve source verification, durable payment identities, owner-approval checks and warm-request latency. Keep the implementation entirely in safe Rust with zero third-party dependencies. Local measurements do not complete external qualification or authorize public release; those remain deferred under the [product acceptance requirements](Product.md#acceptance-before-10).

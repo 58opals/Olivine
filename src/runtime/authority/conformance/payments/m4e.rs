@@ -25,6 +25,7 @@ const RECEIVE_SCRIPT: &str = "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac
 const RECIPIENT_SCRIPT: &str = "76a9142c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c88ac";
 const PREPARE_KEY: [u8; 32] = [0xa2; 32];
 const SUBMIT_KEY: [u8; 32] = [0xa3; 32];
+const APPROVE_KEY: [u8; 32] = [0xa4; 32];
 
 struct FixtureTime {
     monitor: ClockMonitor,
@@ -178,7 +179,7 @@ fn assert_scope(state: &State) {
         (1, Some(65), 0, Some(64))
     );
     assert!(state.discovery_complete && state.authority_complete && !state.restricted);
-    assert_eq!(state.snapshot_schema(), 4);
+    assert_eq!(state.snapshot_schema(), 5);
 }
 
 #[test]
@@ -428,6 +429,43 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
         bytes(text(field(&data(&reply), "operation"), "operation_id")),
         operation_id
     );
+    let pending = saved(a);
+    assert_eq!(
+        pending.default_policy,
+        crate::authority::Policy::ApprovalRequired
+    );
+    assert_eq!(pending.policy_revision, 2);
+    assert_same_origin(operation, payment_operation(&pending));
+    let detail = payment(payment_operation(&pending));
+    assert_eq!(detail.state, PaymentState::PendingApproval);
+    assert!(detail.submission_requested && detail.approval.is_none());
+    assert!(!detail.liability_held() && detail.attempts.is_empty() && detail.signed.is_none());
+    assert!(
+        a.wallet
+            .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submit_at)
+            .unwrap()
+            .is_none()
+    );
+
+    let approve_at = time.next(a);
+    let (approved, recipe) = ok(a.dispatch_with(
+        &owner,
+        rrequest(Command::ApprovePayment(wire::ApprovalRequest {
+            wallet_id: WALLET,
+            request_key: APPROVE_KEY,
+            operation_id,
+            preview_digest: detail.preview_digest.unwrap(),
+            expected_policy_revision: 2,
+            expected_recovery_generation: RECOVERY,
+        })),
+        Some(&approve_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&approve_at), &mut entropy));
+    assert_eq!(
+        bytes(text(field(&data(&approved), "operation"), "operation_id")),
+        operation_id
+    );
     let intended = saved(a);
     assert_same_origin(operation, payment_operation(&intended));
     let detail = payment(payment_operation(&intended));
@@ -436,7 +474,7 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
     assert!(!detail.liability_held() && detail.attempts.is_empty() && detail.signed.is_none());
     let work = a
         .wallet
-        .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submit_at)
+        .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &approve_at)
         .unwrap()
         .unwrap();
     let sign_at = time.next(a);

@@ -1,0 +1,47 @@
+# Olivine product contract
+
+**Bitcoin Cash for AI agents, under your control.**
+
+A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
+
+Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The current package version is `0.1.0`.
+
+## Payment workflow
+
+Create the wallet, start the authority locked and unlock it through the separate owner CLI. Issue a scoped integration grant and connect the MCP bridge. The client can inspect coverage, request a receive address and prepare a payment. Inspect the exact recipient, amount and fee in the retained preview. With the default policy, a submit request records an unsigned pending approval. The authenticated owner approves the exact preview through the owner CLI, subject to its original lifetime and authority checks. The client can retrieve the retained outcome after reconnecting. The owner can revoke the grant and shut down the authority. [MCP walkthrough](MCP.md) · [Payment lifecycle](Payments.md)
+
+Fresh wallets start with `approvalRequired`. Existing wallets retain their stored policy and legacy decoding. Recovered wallets retain the policy conveyed by their authenticated package and start restricted. An owner who explicitly enables autonomous payments can authorize prepare and submit for the full available BCH balance of the named account, including later deposits, until expiry or revocation. That grant carries no recipient allowlist or spending budget. An integration cannot approve its own payment, change owner policy or retrieve wallet keys. [Runtime specification](AgentRuntime.md#wallet-and-payment-profile) · [Local protocol](LocalProtocol.md)
+
+## Capability and maturity
+
+| Surface | Implemented | Local evidence |
+| --- | --- | --- |
+| MCP and owner control | Twelve scoped tools over MCP 2025-11-25 stdio. Authenticated owner CLI for unlock, grants, policy, approval and revocation. | Disposable executable and loopback checks exercise initialization, discovery, calls, authentication, disconnect and retained outcomes. |
+| Payments | One plain BCH P2PKH recipient per operation. Exact approval, internal signing, durable request keys and bounded relay. Reconciliation preserves unresolved liabilities and distinguishes confirmed accounting from handoff. | Ordinary executable checks use actual OS time and historical chain fixtures to verify spend refusal. Owning tests use explicit test-only accepted time for positive approval and relay semantics. |
+| macOS runtime | Native Apple silicon with local APFS is the first operating profile. One foreground writer, owner-private files and explicit locked restart and endpoint recovery. | Local native runs exercise restart, exclusive ownership and recovery. Process-crash checks cover the tested failure cuts. |
+| Historical watch service | Separate framed pipe protocol for checkpoint-inclusive balance, history and UTXOs. Durable version 2 can page complete historical views. | Local loopback tests cover acquisition, interrupted fork recovery, durable reopen and 1,025-row history reconstruction. It exposes historical accounting outside the MCP catalogue and confers no spend readiness. |
+
+The software custody model trusts the local OS and account, including control of the private wallet and credential paths. An integration credential authorizes its scoped calls. The same-user boundary provides no isolation from hostile processes running under that account. [Local protocol](LocalProtocol.md#authority-and-transport)
+
+## Chain and resource bounds
+
+| Network | Inclusive wallet checkpoint | Refuse a new header when its parent's 11-header median time past reaches |
+| --- | ---: | --- |
+| Mainnet | 970,892 | 2027-05-15 12:00 UTC (`1810382400`) |
+| Chipnet | 325,627 | 2026-11-15 12:00 UTC (`1794744000`) |
+
+The runtime selects the greatest-work admitted branch from its pinned checkpoint and scans every selected block from the wallet's birthday. The operator selects one peer. This wallet scanner checks contextual headers and complete-block integrity within the supported rules. It does not establish global tip selection or full script consensus validation. Reaching a profile cutoff requires reviewed support for the later rule interval. [Chain profile](ChainProfile.md)
+
+Spend readiness requires complete coverage, intact authority history, eligible mature non-token value, an enabled wallet with no spending gate, healthy local time and current selected-peer evidence. The terminal peer observation expires after 60 seconds, and the selected tip timestamp must be within two hours of accepted local time. Restart requires new live evidence. Historical accounting can remain available while spending is unavailable. [Synchronization contract](Synchronization.md#first-profile-clock-and-freshness)
+
+The wallet snapshot payload is bounded to 64 MiB. The contextual graph retains at most 65,536 descendants. Capacity refusals preserve retained payment identities and liabilities. The separate durable watch service has its own ceilings of 2,048 selected descendants, 4,096 graph descendants, 8,192 retained scan records, 128 MiB of committed log and 16,384 log records. [Wallet format](WalletFormat.md#snapshot-plaintext-schema) · [Chain store](ChainProfile.md#implemented-work-branch-selection-and-contextual-store) · [Watch limits](WatchOnly.md#durable-limits)
+
+## Acceptance before 1.0
+
+- Verify the exact candidate with locked offline builds and tests, dependency inspection, owning approval and replay checks, and matched native macOS runtime measurements.
+- Qualify the exact supported macOS deployment for entropy, custody, lifecycle and storage, including actual sleep and wake. Review cryptography, secret handling and supported-target side channels independently. A Linux or spare-Mac run requires evidence for its own selected host.
+- Qualify an independent MCP host for negotiation, tool discovery, authentication, owner controls and reconnect, using its actual installation and configuration.
+- Check the supported chain interval before bounded public read-only and non-value network qualification. Establish independent peer acceptance and confirmed accounting before evaluating real-value use.
+- Review those results and make a separate version and publication decision.
+
+Independent-host deployment, external security and public-network qualification remain deferred. Use the [runtime acceptance contract](AgentRuntime.md#acceptance-before-a-spend-capable-release) for the detailed gates.

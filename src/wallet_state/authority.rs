@@ -220,7 +220,10 @@ fn decode_result(value: Value) -> Result<BindingResult> {
     Ok(result)
 }
 pub(super) fn decode(root: &mut Object, schema: u32) -> Result<AuthorityState> {
-    let mut state = AuthorityState::default();
+    let mut state = AuthorityState {
+        approval_at_creation: schema == 5,
+        ..AuthorityState::default()
+    };
     for value in root.array("integrations")? {
         let mut row = Object::new(value)?;
         let integration = Integration {
@@ -342,7 +345,10 @@ fn valid_point(profile: Profile, point: ChainPoint) -> bool {
 }
 pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
     let authority = &state.authority;
-    if Policy::at_revision(state.policy_revision) != Some(state.default_policy) {
+    let initial_policy_revision = authority.initial_policy_revision();
+    if state.policy_revision < initial_policy_revision
+        || Policy::at_revision(state.policy_revision) != Some(state.default_policy)
+    {
         return Err(());
     }
     if schema == 1
@@ -383,7 +389,7 @@ pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
             || grant.network != state.profile
             || grant.recovery_generation != state.generation
             || grant.capabilities & !63 != 0
-            || grant.policy_revision_at_issue == 0
+            || grant.policy_revision_at_issue < initial_policy_revision
             || grant.policy_revision_at_issue > state.policy_revision
             || grant.revision == 0
             || (terminal && grant.revision < 2)
@@ -797,7 +803,7 @@ pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
                     ) => {
                         let revision = resulting_revision.ok_or(())?;
                         if target_id.is_some()
-                            || expected_policy_revision == 0
+                            || expected_policy_revision < initial_policy_revision
                             || revision > state.policy_revision
                             || Policy::at_revision(revision) != Some(policy)
                         {
@@ -837,7 +843,7 @@ pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
     if state.authority_complete {
         // Reconstruct only the bounded successful transition set. Request-key
         // order and parity alone do not prove a complete policy history.
-        let mut previous = 1u64;
+        let mut previous = initial_policy_revision;
         for revision in policy_changes {
             if previous.checked_add(1) != Some(revision) {
                 return Err(());

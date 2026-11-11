@@ -1,8 +1,10 @@
 # Olivine
 
-Olivine is an independently implemented Bitcoin Cash wallet runtime and Rust library. One foreground authority owns a dedicated wallet, its keys and its encrypted state. Owners use authenticated CLI controls, and integrations use scoped CLI or MCP requests to receive and pay.
+**Bitcoin Cash for AI agents, under your control.**
 
-Wallet synchronization checks required difficulty, header linkage, proof of work and timestamps relative to a pinned checkpoint. It selects the greatest-work admitted branch, acquires complete blocks from an explicitly configured peer and scans watched scripts for wallet accounting. The supported rules and trust assumptions are defined by the [chain profile](Documentation/ChainProfile.md).
+A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
+
+An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The separate authenticated owner CLI controls unlock, grants, approval, revocation and recovery. Start with the [MCP walkthrough](Documentation/MCP.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
 
 ## Build and run
 
@@ -14,7 +16,7 @@ cargo build --locked --offline
 ./target/debug/olivine runtime --help
 ```
 
-Native Apple silicon with macOS 27.2 and local APFS is a first-class runtime target. To initialize a new wallet, start it locked, inspect and unlock it, read owner metadata and shut down, follow the [macOS foreground walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos). See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
+Native Apple silicon with local APFS is the first operating profile. Use the [MCP walkthrough](Documentation/MCP.md) to start the authority and connect the stdio bridge. The [macOS foreground walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers owner-only setup and restart. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
 ## Implementation principles
 
@@ -24,7 +26,7 @@ Published specifications, independent test vectors and reference implementations
 
 ## Agent runtime specification
 
-The foreground runtime provides wallet reads, receive requests, synchronization and durable payment operations. The owner controls unlock, grants, revocation, payment policy, approval and recovery. Integrations use the same scoped requests through the CLI and [MCP stdio bridge](Documentation/Runtime.md#mcp-stdio-bridge). The [runtime specification](Documentation/AgentRuntime.md) defines the dedicated-wallet profile, and [Payments](Documentation/Payments.md) distinguishes a relay handoff from confirmed accounting.
+One foreground authority owns wallet keys and encrypted state. The [runtime specification](Documentation/AgentRuntime.md) defines the dedicated-wallet profile. The [chain profile](Documentation/ChainProfile.md) defines checkpoint-relative validation, branch selection and the limits of peer-based synchronization. The [payment contract](Documentation/Payments.md) defines exact approval, retained operation state and when a payment is confirmed.
 
 The separate [local historical chain reader](Documentation/WatchOnly.md) verifies bounded checkpoint-inclusive history for registered public scripts over an inherited pipe session. It exposes coherent historical balance, history and UTXO observations without opening wallet custody.
 

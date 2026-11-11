@@ -966,6 +966,217 @@ fn deny_tool(bridge: &mut Bridge, frames: &Value) {
     bridge.expect(string(frames, "unavailable_reply"));
 }
 
+fn call_tool(bridge: &mut Bridge, id: &str, name: &str, arguments: &str) -> Value {
+    bridge.send(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":\"{id}\",\"method\":\"tools/call\",\"params\":{{\"name\":\"{name}\",\"arguments\":{arguments}}}}}\n"
+    ));
+    let reply = object(&bridge.line());
+    assert_eq!(string(&reply, "id"), id);
+    reply
+}
+
+#[test]
+fn fresh_wallet_exposes_owner_approval_policy_through_real_mcp() {
+    let root = Temporary::new();
+    let profile = Profile::Mainnet;
+    let state = root.0.join("fresh");
+    let mut initialize = command(&[
+        "runtime".into(),
+        "initialize".into(),
+        "--profile".into(),
+        name(profile).into(),
+        "--state-dir".into(),
+        state.as_os_str().to_owned(),
+    ]);
+    initialize.stdin(Stdio::piped());
+    let mut creator = Process::spawn(initialize);
+    creator.child.stdin.take().unwrap().write_all(PASS).unwrap();
+    assert_output(
+        creator.finish(),
+        0,
+        b"{\"ok\":true,\"data\":{\"initialized\":true}}\n",
+        b"",
+        "fresh disposable MCP wallet",
+    );
+
+    let context = include_str!("../fixtures/mainnet-970882-970892.headers.hex");
+    let descendants = include_str!("../fixtures/mainnet-970893-970900.hex");
+    private_file(&state.join("context.hex"), context.as_bytes());
+    let mut headers = ChainStore::create(
+        &state.join("headers.dat"),
+        profile,
+        bytes(context).as_chunks::<80>().0,
+    )
+    .unwrap();
+    headers
+        .replay_batch(bytes(descendants).as_chunks::<80>().0)
+        .unwrap();
+    drop(headers);
+    let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+    peer.set_nonblocking(true).unwrap();
+    let runtime = Fixture {
+        directory: state,
+        profile,
+        peer,
+    };
+    let authority = runtime.start();
+    let status = super::initialize::control(
+        runtime.client(true, true, "unlock", None, Some(PASS)),
+        profile,
+        wire::ProcessState::Unlocked,
+    );
+    let wallet = super::initialize::hex(&status.wallet_id.unwrap());
+    let recovery = super::initialize::hex(&status.recovery_generation.unwrap());
+    let owner = |method: &str, params: &str| {
+        command(&[
+            "runtime".into(),
+            "owner".into(),
+            "--profile".into(),
+            name(profile).into(),
+            "--state-dir".into(),
+            runtime.directory.as_os_str().to_owned(),
+            "--wallet-id".into(),
+            wallet.as_str().into(),
+            "--recovery-generation".into(),
+            recovery.as_str().into(),
+            "--method".into(),
+            method.into(),
+            "--params".into(),
+            params.into(),
+        ])
+    };
+    let wallet_params = format!(r#"{{"wallet_id":"{wallet}"}}"#);
+    let owner_account = Process::spawn(owner("list_accounts", &wallet_params)).finish();
+    assert!(owner_account.status.success() && owner_account.stderr.is_empty());
+    let owner_account = object(&owner_account.stdout);
+    let [owner_account] = array(member(member(&owner_account, "data"), "accounts")) else {
+        panic!("one owner-visible account");
+    };
+    let account = generated_identity(owner_account, "account_id");
+    let request_key = "a1".repeat(32);
+    let enrollment = format!(
+        r#"{{"wallet_id":"{wallet}","request_key":"{request_key}","account_id":"{account}","network":1,"capabilities":["read","prepare"],"expires_at":null}}"#
+    );
+    let mut enroll = owner("enroll_integration", &enrollment);
+    enroll
+        .arg("--credential-dir")
+        .arg(&root.0)
+        .args(["--credential-name", "mcp.key"]);
+    let enrolled = Process::spawn(enroll).finish();
+    assert!(enrolled.status.success() && enrolled.stderr.is_empty());
+    let enrolled = object(&enrolled.stdout);
+    let grant = member(&enrolled, "data");
+    let integration = generated_identity(grant, "integration_id");
+    let generation = string(grant, "credential_generation");
+    assert_eq!(string(grant, "credential_delivery"), "written");
+    let mut credential = fs::read(root.0.join("mcp.key")).unwrap();
+    assert_eq!(credential.len(), 32);
+
+    let reference = fixture();
+    let frames = member(&reference, "frames");
+    let connect = |key: &[u8]| {
+        let mut cmd = bridge_command(&runtime.directory, profile, &wallet, &recovery);
+        cmd.env("OLIVINE_INTEGRATION_ID", integration)
+            .env("OLIVINE_CREDENTIAL_GENERATION", generation)
+            .env("OLIVINE_CREDENTIAL_KEY", super::initialize::hex(key));
+        let mut bridge = Bridge::spawn(cmd);
+        bridge.initialize(frames);
+        bridge
+    };
+    let accounts = |bridge: &mut Bridge| {
+        let reply = call_tool(bridge, "accounts", "list_accounts", &wallet_params);
+        let result = member(&reply, "result");
+        assert_eq!(member(result, "isError"), &Value::Bool(false));
+        let [account_view] = array(member(
+            member(member(result, "structuredContent"), "data"),
+            "accounts",
+        )) else {
+            panic!("one MCP-visible account");
+        };
+        assert_eq!(string(account_view, "wallet_id"), wallet);
+        assert_eq!(string(account_view, "account_id"), account);
+        assert_eq!(string(account_view, "policy"), "approvalRequired");
+        let view = member(account_view, "view");
+        assert_eq!(member(view, "scan_complete"), &Value::Bool(false));
+        assert_eq!(member(view, "spend_ready"), &Value::Bool(false));
+    };
+    let before = snapshot(&runtime);
+    let mut bridge = connect(&credential);
+    bridge.send(string(frames, "catalogue"));
+    assert_catalogue(&bridge.line(), frames);
+    accounts(&mut bridge);
+    let approval = format!(
+        r#"{{"wallet_id":"{wallet}","request_key":"{}","operation_id":"{}","preview_digest":"{}","expected_policy_revision":"2","expected_recovery_generation":"{recovery}"}}"#,
+        "b1".repeat(32),
+        "b2".repeat(16),
+        "b3".repeat(32),
+    );
+    let policy = format!(
+        r#"{{"wallet_id":"{wallet}","request_key":"{}","expected_policy_revision":"2","policy":"autonomous"}}"#,
+        "b4".repeat(32),
+    );
+    let export = format!(
+        r#"{{"filename":"test-recovery.oliv","passphrase_hex":"{}"}}"#,
+        super::initialize::hex(PASS),
+    );
+    for (method, params) in [
+        ("approve_payment", approval.as_str()),
+        ("set_payment_policy", policy.as_str()),
+        ("export_recovery", export.as_str()),
+        ("sign_transaction", r#"{"transaction":"00"}"#),
+    ] {
+        let reply = call_tool(&mut bridge, method, method, params);
+        let error = member(&reply, "error");
+        assert_eq!(integer(error, "code"), -32602);
+        assert_eq!(string(error, "message"), "Invalid params");
+    }
+    let request_key = "a2".repeat(32);
+    let payment = format!(
+        r#"{{"wallet_id":"{wallet}","account_id":"{account}","request_key":"{request_key}","recipient":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a","amount_sat":"1000"}}"#
+    );
+    let reply = call_tool(&mut bridge, "payment", "prepare_payment", &payment);
+    let result = member(&reply, "result");
+    assert_eq!(member(result, "isError"), &Value::Bool(true));
+    let error = member(member(result, "structuredContent"), "error");
+    assert_eq!(string(error, "code"), "staleState");
+    assert_eq!(member(error, "operation_id"), &Value::Null);
+    bridge.close_input();
+    bridge.finish(0, b"");
+
+    credential[0] ^= 1;
+    let mut wrong_key = connect(&credential);
+    deny_tool(&mut wrong_key, frames);
+    wrong_key.close_input();
+    wrong_key.finish(0, b"");
+    credential[0] ^= 1;
+    let mut reconnected = connect(&credential);
+    accounts(&mut reconnected);
+    assert!(
+        snapshot(&runtime) == before,
+        "refusals and reconnect leave state unchanged"
+    );
+    runtime.assert_no_peer_connection();
+
+    let request_key = "a3".repeat(32);
+    let revoke = format!(
+        r#"{{"wallet_id":"{wallet}","integration_id":"{integration}","request_key":"{request_key}"}}"#
+    );
+    let revoked = Process::spawn(owner("revoke_integration", &revoke)).finish();
+    assert!(revoked.status.success() && revoked.stderr.is_empty());
+    let revoked = object(&revoked.stdout);
+    assert_eq!(string(member(&revoked, "data"), "target_id"), integration);
+    deny_tool(&mut reconnected, frames);
+    reconnected.close_input();
+    reconnected.finish(0, b"");
+    super::initialize::control(
+        Process::spawn(owner("shutdown", "{}")).finish(),
+        profile,
+        wire::ProcessState::Stopping,
+    );
+    assert_output(authority.finish(), 0, b"", b"", "fresh MCP authority exit");
+    runtime.assert_no_peer_connection();
+}
+
 #[test]
 fn real_authority_keeps_a_cancelled_receive_after_commit_replay_and_restart() {
     let reference = fixture();

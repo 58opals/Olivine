@@ -369,6 +369,8 @@ fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds
                 }
                 "unknown-schema" => {
                     h.plaintext_schema = 5;
+                    assert!(h.encode(1).is_ok());
+                    h.plaintext_schema = 6;
                     assert!(h.encode(1).is_err());
                     h.kind = Kind::Recovery;
                     h.plaintext_schema = 3;

@@ -25,7 +25,7 @@ const CREDENTIAL_CORPUS: &str = "tests/fixtures/runtime-cli-credential-argv-v1.t
 
 #[test]
 fn endpoint_recovery_argv_is_explicit_closed_and_has_an_exact_help_successor() {
-    let help = include_bytes!("../../tests/fixtures/runtime-endpoint-recovery-help-v1.txt");
+    let help = include_bytes!("../../tests/fixtures/runtime-initialize-chain-store-help-v1.txt");
     assert_eq!(HELP.as_bytes(), help);
     assert!(HELP.contains("runtime recover-endpoints --profile PROFILE --state-dir DIR"));
     for profile in ["mainnet", "chipnet"] {

@@ -851,6 +851,9 @@ fn preserves_policy_history(old: &State, candidate: &State) -> bool {
             .map(|binding| (binding.namespace(), binding))
             .collect::<std::collections::BTreeMap<_, _>>()
     }
+    if old.authority.approval_at_creation != candidate.authority.approval_at_creation {
+        return false;
+    }
     let previous = bindings(old);
     let next = bindings(candidate);
     if !previous
@@ -1067,7 +1070,8 @@ fn freshness_context<'a>(
 
 impl Wallet {
     /// Explicit fresh initialization. Existing or incomplete directories are
-    /// never replaced or automatically repaired. The returned wallet is locked.
+    /// never replaced or automatically repaired. The returned wallet is locked
+    /// with owner approval required for payments.
     pub fn create(path: &Path, profile: Profile, passphrase: &[u8]) -> Result<Self> {
         Self::create_with(path, profile, passphrase, &mut OsEntropy, system_clock())
     }
@@ -1097,7 +1101,7 @@ impl Wallet {
             nonce: random::<24>(entropy)?.0,
             sequence: 1,
             kind: Kind::Snapshot,
-            plaintext_schema: 2,
+            plaintext_schema: 5,
         };
         let state = State {
             profile,
@@ -1113,13 +1117,16 @@ impl Wallet {
             discovery_complete: true,
             authority_complete: true,
             restricted: false,
-            default_policy: authority::Policy::Autonomous,
-            policy_revision: 1,
+            default_policy: authority::Policy::ApprovalRequired,
+            policy_revision: 2,
             last_effect: now,
             restriction_revision: 0,
             owner_commitment: wallet_state::owner_commitment(&owner.0),
             allocations: Vec::new(),
-            authority: AuthorityState::default(),
+            authority: AuthorityState {
+                approval_at_creation: true,
+                ..AuthorityState::default()
+            },
             scan: wallet_scan::ScanState::new(profile),
             observation: None,
             availability: Availability::Unavailable,
@@ -3840,6 +3847,7 @@ mod tests {
         assert_eq!(after.sequence, before.sequence + 1);
         assert_ne!(wallet.authority().unwrap().header.salt, old_header.salt);
         assert_ne!(wallet.authority().unwrap().header.nonce, old_header.nonce);
+        assert_eq!(wallet.authority().unwrap().header.plaintext_schema, 5);
         drop(wallet);
         let mut wallet = Wallet::open(&path, Profile::Chipnet).unwrap();
         assert!(matches!(wallet.unlock(PASS), Err(Error::Authentication)));
@@ -3866,7 +3874,7 @@ mod tests {
             Header::parse(&package, Profile::Chipnet, Kind::Recovery)
                 .unwrap()
                 .plaintext_schema,
-            1
+            3
         );
         assert_eq!(receipt.source_sequence, after.sequence);
         assert_eq!(receipt.source_snapshot_hash, sha256(&source));
@@ -3910,6 +3918,15 @@ mod tests {
         assert!(recovered.is_locked());
         recovered.unlock(PASS).unwrap();
         assert_eq!(recovered.authority().unwrap().header.plaintext_schema, 2);
+        let recovered_state = &recovered.authority().unwrap().state;
+        assert_eq!(
+            (
+                recovered_state.default_policy,
+                recovered_state.policy_revision
+            ),
+            (authority::Policy::ApprovalRequired, 2)
+        );
+        assert!(!recovered_state.authority.approval_at_creation);
         let info = recovered.info().unwrap();
         assert_eq!(info.wallet_id, after.wallet_id);
         assert_eq!(info.account_id, after.account_id);

@@ -416,7 +416,7 @@ fn inspect_created(parent: &Path, state: &Path, profile: Profile, material: &[u8
         (56, "03000000"),
         (60, "04000000"),
         (104, "0100000000000000"),
-        (120, "02000000"),
+        (120, "05000000"),
         (124, "00000000"),
     ];
     for (offset, expected) in fields {
@@ -700,6 +700,26 @@ fn lifecycle(state: &Path, profile: Profile, material: &[u8], ids: Ids) {
             "delivered validated pins retain identity"
         );
         recovery(&store, pins, ids.account);
+        let (mode, revision) = match (profile, restart) {
+            (Profile::Mainnet, 0) => ("autonomous", 2),
+            (Profile::Mainnet, _) => ("autonomous", 3),
+            (Profile::Chipnet, _) => ("approvalRequired", 2),
+        };
+        let policy = format!(
+            r#"{{"wallet_id":"{}","request_key":"{}","expected_policy_revision":"{revision}","policy":"{mode}"}}"#,
+            hex(&pins.0),
+            hex(&[0xe2 + restart; 32])
+        );
+        let outcome = store.owner(Some(pins), "set_payment_policy", Some(&policy), None);
+        assert!(outcome.status.success() && outcome.stderr.is_empty());
+        let accepted_revision = if profile == Profile::Mainnet { 3 } else { 2 };
+        let expected = format!(
+            "{{\"ok\":true,\"data\":{{\"target_id\":null,\"resulting_revision\":\"{accepted_revision}\"}}}}\n"
+        );
+        assert!(
+            outcome.stdout == expected.as_bytes(),
+            "accepted policy receipt"
+        );
         if profile == Profile::Mainnet && restart == 0 {
             super::frontiers::fresh(&store, pins, ids.wallet, ids.account);
         }

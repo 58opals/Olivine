@@ -180,7 +180,9 @@ impl State {
     }
 
     pub(crate) fn snapshot_schema(&self) -> u32 {
-        if self.receive_watch_next.is_some() {
+        if self.authority.approval_at_creation {
+            5
+        } else if self.receive_watch_next.is_some() {
             4
         } else if self.change_watch_next.is_some() {
             3
@@ -190,7 +192,9 @@ impl State {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        if Policy::at_revision(self.policy_revision) != Some(self.default_policy) {
+        if self.policy_revision < self.authority.initial_policy_revision()
+            || Policy::at_revision(self.policy_revision) != Some(self.default_policy)
+        {
             return Err(());
         }
         for operation in &self.authority.operations {
@@ -264,8 +268,14 @@ impl State {
                 }),
             ),
         ];
-        if let Some(end) = self.receive_watch_next {
-            wallet.insert(5, ("receive_watch_next", uint(end)));
+        if self.receive_watch_next.is_some() || self.authority.approval_at_creation {
+            wallet.insert(
+                5,
+                (
+                    "receive_watch_next",
+                    self.receive_watch_next.map(uint).unwrap_or(Value::Null),
+                ),
+            );
             wallet.insert(
                 7,
                 (
@@ -504,7 +514,7 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=4) {
+        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=5) {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
@@ -520,15 +530,18 @@ impl State {
         w.exact("derivation_profile", string("bip44-v1"))?;
         w.exact("birthday", point(header.profile))?;
         let receive_next = w.u32("receive_next")?;
-        let receive_watch_next = if header.plaintext_schema == 4 {
-            Some(w.u32("receive_watch_next")?)
-        } else {
-            None
+        let receive_watch_next = match header.plaintext_schema {
+            4 => Some(w.u32("receive_watch_next")?),
+            5 => match w.take("receive_watch_next")? {
+                Value::Null => None,
+                value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
+            },
+            _ => None,
         };
         let change_next = w.u32("change_next")?;
         let change_watch_next = match header.plaintext_schema {
             3 => Some(w.u32("change_watch_next")?),
-            4 => match w.take("change_watch_next")? {
+            4 | 5 => match w.take("change_watch_next")? {
                 Value::Null => None,
                 value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
             },

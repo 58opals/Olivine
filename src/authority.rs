@@ -834,12 +834,17 @@ pub(crate) struct Operation {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AuthorityState {
+    pub(crate) approval_at_creation: bool,
     pub(crate) integrations: Vec<Integration>,
     pub(crate) grants: Vec<Grant>,
     pub(crate) request_bindings: Vec<RequestBinding>,
     pub(crate) operations: Vec<Operation>,
 }
 impl AuthorityState {
+    pub(crate) fn initial_policy_revision(&self) -> u64 {
+        if self.approval_at_creation { 2 } else { 1 }
+    }
+
     /// Lookup preserves the full namespace even before canonical sorting of a
     /// newly constructed candidate. Generations are deliberately not identity.
     pub(crate) fn find_binding(
