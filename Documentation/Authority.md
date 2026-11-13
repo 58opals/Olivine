@@ -43,6 +43,7 @@ Ordinary reopen is locked, has a fresh authentication instance and restores no p
 
 The [local boundary library](LocalBoundaries.md) adds a separate internal locked-owner control gate and strictly pinned client proof verification. Ordinary unlocked owner validation remains unchanged; the [foreground runtime](Runtime.md) now owns actual control dispatch and guarded final socket delivery.
 
+Final checkpoint restore preserves the historical recovery generation so existing operation and request bindings remain exact. It installs a fresh owner bootstrap and restore instance, retires active integration credentials and preserves their grant and request records. Activation binds the current owner decision to that restore instance and the checkpoint point. The owner must confirm that no other copy can act and none advanced past that point. Local leases and authentication establish control of this directory. They cannot fence copies in other directories or on other hosts. [Final recovery checkpoints](Wallet.md#final-recovery-checkpoints)
 
 ## Conditional wallet policy
 

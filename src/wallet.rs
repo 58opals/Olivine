@@ -39,6 +39,8 @@ pub use crate::wallet_scan::{
 };
 
 mod auth;
+mod checkpoint;
+mod checkpoint_artifact;
 mod discovery;
 pub use discovery::{DiscoveryBlockObservation, DiscoveryOutputObservation};
 #[cfg(test)]
@@ -67,7 +69,7 @@ pub use integrations::{
     Acknowledged, CredentialIssue, CredentialKey, Enrollment, OwnerAcknowledged, Revocation,
     Rotation,
 };
-pub(crate) use reads::RecoveryProjection;
+pub(crate) use reads::{CheckpointProjection, RecoveryProjection};
 pub use reads::{
     EffectKind, OperationSelector, ReadContext, ReadRequest, ReadResponse, ReadSession,
     SyncOperationView,
@@ -1116,6 +1118,7 @@ impl Wallet {
             change_watch_next: None,
             discovery_complete: true,
             authority_complete: true,
+            restore: None,
             restricted: false,
             default_policy: authority::Policy::ApprovalRequired,
             policy_revision: 2,
@@ -1131,10 +1134,10 @@ impl Wallet {
             observation: None,
             availability: Availability::Unavailable,
         };
-        Self::initialize(path, state, header, phrase, &owner.0)
+        Self::initialize(|| Ok(path), state, header, phrase, &owner.0)
     }
-    fn initialize(
-        path: &Path,
+    fn initialize<P: AsRef<Path>>(
+        destination: impl FnOnce() -> io::Result<P>,
         state: State,
         mut header: Header,
         phrase: &[u8],
@@ -1145,7 +1148,8 @@ impl Wallet {
         let plaintext = Plaintext(state.encode().map_err(|_| Error::ResourceUnavailable)?);
         State::decode(&plaintext.0, &header).map_err(|_| Error::InvalidState)?;
         let bytes = key.seal(&header, &plaintext.0)?;
-        let directory = Directory::create(path).map_err(Error::Storage)?;
+        let path = destination().map_err(Error::Storage)?;
+        let directory = Directory::create(path.as_ref()).map_err(Error::Storage)?;
         // Interruption between these writes leaves an incomplete directory that
         // requires explicit recovery, never automatic credential regeneration.
         directory
@@ -2196,6 +2200,46 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         clock: Clock,
     ) -> Result<Self> {
+        Self::recover_with_destination(
+            || Ok(path),
+            profile,
+            package,
+            recovery_phrase,
+            new_phrase,
+            entropy,
+            clock,
+        )
+    }
+
+    /// Allows the guided offline creator to establish a new private parent
+    /// only after authenticating the package.
+    pub(crate) fn recover_after_authentication(
+        destination: impl FnOnce() -> io::Result<std::path::PathBuf>,
+        profile: Profile,
+        package: &[u8],
+        recovery_phrase: &[u8],
+        new_phrase: &[u8],
+    ) -> Result<Self> {
+        Self::recover_with_destination(
+            destination,
+            profile,
+            package,
+            recovery_phrase,
+            new_phrase,
+            &mut OsEntropy,
+            system_clock(),
+        )
+    }
+
+    fn recover_with_destination<P: AsRef<Path>>(
+        destination: impl FnOnce() -> io::Result<P>,
+        profile: Profile,
+        package: &[u8],
+        recovery_phrase: &[u8],
+        new_phrase: &[u8],
+        entropy: &mut dyn Entropy,
+        clock: Clock,
+    ) -> Result<Self> {
         passphrase(recovery_phrase)?;
         passphrase(new_phrase)?;
         let now = effect_time(clock, 0)?;
@@ -2237,6 +2281,7 @@ impl Wallet {
             change_watch_next: recovery.change_watch_next,
             discovery_complete: recovery.frontiers_complete,
             authority_complete: false,
+            restore: None,
             restricted: true,
             default_policy: recovery.default_policy,
             policy_revision: recovery.policy_revision,
@@ -2249,7 +2294,7 @@ impl Wallet {
             observation: None,
             availability: Availability::Unavailable,
         };
-        Self::initialize(path, state, header, new_phrase, &owner.0)
+        Self::initialize(destination, state, header, new_phrase, &owner.0)
     }
 
     fn available(&self) -> Result<()> {
@@ -2324,7 +2369,7 @@ impl Wallet {
             })
             .collect();
         if fresh.is_empty() {
-            return if old.restricted && !candidate.restricted {
+            return if old.restore != candidate.restore || old.restricted && !candidate.restricted {
                 Err(Error::InvalidState)
             } else {
                 Ok(())
@@ -2380,6 +2425,19 @@ impl Wallet {
         let succeeds = expected_state_commitment == reads::recovery_commitment(&expected)?
             && expected.authority_complete
             && expected.discovery_complete;
+        let base_commitment = reads::recovery_base_commitment(&expected)?;
+        if let Some(restore) = expected.restore.as_mut()
+            && restore.activation.is_none()
+        {
+            if !succeeds {
+                return Err(Error::InvalidState);
+            }
+            restore.activation = Some(wallet_state::RestoreActivation {
+                request_key: binding.request_key,
+                commitment: expected_state_commitment,
+                base_commitment,
+            });
+        }
         let result = if succeeds {
             if expected.restricted {
                 expected.restriction_revision = expected
@@ -2837,7 +2895,8 @@ mod tests {
                 let (state, header) =
                     crate::wallet_state::owner_relay_conformance::reference_case(case);
                 let owner = std::array::from_fn::<_, 32, _>(|index| 0x60 + index as u8);
-                let mut wallet = Wallet::initialize(&path, state, header, PASS, &owner).unwrap();
+                let mut wallet =
+                    Wallet::initialize(|| Ok(&path), state, header, PASS, &owner).unwrap();
                 wallet
                     .unlock_with(PASS, &mut FixtureEntropy(1), ordinary_publish)
                     .unwrap();

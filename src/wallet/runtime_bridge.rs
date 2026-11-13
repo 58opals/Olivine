@@ -656,6 +656,18 @@ impl Wallet {
             (ReadSession::Owner(owner), Command::EnableWallet(_)) => self
                 .enable_command_with(owner, &normalized, sample, entropy, ordinary_publish)
                 .map(|_| EffectResult::Acknowledged),
+            (ReadSession::Owner(owner), Command::ActivateRecovery(restore)) => {
+                auth::validate_sources(self, store.ok_or(Error::AuthorityUnavailable)?)?;
+                self.activate_restore_with(
+                    owner,
+                    &normalized,
+                    (restore.point, restore.instance),
+                    sample,
+                    entropy,
+                    ordinary_publish,
+                )
+                .map(|_| EffectResult::Acknowledged)
+            }
             (
                 ReadSession::Owner(owner),
                 Command::ApprovePayment(command) | Command::RejectPayment(command),

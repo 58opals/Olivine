@@ -44,6 +44,99 @@ pub(crate) struct Allocation {
     pub script: [u8; 25],
     pub binding_digest: [u8; 32],
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RestoreActivation {
+    pub request_key: [u8; 32],
+    pub commitment: [u8; 32],
+    pub base_commitment: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RestoreContext {
+    pub point: [u8; 32],
+    pub instance: [u8; 16],
+    pub activation: Option<RestoreActivation>,
+}
+
+impl RestoreContext {
+    pub(crate) fn bind_commitment(self, base: [u8; 32]) -> [u8; 32] {
+        Self::bind_point(&self.point, &self.instance, base)
+    }
+
+    pub(crate) fn bind_point(point: &[u8; 32], instance: &[u8; 16], base: [u8; 32]) -> [u8; 32] {
+        let mut digest = crate::hash::Sha256::new();
+        digest.update(b"olivine/recovery-activation/v1\0");
+        digest.update(point);
+        digest.update(instance);
+        digest.update(&base);
+        digest.finalize()
+    }
+
+    pub(crate) fn request_key(self, commitment: [u8; 32]) -> [u8; 32] {
+        Self::request_key_for(&self.point, &self.instance, commitment)
+    }
+
+    pub(crate) fn request_key_for(
+        point: &[u8; 32],
+        instance: &[u8; 16],
+        commitment: [u8; 32],
+    ) -> [u8; 32] {
+        let mut digest = crate::hash::Sha256::new();
+        digest.update(b"olivine/recovery-activation/request/v1\0");
+        digest.update(point);
+        digest.update(instance);
+        digest.update(&commitment);
+        digest.finalize()
+    }
+
+    fn encode(self, approval_at_creation: bool) -> Value {
+        obj([
+            ("point", hx(&self.point)),
+            ("instance", hx(&self.instance)),
+            ("approval_at_creation", Value::Bool(approval_at_creation)),
+            (
+                "activation",
+                self.activation.map_or(Value::Null, |receipt| {
+                    obj([
+                        ("request_key", hx(&receipt.request_key)),
+                        ("commitment", hx(&receipt.commitment)),
+                        ("base_commitment", hx(&receipt.base_commitment)),
+                    ])
+                }),
+            ),
+        ])
+    }
+
+    fn decode(value: Value) -> Result<(Self, bool)> {
+        let mut record = Object::new(value)?;
+        let point = record.id("point")?;
+        let instance = record.id("instance")?;
+        let approval_at_creation = record.boolean("approval_at_creation")?;
+        let activation = match record.take("activation")? {
+            Value::Null => None,
+            value => {
+                let mut receipt = Object::new(value)?;
+                let activation = RestoreActivation {
+                    request_key: receipt.id("request_key")?,
+                    commitment: receipt.id("commitment")?,
+                    base_commitment: receipt.id("base_commitment")?,
+                };
+                receipt.finish()?;
+                Some(activation)
+            }
+        };
+        record.finish()?;
+        Ok((
+            Self {
+                point,
+                instance,
+                activation,
+            },
+            approval_at_creation,
+        ))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct State {
     pub profile: Profile,
@@ -59,6 +152,7 @@ pub(crate) struct State {
     pub discovery_complete: bool,
     pub authority_complete: bool,
     pub restricted: bool,
+    pub restore: Option<RestoreContext>,
     pub default_policy: Policy,
     pub policy_revision: u64,
     pub last_effect: u64,
@@ -180,7 +274,9 @@ impl State {
     }
 
     pub(crate) fn snapshot_schema(&self) -> u32 {
-        if self.authority.approval_at_creation {
+        if self.restore.is_some() {
+            6
+        } else if self.authority.approval_at_creation {
             5
         } else if self.receive_watch_next.is_some() {
             4
@@ -197,6 +293,7 @@ impl State {
         {
             return Err(());
         }
+        authority::validate_restore(self)?;
         for operation in &self.authority.operations {
             if let crate::authority::OperationDetail::Payment(payment) = &operation.detail {
                 payment.next_ordinary_relay_at_utc()?;
@@ -268,7 +365,7 @@ impl State {
                 }),
             ),
         ];
-        if self.receive_watch_next.is_some() || self.authority.approval_at_creation {
+        if self.receive_watch_next.is_some() || self.snapshot_schema() >= 5 {
             wallet.insert(
                 5,
                 (
@@ -286,7 +383,7 @@ impl State {
         } else if let Some(end) = self.change_watch_next {
             wallet.insert(6, ("change_watch_next", uint(end)));
         }
-        let root = obj([
+        let mut root = obj([
             (
                 "schema_version",
                 Value::Number(self.snapshot_schema().to_string()),
@@ -410,6 +507,15 @@ impl State {
                 })),
             ),
         ]);
+        if let Some(restore) = self.restore {
+            let Value::Object(fields) = &mut root else {
+                unreachable!("snapshot root is an object");
+            };
+            fields.push((
+                "restore".into(),
+                restore.encode(self.authority.approval_at_creation),
+            ));
+        }
         let mut bytes = json::encode(&root, Limits::SNAPSHOT).map_err(|_| ())?;
         let payments =
             self.authority
@@ -514,7 +620,7 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=5) {
+        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=6) {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
@@ -532,7 +638,7 @@ impl State {
         let receive_next = w.u32("receive_next")?;
         let receive_watch_next = match header.plaintext_schema {
             4 => Some(w.u32("receive_watch_next")?),
-            5 => match w.take("receive_watch_next")? {
+            5 | 6 => match w.take("receive_watch_next")? {
                 Value::Null => None,
                 value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
             },
@@ -541,7 +647,7 @@ impl State {
         let change_next = w.u32("change_next")?;
         let change_watch_next = match header.plaintext_schema {
             3 => Some(w.u32("change_watch_next")?),
-            4 | 5 => match w.take("change_watch_next")? {
+            4..=6 => match w.take("change_watch_next")? {
                 Value::Null => None,
                 value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
             },
@@ -634,7 +740,14 @@ impl State {
         owner.exact("generation", uint(1u64))?;
         let owner_commitment = owner.id("key_commitment")?;
         owner.finish()?;
-        let authority = authority::decode(&mut root, header.plaintext_schema)?;
+        let (restore, approval_at_creation) = if header.plaintext_schema == 6 {
+            let (restore, approval_at_creation) = RestoreContext::decode(root.take("restore")?)?;
+            (Some(restore), approval_at_creation)
+        } else {
+            (None, header.plaintext_schema == 5)
+        };
+        let authority =
+            authority::decode(&mut root, header.plaintext_schema, approval_at_creation)?;
         let branch =
             bip32::account(&seed, header.profile == Profile::Chipnet, false).map_err(|_| ())?;
         let change =
@@ -729,6 +842,7 @@ impl State {
             discovery_complete,
             authority_complete,
             restricted,
+            restore,
             default_policy,
             policy_revision,
             last_effect,
@@ -1662,6 +1776,149 @@ mod tests {
         // Empty referenced state does not require deriving the retained ranges.
         assert!(State::decode(&restricted.encode().unwrap(), &header).is_ok());
     }
+    #[test]
+    fn restore_schema_binds_activation_without_rewriting_prior_authority() {
+        use crate::authority::{BindingResult, RequestBinding};
+        let (mut state, mut header) = sample();
+        let legacy = state.encode().unwrap();
+        assert_eq!(state.snapshot_schema(), 2);
+
+        // A real first owner-policy transition preserves the legacy initial
+        // policy in schema 6, including the existing complete-history check.
+        let policy = vec![1, 0, 0, 0, 0, 0, 0, 0, 1];
+        let policy_key = [0x23; 32];
+        state.authority.request_bindings.push(RequestBinding {
+            principal_id: [0; 16],
+            effect_tag: EffectTag::SetPaymentPolicy,
+            request_key: policy_key,
+            request_format: 1,
+            payload_digest: crate::authority::binding_digest(
+                &state.wallet_id,
+                &[0; 16],
+                EffectTag::SetPaymentPolicy,
+                &policy_key,
+                1,
+                &policy,
+            )
+            .unwrap(),
+            canonical_payload: policy,
+            result: BindingResult::Acknowledged {
+                target_id: None,
+                resulting_revision: Some(2),
+            },
+        });
+        state.default_policy = Policy::ApprovalRequired;
+        state.policy_revision = 2;
+        state.restricted = true;
+        state.restore = Some(RestoreContext {
+            point: [0x31; 32],
+            instance: [0x41; 16],
+            activation: None,
+        });
+        state.sequence += 1;
+        header.sequence = state.sequence;
+        header.plaintext_schema = 6;
+
+        let pending = state.encode().unwrap();
+        let decoded = State::decode(&pending, &header).unwrap();
+        assert_eq!(decoded.restore, state.restore);
+        assert!(!decoded.authority.approval_at_creation);
+        assert_eq!(decoded.encode().unwrap(), pending);
+        assert!(State::decode(&legacy, &header).is_err());
+
+        let mut invalid = json::parse(&pending, Limits::SNAPSHOT).unwrap();
+        *field(field(&mut invalid, "wallet"), "recovery_state") = string("enabled");
+        assert!(
+            State::decode(&json::encode(&invalid, Limits::SNAPSHOT).unwrap(), &header).is_err()
+        );
+        let mut invalid = json::parse(&pending, Limits::SNAPSHOT).unwrap();
+        *field(field(&mut invalid, "restore"), "approval_at_creation") = Value::Bool(true);
+        assert!(
+            State::decode(&json::encode(&invalid, Limits::SNAPSHOT).unwrap(), &header).is_err()
+        );
+
+        let base_commitment = [0x52; 32];
+        let commitment = state.restore.unwrap().bind_commitment(base_commitment);
+        let request_key = [0x62; 32];
+        let mut payload = state.generation.to_vec();
+        payload.extend_from_slice(&commitment);
+        state.sequence += 1;
+        header.sequence = state.sequence;
+        state.restore.as_mut().unwrap().activation = Some(RestoreActivation {
+            request_key,
+            commitment,
+            base_commitment,
+        });
+        state.restricted = false;
+        state.authority.request_bindings.push(RequestBinding {
+            principal_id: [0; 16],
+            effect_tag: EffectTag::EnableWallet,
+            request_key,
+            request_format: 1,
+            payload_digest: crate::authority::binding_digest(
+                &state.wallet_id,
+                &[0; 16],
+                EffectTag::EnableWallet,
+                &request_key,
+                1,
+                &payload,
+            )
+            .unwrap(),
+            canonical_payload: payload,
+            result: BindingResult::Acknowledged {
+                target_id: None,
+                resulting_revision: Some(state.sequence),
+            },
+        });
+        let active = state.encode().unwrap();
+        assert_eq!(
+            State::decode(&active, &header).unwrap().encode().unwrap(),
+            active
+        );
+        for member in [
+            "point",
+            "instance",
+            "request_key",
+            "commitment",
+            "base_commitment",
+        ] {
+            let mut invalid = json::parse(&active, Limits::SNAPSHOT).unwrap();
+            let restore = field(&mut invalid, "restore");
+            let parent = if matches!(member, "point" | "instance") {
+                restore
+            } else {
+                field(restore, "activation")
+            };
+            *field(parent, member) = if member == "instance" {
+                hx(&[0x44; 16])
+            } else {
+                hx(&[0x44; 32])
+            };
+            assert!(
+                State::decode(&json::encode(&invalid, Limits::SNAPSHOT).unwrap(), &header).is_err(),
+                "{member}"
+            );
+        }
+        let mut no_receipt = json::parse(&active, Limits::SNAPSHOT).unwrap();
+        let Value::Array(bindings) = field(&mut no_receipt, "request_bindings") else {
+            unreachable!();
+        };
+        bindings.pop();
+        assert!(
+            State::decode(
+                &json::encode(&no_receipt, Limits::SNAPSHOT).unwrap(),
+                &header
+            )
+            .is_err()
+        );
+
+        // Continuing ordinary publications does not downgrade the envelope.
+        state.sequence += 1;
+        header.sequence = state.sequence;
+        assert_eq!(state.snapshot_schema(), 6);
+        assert!(State::decode(&state.encode().unwrap(), &header).is_ok());
+    }
+
     #[test]
     fn request_digest_matches_frozen_protocol_input() {
         assert_eq!(

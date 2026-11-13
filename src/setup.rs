@@ -19,8 +19,11 @@ use std::{
     process::ExitCode,
 };
 
+mod checkpoint;
 mod connection;
 mod layout;
+pub(crate) mod payment;
+mod recovery;
 use layout::{Layout, PrivateDirectory, checkpoint_context, setup_path};
 
 const HELP: &str = "Olivine guided setup
@@ -29,17 +32,32 @@ Usage:
   olivine setup serve --directory ABS --peer IP:PORT
   olivine setup status --directory ABS [--client NAME]
   olivine setup unlock --directory ABS
-  olivine setup connect --directory ABS [--client NAME]
+  olivine setup connect --directory ABS [--client NAME] [--scope receive|payments]
   olivine setup mcp --directory ABS [--client NAME]
   olivine setup revoke --directory ABS [--client NAME]
   olivine setup stop --directory ABS
   olivine setup recover-endpoints --directory ABS
+  olivine setup payment --directory ABS --operation-id ID
+  olivine setup approve-payment --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
+  olivine setup reject-payment --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
+  olivine setup export-recovery --directory ABS --filename NAME
+  olivine setup restore --directory NEW_ABS --profile mainnet|chipnet --recovery-package PATH
+  olivine setup seal-recovery --directory ABS --output ABS_FILE
+  olivine setup resume-sealed-recovery --directory ABS --output ABS_FILE
+  olivine setup restore-checkpoint --directory NEW_ABS --profile mainnet|chipnet --package ABS_FILE --point HEX
+  olivine setup activate-recovery --directory ABS --point HEX --confirm-exclusive yes
 
 Initialize a fresh private directory or select an existing setup of the same profile.
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
 Serve runs the authority locked in the foreground. Use unlock from a second Terminal.
-Connect enrolls a client for wallet reads and receive requests and prints its launch configuration.
+Connect defaults to wallet reads and receive requests. The payments scope also permits
+preparation, submission requests and cancellation under the wallet's approval policy.
+Use payment to inspect the exact preview before making an owner decision.
 The default client name is mcp. Revoke retires its grant while preserving wallet data.
+Stop and wait for the authority to exit before sealing. Sealing retires the source.
+Seal uses protected restore input with the current vault phrase and a recovery phrase.
+Resume uses only the recovery phrase. Restore uses it and a new vault phrase.
+Activate only after confirming all other writers are fenced and none advanced past the point.
 ";
 const USAGE: &str = "Invalid setup arguments. Use olivine setup --help.";
 const AUTHORITY_UNAVAILABLE: &str = "Owner authority is unavailable. Check the foreground process. After an abrupt exit, use setup recover-endpoints before starting again.";
@@ -53,14 +71,22 @@ enum Invocation {
 
 enum Action {
     Init(Profile),
+    Restore(Profile, PathBuf),
+    RestoreCheckpoint(Profile, PathBuf, [u8; 32]),
+    SealCheckpoint(PathBuf),
+    ResumeCheckpoint(PathBuf),
+    ActivateCheckpoint([u8; 32]),
     Serve(SocketAddr),
     Unlock,
     Stop,
     RecoverEndpoints,
     Status(String),
-    Connect(String),
+    Connect(String, Option<connection::Scope>),
     Revoke(String),
     Mcp(String),
+    Payment([u8; 16]),
+    DecidePayment(payment::Decision, [u8; 16], [u8; 32], [u8; 32]),
+    ExportRecovery(String),
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
@@ -81,7 +107,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         .remove(&OsString::from("--directory"))
         .ok_or(USAGE)?;
     let action = match action.to_str() {
-        Some("init") => {
+        Some(action @ ("init" | "restore" | "restore-checkpoint")) => {
             let profile = match options
                 .remove(&OsString::from("--profile"))
                 .as_deref()
@@ -91,7 +117,20 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Some("chipnet") => Profile::Chipnet,
                 _ => return Err(USAGE),
             };
-            Action::Init(profile)
+            if action == "restore-checkpoint" {
+                let package =
+                    checkpoint::absolute_file(options.remove(&OsString::from("--package")))?;
+                let point = checkpoint::point(options.remove(&OsString::from("--point")))?;
+                Action::RestoreCheckpoint(profile, package, point)
+            } else if action == "restore" {
+                let package = options
+                    .remove(&OsString::from("--recovery-package"))
+                    .filter(|path| !path.is_empty())
+                    .ok_or(USAGE)?;
+                Action::Restore(profile, package.into())
+            } else {
+                Action::Init(profile)
+            }
         }
         Some("serve") => {
             let peer: SocketAddr = options
@@ -108,6 +147,63 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         Some("unlock") => Action::Unlock,
         Some("stop") => Action::Stop,
         Some("recover-endpoints") => Action::RecoverEndpoints,
+        Some(action @ ("seal-recovery" | "resume-sealed-recovery")) => {
+            let path = checkpoint::absolute_file(options.remove(&OsString::from("--output")))?;
+            if action == "seal-recovery" {
+                Action::SealCheckpoint(path)
+            } else {
+                Action::ResumeCheckpoint(path)
+            }
+        }
+        Some("activate-recovery") => {
+            let point = checkpoint::point(options.remove(&OsString::from("--point")))?;
+            if !options
+                .remove(&OsString::from("--confirm-exclusive"))
+                .is_some_and(|value| value == "yes")
+            {
+                return Err(
+                    "Confirm only after every other writer is fenced and none advanced past the recovery point. Then use --confirm-exclusive yes.",
+                );
+            }
+            Action::ActivateCheckpoint(point)
+        }
+        Some("export-recovery") => {
+            let filename = options
+                .remove(&OsString::from("--filename"))
+                .and_then(|name| name.into_string().ok())
+                .filter(|name| crate::wallet::valid_filename(name))
+                .ok_or(
+                    "Choose a new recovery package filename without a directory or separators.",
+                )?;
+            Action::ExportRecovery(filename)
+        }
+        Some(action @ ("payment" | "approve-payment" | "reject-payment")) => {
+            let operation = payment::operation_id(
+                options
+                    .remove(&OsString::from("--operation-id"))
+                    .ok_or(USAGE)?,
+            )?;
+            if action == "payment" {
+                Action::Payment(operation)
+            } else {
+                let digest = payment::preview_digest(
+                    options
+                        .remove(&OsString::from("--preview-digest"))
+                        .ok_or(USAGE)?,
+                )?;
+                let key = payment::request_key(
+                    options
+                        .remove(&OsString::from("--request-key"))
+                        .ok_or(USAGE)?,
+                )?;
+                let decision = if action == "approve-payment" {
+                    payment::Decision::Approve
+                } else {
+                    payment::Decision::Reject
+                };
+                Action::DecidePayment(decision, operation, digest, key)
+            }
+        }
         Some(action @ ("status" | "connect" | "revoke" | "mcp")) => {
             let client = match options.remove(&OsString::from("--client")) {
                 Some(value) => value.into_string().map_err(|_| USAGE)?,
@@ -116,7 +212,15 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
             match action {
                 "status" => Action::Status(client),
-                "connect" => Action::Connect(client),
+                "connect" => {
+                    let scope = match options.remove(&OsString::from("--scope")).as_deref() {
+                        None => None,
+                        Some(value) if value == "receive" => Some(connection::Scope::Receive),
+                        Some(value) if value == "payments" => Some(connection::Scope::Payments),
+                        Some(_) => return Err("Choose receive or payments for the client scope."),
+                    };
+                    Action::Connect(client, scope)
+                }
                 "revoke" => Action::Revoke(client),
                 _ => Action::Mcp(client),
             }
@@ -160,19 +264,34 @@ fn execute(invocation: Invocation) -> Result<()> {
         return output(HELP.as_bytes());
     };
     let directory = setup_path(&directory)?;
-    if let Action::Init(profile) = action {
-        return initialize(directory, profile);
-    }
+    let action = match action {
+        Action::Init(profile) => return initialize(directory, profile),
+        Action::Restore(profile, package) => return recovery::restore(directory, profile, package),
+        Action::RestoreCheckpoint(profile, package, point) => {
+            return checkpoint::restore(directory, profile, package, point);
+        }
+        action => action,
+    };
     let layout = Layout::open(directory)?;
     match action {
-        Action::Init(_) => unreachable!("init handled before opening the existing layout"),
+        Action::Init(_) | Action::Restore(..) | Action::RestoreCheckpoint(..) => {
+            unreachable!("creator handled before opening the layout")
+        }
         Action::Serve(peer) => serve(&layout, peer),
         Action::Unlock => unlock(&layout),
         Action::Stop => stop(&layout),
         Action::RecoverEndpoints => recover_endpoints(&layout),
-        Action::Connect(name) => connection::connect(&layout, &name),
+        Action::Connect(name, scope) => connection::connect(&layout, &name, scope),
         Action::Revoke(name) => connection::revoke(&layout, &name),
         Action::Mcp(name) => connection::serve_stdio(&layout, &name),
+        Action::Payment(operation) => payment::show(&layout, operation),
+        Action::DecidePayment(decision, operation, digest, key) => {
+            payment::decide(&layout, decision, operation, digest, key)
+        }
+        Action::ExportRecovery(filename) => recovery::export(&layout, filename),
+        Action::SealCheckpoint(path) => checkpoint::seal(&layout, &path),
+        Action::ResumeCheckpoint(path) => checkpoint::resume(&layout, &path),
+        Action::ActivateCheckpoint(point) => checkpoint::activate(&layout, point),
         Action::Status(name) => {
             let status = layout.status()?;
             match status.process_state {

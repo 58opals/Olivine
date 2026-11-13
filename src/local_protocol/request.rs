@@ -131,6 +131,13 @@ pub struct EnableRequest {
     pub expected_state_commitment: [u8; 32],
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ActivateRecoveryRequest {
+    pub enable: EnableRequest,
+    pub point: [u8; 32],
+    pub instance: [u8; 16],
+    pub confirm_exclusive: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct OwnerRelayRequest {
     pub wallet_id: [u8; 16],
     pub request_key: [u8; 32],
@@ -167,6 +174,7 @@ pub enum Command {
     ApprovePayment(ApprovalRequest),
     RejectPayment(ApprovalRequest),
     EnableWallet(EnableRequest),
+    ActivateRecovery(ActivateRecoveryRequest),
     AuthorizePaymentRelay(OwnerRelayRequest),
 }
 macro_rules! redacted {
@@ -254,6 +262,7 @@ impl Command {
             Self::ApprovePayment(_) => "approve_payment",
             Self::RejectPayment(_) => "reject_payment",
             Self::EnableWallet(_) => "enable_wallet",
+            Self::ActivateRecovery(_) => "activate_recovery",
             Self::AuthorizePaymentRelay(_) => "authorize_payment_relay",
         }
     }
@@ -341,7 +350,14 @@ impl Command {
                     &r.expected_recovery_generation,
                 ]),
             ),
-            Self::EnableWallet(r) => (
+            Self::ActivateRecovery(ActivateRecoveryRequest {
+                confirm_exclusive: false,
+                ..
+            }) => {
+                return Err(CodecError::InvalidArguments);
+            }
+            Self::EnableWallet(r)
+            | Self::ActivateRecovery(ActivateRecoveryRequest { enable: r, .. }) => (
                 r.wallet_id,
                 r.request_key,
                 EffectTag::EnableWallet,
@@ -643,6 +659,21 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             expected_recovery_generation: identifier(p.take("expected_recovery_generation")?)?,
             expected_state_commitment: fixed_hex(p.take("expected_state_commitment")?)?,
         }),
+        "activate_recovery" if p.take("confirm_exclusive")? == Value::Bool(true) => {
+            Command::ActivateRecovery(ActivateRecoveryRequest {
+                enable: EnableRequest {
+                    wallet_id: identifier(p.take("wallet_id")?)?,
+                    request_key: fixed_hex(p.take("request_key")?)?,
+                    expected_recovery_generation: identifier(
+                        p.take("expected_recovery_generation")?,
+                    )?,
+                    expected_state_commitment: fixed_hex(p.take("expected_state_commitment")?)?,
+                },
+                point: fixed_hex(p.take("recovery_point")?)?,
+                instance: identifier(p.take("restore_instance")?)?,
+                confirm_exclusive: true,
+            })
+        }
         "authorize_payment_relay" => Command::AuthorizePaymentRelay(OwnerRelayRequest {
             wallet_id: identifier(p.take("wallet_id")?)?,
             request_key: fixed_hex(p.take("request_key")?)?,

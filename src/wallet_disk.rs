@@ -12,6 +12,7 @@ use std::{
 };
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 pub(crate) mod credential_output;
+pub(crate) use credential_output::{CheckpointOutput, read_checkpoint_input};
 pub(crate) const ENDPOINT_RECORD_LEN: usize = 168;
 pub(crate) struct Directory {
     pub path: PathBuf,
@@ -65,6 +66,9 @@ pub(crate) struct PublishError {
     pub error: io::Error,
     pub uncertain: bool,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SealBinding(pub(crate) [u8; crate::custody::SEAL_BINDING_LEN]);
 fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -256,24 +260,35 @@ impl Directory {
         Ok(directory)
     }
     pub fn open(path: &Path) -> io::Result<Self> {
+        Self::open_with_lock(path, true)
+    }
+    pub(crate) fn open_existing(path: &Path) -> io::Result<Self> {
+        Self::open_with_lock(path, false)
+    }
+    fn open_with_lock(path: &Path, allow_create: bool) -> io::Result<Self> {
         let (directory, owner) = open_private_root(path)?;
         let lock_path = path.join("wallet.lock");
-        if !lock_path.try_exists()? && path.join("wallet.oliv").try_exists()? {
-            return Err(invalid());
-        }
-        let lock = match OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&lock_path)
-        {
-            Ok(file) => file,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                private_file(&fs::symlink_metadata(&lock_path)?, owner)?;
-                OpenOptions::new().read(true).write(true).open(&lock_path)?
+        let open_existing = || {
+            private_file(&fs::symlink_metadata(&lock_path)?, owner)?;
+            OpenOptions::new().read(true).write(true).open(&lock_path)
+        };
+        let lock = if allow_create {
+            if !lock_path.try_exists()? && path.join("wallet.oliv").try_exists()? {
+                return Err(invalid());
             }
-            Err(e) => return Err(e),
+            match OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&lock_path)
+            {
+                Ok(file) => file,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => open_existing()?,
+                Err(e) => return Err(e),
+            }
+        } else {
+            open_existing()?
         };
         private_file(&lock.metadata()?, owner)?;
         lock.try_lock().map_err(io::Error::other)?;
@@ -407,6 +422,65 @@ impl Directory {
         })?;
         Ok((bytes, digest))
     }
+
+    pub(crate) fn seal_binding(&self) -> io::Result<SealBinding> {
+        self.ensure_current()?;
+        let root = self.directory.metadata()?;
+        let lock = self._lock.metadata()?;
+        if lock.len() != 0 {
+            return Err(invalid());
+        }
+        for name in ["owner.sock", "agent.sock"] {
+            match fs::symlink_metadata(self.path.join(name)) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+                Ok(_) => return Err(invalid()),
+            }
+        }
+        self.ensure_current()?;
+        let mut binding = [0; crate::custody::SEAL_BINDING_LEN];
+        for (row, metadata) in binding.as_chunks_mut::<20>().0.iter_mut().zip([root, lock]) {
+            row[..8].copy_from_slice(&metadata.dev().to_le_bytes());
+            row[8..16].copy_from_slice(&metadata.ino().to_le_bytes());
+            row[16..20].copy_from_slice(&metadata.uid().to_le_bytes());
+        }
+        Ok(SealBinding(binding))
+    }
+
+    /// Reconfirm the installed terminal bytes while syncing the held file and root.
+    pub(crate) fn rebarrier_checkpoint(&self, expected: &[u8]) -> io::Result<()> {
+        if expected.len() > crate::custody::MAX_CHECKPOINT_BYTES {
+            return Err(invalid());
+        }
+        let sources = self.sources.lock().map_err(|_| invalid())?;
+        self.ensure_current()?;
+        let file = sources.snapshot.as_ref().ok_or_else(invalid)?;
+        let path = self.path.join("wallet.oliv");
+        let before = check_named_leaf(&path, self.owner, file)?;
+        if before.len() != expected.len() as u64 {
+            return Err(invalid());
+        }
+        let mut buffer = [0; 32 * 1024];
+        let mut offset = 0;
+        for chunk in expected.chunks(buffer.len()) {
+            let out = &mut buffer[..chunk.len()];
+            file.read_exact_at(out, offset)?;
+            if out != chunk {
+                return Err(invalid());
+            }
+            offset += chunk.len() as u64;
+        }
+        let mut extra = [0];
+        if file.read_at(&mut extra, offset)? != 0 {
+            return Err(invalid());
+        }
+        file.sync_all()?;
+        self.directory.sync_all()?;
+        if !same_read(&before, &check_named_leaf(&path, self.owner, file)?) {
+            return Err(invalid());
+        }
+        self.ensure_current()
+    }
     pub fn write_new_checked(&self, name: &str, bytes: &[u8]) -> Result<(), PublishError> {
         let mut sources = self.sources.lock().map_err(|_| PublishError {
             error: invalid(),
@@ -447,6 +521,12 @@ impl Directory {
     }
     pub fn publish(&self, bytes: &[u8], create_only: bool) -> Result<(), PublishError> {
         self.publish_with(bytes, create_only, || self.directory.sync_all())
+    }
+    #[cfg(test)]
+    pub(crate) fn replace_before_directory_sync(&self, bytes: &[u8]) -> Result<(), PublishError> {
+        self.publish_with(bytes, false, || {
+            Err(io::Error::other("interrupted directory sync"))
+        })
     }
     fn publish_with(
         &self,
@@ -728,6 +808,35 @@ mod tests {
         assert!(dir.snapshot().is_err());
         assert!(dir.publish(b"wrong", false).is_err());
         assert_eq!(fs::read(path.join("wallet.oliv")).unwrap(), b"original");
+        drop(dir);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn terminal_rebarrier_checks_exact_bytes_and_clean_existing_writer() {
+        let path = std::env::temp_dir().join(format!(
+            "olivine-wallet-terminal-{}-{}",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        DirBuilder::new().mode(0o700).create(&path).unwrap();
+        assert!(Directory::open_existing(&path).is_err());
+        assert!(!path.join("wallet.lock").exists());
+        let dir = Directory::open(&path).unwrap();
+        let binding = dir.seal_binding().unwrap();
+        dir.publish(b"terminal", true)
+            .unwrap_or_else(|e| panic!("{}", e.error));
+        assert!(dir.rebarrier_checkpoint(b"replaced").is_err());
+        File::create(path.join("owner.sock")).unwrap();
+        assert!(dir.seal_binding().is_err());
+        fs::remove_file(path.join("owner.sock")).unwrap();
+        dir._lock.set_len(1).unwrap();
+        assert!(dir.seal_binding().is_err());
+        dir._lock.set_len(0).unwrap();
+        drop(dir);
+        let dir = Directory::open_existing(&path).unwrap();
+        assert!(dir.seal_binding().unwrap() == binding);
+        dir.rebarrier_checkpoint(b"terminal").unwrap();
         drop(dir);
         fs::remove_dir_all(path).unwrap();
     }

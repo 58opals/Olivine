@@ -1,7 +1,7 @@
 //! Writer-free raw integration credential delivery and checked input.
 use super::{
-    Temporary, invalid, open_private_root, private_file, read_bootstrap_bytes,
-    read_private_key_with, same_node, verify_directory,
+    Temporary, invalid, open_private_root, private_file, read_at_zero, read_bootstrap_bytes,
+    read_private_key_with, same_node, same_read, verify_directory,
 };
 use std::{
     fs::{self, File},
@@ -74,7 +74,7 @@ impl CredentialOutput {
         self.write_bytes(bytes)
     }
 
-    fn write_bytes(self, bytes: &[u8]) -> io::Result<()> {
+    fn write_bytes(&self, bytes: &[u8]) -> io::Result<()> {
         self.verify_current()?;
         #[cfg(test)]
         self.cut(Cut::Create, None)?;
@@ -148,6 +148,96 @@ impl CredentialOutput {
 /// Publish fixed setup metadata using the same private no-replace handoff.
 pub(crate) fn publish_private_new(path: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     CredentialOutput::open(None, path, CredentialName::new(name.to_owned())?)?.write_bytes(bytes)
+}
+
+/// A held, checked owner-private destination outside the whole source setup.
+pub(crate) struct CheckpointOutput(CredentialOutput);
+
+impl CheckpointOutput {
+    pub(crate) fn new(source_root: &Path, final_path: &Path) -> io::Result<Self> {
+        let name = final_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(invalid)?;
+        let parent = final_path
+            .parent()
+            .filter(|parent| parent.is_absolute())
+            .ok_or_else(invalid)?;
+        let output = CredentialOutput::open(
+            Some(source_root),
+            &parent.canonicalize()?,
+            CredentialName::new(name.to_owned())?,
+        )?;
+        Ok(Self(output))
+    }
+
+    pub(crate) fn require_absent(&self) -> io::Result<()> {
+        self.0.verify_current()?;
+        match fs::symlink_metadata(self.0.destination()) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.0.verify_current(),
+            Err(error) => Err(error),
+            Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        }
+    }
+
+    pub(crate) fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.0.write_bytes(bytes)
+    }
+
+    pub(crate) fn verify_existing(
+        &self,
+        limit: usize,
+        validate: impl FnOnce(&[u8]) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        self.0.verify_current()?;
+        let path = self.0.destination();
+        let before = match fs::symlink_metadata(&path) {
+            Ok(before) => before,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.0.verify_current()?;
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        private_file(&before, self.0.owner)?;
+        read_checkpoint_with(&path, &before, limit, |file, bytes| {
+            validate(bytes)?;
+            file.sync_all()?;
+            self.0.directory.sync_all()?;
+            self.0.verify_current()
+        })?;
+        Ok(true)
+    }
+}
+
+pub(crate) fn read_checkpoint_input(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    read_checkpoint_with(path, &fs::symlink_metadata(path)?, limit, |_, _| Ok(()))
+}
+
+fn read_checkpoint_with(
+    path: &Path,
+    before: &fs::Metadata,
+    limit: usize,
+    check: impl FnOnce(&File, &[u8]) -> io::Result<()>,
+) -> io::Result<Vec<u8>> {
+    if !before.is_file() || before.len() > limit as u64 {
+        return Err(invalid());
+    }
+    let file = File::open(path)?;
+    let held = file.metadata()?;
+    if !same_read(before, &held) {
+        return Err(invalid());
+    }
+    let len = held.len() as usize;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len).map_err(io::Error::other)?;
+    bytes.resize(len, 0);
+    read_at_zero(&file, &mut bytes)?;
+    check(&file, &bytes)?;
+    if !same_read(before, &file.metadata()?) || !same_read(before, &fs::symlink_metadata(path)?) {
+        return Err(invalid());
+    }
+    Ok(bytes)
 }
 
 /// Read one explicitly configured raw integration key outside the wallet state.

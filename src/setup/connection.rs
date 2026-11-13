@@ -7,7 +7,7 @@ use crate::{
     runtime_client::{CredentialName, CredentialOutput, IntegrationCredentialFile},
     wallet::{Enrollment, ReadRequest, Revocation, Secret, fresh_client_nonce},
 };
-use std::{env, path::Path};
+use std::{env, io::ErrorKind, path::Path};
 
 use super::layout::{Layout, PrivateDirectory};
 
@@ -18,8 +18,23 @@ const BAD_RECORD: &str =
     "The client setup files are incomplete or invalid. Keep them and inspect the selected setup.";
 const KEY_MISSING: &str = "This grant's credential is missing. Run setup revoke for this client, then setup connect with a different --client name to create a replacement.";
 const KEY_UNUSABLE: &str = "This grant's credential file cannot be safely read. Keep the file and check its owner and permissions, or revoke this client before creating a replacement.";
-const CAPABILITIES: u32 = 1 | 4; // read and receive
 const DEFAULT_CLIENT: &str = "mcp";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Receive,
+    Payments,
+}
+
+impl Scope {
+    fn capabilities(self) -> u32 {
+        const READ_RECEIVE: u32 = 1 | 4;
+        match self {
+            Self::Receive => READ_RECEIVE,
+            Self::Payments => READ_RECEIVE | 8 | 16 | 32, // prepare, submit, cancel
+        }
+    }
+}
 
 pub(super) fn default_client() -> String {
     DEFAULT_CLIENT.into()
@@ -31,10 +46,11 @@ struct Intent {
     recovery_generation: [u8; 16],
     account_id: [u8; 16],
     request_key: [u8; 32],
+    scope: Scope,
 }
 
 impl Intent {
-    fn new(owner: &Owner<'_>, account_id: [u8; 16]) -> Result<Self> {
+    fn new(owner: &Owner<'_>, account_id: [u8; 16], scope: Scope) -> Result<Self> {
         let request_key = fresh_client_nonce()
             .ok()
             .filter(|value| *value != [0; 32])
@@ -44,12 +60,24 @@ impl Intent {
             recovery_generation: owner.recovery_generation,
             account_id,
             request_key,
+            scope,
         })
     }
 
     fn read(client: &PrivateDirectory) -> Result<Option<Self>> {
-        let Some(bytes) = client.read::<80>(ENROLLMENT).map_err(|_| BAD_RECORD)? else {
-            return Ok(None);
+        let (scope, bytes) = match client.read::<80>(ENROLLMENT) {
+            Ok(Some(bytes)) => (Scope::Receive, bytes),
+            Ok(None) => return Ok(None),
+            Err(error) if error.kind() == ErrorKind::InvalidData => {
+                let Some(bytes) = client.read::<81>(ENROLLMENT).map_err(|_| BAD_RECORD)? else {
+                    return Err(BAD_RECORD);
+                };
+                let (&1, payload) = bytes.split_last().ok_or(BAD_RECORD)? else {
+                    return Err(BAD_RECORD);
+                };
+                (Scope::Payments, payload.try_into().map_err(|_| BAD_RECORD)?)
+            }
+            Err(_) => return Err(BAD_RECORD),
         };
         let (identity, request_key) = bytes.split_at(48);
         let [wallet_id, recovery_generation, account_id] = identity
@@ -67,16 +95,24 @@ impl Intent {
             recovery_generation,
             account_id,
             request_key,
+            scope,
         }))
     }
 
     fn publish(self, client: &PrivateDirectory) -> Result<()> {
-        let mut bytes = [0; 80];
+        let mut bytes = [0; 81];
         bytes[..16].copy_from_slice(&self.wallet_id);
         bytes[16..32].copy_from_slice(&self.recovery_generation);
         bytes[32..48].copy_from_slice(&self.account_id);
-        bytes[48..].copy_from_slice(&self.request_key);
-        client.publish(ENROLLMENT, &bytes).map_err(|_| {
+        bytes[48..80].copy_from_slice(&self.request_key);
+        bytes[80] = 1;
+        // Keep receive records compatible. Older clients refuse a payments
+        // record at the same leaf before they can start another enrollment.
+        let record = match self.scope {
+            Scope::Receive => &bytes[..80],
+            Scope::Payments => &bytes[..],
+        };
+        client.publish(ENROLLMENT, record).map_err(|_| {
             "Could not publish the enrollment intent. Keep the client files and repeat setup connect with the same client."
         })
     }
@@ -190,7 +226,7 @@ fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
     }
 }
 
-pub(super) fn connect(layout: &Layout, name: &str) -> Result<()> {
+pub(super) fn connect(layout: &Layout, name: &str, scope: Option<Scope>) -> Result<()> {
     let owner = Owner::unlocked(layout, layout.status()?)?;
     let recovery = owner.recovery()?;
     if recovery.blocker().is_some() {
@@ -204,10 +240,22 @@ pub(super) fn connect(layout: &Layout, name: &str) -> Result<()> {
     let key_present = client.present(KEY).map_err(|_| KEY_UNUSABLE)?;
     let intent = Intent::read(&client)?;
     let binding = Binding::read(&client, intent.as_ref())?;
+    let selected = intent
+        .map(|intent| intent.scope)
+        .or(scope)
+        .unwrap_or(Scope::Receive);
+    if scope.is_some_and(|scope| scope != selected) {
+        return Err(
+            "This client already has a different scope. Revoke it and choose a new client name to change scope.",
+        );
+    }
+    if binding.is_none() && selected == Scope::Payments {
+        require_owner_approval(&owner, account_id)?;
+    }
     let intent = match intent {
         Some(intent) => intent,
         None if !key_present && binding.is_none() => {
-            let intent = Intent::new(&owner, account_id)?;
+            let intent = Intent::new(&owner, account_id, selected)?;
             intent.publish(&client)?;
             intent
         }
@@ -240,7 +288,7 @@ pub(super) fn connect(layout: &Layout, name: &str) -> Result<()> {
         account_id: intent.account_id,
         profile: layout.profile,
         request_key: intent.request_key,
-        capabilities: CAPABILITIES,
+        capabilities: intent.scope.capabilities(),
         expires_at: None,
     }))?;
     let issue = reply
@@ -264,10 +312,48 @@ pub(super) fn connect(layout: &Layout, name: &str) -> Result<()> {
     make_launcher(layout.root.path(), name)
 }
 
+fn require_owner_approval(owner: &Owner<'_>, account_id: [u8; 16]) -> Result<()> {
+    const POLICY: &str = "The payments scope requires an account with owner approval enabled. Check the existing payment policy in the owner terminal.";
+    let data = owner
+        .call(Command::Read(ReadRequest::ListAccounts {
+            wallet_id: owner.wallet_id,
+        }))?
+        .into_data()
+        .map_err(|_| POLICY)?;
+    let Value::Object(fields) = data else {
+        return Err(POLICY);
+    };
+    let [(name, Value::Array(accounts))] = fields.as_slice() else {
+        return Err(POLICY);
+    };
+    let [Value::Object(account)] = accounts.as_slice() else {
+        return Err(POLICY);
+    };
+    let expected_id = crate::wallet_state::hex(&account_id);
+    let has = |name: &str, value: &str| {
+        account.iter().any(|(key, field)| {
+            key == name && matches!(field, Value::String(actual) if actual == value)
+        })
+    };
+    if name == "accounts" && has("account_id", &expected_id) && has("policy", "approvalRequired") {
+        Ok(())
+    } else {
+        Err(POLICY)
+    }
+}
+
 pub(super) fn status(layout: &Layout, name: &str, owner: &Owner<'_>) -> Result<()> {
     let recovery = owner.recovery()?;
+    if let Some(checkpoint) = recovery.checkpoint
+        && !checkpoint.activated
+    {
+        return super::checkpoint::status(checkpoint.point, recovery.liability_ids.len());
+    }
+    if !recovery.authority_complete {
+        return output(b"Wallet access is restricted because authority history is incomplete. Client enrollment and spending are unavailable. Preserve the original wallet for payment and authorization history.\n");
+    }
     if recovery.blocker().is_some() {
-        return output(b"Wallet recovery is required. Use the owner recovery procedure before connecting a client.\n");
+        return output(b"Wallet access is restricted. Inspect the recovery state and complete the owner recovery procedure before connecting a client. Spend readiness requires restored history and current chain evidence.\n");
     }
     let Some(client) = layout.client(name, false)? else {
         return output(b"Wallet is unlocked. Run setup connect to enroll the selected client for reads and receive requests.\n");
@@ -281,7 +367,10 @@ pub(super) fn status(layout: &Layout, name: &str, owner: &Owner<'_>) -> Result<(
     match binding.status(owner)? {
         SetupGrantStatus::Active => {
             check_key(&client)?;
-            output(b"Wallet is unlocked. The client grant is active for reads and receive requests. Use list_wallets to check the connection and get_sync_status to check coverage.\n")
+            match intent.scope {
+                Scope::Receive => output(b"Wallet is unlocked. The client grant is active for reads and receive requests. Use list_wallets to check the connection and get_sync_status to check coverage.\n"),
+                Scope::Payments => output(b"Wallet is unlocked. The client grant also permits payment preparation, submission requests and cancellation. Use get_sync_status to check readiness and setup payment to review a retained preview.\n"),
+            }
         }
         SetupGrantStatus::Revoked => output(b"This client is revoked. Disconnect it from the host. Choose a new client name if you need a replacement.\n"),
         SetupGrantStatus::Expired => output(b"This client grant is expired. Revoke it before choosing a replacement.\n"),

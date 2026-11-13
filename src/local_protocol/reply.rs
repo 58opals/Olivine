@@ -1,8 +1,9 @@
 //! Fixed local reply envelopes and typed owner data, without authority checks.
 use super::*;
+use crate::authority::{BlockerCode, ClosureReason, PaymentState};
 use crate::wallet::{
-    Acknowledged, CredentialIssue, CredentialKey, OwnerAcknowledged, ReadResponse,
-    RecoveryProjection, RecoveryReceipt,
+    Acknowledged, CheckpointProjection, CredentialIssue, CredentialKey, OwnerAcknowledged,
+    ReadResponse, RecoveryProjection, RecoveryReceipt,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +170,26 @@ pub(crate) enum SetupGrantStatus {
     Missing,
 }
 
+pub(crate) struct SetupPayment {
+    pub(crate) operation_id: [u8; 16],
+    pub(crate) profile: Profile,
+    pub(crate) state: PaymentState,
+    pub(crate) closure_reason: Option<ClosureReason>,
+    pub(crate) preview: Option<SetupPaymentPreview>,
+    pub(crate) blocker: Option<BlockerCode>,
+    pub(crate) liability_held: bool,
+}
+
+pub(crate) struct SetupPaymentPreview {
+    pub(crate) digest: [u8; 32],
+    pub(crate) recovery_generation: [u8; 16],
+    pub(crate) policy_revision: u64,
+    pub(crate) recipient: String,
+    pub(crate) amount_sat: u64,
+    pub(crate) fee_sat: u64,
+    pub(crate) expires_at_utc: u64,
+}
+
 impl fmt::Debug for Reply {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Reply(..)")
@@ -294,6 +315,78 @@ impl Reply {
     pub(crate) fn into_setup_recovery(self) -> Result<RecoveryProjection> {
         recovery_data(self.into_data()?)
     }
+    pub(crate) fn into_setup_payment(
+        self,
+        expected_profile: Profile,
+        expected_wallet: [u8; 16],
+        expected_operation: [u8; 16],
+    ) -> Result<SetupPayment> {
+        let mut data = Obj::new(self.into_data()?)?;
+        let mut operation = Obj::new(data.take("operation")?)?;
+        data.finish()?;
+        let operation_id = identifier(operation.take("operation_id")?)?;
+        let profile = network(operation.take("network")?)?;
+        if text(operation.take("kind")?)? != "payment"
+            || operation_id != expected_operation
+            || profile != expected_profile
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        let account_id = identifier(operation.take("account_id")?)?;
+        let state = PaymentState::try_from(text(operation.take("state")?)?.as_str())
+            .map_err(|_| CodecError::InvalidArguments)?;
+        let closure_reason = optional_enum(operation.take("closure_reason")?)?;
+        let blocker = optional_enum(operation.take("blocker")?)?;
+        let Value::Bool(liability_held) = operation.take("liability_held")? else {
+            return Err(CodecError::InvalidArguments);
+        };
+        let preview = match (
+            operation.take("preview")?,
+            operation.take("preview_digest")?,
+        ) {
+            (Value::Null, Value::Null) => None,
+            (value, digest) => {
+                let mut preview = Obj::new(value)?;
+                if identifier(preview.take("wallet_id")?)? != expected_wallet
+                    || identifier(preview.take("operation_id")?)? != operation_id
+                    || identifier(preview.take("account_id")?)? != account_id
+                    || network(preview.take("network")?)? != profile
+                {
+                    return Err(CodecError::InvalidArguments);
+                }
+                let recipient = text(preview.take("recipient")?)?;
+                let address_network = match profile {
+                    Profile::Mainnet => crate::cashaddr::Network::Mainnet,
+                    Profile::Chipnet => crate::cashaddr::Network::Chipnet,
+                };
+                let hash = crate::cashaddr::decode(address_network, &recipient)
+                    .map_err(|_| CodecError::InvalidArguments)?;
+                if fixed_hex(preview.take("recipient_script_hex")?)?
+                    != crate::cashaddr::p2pkh_script(&hash)
+                {
+                    return Err(CodecError::InvalidArguments);
+                }
+                Some(SetupPaymentPreview {
+                    digest: fixed_hex(digest)?,
+                    recovery_generation: identifier(preview.take("recovery_generation")?)?,
+                    policy_revision: positive(preview.take("policy_revision")?)?,
+                    recipient,
+                    amount_sat: positive(preview.take("amount_sat")?)?,
+                    fee_sat: positive(preview.take("fee_sat")?)?,
+                    expires_at_utc: positive(preview.take("expires_at_utc")?)?,
+                })
+            }
+        };
+        Ok(SetupPayment {
+            operation_id,
+            profile,
+            state,
+            closure_reason,
+            preview,
+            blocker,
+            liability_held,
+        })
+    }
     pub(crate) fn into_setup_grant_status(
         self,
         target: [u8; 16],
@@ -327,12 +420,24 @@ impl Reply {
         }
         Ok(SetupGrantStatus::Missing)
     }
-    fn into_data(self) -> Result<Value> {
+    pub(crate) fn into_data(self) -> Result<Value> {
         match self.outcome {
             Outcome::Success(data) => Ok(data),
             Outcome::Error(_) => Err(CodecError::InvalidArguments),
         }
     }
+}
+
+fn optional_enum<T>(value: Value) -> Result<Option<T>>
+where
+    for<'a> T: TryFrom<&'a str>,
+{
+    if value == Value::Null {
+        return Ok(None);
+    }
+    T::try_from(text(value)?.as_str())
+        .map(Some)
+        .map_err(|_| CodecError::InvalidArguments)
 }
 
 fn export_receipt_data(value: Value) -> Result<RecoveryReceipt> {
@@ -386,6 +491,28 @@ fn recovery_data(value: Value) -> Result<RecoveryProjection> {
     if liability_ids.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(CodecError::InvalidArguments);
     }
+    let checkpoint = fields
+        .optional("checkpoint")
+        .map(|value| {
+            let mut fields = Obj::new(value)?;
+            let point = fixed_hex(fields.take("point")?)?;
+            let instance = identifier(fields.take("instance")?)?;
+            let activated = boolean(fields.take("activated")?)?;
+            fields.finish()?;
+            if point == [0; 32]
+                || !authority_complete
+                || !discovery_complete
+                || (!activated && !restricted)
+            {
+                return Err(CodecError::InvalidArguments);
+            }
+            Ok(CheckpointProjection {
+                point,
+                instance,
+                activated,
+            })
+        })
+        .transpose()?;
     let projection = RecoveryProjection {
         wallet_id,
         account_id,
@@ -395,6 +522,7 @@ fn recovery_data(value: Value) -> Result<RecoveryProjection> {
         discovery_complete,
         generation,
         liability_ids,
+        checkpoint,
     };
     if fields.take("blocker")? != projection.blocker().map_or(Value::Null, string) {
         return Err(CodecError::InvalidArguments);

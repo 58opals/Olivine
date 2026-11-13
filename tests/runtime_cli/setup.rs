@@ -4,7 +4,7 @@ use super::initialize::Temporary;
 use super::*;
 use std::os::unix::fs::FileTypeExt;
 
-fn setup(state: &Path, action: &str, args: &[&str]) -> Command {
+pub(super) fn setup(state: &Path, action: &str, args: &[&str]) -> Command {
     let mut child = command(&[
         "setup".into(),
         action.into(),
@@ -15,7 +15,7 @@ fn setup(state: &Path, action: &str, args: &[&str]) -> Command {
     child
 }
 
-fn invoke(state: &Path, action: &str, args: &[&str], input: Option<&[u8]>) -> Output {
+pub(super) fn invoke(state: &Path, action: &str, args: &[&str], input: Option<&[u8]>) -> Output {
     let mut command = setup(state, action, args);
     if input.is_some() {
         command.stdin(Stdio::piped());
@@ -33,10 +33,22 @@ fn invoke(state: &Path, action: &str, args: &[&str], input: Option<&[u8]>) -> Ou
     process.finish()
 }
 
-fn success(output: Output) -> Vec<u8> {
+pub(super) fn success(output: Output) -> Vec<u8> {
     assert!(output.status.success(), "{:?}", output.stderr);
     assert!(output.stderr.is_empty());
     output.stdout
+}
+
+pub(super) fn start(state: &Path) -> Process {
+    let runtime = Process::spawn(setup(state, "serve", &["--peer", "127.0.0.1:0"]));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fs::symlink_metadata(state.join("wallet/agent.sock"))
+        .is_ok_and(|meta| meta.file_type().is_socket())
+    {
+        assert!(Instant::now() < deadline, "guided authority did not start");
+        thread::sleep(Duration::from_millis(5));
+    }
+    runtime
 }
 
 #[test]
@@ -59,14 +71,7 @@ fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     assert_eq!(wrong.status.code(), Some(1));
     assert_eq!(fs::read(&wallet).unwrap(), initial);
 
-    let runtime = Process::spawn(setup(&state, "serve", &["--peer", "127.0.0.1:0"]));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !fs::symlink_metadata(state.join("wallet/agent.sock"))
-        .is_ok_and(|meta| meta.file_type().is_socket())
-    {
-        assert!(Instant::now() < deadline, "guided authority did not start");
-        thread::sleep(Duration::from_millis(5));
-    }
+    let runtime = start(&state);
     success(invoke(&state, "unlock", &[], Some(PASS)));
     let launcher = success(invoke(&state, "connect", &[], None));
     assert!(launcher.starts_with(b"{\"command\":"));
@@ -77,6 +82,10 @@ fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     );
     let enrolled = fs::read(&wallet).unwrap();
     let binding = fs::read(&connection).unwrap();
+    let upgrade = invoke(&state, "connect", &["--scope", "payments"], None);
+    assert_eq!(upgrade.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&upgrade.stderr).contains("different scope"));
+    assert_eq!(fs::read(&wallet).unwrap(), enrolled);
 
     // Recreate the post-admission cut where delivery of local output failed.
     // These are disposable setup files created by this test.
@@ -111,6 +120,112 @@ fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     let mismatched = invoke(&state, "revoke", &[], None);
     assert_eq!(mismatched.status.code(), Some(1));
     assert_eq!(fs::read(&wallet).unwrap(), two_grants);
+    success(invoke(&state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
+}
+
+#[test]
+fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() {
+    use super::mcp::{Bridge, call_tool, fixture, member, string};
+
+    let parent = Temporary::new();
+    let state = parent.0.join("payment setup");
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "mainnet"],
+        Some(PASS),
+    ));
+    let runtime = start(&state);
+    let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Wallet is locked"));
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    let wallet = state.join("wallet");
+    let status = olivine::runtime_client::inspect_owner(&wallet, Profile::Mainnet)
+        .unwrap()
+        .into_owner_status()
+        .unwrap();
+    let wallet_id = super::initialize::hex(&status.wallet_id.unwrap());
+    let request = |method: &str, params: &str| {
+        olivine::runtime_client::owner_request(
+            &wallet,
+            Profile::Mainnet,
+            olivine::runtime_client::OwnerContext::Unlocked {
+                wallet_id: status.wallet_id.unwrap(),
+                recovery_generation: status.recovery_generation.unwrap(),
+            },
+            wire::request_from_params(
+                wire::CorrelationId::new("fixture").unwrap(),
+                method,
+                params.as_bytes(),
+                Profile::Mainnet,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let list = || {
+        request(
+            "list_integrations",
+            &format!(r#"{{"wallet_id":"{wallet_id}"}}"#),
+        )
+        .into_public_json()
+        .unwrap()
+    };
+    let launch = success(invoke(
+        &state,
+        "connect",
+        &["--client", "payment-client", "--scope", "payments"],
+        None,
+    ));
+    assert_eq!(
+        launch,
+        success(invoke(
+            &state,
+            "connect",
+            &["--client", "payment-client"],
+            None
+        ))
+    );
+    let grants = String::from_utf8(list()).unwrap();
+    assert!(grants.contains(r#""capabilities":["read","receive","prepare","submit","cancel"]"#));
+    assert_eq!(grants.matches(r#""integration_id""#).count(), 1);
+    let before = fs::read(wallet.join("wallet.oliv")).unwrap();
+    let reference = fixture();
+    let mut bridge_command = setup(&state, "mcp", &["--client", "payment-client"]);
+    bridge_command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut bridge = Bridge::spawn(bridge_command);
+    bridge.initialize(member(&reference, "frames"));
+    let accounts = call_tool(
+        &mut bridge,
+        "account",
+        "list_accounts",
+        &format!(r#"{{"wallet_id":"{wallet_id}"}}"#),
+    );
+    let accounts = member(member(&accounts, "result"), "structuredContent");
+    let super::mcp::Value::Array(accounts) = member(member(accounts, "data"), "accounts") else {
+        panic!("one account");
+    };
+    let account_id = string(&accounts[0], "account_id");
+    let payment = format!(
+        r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}","recipient":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a","amount_sat":"1000"}}"#,
+        "a2".repeat(32),
+    );
+    let reply = call_tool(&mut bridge, "offline-payment", "prepare_payment", &payment);
+    let result = member(member(&reply, "result"), "structuredContent");
+    let error = member(result, "error");
+    assert_eq!(string(error, "code"), "staleState");
+    assert_eq!(member(error, "operation_id"), &super::mcp::Value::Null);
+    bridge.close_input();
+    bridge.finish(0, b"");
+    let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(fs::read(wallet.join("wallet.oliv")).unwrap(), before);
     success(invoke(&state, "stop", &[], None));
     assert!(runtime.finish().status.success());
 }

@@ -9,6 +9,8 @@ use crate::{
     local_protocol::{PaymentPolicy, PolicyRequest},
     peer,
     runtime::authority::relay::RelaySlot,
+    runtime_client::OwnerContext,
+    setup::payment::{Decision, decide_with},
     synchronization::conformance::retry::{completion, completion_for_operation},
     wallet_state::{approval_conformance::reference_case, fixture_support::reference_blob},
 };
@@ -527,6 +529,111 @@ fn actual_owner_cli_approve_and_reject_use_live_pending_preparation() {
                 field(case, "expected"),
             );
         }
+    }
+}
+
+#[test]
+fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
+    use crate::authority::PaymentState;
+
+    let profile = Profile::Mainnet;
+    let refs = references();
+    for (method, decision, expected) in [
+        ("approve_payment", Decision::Approve, PaymentState::Ready),
+        (
+            "reject_payment",
+            Decision::Reject,
+            PaymentState::ClosedUnsubmitted,
+        ),
+    ] {
+        let (mut driver, mut entropy) = pending(profile);
+        let fixture = selected(&refs, profile, method);
+        let expected_json = json::parse(
+            text(field(fixture, "expected"), "stdout").as_bytes(),
+            Limits::WIRE,
+        )
+        .unwrap();
+        let operation = field(field(&expected_json, "data"), "operation");
+        let preview = field(operation, "preview");
+        let digest: [u8; 32] = pc::bytes(text(operation, "preview_digest"))
+            .try_into()
+            .unwrap();
+        let request = wire::request_from_params(
+            wire::CorrelationId::new("review").unwrap(),
+            method,
+            text(fixture, "params_json").as_bytes(),
+            profile,
+        )
+        .unwrap();
+        let key = request.command.normalized().unwrap().unwrap().request_key();
+        let original = saved(&driver.runtime.authority);
+        let context = OwnerContext::Unlocked {
+            wallet_id: WALLET,
+            recovery_generation: RECOVERY,
+        };
+        let mut call = |command| {
+            let sample = driver.tick();
+            let authority = &mut driver.runtime.authority;
+            let owner = owner_session(authority, Some(&sample));
+            let (frame, _) =
+                ok(authority.dispatch_with(&owner, rrequest(command), Some(&sample), &mut entropy));
+            Ok(wire::decode_reply(frame.as_bytes()).unwrap())
+        };
+
+        let mut changed = digest;
+        changed[0] ^= 1;
+        let result = decide_with(
+            profile,
+            context,
+            decision,
+            pc::OP,
+            changed,
+            key,
+            |command| {
+                assert!(matches!(command, Command::Read(_)));
+                call(command)
+            },
+        );
+        assert!(matches!(result, Err(message) if message.contains("preview digest differs")));
+        let decided =
+            decide_with(profile, context, decision, pc::OP, digest, key, &mut call).unwrap();
+        assert_eq!(decided.state, expected);
+        assert!(!decided.liability_held);
+        let displayed = decided.preview.unwrap();
+        assert_eq!(displayed.digest, digest);
+        assert_eq!(displayed.recipient, text(preview, "recipient"));
+        assert_eq!(
+            displayed.amount_sat.to_string(),
+            text(preview, "amount_sat")
+        );
+        assert_eq!(displayed.fee_sat.to_string(), text(preview, "fee_sat"));
+        assert_eq!(
+            displayed.expires_at_utc.to_string(),
+            text(preview, "expires_at_utc")
+        );
+
+        assert!(
+            call(Command::SetPaymentPolicy(PolicyRequest {
+                wallet_id: WALLET,
+                request_key: [0x6a; 32],
+                expected_policy_revision: 2,
+                policy: PaymentPolicy::Autonomous,
+            }))
+            .unwrap()
+            .error()
+            .is_none()
+        );
+        let replay =
+            decide_with(profile, context, decision, pc::OP, digest, key, &mut call).unwrap();
+        assert_eq!(replay.state, PaymentState::ClosedUnsubmitted);
+        let state = saved(&driver.runtime.authority);
+        assert_eq!(state.policy_revision, 3);
+        assert_eq!(
+            state.authority.request_bindings.len(),
+            original.authority.request_bindings.len() + 2
+        );
+        assert!(payment(&state).signed.is_none());
+        assert!(payment(&state).attempts.is_empty());
     }
 }
 

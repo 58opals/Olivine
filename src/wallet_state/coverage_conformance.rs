@@ -371,6 +371,12 @@ fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds
                     h.plaintext_schema = 5;
                     assert!(h.encode(1).is_ok());
                     h.plaintext_schema = 6;
+                    // The checkpoint schema accepts framing, but a legacy
+                    // body cannot claim restore provenance by changing its tag.
+                    assert!(h.encode(1).is_ok());
+                    *at(&mut v, "schema_version") = Value::Number("6".into());
+                    assert!(decode(&v, &h).is_err());
+                    h.plaintext_schema = 7;
                     assert!(h.encode(1).is_err());
                     h.kind = Kind::Recovery;
                     h.plaintext_schema = 3;

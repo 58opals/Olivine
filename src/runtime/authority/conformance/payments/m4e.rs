@@ -2,11 +2,12 @@
 use super::*;
 use crate::{
     authority::{
-        AttemptKind, AttemptPhase, BlockerCode, Operation, OperationDetail, PaymentDetail,
-        PaymentState, Resolution, ResolutionKind, TransportOutcome,
+        ApprovalStatus, AttemptKind, AttemptPhase, BlockerCode, Operation, OperationDetail,
+        PaymentDetail, PaymentState, Resolution, ResolutionKind, TransportOutcome,
     },
     block::{Block, Limits as BlockLimits},
     chainwork::Work,
+    custody::Key,
     hash::sha256d,
     peer,
     synchronization::conformance::m4e::run_loopback,
@@ -26,19 +27,23 @@ const RECIPIENT_SCRIPT: &str = "76a9142c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c88
 const PREPARE_KEY: [u8; 32] = [0xa2; 32];
 const SUBMIT_KEY: [u8; 32] = [0xa3; 32];
 const APPROVE_KEY: [u8; 32] = [0xa4; 32];
+const CHECKPOINT_PHRASE: &[u8] = b"public m4e final recovery phrase";
 
 struct FixtureTime {
     monitor: ClockMonitor,
     anchor: Instant,
+    utc: u64,
     seconds: u64,
 }
 
 impl FixtureTime {
     fn new(authority: &Authority) -> Self {
-        let (monitor, anchor) = clock(authority, UTC);
+        let utc = UTC.max(authority.wallet.effect_floor().unwrap());
+        let (monitor, anchor) = clock(authority, utc);
         Self {
             monitor,
             anchor,
+            utc,
             seconds: 0,
         }
     }
@@ -47,7 +52,7 @@ impl FixtureTime {
         let now = sample(
             &mut self.monitor,
             authority,
-            UTC,
+            self.utc,
             self.anchor,
             self.seconds * 1_000_000_000,
         );
@@ -179,11 +184,27 @@ fn assert_scope(state: &State) {
         (1, Some(65), 0, Some(64))
     );
     assert!(state.discovery_complete && state.authority_complete && !state.restricted);
-    assert_eq!(state.snapshot_schema(), 5);
+    assert_eq!(
+        state.snapshot_schema(),
+        if state.restore.is_some() { 6 } else { 5 }
+    );
+}
+
+fn unlock_restored(a: &mut Authority, owner_key: [u8; 32], entropy: &mut FixtureEntropy) {
+    let owner = session(a, None, [0; 16], 1, owner_key);
+    ok(a.dispatch_with(
+        &owner,
+        request(Command::Unlock(
+            wire::UnlockMaterial::from_raw(PASS.to_vec()).unwrap(),
+        )),
+        None,
+        entropy,
+    ));
+    assert_eq!(a.phase(), ProcessState::Unlocked);
 }
 
 #[test]
-fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
+fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     let branch = json::parse(
         include_bytes!("../../../../../tests/fixtures/chipnet-m4e-admitted-reorg-v1.json"),
         Limits::SNAPSHOT,
@@ -596,6 +617,184 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
     assert_eq!(detail.attempts, [ended_attempt]);
     assert_eq!(detail.signed.as_ref(), Some(evidence));
 
+    // One exact frame crossed loopback, and the handoff left a liability.
+    // Close the writer and use only the released checkpoint for recovery.
+    let stopped_at = time.next(a);
+    let (_, shutdown) = ok(a.dispatch_with(
+        &owner,
+        request(Command::Shutdown),
+        Some(&stopped_at),
+        &mut entropy,
+    ));
+    assert_eq!(a.phase(), ProcessState::Stopping);
+    assert!(shutdown.retires_connection());
+    runtime.endpoints.close().unwrap();
+    drop(runtime.authority);
+    let artifact_path = scratch.path("checkpoint.oliv");
+    let point = {
+        let store = ChainStore::open(&store_path, CHIPNET, &context).unwrap();
+        Wallet::seal_checkpoint(
+            &wallet_path,
+            &wallet_path,
+            &store,
+            &artifact_path,
+            PASS,
+            CHECKPOINT_PHRASE,
+        )
+        .unwrap()
+    };
+    fs::remove_dir_all(&wallet_path).unwrap();
+    fs::remove_file(&store_path).unwrap();
+    assert!(!wallet_path.exists() && !store_path.exists());
+    let restored_wallet = scratch.path("restored");
+    let restored_store = scratch.path("restored-headers");
+    let restored = Wallet::restore_checkpoint(
+        || Ok((restored_wallet.clone(), restored_store.clone())),
+        CHIPNET,
+        &context,
+        &artifact_path,
+        point,
+        (CHECKPOINT_PHRASE, PASS),
+    )
+    .unwrap();
+    assert!(restored.is_locked());
+    drop(restored);
+    let config = |headers| Config {
+        profile: CHIPNET,
+        state_dir: restored_wallet.clone(),
+        peer: scratch.1.local_addr().unwrap(),
+        headers: Some(headers),
+    };
+    let store = ChainStore::open(&restored_store, CHIPNET, &context).unwrap();
+    let mut runtime = Runtime::open(config(store)).unwrap();
+    let a = &mut runtime.authority;
+    let owner_key = fs::read(restored_wallet.join("owner.bootstrap"))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    unlock_restored(a, owner_key, &mut entropy);
+    let envelope = fs::read(restored_wallet.join("wallet.oliv")).unwrap();
+    let restored_header = Header::parse(&envelope, CHIPNET, Kind::Snapshot).unwrap();
+    let restored_key = Key::derive(PASS, &restored_header.salt).unwrap();
+    let decode_restored = |envelope: &[u8]| {
+        let header = Header::parse(envelope, CHIPNET, Kind::Snapshot).unwrap();
+        let mut plaintext = restored_key.open(&header, envelope).unwrap();
+        let state = State::decode(&plaintext, &header).unwrap();
+        plaintext.fill(0);
+        state
+    };
+    let read_restored =
+        |a: &Authority| decode_restored(&fs::read(a.spool.join("wallet.oliv")).unwrap());
+    let pending_restore = decode_restored(&envelope);
+    let restore = pending_restore.restore.unwrap();
+    assert_eq!(restore.point, point);
+    assert!(restore.activation.is_none() && pending_restore.restricted);
+    assert_eq!(pending_restore.availability, ChainAvailability::Unavailable);
+    assert!(
+        pending_restore
+            .authority
+            .grants
+            .iter()
+            .all(|grant| grant.revoked)
+    );
+    let mut expected = ended_operation.clone();
+    let OperationDetail::Payment(detail) = &mut expected.detail else {
+        unreachable!()
+    };
+    detail.approval.as_mut().unwrap().status = ApprovalStatus::Invalidated;
+    assert_restored(&pending_restore, &expected, &coins, &history);
+    let ended_operation = &expected;
+    for binding in &ended.authority.request_bindings {
+        assert_eq!(
+            pending_restore.authority.find_binding(
+                &binding.principal_id,
+                binding.effect_tag,
+                &binding.request_key
+            ),
+            Some(binding)
+        );
+    }
+    assert!(a.relay.is_none());
+    let owner = session(a, None, [0; 16], 1, owner_key);
+    let status = wire::decode_reply(
+        ok(a.dispatch_with(
+            &owner,
+            request(Command::Read(wallet::ReadRequest::GetRecoveryStatus {
+                wallet_id: WALLET,
+            })),
+            None,
+            &mut entropy,
+        ))
+        .0
+        .as_bytes(),
+    )
+    .unwrap();
+    let commitment = status.into_recovery_state_commitment().unwrap();
+    let mut time = FixtureTime::new(a);
+    let activate_at = time.next(a);
+    let enable = wire::EnableRequest {
+        wallet_id: WALLET,
+        request_key: restore.request_key(commitment),
+        expected_recovery_generation: RECOVERY,
+        expected_state_commitment: commitment,
+    };
+    let activate = wire::ActivateRecoveryRequest {
+        enable,
+        point,
+        instance: restore.instance,
+        confirm_exclusive: true,
+    };
+    let (receipt, recipe) = ok(a.dispatch_with(
+        &owner,
+        request(Command::ActivateRecovery(activate)),
+        Some(&activate_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut entropy));
+    let activated = read_restored(a);
+    assert!(!activated.restricted && activated.restore.unwrap().activation.is_some());
+    assert_restored(&activated, ended_operation, &coins, &history);
+    let activation_snapshot = fs::read(restored_wallet.join("wallet.oliv")).unwrap();
+    let (replay, recipe) = ok(a.dispatch_with(
+        &owner,
+        request(Command::ActivateRecovery(activate)),
+        Some(&activate_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut entropy));
+    assert_eq!(receipt.as_bytes(), replay.as_bytes());
+    let (generic, _) = ok(a.dispatch_with(
+        &owner,
+        request(Command::EnableWallet(enable)),
+        Some(&activate_at),
+        &mut entropy,
+    ));
+    assert_eq!(error(&generic), RefusalCode::AccountRestricted);
+    assert_eq!(
+        fs::read(restored_wallet.join("wallet.oliv")).unwrap(),
+        activation_snapshot
+    );
+
+    let fresh_samples = time.sync(a);
+    let held = run_loopback(
+        &mut a.wallet,
+        a.headers.as_mut().unwrap(),
+        &a.spool,
+        fresh_samples.each_ref(),
+        &[&mature_terminal],
+        |_, _, _| {},
+    );
+    assert_eq!(held.view.availability, ChainAvailability::Current);
+    assert_eq!(held.view.blocker, Some(Blocker::PendingReconciliation));
+    assert!(!held.view.spend_ready);
+    assert!(
+        a.wallet
+            .runtime_relay_candidate(a.headers.as_ref().unwrap(), &fresh_samples[2])
+            .unwrap()
+            .is_none()
+    );
+    let retained_bindings = activated.authority.request_bindings.clone();
+
     let inclusion_samples = time.sync(a);
     let complete = run_loopback(
         &mut a.wallet,
@@ -619,7 +818,8 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
         inclusion_work
     );
     assert_totals(&complete.view, inclusion, 3_003, 0, 3_003);
-    let confirmed = saved(a);
+    let confirmed = read_restored(a);
+    assert!(complete.view.spend_ready);
     let mut confirmed_operation = ended_operation.clone();
     let OperationDetail::Payment(detail) = &mut confirmed_operation.detail else {
         unreachable!()
@@ -635,10 +835,7 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
         invalidated_at_view: None,
     });
     assert_eq!(payment_operation(&confirmed), &confirmed_operation);
-    assert_eq!(
-        confirmed.authority.request_bindings,
-        signed.authority.request_bindings
-    );
+    assert_eq!(confirmed.authority.request_bindings, retained_bindings);
     assert!(payment(&confirmed_operation).ordinary_eligibility_retired());
     assert!(liability_ids(&confirmed).is_empty() && spending_gate_clear(&confirmed));
     assert_eq!(reserved_sat(&confirmed).unwrap(), 0);
@@ -696,11 +893,8 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
                 let view = wallet.scan_view().unwrap();
                 assert_eq!((view.selected_tip, view.scan_tip), (winner, Some(mature)));
                 assert!(!view.scan_complete && view.confirmed_sat.is_none());
-                let durable = decode_saved(CHIPNET, &fs::read(&snapshot_path).unwrap());
-                assert_eq!(
-                    durable.authority.request_bindings,
-                    signed.authority.request_bindings
-                );
+                let durable = decode_restored(&fs::read(&snapshot_path).unwrap());
+                assert_eq!(durable.authority.request_bindings, retained_bindings);
                 assert_restored(&durable, &restored_operation, &coins, &history);
                 saw_header = true;
             }
@@ -719,30 +913,25 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
     assert_eq!(complete.view.availability, ChainAvailability::Current);
     assert_eq!(complete.view.blocker, Some(Blocker::PendingReconciliation));
     assert!(!complete.view.spend_ready);
-    let restored = saved(a);
+    let restored = read_restored(a);
     assert_scope(&restored);
     assert_restored(&restored, &restored_operation, &coins, &history);
-    assert_eq!(
-        restored.authority.request_bindings,
-        signed.authority.request_bindings
-    );
+    assert_eq!(restored.authority.request_bindings, retained_bindings);
 
     drop(runtime);
-    let store = ChainStore::open(&store_path, CHIPNET, &context).unwrap();
+    let store = ChainStore::open(&restored_store, CHIPNET, &context).unwrap();
     assert!(store.chain().tip(&inclusion.hash).is_some());
     assert_eq!(
         &store.chain().selected_path()[100..],
         &[near_mature.hash, mature.hash, alternate.hash, winner.hash]
     );
-    let mut runtime = unlock_existing(Runtime::open(config(store)).unwrap());
+    let mut runtime = Runtime::open(config(store)).unwrap();
     let a = &mut runtime.authority;
-    let reopened = saved(a);
+    unlock_restored(a, owner_key, &mut entropy);
+    let reopened = read_restored(a);
     assert_scope(&reopened);
     assert_restored(&reopened, &restored_operation, &coins, &history);
-    assert_eq!(
-        reopened.authority.request_bindings,
-        signed.authority.request_bindings
-    );
+    assert_eq!(reopened.authority.request_bindings, retained_bindings);
     let store = a.headers.as_mut().unwrap();
     let replay = store
         .admit_batch(&[header(&alternate_body), header(&extension_body)], UTC)
@@ -752,10 +941,7 @@ fn mined_payment_support_loss_restores_the_same_liability_after_reopen() {
     let view = a.wallet.reconcile_chain(store.chain()).unwrap();
     assert_totals(&view, winner, 5_005, 0, 5_005);
     assert!(!view.spend_ready && view.availability != ChainAvailability::Current);
-    let replayed = saved(a);
+    let replayed = read_restored(a);
     assert_restored(&replayed, &restored_operation, &coins, &history);
-    assert_eq!(
-        replayed.authority.request_bindings,
-        signed.authority.request_bindings
-    );
+    assert_eq!(replayed.authority.request_bindings, retained_bindings);
 }

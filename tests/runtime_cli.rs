@@ -81,6 +81,11 @@ mod chain_store;
 #[path = "runtime_cli/setup.rs"]
 mod setup;
 
+#[path = "runtime_cli/checkpoint_recovery.rs"]
+mod checkpoint_recovery;
+#[path = "runtime_cli/setup_recovery.rs"]
+mod setup_recovery;
+
 fn bytes(text: &str) -> Vec<u8> {
     let text: String = text.split_ascii_whitespace().collect();
     assert!(text.len().is_multiple_of(2));

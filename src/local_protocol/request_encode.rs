@@ -217,7 +217,8 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             ]);
             f
         }
-        Command::EnableWallet(r) => {
+        Command::EnableWallet(r)
+        | Command::ActivateRecovery(ActivateRecoveryRequest { enable: r, .. }) => {
             let mut f = intention(&r.wallet_id, &r.request_key);
             f.extend([
                 (
@@ -229,6 +230,13 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                     hex(&r.expected_state_commitment),
                 ),
             ]);
+            if let Command::ActivateRecovery(restore) = &request.command {
+                f.extend([
+                    ("recovery_point", hex(&restore.point)),
+                    ("restore_instance", hex(&restore.instance)),
+                    ("confirm_exclusive", Value::Bool(restore.confirm_exclusive)),
+                ]);
+            }
             f
         }
         Command::AuthorizePaymentRelay(r) => {

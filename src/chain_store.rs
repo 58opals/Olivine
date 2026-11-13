@@ -21,6 +21,8 @@ const LEGACY_PREFIX_LEN: usize = 72;
 const PREFIX_LEN: usize = 104;
 const CONTEXT_BYTES: usize = 11 * 80;
 const CHECKSUM_BYTES: usize = 32;
+pub(crate) const MAX_CHECKPOINT_BYTES: usize =
+    PREFIX_LEN + CONTEXT_BYTES + MAX_HEADERS * 80 + CHECKSUM_BYTES;
 
 #[derive(Debug)]
 pub enum Error {
@@ -182,6 +184,33 @@ impl ChainStore {
         self.verify_current_read(|| {})
     }
 
+    /// Capture the exact verified contextual store through the held source and lock.
+    pub(crate) fn capture_checkpoint(&self) -> Result<Vec<u8>, Error> {
+        self.ensure_writable()?;
+        let before = self.source.verify_node(&self.path)?;
+        let len = usize::try_from(self.source.length).map_err(|_| Error::ResourceLimit)?;
+        if !(CHECKSUM_BYTES..=MAX_CHECKPOINT_BYTES).contains(&len) {
+            return Err(Error::ResourceLimit);
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| Error::ResourceLimit)?;
+        bytes.resize(len, 0);
+        self.source.file.read_exact_at(&mut bytes, 0)?;
+        let (body, digest) = bytes.split_at(len - CHECKSUM_BYTES);
+        let mut extra = [0];
+        if digest != self.digest
+            || sha256d(body) != self.digest
+            || self.source.file.read_at(&mut extra, self.source.length)? != 0
+        {
+            return Err(changed_source());
+        }
+        check_read(&self.path, &self.source.file, &before)?;
+        self.ensure_writable()?;
+        Ok(bytes)
+    }
+
     fn verify_current_read(&self, after_read: impl FnOnce()) -> Result<(), Error> {
         self.ensure_writable()?;
         let before = self.source.verify_node(&self.path)?;
@@ -319,6 +348,61 @@ struct Snapshot {
     source: Source,
 }
 
+/// An exact contextual source that passed the normal profile and graph replay.
+pub(crate) struct CheckpointHeaders<'a> {
+    bytes: &'a [u8],
+    chain: Chain,
+}
+
+impl<'a> CheckpointHeaders<'a> {
+    pub(crate) fn validate(
+        bytes: &'a [u8],
+        profile: Profile,
+        context: &[[u8; 80]],
+    ) -> Result<Self, Error> {
+        if bytes.len() > MAX_CHECKPOINT_BYTES {
+            return Err(Error::ResourceLimit);
+        }
+        let (chain, _, _, _) = read_snapshot(bytes, bytes.len() as u64, profile, context)?;
+        Ok(Self { bytes, chain })
+    }
+
+    pub(crate) fn chain(&self) -> &Chain {
+        &self.chain
+    }
+
+    /// Install into a new private setup, with a fresh stable lock.
+    pub(crate) fn install(&self, path: &Path) -> Result<(), Error> {
+        validate_path(path)?;
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(Error::Invalid("invalid checkpoint header filename"))?;
+        crate::wallet_disk::credential_output::CredentialName::new(name.to_owned())?;
+        let parent = parent(path);
+        let (directory, owner) = crate::wallet_disk::open_private_root(parent)?;
+        if exists_regular(path)? {
+            return Err(Error::AlreadyExists);
+        }
+        let lock_path = suffixed(path, ".lock");
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&lock_path)?;
+        lock.try_lock().map_err(io::Error::other)?;
+        lock.sync_all()?;
+        check_lock(&lock_path, &lock)?;
+        crate::wallet_disk::verify_directory(parent, owner, &directory)?;
+        crate::wallet_disk::publish_private_new(parent, name, self.bytes)?;
+        check_lock(&lock_path, &lock)?;
+        Ok(crate::wallet_disk::verify_directory(
+            parent, owner, &directory,
+        )?)
+    }
+}
+
 struct Source {
     file: File,
     length: u64,
@@ -408,6 +492,27 @@ fn load(path: &Path, profile: Profile, context: &[[u8; 80]]) -> Result<Snapshot,
     let (file, before) = open_source(path)?;
     let length = before.len();
     let mut reader = BufReader::new(file);
+    let (chain, download_cursor, sequence, digest) =
+        read_snapshot(&mut reader, length, profile, context)?;
+    let file = reader.into_inner();
+    check_read(path, &file, &before)?;
+    Ok(Snapshot {
+        chain,
+        download_cursor,
+        sequence,
+        digest,
+        source: Source { file, length },
+    })
+}
+
+type DecodedSnapshot = (Chain, chain::Hash, u64, [u8; CHECKSUM_BYTES]);
+
+fn read_snapshot(
+    mut reader: impl Read,
+    length: u64,
+    profile: Profile,
+    context: &[[u8; 80]],
+) -> Result<DecodedSnapshot, Error> {
     let mut prefix = [0; LEGACY_PREFIX_LEN];
     reader.read_exact(&mut prefix)?;
     let version = read_u32(&prefix[8..12]);
@@ -506,15 +611,7 @@ fn load(path: &Path, profile: Profile, context: &[[u8; 80]]) -> Result<Snapshot,
             "download cursor is absent from the accepted graph",
         ));
     }
-    let file = reader.into_inner();
-    check_read(path, &file, &before)?;
-    Ok(Snapshot {
-        chain,
-        download_cursor,
-        sequence,
-        digest,
-        source: Source { file, length },
-    })
+    Ok((chain, download_cursor, sequence, digest))
 }
 
 fn write_snapshot(
@@ -730,6 +827,46 @@ mod tests {
     }
     fn descendants() -> Vec<[u8; 80]> {
         headers(include_str!("../tests/fixtures/mainnet-970893-970900.hex"))
+    }
+
+    #[test]
+    fn checkpoint_preserves_exact_progressed_headers_and_uses_fresh_lock() {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let dir = Directory::new();
+        let path = dir.path();
+        let context = context();
+        let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
+        store.replay_batch(&descendants()[..2]).unwrap();
+        let exact = store.capture_checkpoint().unwrap();
+        assert_eq!(exact, fs::read(&path).unwrap());
+        assert!(
+            CheckpointHeaders::validate(&exact[..exact.len() - 1], Profile::Mainnet, &context)
+                .is_err()
+        );
+
+        let restored_root = dir.0.join("restore");
+        let destination = restored_root.join("headers.dat");
+        let validated = CheckpointHeaders::validate(&exact, Profile::Mainnet, &context).unwrap();
+        assert_eq!(validated.chain(), store.chain());
+        assert!(!restored_root.exists());
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&restored_root)
+            .unwrap();
+        validated.install(&destination).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), exact);
+        let reopened = ChainStore::open(&destination, Profile::Mainnet, &context).unwrap();
+        assert_eq!(reopened.chain(), store.chain());
+        assert_eq!(reopened.sequence(), store.sequence());
+        assert!(!same_node(
+            &store.lock.metadata().unwrap(),
+            &reopened.lock.metadata().unwrap()
+        ));
+        assert!(matches!(
+            validated.install(&destination),
+            Err(Error::AlreadyExists)
+        ));
     }
 
     #[test]

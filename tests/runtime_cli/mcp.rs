@@ -9,7 +9,8 @@ use std::{
 
 #[path = "../../src/json.rs"]
 mod fixture_json;
-use fixture_json::{Limits, Value, encode, parse};
+pub(super) use fixture_json::Value;
+use fixture_json::{Limits, encode, parse};
 
 const ARGV: &[u8] = include_bytes!("../fixtures/runtime-mcp-argv-v1.json");
 const STDIO: &[u8] = include_bytes!("../fixtures/runtime-mcp-stdio-v2.json");
@@ -20,7 +21,7 @@ fn object(data: &[u8]) -> Value {
     parse(data, Limits::WIRE).unwrap()
 }
 
-fn member<'a>(object: &'a Value, key: &str) -> &'a Value {
+pub(super) fn member<'a>(object: &'a Value, key: &str) -> &'a Value {
     let Value::Object(fields) = object else {
         panic!("expected object with {key}")
     };
@@ -41,7 +42,7 @@ fn text(value: &Value) -> &str {
     text
 }
 
-fn string<'a>(object: &'a Value, key: &str) -> &'a str {
+pub(super) fn string<'a>(object: &'a Value, key: &str) -> &'a str {
     text(member(object, key))
 }
 
@@ -59,7 +60,7 @@ fn named<'a>(rows: &'a Value, key: &str, name: &str) -> &'a Value {
         .unwrap()
 }
 
-fn fixture() -> Value {
+pub(super) fn fixture() -> Value {
     assert_eq!(
         sha256(STDIO).as_slice(),
         bytes("937c2ea56f460e2a052d0f913911f21c9e39eaccab8c212b6116d39c6416f636"),
@@ -172,7 +173,7 @@ fn read_line(reader: &mut impl BufRead) -> Vec<u8> {
     frame
 }
 
-struct Bridge {
+pub(super) struct Bridge {
     child: Child,
     input: Option<ChildStdin>,
     frames: Option<(Receiver<Vec<u8>>, JoinHandle<()>)>,
@@ -180,7 +181,7 @@ struct Bridge {
 }
 
 impl Bridge {
-    fn spawn(mut cmd: Command) -> Self {
+    pub(super) fn spawn(mut cmd: Command) -> Self {
         let mut child = cmd.spawn().unwrap();
         let input = child.stdin.take();
         let stderr = Some(collect(child.stderr.take().unwrap()));
@@ -226,7 +227,7 @@ impl Bridge {
         assert_eq!(self.line(), frame.as_bytes(), "exact protocol stdout");
     }
 
-    fn initialize(&mut self, frames: &Value) {
+    pub(super) fn initialize(&mut self, frames: &Value) {
         self.send(string(frames, "initialize"));
         assert_eq!(
             self.line(),
@@ -236,11 +237,11 @@ impl Bridge {
         self.send(string(frames, "initialized"));
     }
 
-    fn close_input(&mut self) {
+    pub(super) fn close_input(&mut self) {
         drop(self.input.take());
     }
 
-    fn finish(mut self, code: i32, stderr: &[u8]) {
+    pub(super) fn finish(mut self, code: i32, stderr: &[u8]) {
         let deadline = Instant::now() + WAIT;
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
@@ -1048,7 +1049,7 @@ fn deny_tool(bridge: &mut Bridge, frames: &Value) {
     bridge.expect(string(frames, "unavailable_reply"));
 }
 
-fn call_tool(bridge: &mut Bridge, id: &str, name: &str, arguments: &str) -> Value {
+pub(super) fn call_tool(bridge: &mut Bridge, id: &str, name: &str, arguments: &str) -> Value {
     bridge.send(&format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":\"{id}\",\"method\":\"tools/call\",\"params\":{{\"name\":\"{name}\",\"arguments\":{arguments}}}}}\n"
     ));

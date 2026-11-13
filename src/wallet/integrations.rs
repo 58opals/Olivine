@@ -151,6 +151,192 @@ fn append_binding(
     Ok(())
 }
 
+fn revoke_grant(grant: &mut Grant, integration: &mut Integration) -> Result<u64> {
+    if !grant.revoked {
+        grant.revision = grant
+            .revision
+            .checked_add(1)
+            .ok_or(Error::AuthorityUnavailable)?;
+        grant.revoked = true;
+    }
+    integration.status = IntegrationStatus::Retired;
+    integration.mac_key = None;
+    Ok(grant.revision)
+}
+
+fn checkpoint_key(
+    used: &mut std::collections::BTreeSet<(EffectTag, [u8; 32])>,
+    point: &[u8; 32],
+    tag: EffectTag,
+    target: &[u8; 16],
+) -> Result<[u8; 32]> {
+    let mut digest = crate::hash::Sha256::new();
+    digest.update(b"olivine/checkpoint-retirement/v1\0");
+    digest.update(point);
+    digest.update(&(tag as u16).to_le_bytes());
+    digest.update(target);
+    let key = digest.finalize();
+    if !used.insert((tag, key)) {
+        return Err(Error::RequestConflict);
+    }
+    Ok(key)
+}
+
+/// Apply the authorization cuts that a complete restored checkpoint requires.
+/// The caller owns its fresh candidate, sequence, and checked publication.
+pub(super) fn retire_for_checkpoint(state: &mut State, point: [u8; 32]) -> Result<()> {
+    let harden_policy = state.default_policy == authority::Policy::Autonomous;
+    let required = state
+        .authority
+        .grants
+        .iter()
+        .filter(|grant| !grant.revoked)
+        .count()
+        + usize::from(harden_policy);
+    if state.authority.request_bindings.len() + required > crate::json::Limits::SNAPSHOT.array {
+        return Err(Error::ResourceUnavailable);
+    }
+    let mut used = state
+        .authority
+        .request_bindings
+        .iter()
+        .filter(|binding| binding.principal_id == [0; 16])
+        .map(|binding| (binding.effect_tag, binding.request_key))
+        .collect();
+    let tag = EffectTag::RevokeIntegration;
+    let mut revocations = Vec::with_capacity(required);
+    {
+        let mut integrations: std::collections::BTreeMap<_, _> = state
+            .authority
+            .integrations
+            .iter_mut()
+            .map(|row| (row.integration_id, row))
+            .collect();
+        for grant in state.authority.grants.iter_mut().filter(|row| !row.revoked) {
+            let id = grant.integration_id;
+            let integration = integrations.get_mut(&id).ok_or(Error::InvalidState)?;
+            let key = checkpoint_key(&mut used, &point, tag, &id)?;
+            let revision = revoke_grant(grant, integration)?;
+            revocations.push((id, key, revision));
+        }
+    }
+    for (id, request_key, revision) in revocations {
+        append_binding(
+            &mut state.authority,
+            &state.wallet_id,
+            tag,
+            request_key,
+            id.to_vec(),
+            BindingResult::Acknowledged {
+                target_id: Some(id),
+                resulting_revision: Some(revision),
+            },
+        )?;
+    }
+    if harden_policy {
+        let tag = EffectTag::SetPaymentPolicy;
+        let request_key = checkpoint_key(&mut used, &point, tag, &[0; 16])?;
+        let mut payload = state.policy_revision.to_le_bytes().to_vec();
+        payload.push(1); // approvalRequired
+        state.policy_revision = state
+            .policy_revision
+            .checked_add(1)
+            .ok_or(Error::SequenceExhausted)?;
+        state.default_policy = authority::Policy::ApprovalRequired;
+        append_binding(
+            &mut state.authority,
+            &state.wallet_id,
+            tag,
+            request_key,
+            payload,
+            BindingResult::Acknowledged {
+                target_id: None,
+                resulting_revision: Some(state.policy_revision),
+            },
+        )?;
+    }
+    payments::invalidate_authority(state)?;
+    if !state.payment_publication_fits() {
+        return Err(Error::ResourceUnavailable);
+    }
+    Ok(())
+}
+
+fn accept_enable(
+    state: &mut State,
+    sequence: u64,
+    activation: Option<crate::wallet_state::RestoreActivation>,
+) -> Result<BindingResult> {
+    if state.restricted {
+        state.restriction_revision = state
+            .restriction_revision
+            .checked_add(1)
+            .ok_or(Error::SequenceExhausted)?;
+        state.restricted = false;
+    }
+    if let Some(activation) = activation {
+        state
+            .restore
+            .as_mut()
+            .ok_or(Error::InvalidState)?
+            .activation = Some(activation);
+    }
+    Ok(BindingResult::Acknowledged {
+        target_id: None,
+        resulting_revision: Some(sequence),
+    })
+}
+
+pub(super) fn checkpoint_activation_candidate(
+    state: &State,
+    request_key: [u8; 32],
+) -> Result<State> {
+    if !state.restricted
+        || !state.authority_complete
+        || !state.discovery_complete
+        || state
+            .restore
+            .is_none_or(|restore| restore.activation.is_some())
+    {
+        return Err(Error::InvalidState);
+    }
+    let tag = EffectTag::EnableWallet;
+    if state
+        .authority
+        .find_binding(&[0; 16], tag, &request_key)
+        .is_some()
+    {
+        return Err(Error::RequestConflict);
+    }
+    let commitment = reads::recovery_commitment(state)?;
+    let mut payload = state.generation.to_vec();
+    payload.extend_from_slice(&commitment);
+    let mut candidate = state.clone();
+    candidate.sequence = candidate
+        .sequence
+        .checked_add(1)
+        .ok_or(Error::SequenceExhausted)?;
+    let sequence = candidate.sequence;
+    let result = accept_enable(
+        &mut candidate,
+        sequence,
+        Some(crate::wallet_state::RestoreActivation {
+            request_key,
+            commitment,
+            base_commitment: reads::recovery_base_commitment(state)?,
+        }),
+    )?;
+    append_binding(
+        &mut candidate.authority,
+        &state.wallet_id,
+        tag,
+        request_key,
+        payload,
+        result,
+    )?;
+    Ok(candidate)
+}
+
 fn same_key(left: &[u8; 32], right: &[u8; 32]) -> bool {
     left.iter()
         .zip(right)
@@ -163,6 +349,30 @@ impl Wallet {
         &mut self,
         owner: &OwnerSession,
         command: &crate::local_protocol::NormalizedEffect,
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<OwnerAcknowledged> {
+        self.enable_with(owner, command, None, sample, entropy, publish)
+    }
+
+    pub(super) fn activate_restore_with(
+        &mut self,
+        owner: &OwnerSession,
+        command: &crate::local_protocol::NormalizedEffect,
+        recovery: ([u8; 32], [u8; 16]),
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<OwnerAcknowledged> {
+        self.enable_with(owner, command, Some(recovery), sample, entropy, publish)
+    }
+
+    fn enable_with(
+        &mut self,
+        owner: &OwnerSession,
+        command: &crate::local_protocol::NormalizedEffect,
+        recovery: Option<([u8; 32], [u8; 16])>,
         sample: Option<&Sample>,
         entropy: &mut dyn Entropy,
         publish: Publisher,
@@ -182,8 +392,41 @@ impl Wallet {
             return Err(Error::InvalidArguments);
         };
         let state = self.lifecycle_wallet(&command.wallet_id())?;
-        if let Some(result) = replay(state, tag, &command.request_key(), command.payload())? {
-            return owner_receipt(result);
+        let retained = || replay(state, tag, &command.request_key(), command.payload());
+        match (state.restore, recovery) {
+            (Some(restore), Some((point, instance)))
+                if restore.point == point && restore.instance == instance =>
+            {
+                if let Some(activation) = restore.activation {
+                    if activation.request_key != command.request_key()
+                        || activation.commitment != expected_state_commitment
+                        || expected_recovery_generation != state.generation
+                    {
+                        return Err(Error::StaleState);
+                    }
+                    return owner_receipt(retained()?.ok_or(Error::InvalidState)?);
+                }
+                if retained()?.is_some() {
+                    // A historical Enable with the same key cannot authorize
+                    // this restore instance.
+                    return Err(Error::RequestConflict);
+                }
+            }
+            (_, Some(_)) => return Err(Error::StaleState),
+            (Some(restore), None)
+                if restore
+                    .activation
+                    .is_none_or(|activation| activation.request_key == command.request_key()) =>
+            {
+                // This receipt belongs to the dedicated, instance-scoped
+                // activation route even after the restore becomes active.
+                return Err(Error::Restricted);
+            }
+            (_, None) => {
+                if let Some(result) = retained()? {
+                    return owner_receipt(result);
+                }
+            }
         }
         if expected_recovery_generation != state.generation {
             return Err(Error::StaleState);
@@ -202,22 +445,24 @@ impl Wallet {
         let stale = expected_state_commitment != reads::recovery_commitment(&candidate)?
             || !candidate.authority_complete
             || !candidate.discovery_complete;
+        if recovery.is_some() && stale {
+            return Err(Error::StaleState);
+        }
         let result = if stale {
             BindingResult::Refused {
                 code: RefusalCode::StaleState,
             }
         } else {
-            if candidate.restricted {
-                candidate.restriction_revision = candidate
-                    .restriction_revision
-                    .checked_add(1)
-                    .ok_or(Error::SequenceExhausted)?;
-                candidate.restricted = false;
-            }
-            BindingResult::Acknowledged {
-                target_id: None,
-                resulting_revision: Some(sequence),
-            }
+            let activation = if recovery.is_some() {
+                Some(crate::wallet_state::RestoreActivation {
+                    request_key: command.request_key(),
+                    commitment: expected_state_commitment,
+                    base_commitment: reads::recovery_base_commitment(&candidate)?,
+                })
+            } else {
+                None
+            };
+            accept_enable(&mut candidate, sequence, activation)?
         };
         append_binding(
             &mut candidate.authority,
@@ -679,21 +924,12 @@ impl Wallet {
             .iter_mut()
             .find(|row| row.grant_id == command.integration_id)
             .ok_or(Error::AuthorityUnavailable)?;
-        if !grant.revoked {
-            grant.revision = grant
-                .revision
-                .checked_add(1)
-                .ok_or(Error::AuthorityUnavailable)?;
-            grant.revoked = true;
-        }
-        let revision = grant.revision;
         let integration = authority
             .integrations
             .iter_mut()
             .find(|row| row.integration_id == command.integration_id)
             .ok_or(Error::InvalidState)?;
-        integration.status = IntegrationStatus::Retired;
-        integration.mac_key = None;
+        let revision = revoke_grant(grant, integration)?;
         append_binding(
             &mut authority,
             &state.wallet_id,

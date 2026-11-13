@@ -2,7 +2,7 @@
 
 Olivine connects an MCP client to one dedicated Bitcoin Cash wallet. Run the wallet authority in its own foreground process and give the client a scoped integration credential. The separate owner CLI controls unlocking, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
 
-For a first connection on macOS, follow the guided setup. It issues an account-scoped inspection and receive grant and prints the launch command and arguments. The local MCP host starts that command with stdio and leaves credential delivery to Olivine. The advanced commands below let an owner configure the runtime directly and select other capabilities. [Install and set up Olivine](Install.md)
+For a first connection on macOS, follow the guided setup. It issues an account-scoped inspection and receive grant and prints the launch command and arguments. A named client can explicitly enroll for payments under the owner-approval policy. The local MCP host starts the command with stdio and leaves credential delivery to Olivine. The advanced commands below let an owner configure the runtime directly and select other capabilities. [Install and set up Olivine](Install.md)
 
 ## Understand connection and wallet state
 
@@ -17,7 +17,7 @@ For a first connection on macOS, follow the guided setup. It issues an account-s
 | Olivine returns structured `unavailable` | The response reached the client through the bridge. Ask the owner to check authority and grant status. A stopped or locked authority, missing credential, or revoked integration can give the same response. |
 | The owner reports a revoked grant | Disconnect the client. If the owner intends to restore access, enroll a new named client and replace the launch configuration. |
 | Startup reports stale endpoints | Stop the authority if it is running, then use the supported endpoint recovery command and restart locked. [Endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery) |
-| A request reports `recoveryRequired` | Ask the owner to inspect the wallet and follow the wallet recovery procedure. [Wallet recovery](Runtime.md#explicit-offline-package-recovery) |
+| A request reports `recoveryRequired` | Ask the owner to inspect the wallet and preserve the original state and payment records. [Guided recovery](Install.md#export-and-restore-an-encrypted-recovery-package) |
 
 ## Choose and retain request keys
 
@@ -97,7 +97,9 @@ Check `structuredContent.ok` and read the successful result from `structuredCont
 
 ## Request and approve a payment
 
-Proceed only with eligible confirmed BCH and a spend-ready view. Fresh wallets start with `approvalRequired`. Call `prepare_payment` with the wallet and account IDs, a new request key, the recipient CashAddr and the amount as a decimal satoshi string. In this template, substitute the saved lowercase hex key for `<generated-64-character-key>` and replace the other placeholders before sending.
+Proceed only with eligible confirmed BCH and a spend-ready view. Fresh wallets start with `approvalRequired`. For guided setup, enroll an explicit named client with `setup connect --scope payments` while that policy is active. It grants reads, receive requests, preparation, submission requests and cancellation. The owner controls payment decisions and the policy. [Guided enrollment](Install.md#connect-a-client-for-owner-approved-payments)
+
+Call `prepare_payment` with the wallet and account IDs, a new request key, the recipient CashAddr and the amount as a decimal satoshi string. In this template, substitute the saved lowercase hex key for `<generated-64-character-key>` and replace the other placeholders before sending.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"prepare_payment","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<generated-64-character-key>","recipient":"<recipient-cashaddr>","amount_sat":"1000"}}}
@@ -105,42 +107,43 @@ Proceed only with eligible confirmed BCH and a spend-ready view. Fresh wallets s
 
 Keep the preview and set `OPERATION_ID` from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. Under `approvalRequired`, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
 
-In the owner terminal, independently fetch the retained operation by ID. Verify its `pendingApproval` state and inspect the exact `preview.recipient`, `preview.amount_sat`, `preview.fee_sat`, change and expiry. The fee is in satoshis and includes any sub-dust remainder.
+In the owner terminal, use the operation ID to read the preview directly from the authenticated authority. Check that it is pending owner approval and verify the recipient, amount, fee and original expiry before making a decision.
 
 ```sh
-olivine_owner --method get_operation \
-  --params "{\"wallet_id\":\"$WALLET_ID\",\"operation_id\":\"$OPERATION_ID\"}"
+"$OLIVINE" setup payment --directory "$WALLET_DIR" --operation-id "$OPERATION_ID"
 ```
 
-If you approve the displayed payment, take `PREVIEW_DIGEST` and `POLICY_REVISION` from that owner result's `preview_digest` and `preview.policy_revision`. Use a fresh `APPROVE_KEY` and the authenticated recovery generation. The authority checks the original integration grant, exact preview, policy and recovery context. To reject it instead, use `reject_payment` with the same decision fields and its own request key.
+Set `PREVIEW_DIGEST` to the digest from that owner review. Generate and save a separate 64-character lowercase hex `DECISION_KEY` for this decision. Run the appropriate owner command. The command checks the exact preview again and binds the decision to its policy revision and recovery generation.
 
 ```sh
-olivine_owner --method approve_payment \
-  --params "{\"wallet_id\":\"$WALLET_ID\",\"operation_id\":\"$OPERATION_ID\",\"preview_digest\":\"$PREVIEW_DIGEST\",\"expected_policy_revision\":\"$POLICY_REVISION\",\"expected_recovery_generation\":\"$RECOVERY_GENERATION\",\"request_key\":\"$APPROVE_KEY\"}"
+"$OLIVINE" setup approve-payment --directory "$WALLET_DIR" \
+  --operation-id "$OPERATION_ID" --preview-digest "$PREVIEW_DIGEST" --request-key "$DECISION_KEY"
 ```
 
-Approval authorizes this payment's bounded ordinary relay under current conditions. Signing and admission remain separate guarded steps. Track the same operation until validated chain accounting establishes confirmation or conflict. An `uncertain` operation can hold the account gate. [Payment states and confirmation](Payments.md)
+To reject, use `setup reject-payment` with the reviewed operation and digest and a request key for that rejection. If a decision reply is lost, inspect the same operation first. If you repeat the decision, use the same command, operation ID, preview digest and decision key. For an advanced runtime layout, use the pinned owner `get_operation`, `approve_payment` and `reject_payment` methods. [Exact approval contract](Payments.md#exact-owner-approval-and-rejection)
+
+Approval authorizes this payment's bounded ordinary relay under current conditions. Signing and admission remain separately guarded. After admission, a rejection can leave liability held while the authority reconciles. Track the same operation until validated chain accounting establishes confirmation or conflict. [Payment states and confirmation](Payments.md)
 
 ## Reconnect, revoke and stop
 
-For a direct stdio client, start a new bridge and repeat MCP initialization. In a desktop host, use the connection refresh controls available for that project and host version. In one desktop trial, the first call after the bridge exited returned `Transport closed` in the loaded chat. Resuming that same chat after the host later unloaded it restored transport. Check access with `list_wallets` after refresh and ask the owner to inspect any structured Olivine refusal. [Owner startup and recovery](Runtime.md#explicit-stale-endpoint-recovery)
+When a stdio bridge exits, its host must launch a new process and initialize a new session. A host can continue to show the cached tools during a transport failure. In one desktop trial, the next call after deliberate bridge termination returned host `Transport closed` while the chat remained loaded. Resuming the same chat after the host later unloaded it restored transport. Use any connection refresh control available for your project and host version, then verify with `list_wallets`. A fresh message alone does not establish reconnect. A structured Olivine refusal shows that the response reached the client. Ask the owner to inspect lock and grant status before replaying. [Owner startup and recovery](Runtime.md#explicit-stale-endpoint-recovery)
 
 Once access works, look up or replay the saved request. An equal replay resolves the original operation. Changing its bound payload with the same key conflicts. A new MCP correlation ID is fine.
 
-Revoke from the owner terminal using the integration ID and a new revocation request key. Successful revocation prevents later handoff under that grant. Any already admitted liability remains subject to reconciliation, and the owner can inspect it by operation ID.
+For guided setup, revoke from the unlocked owner terminal with `setup revoke --directory "$WALLET_DIR"` and add `--client NAME` for a named client. With an advanced runtime layout, use the integration ID and a new revocation request key. Successful revocation prevents later handoff under that grant. Any already admitted liability remains subject to reconciliation, and the owner can inspect it by operation ID.
 
 ```sh
 olivine_owner --method revoke_integration \
   --params "{\"wallet_id\":\"$WALLET_ID\",\"integration_id\":\"$INTEGRATION_ID\",\"request_key\":\"$REVOKE_KEY\"}"
 ```
 
-End the client bridge by closing its input. Use owner shutdown and wait for the foreground process to exit.
+End the client bridge by closing its input. Run `setup stop --directory "$WALLET_DIR"` for a guided layout or owner shutdown for an advanced layout, then wait for the foreground process to exit.
 
 ```sh
 olivine_owner --method shutdown
 ```
 
-An intact restart begins locked. It reconciles retained operations before admitting integration calls after unlock. Provably unsubmitted preparations can close during restart, and admitted liabilities and counters persist. [Runtime lifecycle](Runtime.md#process-lifecycle)
+An intact authority restart begins locked. A live bridge can deliver a structured refusal while the authority is locked. After unlock, the authority reconciles retained operations before admitting integration calls. Provably unsubmitted preparations can close during restart, and admitted liabilities and counters persist. [Runtime lifecycle](Runtime.md#process-lifecycle)
 
 ## Reproduce the local checks
 

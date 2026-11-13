@@ -219,9 +219,13 @@ fn decode_result(value: Value) -> Result<BindingResult> {
     row.finish()?;
     Ok(result)
 }
-pub(super) fn decode(root: &mut Object, schema: u32) -> Result<AuthorityState> {
+pub(super) fn decode(
+    root: &mut Object,
+    schema: u32,
+    approval_at_creation: bool,
+) -> Result<AuthorityState> {
     let mut state = AuthorityState {
-        approval_at_creation: schema == 5,
+        approval_at_creation,
         ..AuthorityState::default()
     };
     for value in root.array("integrations")? {
@@ -343,7 +347,56 @@ fn valid_point(profile: Profile, point: ChainPoint) -> bool {
         && point.height <= i32::MAX as u32
         && (point.height != profile.checkpoint_height() || point.hash == profile.checkpoint_hash())
 }
+pub(super) fn validate_restore(state: &State) -> Result<()> {
+    let Some(restore) = state.restore else {
+        return Ok(());
+    };
+    if restore.point == [0; 32]
+        || restore.instance == [0; 16]
+        || !state.authority_complete
+        || !state.discovery_complete
+    {
+        return Err(());
+    }
+    let Some(activation) = restore.activation else {
+        return if state.restricted
+            && state.default_policy == Policy::ApprovalRequired
+            && state
+                .authority
+                .integrations
+                .iter()
+                .all(|row| row.status == IntegrationStatus::Retired)
+            && state.authority.grants.iter().all(|row| row.revoked)
+        {
+            Ok(())
+        } else {
+            Err(())
+        };
+    };
+    if activation.commitment != restore.bind_commitment(activation.base_commitment) {
+        return Err(());
+    }
+    let receipt = state
+        .authority
+        .find_binding(&[0; 16], EffectTag::EnableWallet, &activation.request_key)
+        .ok_or(())?;
+    if !matches!(
+        crate::authority::parse_payload(receipt.effect_tag, &receipt.canonical_payload),
+        Ok(Payload::Enable { expected_recovery_generation, expected_state_commitment })
+            if expected_recovery_generation == state.generation
+                && expected_state_commitment == activation.commitment
+    ) || !matches!(
+        receipt.result,
+        BindingResult::Acknowledged { target_id: None, resulting_revision: Some(sequence) }
+            if (2..=state.sequence).contains(&sequence)
+    ) {
+        return Err(());
+    }
+    Ok(())
+}
+
 pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
+    validate_restore(state)?;
     let authority = &state.authority;
     let initial_policy_revision = authority.initial_policy_revision();
     if state.policy_revision < initial_policy_revision

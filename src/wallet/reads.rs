@@ -1257,6 +1257,13 @@ pub(crate) struct RecoveryProjection {
     pub(crate) discovery_complete: bool,
     pub(crate) generation: [u8; 16],
     pub(crate) liability_ids: Vec<[u8; 16]>,
+    pub(crate) checkpoint: Option<CheckpointProjection>,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct CheckpointProjection {
+    pub(crate) point: [u8; 32],
+    pub(crate) instance: [u8; 16],
+    pub(crate) activated: bool,
 }
 impl RecoveryProjection {
     fn from_state(state: &State) -> Self {
@@ -1269,6 +1276,11 @@ impl RecoveryProjection {
             discovery_complete: state.discovery_complete,
             generation: state.generation,
             liability_ids: super::payments::liability_ids(state),
+            checkpoint: state.restore.as_ref().map(|restore| CheckpointProjection {
+                point: restore.point,
+                instance: restore.instance,
+                activated: restore.activation.is_some(),
+            }),
         }
     }
 
@@ -1282,7 +1294,7 @@ impl RecoveryProjection {
         }
     }
 
-    pub(crate) fn value(&self) -> Value {
+    fn base_value(&self) -> Value {
         object([
             ("wallet_id", hex(&self.wallet_id)),
             ("account_id", hex(&self.account_id)),
@@ -1309,9 +1321,26 @@ impl RecoveryProjection {
         ])
     }
 
+    pub(crate) fn value(&self) -> Value {
+        let mut value = self.base_value();
+        if let Some(checkpoint) = self.checkpoint
+            && let Value::Object(fields) = &mut value
+        {
+            fields.push((
+                "checkpoint".into(),
+                object([
+                    ("point", hex(&checkpoint.point)),
+                    ("instance", hex(&checkpoint.instance)),
+                    ("activated", Value::Bool(checkpoint.activated)),
+                ]),
+            ));
+        }
+        value
+    }
+
     fn preimage(&self) -> Result<Vec<u8>> {
-        let data =
-            json::encode(&self.value(), Limits::WIRE).map_err(|_| Error::ResourceUnavailable)?;
+        let data = json::encode(&self.base_value(), Limits::WIRE)
+            .map_err(|_| Error::ResourceUnavailable)?;
         let length = u32::try_from(data.len()).map_err(|_| Error::ResourceUnavailable)?;
         let mut preimage = b"OLIVINE-RECOVERY-STATE-V1\0".to_vec();
         preimage.extend(length.to_le_bytes());
@@ -1319,9 +1348,20 @@ impl RecoveryProjection {
         Ok(preimage)
     }
 
-    pub(crate) fn commitment(&self) -> Result<[u8; 32]> {
+    pub(crate) fn base_commitment(&self) -> Result<[u8; 32]> {
         Ok(crate::hash::sha256(&self.preimage()?))
     }
+
+    pub(crate) fn commitment(&self) -> Result<[u8; 32]> {
+        let base = self.base_commitment()?;
+        Ok(self.checkpoint.map_or(base, |checkpoint| {
+            wallet_state::RestoreContext::bind_point(&checkpoint.point, &checkpoint.instance, base)
+        }))
+    }
+}
+
+pub(super) fn recovery_base_commitment(state: &State) -> Result<[u8; 32]> {
+    RecoveryProjection::from_state(state).base_commitment()
 }
 
 pub(super) fn recovery_commitment(state: &State) -> Result<[u8; 32]> {

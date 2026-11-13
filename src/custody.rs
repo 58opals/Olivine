@@ -8,10 +8,29 @@ use crate::{
 
 pub(crate) const MAX_PLAINTEXT: usize = 67_108_864;
 pub(crate) const HEADER_LEN: usize = 128;
+const TAG_LEN: usize = 16;
+pub(crate) const ENVELOPE_OVERHEAD: usize = HEADER_LEN + TAG_LEN;
+pub(crate) const CHECKPOINT_PAYLOAD_OVERHEAD: usize = HEADER_LEN + 32 + 32 + 4 + 4;
+pub(crate) const SEAL_BINDING_LEN: usize = 40;
+const MAX_CHECKPOINT_PLAINTEXT: usize =
+    MAX_PLAINTEXT + crate::chain_store::MAX_CHECKPOINT_BYTES + CHECKPOINT_PAYLOAD_OVERHEAD;
+pub(crate) const MAX_CHECKPOINT_BYTES: usize =
+    MAX_CHECKPOINT_PLAINTEXT + SEAL_BINDING_LEN + ENVELOPE_OVERHEAD;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Snapshot = 1,
     Recovery = 2,
+    CheckpointStage = 3,
+    CheckpointReleased = 4,
+}
+impl Kind {
+    fn plaintext_limit(self) -> usize {
+        match self {
+            Self::Snapshot | Self::Recovery => MAX_PLAINTEXT,
+            Self::CheckpointStage => MAX_CHECKPOINT_PLAINTEXT + SEAL_BINDING_LEN,
+            Self::CheckpointReleased => MAX_CHECKPOINT_PLAINTEXT,
+        }
+    }
 }
 #[derive(Clone)]
 pub(crate) struct Header {
@@ -114,7 +133,15 @@ mod tests {
             } else {
                 assert!(Header::parse(&changed, profile, kind).is_err());
             }
-            for schema in [0u32, 6] {
+            if kind == Kind::Snapshot {
+                changed[120..124].copy_from_slice(&6u32.to_le_bytes());
+                let changed_header = Header::parse(&changed, profile, kind).unwrap();
+                assert_eq!(
+                    key.open(&changed_header, &changed),
+                    Err(Error::Authentication)
+                );
+            }
+            for schema in [0u32, 7] {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
                 assert!(Header::parse(&changed, profile, kind).is_err());
             }
@@ -240,13 +267,15 @@ pub(crate) fn network(profile: Profile) -> u32 {
 impl Header {
     pub fn encode(&self, length: usize) -> Result<[u8; HEADER_LEN], Error> {
         if length == 0
-            || length > MAX_PLAINTEXT
+            || length > self.kind.plaintext_limit()
             || self.sequence == 0
             || self.wallet_id == [0; 16]
             || self.recovery_generation == [0; 16]
             || !matches!(
                 (self.kind, self.plaintext_schema),
-                (Kind::Snapshot, 1..=5) | (Kind::Recovery, 1..=4)
+                (Kind::Snapshot, 1..=6)
+                    | (Kind::Recovery, 1..=4)
+                    | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
             )
         {
             return Err(Error::Format);
@@ -270,11 +299,24 @@ impl Header {
         Ok(out)
     }
     pub fn parse(bytes: &[u8], profile: Profile, kind: Kind) -> Result<Self, Error> {
-        if bytes.len() < 144 {
+        if bytes.len() < ENVELOPE_OVERHEAD {
             return Err(Error::Format);
         }
+        Self::parse_prefix(
+            bytes[..HEADER_LEN].try_into().unwrap(),
+            profile,
+            kind,
+            bytes.len() - ENVELOPE_OVERHEAD,
+        )
+    }
+    pub(crate) fn parse_prefix(
+        bytes: &[u8; HEADER_LEN],
+        profile: Profile,
+        kind: Kind,
+        plaintext_len: usize,
+    ) -> Result<Self, Error> {
         let n = u64::from_le_bytes(bytes[112..120].try_into().unwrap());
-        if n == 0 || n > MAX_PLAINTEXT as u64 || n.checked_add(144) != Some(bytes.len() as u64) {
+        if n != plaintext_len as u64 {
             return Err(Error::Format);
         }
         let header = Self {
@@ -287,7 +329,7 @@ impl Header {
             sequence: u64::from_le_bytes(bytes[104..112].try_into().unwrap()),
             plaintext_schema: u32::from_le_bytes(bytes[120..124].try_into().unwrap()),
         };
-        if header.encode(n as usize)?.as_slice() != &bytes[..128] {
+        if &header.encode(plaintext_len)? != bytes {
             return Err(Error::Format);
         }
         Ok(header)
@@ -319,6 +361,8 @@ impl Key {
         let label: &[u8] = match header.kind {
             Kind::Snapshot => b"olivine/custody/v1/snapshot\0",
             Kind::Recovery => b"olivine/custody/v1/recovery\0",
+            Kind::CheckpointStage => b"olivine/custody/v1/checkpoint-stage\0",
+            Kind::CheckpointReleased => b"olivine/custody/v1/checkpoint-released\0",
         };
         let mut info = label.to_vec();
         info.extend_from_slice(&network(header.profile).to_le_bytes());
@@ -346,7 +390,8 @@ impl Key {
             return Err(Error::Format);
         }
         let checked = Header::parse(bytes, header.profile, header.kind)?;
-        if checked.encode(bytes.len() - 144)? != header.encode(bytes.len() - 144)? {
+        let plaintext_len = bytes.len() - ENVELOPE_OVERHEAD;
+        if checked.encode(plaintext_len)? != header.encode(plaintext_len)? {
             return Err(Error::Format);
         }
         let mut key = self.separated(header);
