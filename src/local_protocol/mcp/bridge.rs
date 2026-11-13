@@ -2,12 +2,16 @@
 use super::{Event as Message, Output, RequestId, Session, read_payload};
 use crate::{
     contextual::Profile,
+    local_client::{self, ClientError, IntegrationCredentials},
     local_protocol::{RefusalCode, Request},
-    runtime_client::{self, BridgeControl, BridgeExchangeError, VerifiedIntegrationReply},
+    runtime_client::{
+        self, BridgeControl, BridgeExchangeError, IntegrationCredentialFile,
+        VerifiedIntegrationReply,
+    },
 };
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         mpsc::{Receiver, SyncSender, sync_channel},
@@ -80,6 +84,36 @@ pub fn run_stdio(
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
 ) -> io::Result<()> {
+    run_stdio_with(directory, profile, wallet_id, recovery_generation, |_| {
+        local_client::integration_credentials()
+    })
+}
+
+/// Run a stdio bridge with an explicit protected key file. Only admitted tool
+/// calls read the file. The caller must exit the process when this returns.
+pub fn run_stdio_with_credential_file(
+    directory: PathBuf,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credential: IntegrationCredentialFile,
+) -> io::Result<()> {
+    run_stdio_with(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        move |state| credential.read(state),
+    )
+}
+
+fn run_stdio_with(
+    directory: PathBuf,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credential: impl Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + 'static,
+) -> io::Result<()> {
     let gate = Arc::new(Gate::default());
     let (events, ingress) = sync_channel(MAILBOX);
     let (outbox, output) = sync_channel(MAILBOX);
@@ -97,11 +131,12 @@ pub fn run_stdio(
             while let Ok(request) = requests.recv() {
                 let stopped = || gate.exchange_stopped();
                 let claim_application = || gate.claim_application();
-                let exchange = runtime_client::bridge_integration_request(
+                let exchange = runtime_client::bridge_integration_with(
                     &directory,
                     profile,
                     wallet_id,
                     recovery_generation,
+                    || credential(&directory),
                     request,
                     BridgeControl {
                         stopped: &stopped,

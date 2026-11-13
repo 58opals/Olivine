@@ -111,6 +111,8 @@ Cold unavailable/corrupt headers remain absent: conservative owner control/crede
 
 ## Explicit stale-endpoint recovery
 
+For guided setup, run `setup status --directory "$WALLET_DIR"` in the owner Terminal. If the authority stopped, start it again with the existing setup and peer. If startup refuses stale endpoints after an abrupt exit, use `setup recover-endpoints --directory "$WALLET_DIR"` with the authority stopped, then start it locked. If recovery reports that both endpoint names are absent after a lost acknowledgment, try ordinary startup. Preserve ambiguous files for owner inspection. Once the authority is unlocked, check MCP access with `list_wallets` before looking up or replaying an outstanding request. [MCP reconnect](MCP.md#reconnect-revoke-and-stop)
+
 `olivine runtime recover-endpoints --profile PROFILE --state-dir DIR` is a local maintenance action, separate from owner RPCs and encrypted-package recovery. `Wallet::recover_local_endpoints(path, profile)` always acquires a fresh existing locked writer. An active Wallet or listener lease prevents acquisition, including when its runtime is locked. The command consumes no stdin, passphrase, authentication session or grant, never decrypts custody, and does not open a header store or contact a peer. Snapshot, bootstrap, grants, payment bytes, admissions, liabilities, request bindings and all clock/freshness evidence remain unchanged. The existing locked-open source checks and temporary UID probe still apply.
 
 After both endpoints are bound and checked, their writer durably records the exact private root, stable lock and socket identities in `wallet.lock`, then synchronizes the private directory before considering the pair ready. The fixed checksummed record contains no secret or authority permit. Socket ctime and nanoseconds supplement device/inode, owner and mode so an unlinked/reused inode cannot silently substitute for the recorded socket. Orderly cleanup removes matching owned names, synchronizes the directory and clears its own record before releasing the writer.
@@ -183,7 +185,7 @@ The authenticated agent `get_operation` read accepts an optional bare `--show-fe
 
 ## MCP stdio bridge
 
-See the [MCP walkthrough](MCP.md) for local setup, protected credential enrollment, exact owner approval and reconnect.
+The guided `setup mcp` command uses the private files issued by `setup connect`. Its executable arguments contain the dedicated setup directory and optional client name. The bridge loads the checked 32-byte owner-private credential for each admitted exchange and keeps stdio for MCP frames. The authority still runs separately and starts locked. [Install and set up Olivine](Install.md) · [MCP operation and owner approval](MCP.md)
 
 `runtime mcp` requires exactly the profile, state directory, wallet ID and recovery generation above. The wallet and recovery IDs are nonzero lowercase 32-digit hexadecimal strings. The bridge does not start or own a runtime. Point it at the existing foreground authority and configure the same three integration credential environment values as the agent CLI. Supply credentials through the host's protected configuration; the bridge never takes credentials, methods or arguments on its command line. Only an admitted tool starts a checked integration exchange. It opens a fresh one-shot local descriptor for that call and never retries it automatically.
 

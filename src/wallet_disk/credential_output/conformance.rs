@@ -309,6 +309,10 @@ fn raw32_publication_is_private_complete_and_independent_of_the_wallet_writer() 
     output.write(&RAW).unwrap();
     let path = scratch.output().join("credential.raw");
     assert_eq!(fs::read(&path).unwrap(), RAW);
+    assert_eq!(
+        read_integration(&scratch.state(), &scratch.output(), &name()).unwrap(),
+        RAW
+    );
     let meta = fs::symlink_metadata(path).unwrap();
     assert!(meta.is_file());
     assert_eq!(meta.mode() & 0o7777, 0o600);
@@ -333,6 +337,45 @@ fn raw32_publication_is_private_complete_and_independent_of_the_wallet_writer() 
     );
     assert!(Directory::open(&scratch.state()).is_err());
     drop(writer);
+}
+
+#[test]
+fn raw_input_rejects_wrong_size_mode_symlink_and_wallet_scope() {
+    let scratch = Scratch::new();
+    let state = scratch.state();
+    let output = scratch.output();
+    let leaf = output.join("credential.raw");
+    for bytes in [&RAW[..31], &[0x42; 33][..]] {
+        write_new(&leaf, bytes);
+        assert!(read_integration(&state, &output, &name()).is_err());
+        assert_eq!(fs::read(&leaf).unwrap(), bytes);
+        fs::remove_file(&leaf).unwrap();
+    }
+
+    let target = output.join("target.raw");
+    write_new(&target, &RAW);
+    symlink(&target, &leaf).unwrap();
+    assert!(read_integration(&state, &output, &name()).is_err());
+    assert_eq!(fs::read_link(&leaf).unwrap(), target);
+    fs::remove_file(&leaf).unwrap();
+
+    write_new(&leaf, &RAW);
+    fs::set_permissions(&leaf, fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(read_integration(&state, &output, &name()).is_err());
+    assert_eq!(fs::metadata(&leaf).unwrap().mode() & 0o7777, 0o640);
+    fs::set_permissions(&leaf, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&output, fs::Permissions::from_mode(0o750)).unwrap();
+    assert!(read_integration(&state, &output, &name()).is_err());
+    assert_eq!(fs::metadata(&output).unwrap().mode() & 0o7777, 0o750);
+    fs::set_permissions(&output, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let nested = state.join("nested");
+    private_dir(&nested);
+    write_new(&nested.join("credential.raw"), &RAW);
+    assert!(read_integration(&state, &nested, &name()).is_err());
+    assert_eq!(fs::read(nested.join("credential.raw")).unwrap(), RAW);
+    assert_eq!(names(&nested), ["credential.raw"]);
+    assert_eq!(names(&output), ["credential.raw", "target.raw"]);
 }
 
 #[test]

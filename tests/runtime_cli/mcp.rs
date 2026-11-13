@@ -228,7 +228,11 @@ impl Bridge {
 
     fn initialize(&mut self, frames: &Value) {
         self.send(string(frames, "initialize"));
-        self.expect(string(frames, "initialize_reply"));
+        assert_eq!(
+            self.line(),
+            initialize_reply(frames),
+            "exact initialize stdout"
+        );
         self.send(string(frames, "initialized"));
     }
 
@@ -461,12 +465,32 @@ fn canonical(value: &mut Value) {
     }
 }
 
-fn assert_catalogue(frame: &[u8], frames: &Value) {
-    let inventory = parse(
+fn interface_inventory() -> Value {
+    parse(
         include_bytes!("../../Documentation/References/interfaces.json"),
         Limits::SNAPSHOT,
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn initialize_reply(frames: &Value) -> Vec<u8> {
+    let inventory = interface_inventory();
+    let instructions = encode(member(&inventory, "mcp_server_instructions"), Limits::WIRE)
+        .expect("bounded server instructions");
+    let retained = string(frames, "initialize_reply")
+        .strip_suffix("}}\n")
+        .expect("initialize result is the last object");
+    [
+        retained.as_bytes(),
+        b",\"instructions\":",
+        &instructions,
+        b"}}\n",
+    ]
+    .concat()
+}
+
+fn assert_catalogue(frame: &[u8], frames: &Value) {
+    let inventory = interface_inventory();
     let reference = member(frames, "catalogue_reply_reference");
     let mut expected = member(&inventory, "tool_catalogue").clone();
     let Value::Array(descriptors) = &mut expected else {
@@ -509,7 +533,35 @@ fn discovery_and_refusals_have_only_protocol_stdout_without_a_local_connection()
     let mut bridge = Bridge::spawn(synthetic_command(&endpoint, Profile::Mainnet, auth));
     bridge.initialize(frames);
     bridge.send(string(frames, "catalogue"));
-    assert_catalogue(&bridge.line(), frames);
+    let catalogue = bridge.line();
+    assert_catalogue(&catalogue, frames);
+    let catalogue = object(&catalogue);
+    let tools = member(member(&catalogue, "result"), "tools");
+    for name in [
+        "synchronize_account",
+        "create_receive_request",
+        "prepare_payment",
+        "submit_payment",
+        "cancel_operation",
+        "get_operation",
+    ] {
+        // Check the description independently of the schema, which a host may simplify.
+        let description = string(named(tools, "name", name), "description");
+        for fragment in [
+            "request_key",
+            "32 OS-random bytes",
+            "64 lowercase hexadecimal",
+            "original",
+        ] {
+            assert!(description.contains(fragment), "{name} lacks {fragment}");
+        }
+        if name != "get_operation" {
+            assert!(
+                description.contains("before sending"),
+                "{name} must explain when to retain the request"
+            );
+        }
+    }
     for (input, expected) in [
         ("before_cancel_ping", "before_cancel_pong"),
         ("malformed", "malformed_reply"),
@@ -518,6 +570,36 @@ fn discovery_and_refusals_have_only_protocol_stdout_without_a_local_connection()
     ] {
         bridge.send(string(frames, input));
         bridge.expect(string(frames, expected));
+    }
+    for (index, key) in [
+        "\"readable-request-key\"".to_owned(),
+        format!("\"{}\"", "a".repeat(63)),
+        format!("\"{}\"", "a".repeat(65)),
+        format!("\"{}\"", "A".repeat(64)),
+        format!("\"{}\"", "g".repeat(64)),
+        "123".to_owned(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (method, scope) in [
+            (
+                "create_receive_request",
+                format!(r#""account_id":"{ACCOUNT}""#),
+            ),
+            (
+                "get_operation",
+                r#""effect_kind":"create_receive_request""#.to_owned(),
+            ),
+        ] {
+            let arguments = format!(r#"{{"wallet_id":"{WALLET}",{scope},"request_key":{key}}}"#);
+            let id = format!("invalid-key-{index}-{method}");
+            let response = call_tool(&mut bridge, &id, method, &arguments);
+            let error = member(&response, "error");
+            assert_eq!(integer(error, "code"), -32602);
+            assert_eq!(string(error, "message"), "Invalid params");
+            endpoint.assert_idle();
+        }
     }
     endpoint.assert_idle();
     bridge.close_input();
@@ -822,7 +904,7 @@ fn broken_stdout_retires_a_held_exchange_while_stdin_is_open() {
     bridge.send(string(frames, "initialize"));
     assert_eq!(
         frame_rx.recv_timeout(WAIT).unwrap(),
-        string(frames, "initialize_reply").as_bytes(),
+        initialize_reply(frames),
     );
     bridge.send(string(frames, "initialized"));
     let mut stream = held_exchange(&mut bridge, &endpoint, frames, auth);
@@ -1245,6 +1327,22 @@ fn real_authority_keeps_a_cancelled_receive_after_commit_replay_and_restart() {
         proxy.assert_idle();
         second.send(string(receive, "replay_call"));
         second.expect(&replay);
+        let request = object(string(receive, "replay_call").as_bytes());
+        let arguments = member(member(&request, "params"), "arguments");
+        let request_key = string(arguments, "request_key");
+        let lookup = format!(
+            r#"{{"wallet_id":"{WALLET}","effect_kind":"create_receive_request","request_key":"{request_key}"}}"#
+        );
+        let by_key = call_tool(
+            &mut second,
+            "lookup-receive-by-key",
+            "get_operation",
+            &lookup,
+        );
+        let lookup_data = member(member(&by_key, "result"), "structuredContent");
+        let replay_frame = object(replay.as_bytes());
+        let replay_data = member(member(&replay_frame, "result"), "structuredContent");
+        assert_eq!(lookup_data, replay_data);
         assert_eq!(snapshot(&runtime), committed);
         assert_eq!(
             frontiers(&runtime),

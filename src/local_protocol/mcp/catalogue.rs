@@ -25,33 +25,91 @@ use InputSchema::{OperationLookup, Page, Required};
 const ACCOUNT: &[Field] = &[WalletId, AccountId];
 const ACCOUNT_EFFECT: &[Field] = &[WalletId, AccountId, RequestKey];
 const OPERATION_EFFECT: &[Field] = &[WalletId, OperationId, RequestKey];
+const NEW_REQUEST_KEY: &str = "For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.";
 
-const TOOLS: [(&str, InputSchema); 12] = [
-    ("list_wallets", Required(&[])),
-    ("list_accounts", Required(&[WalletId])),
-    ("get_balance", Required(ACCOUNT)),
-    ("list_transactions", Page),
-    ("list_utxos", Page),
-    ("get_sync_status", Required(ACCOUNT)),
-    ("synchronize_account", Required(ACCOUNT_EFFECT)),
-    ("create_receive_request", Required(ACCOUNT_EFFECT)),
+const TOOLS: [(&str, &str, InputSchema); 12] = [
+    (
+        "list_wallets",
+        "Check the connection with an authenticated wallet read. Use the returned wallet ID with list_accounts.",
+        Required(&[]),
+    ),
+    (
+        "list_accounts",
+        "Read account IDs and payment policy for this wallet. Use an account ID with get_sync_status before requesting a payment.",
+        Required(&[WalletId]),
+    ),
+    (
+        "get_balance",
+        "Read amounts with their coverage and proof time. Treat null as unavailable and historical amounts as as-of. Check get_sync_status for spending readiness.",
+        Required(ACCOUNT),
+    ),
+    (
+        "list_transactions",
+        "Read a page of transaction history as of the reported proof. Continue with the returned cursor while current. Restart paging after staleCursor.",
+        Page,
+    ),
+    (
+        "list_utxos",
+        "Read a page of unspent outputs and their eligibility. Continue with the returned cursor while current. Check get_sync_status for spending readiness.",
+        Page,
+    ),
+    (
+        "get_sync_status",
+        "Check selected and scanned tips, coverage, spend readiness and the blocker. Poll any queued or running synchronization with get_operation.",
+        Required(ACCOUNT),
+    ),
+    (
+        "synchronize_account",
+        "Start or replay synchronization for this account. Keep the operation ID. Poll get_operation until it finishes, then check get_sync_status.",
+        Required(ACCOUNT_EFFECT),
+    ),
+    (
+        "create_receive_request",
+        "Allocate or replay a receive address request. Keep the result. A new key requests another address.",
+        Required(ACCOUNT_EFFECT),
+    ),
     (
         "prepare_payment",
+        "Prepare an exact unsigned payment preview for this recipient and amount in satoshis. Check spend readiness first. Keep the preview and operation ID.",
         Required(&[WalletId, AccountId, RequestKey, Recipient, AmountSat]),
     ),
-    ("submit_payment", Required(OPERATION_EFFECT)),
-    ("get_operation", OperationLookup),
-    ("cancel_operation", Required(OPERATION_EFFECT)),
+    (
+        "submit_payment",
+        "Record submission intent for the retained payment. If pendingApproval, ask the owner to review and approve the exact preview. Follow this operation through confirmation.",
+        Required(OPERATION_EFFECT),
+    ),
+    (
+        "get_operation",
+        "Read retained status by operation_id, or look up the retained result by effect_kind and the original request_key. For lookup, reuse the saved key of exactly 64 lowercase hexadecimal characters encoding the original 32 OS-random bytes. Track synchronization, payment approval and confirmation here.",
+        OperationLookup,
+    ),
+    (
+        "cancel_operation",
+        "Close a provably unsubmitted payment. Keep the operation ID. Inspect any admitted or uncertain liability with get_operation.",
+        Required(OPERATION_EFFECT),
+    ),
 ];
 
 pub(super) fn contains(name: &str) -> bool {
-    TOOLS.iter().any(|(tool, _)| *tool == name)
+    TOOLS.iter().any(|(tool, _, _)| *tool == name)
 }
 
 pub(super) fn list() -> Value {
     let tools = TOOLS
         .iter()
-        .map(|(name, schema)| object([("name", string(*name)), ("inputSchema", schema.value())]))
+        .map(|(name, description, schema)| {
+            let description = match schema {
+                Required(fields) if fields.iter().any(|field| matches!(field, RequestKey)) => {
+                    format!("{description} {NEW_REQUEST_KEY}")
+                }
+                _ => (*description).into(),
+            };
+            object([
+                ("name", string(*name)),
+                ("description", string(description)),
+                ("inputSchema", schema.value()),
+            ])
+        })
         .collect();
     object([("tools", Value::Array(tools))])
 }

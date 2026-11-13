@@ -105,15 +105,20 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     for (word, bytes) in schedule.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_be_bytes(*bytes);
     }
-    for index in 16..64 {
-        let earlier = schedule[index - 15];
-        let later = schedule[index - 2];
-        let sigma0 = earlier.rotate_right(7) ^ earlier.rotate_right(18) ^ (earlier >> 3);
-        let sigma1 = later.rotate_right(17) ^ later.rotate_right(19) ^ (later >> 10);
-        schedule[index] = schedule[index - 16]
-            .wrapping_add(sigma0)
-            .wrapping_add(schedule[index - 7])
-            .wrapping_add(sigma1);
+    for start in (16..64).step_by(2) {
+        // Both words depend only on words before this pair.
+        let pair = std::array::from_fn::<_, 2, _>(|i| {
+            let index = start + i;
+            let earlier = schedule[index - 15];
+            let later = schedule[index - 2];
+            let sigma0 = earlier.rotate_right(7) ^ earlier.rotate_right(18) ^ (earlier >> 3);
+            let sigma1 = later.rotate_right(17) ^ later.rotate_right(19) ^ (later >> 10);
+            schedule[index - 16]
+                .wrapping_add(sigma0)
+                .wrapping_add(schedule[index - 7])
+                .wrapping_add(sigma1)
+        });
+        schedule[start..start + 2].copy_from_slice(&pair);
     }
 
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;

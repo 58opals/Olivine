@@ -6,10 +6,11 @@ use std::io::{self, BufRead};
 mod bridge;
 mod catalogue;
 
-pub use bridge::run_stdio;
+pub use bridge::{run_stdio, run_stdio_with_credential_file};
 
 pub const VERSION: &str = "2025-11-25";
 const LOCAL_ID: &str = "mcp";
+const INSTRUCTIONS: &str = "Check access with list_wallets, then list_accounts. Check get_sync_status before payments. Null amounts are unavailable. For a new effect, save the method, payload and request_key (32 OS-random bytes as 64 lowercase hex characters) before sending. After a lost or uncertain reply, replay exactly or use get_operation. Ask the owner to check unavailable access. For pendingApproval, the owner reviews and approves the exact preview. Report confirmation only after confirmed chain accounting.";
 const MAX_ID: i64 = 9_007_199_254_740_991;
 
 /// Read one complete LF-delimited payload without the LF. EOF discards any
@@ -226,6 +227,7 @@ impl Session {
                             ("version", string(env!("CARGO_PKG_VERSION"))),
                         ]),
                     ),
+                    ("instructions", string(INSTRUCTIONS)),
                 ])
             }
             "tools/list" | "tools/call" if self.phase != Phase::Ready => {

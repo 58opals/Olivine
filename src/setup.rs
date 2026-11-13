@@ -1,0 +1,393 @@
+//! Guided local setup over the existing locked wallet and owner interfaces.
+
+use crate::{
+    chain_store::ChainStore,
+    contextual::Profile,
+    local_client,
+    local_protocol::{Command, CorrelationId, OwnerStatus, ProcessState, Reply, Request},
+    runtime::{Config, Runtime},
+    runtime_client::{self, CredentialName, OwnerContext},
+    wallet::{ReadRequest, RecoveryProjection, Wallet},
+};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fs,
+    io::{self, Write},
+    net::SocketAddr,
+    path::PathBuf,
+    process::ExitCode,
+};
+
+mod connection;
+mod layout;
+use layout::{Layout, PrivateDirectory, checkpoint_context, setup_path};
+
+const HELP: &str = "Olivine guided setup
+Usage:
+  olivine setup init --directory ABS --profile mainnet|chipnet
+  olivine setup serve --directory ABS --peer IP:PORT
+  olivine setup status --directory ABS [--client NAME]
+  olivine setup unlock --directory ABS
+  olivine setup connect --directory ABS [--client NAME]
+  olivine setup mcp --directory ABS [--client NAME]
+  olivine setup revoke --directory ABS [--client NAME]
+  olivine setup stop --directory ABS
+  olivine setup recover-endpoints --directory ABS
+
+Initialize a fresh private directory or select an existing setup of the same profile.
+Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
+Serve runs the authority locked in the foreground. Use unlock from a second Terminal.
+Connect enrolls a client for wallet reads and receive requests and prints its launch configuration.
+The default client name is mcp. Revoke retires its grant while preserving wallet data.
+";
+const USAGE: &str = "Invalid setup arguments. Use olivine setup --help.";
+const AUTHORITY_UNAVAILABLE: &str = "Owner authority is unavailable. Check the foreground process. After an abrupt exit, use setup recover-endpoints before starting again.";
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+enum Invocation {
+    Help,
+    At(OsString, Action),
+}
+
+enum Action {
+    Init(Profile),
+    Serve(SocketAddr),
+    Unlock,
+    Stop,
+    RecoverEndpoints,
+    Status(String),
+    Connect(String),
+    Revoke(String),
+    Mcp(String),
+}
+
+fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
+    let Some(action) = args.next() else {
+        return Ok(Invocation::Help);
+    };
+    if matches!(action.to_str(), Some("--help" | "-h")) && args.next().is_none() {
+        return Ok(Invocation::Help);
+    }
+    let mut options = BTreeMap::new();
+    while let Some(flag) = args.next() {
+        let value = args.next().ok_or(USAGE)?;
+        if options.insert(flag, value).is_some() {
+            return Err(USAGE);
+        }
+    }
+    let directory = options
+        .remove(&OsString::from("--directory"))
+        .ok_or(USAGE)?;
+    let action = match action.to_str() {
+        Some("init") => {
+            let profile = match options
+                .remove(&OsString::from("--profile"))
+                .as_deref()
+                .and_then(|s| s.to_str())
+            {
+                Some("mainnet") => Profile::Mainnet,
+                Some("chipnet") => Profile::Chipnet,
+                _ => return Err(USAGE),
+            };
+            Action::Init(profile)
+        }
+        Some("serve") => {
+            let peer: SocketAddr = options
+                .remove(&OsString::from("--peer"))
+                .as_deref()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.parse().ok())
+                .ok_or("Choose a numeric peer IP and port for setup serve.")?;
+            if peer.port() == 0 && !peer.ip().is_loopback() {
+                return Err("Port zero is reserved for an explicit loopback rehearsal target.");
+            }
+            Action::Serve(peer)
+        }
+        Some("unlock") => Action::Unlock,
+        Some("stop") => Action::Stop,
+        Some("recover-endpoints") => Action::RecoverEndpoints,
+        Some(action @ ("status" | "connect" | "revoke" | "mcp")) => {
+            let client = match options.remove(&OsString::from("--client")) {
+                Some(value) => value.into_string().map_err(|_| USAGE)?,
+                None => connection::default_client(),
+            };
+            CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
+            match action {
+                "status" => Action::Status(client),
+                "connect" => Action::Connect(client),
+                "revoke" => Action::Revoke(client),
+                _ => Action::Mcp(client),
+            }
+        }
+        _ => return Err(USAGE),
+    };
+    if !options.is_empty() {
+        return Err(USAGE);
+    }
+    Ok(Invocation::At(directory, action))
+}
+
+fn output(bytes: &[u8]) -> Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(bytes)
+        .and_then(|()| stdout.flush())
+        .map_err(|_| "Could not write setup output. Check the setup before repeating an action.")
+}
+
+/// Run an explicit guided-setup CLI invocation.
+pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
+    let invocation = match parse(args) {
+        Ok(invocation) => invocation,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(2);
+        }
+    };
+    match execute(invocation) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn execute(invocation: Invocation) -> Result<()> {
+    let Invocation::At(directory, action) = invocation else {
+        return output(HELP.as_bytes());
+    };
+    let directory = setup_path(&directory)?;
+    if let Action::Init(profile) = action {
+        return initialize(directory, profile);
+    }
+    let layout = Layout::open(directory)?;
+    match action {
+        Action::Init(_) => unreachable!("init handled before opening the existing layout"),
+        Action::Serve(peer) => serve(&layout, peer),
+        Action::Unlock => unlock(&layout),
+        Action::Stop => stop(&layout),
+        Action::RecoverEndpoints => recover_endpoints(&layout),
+        Action::Connect(name) => connection::connect(&layout, &name),
+        Action::Revoke(name) => connection::revoke(&layout, &name),
+        Action::Mcp(name) => connection::serve_stdio(&layout, &name),
+        Action::Status(name) => {
+            let status = layout.status()?;
+            match status.process_state {
+                ProcessState::Locked => output(b"Wallet is locked. Run setup unlock from the owner Terminal.\n"),
+                ProcessState::Unlocking => output(b"Wallet is unlocking and reconciling. Wait for setup status to show unlocked.\n"),
+                ProcessState::Locking | ProcessState::Stopping => {
+                    output(b"Wallet authority is stopping or locking. Wait for the foreground operation to finish.\n")
+                }
+                ProcessState::Unlocked => {
+                    connection::status(&layout, &name, &Owner::unlocked(&layout, status)?)
+                }
+            }
+        }
+    }
+}
+
+fn initialize(directory: PathBuf, profile: Profile) -> Result<()> {
+    match fs::symlink_metadata(&directory) {
+        Ok(_) => {
+            let layout = Layout::open(directory)?;
+            if layout.profile != profile {
+                return Err(
+                    "The existing setup belongs to a different network. Select the matching profile or choose a new directory.",
+                );
+            }
+            layout.check_existing()?;
+            return output(
+                b"Selected the existing setup. Use setup status to inspect its authority.\n",
+            );
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => return Err("Cannot inspect the requested setup path. Keep any existing files."),
+    }
+    let context = checkpoint_context(profile)?;
+    let material = local_client::read_unlock_stdin().map_err(
+        |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
+    )?;
+    let root = PrivateDirectory::create(directory).map_err(|_| {
+        "Cannot create a fresh private setup directory. Keep any existing files and choose a new path if this setup is incomplete."
+    })?;
+    let layout = Layout { root, profile };
+    const PARTIAL: &str = "Initialization stopped before completion. Keep the setup directory. Choose a new path for a fresh setup, or use the owner recovery procedure for any existing wallet data.";
+    PrivateDirectory::create(layout.root.child("clients")).map_err(|_| PARTIAL)?;
+    ChainStore::create(&layout.headers(), profile, &context).map_err(|_| PARTIAL)?;
+    Wallet::create(&layout.wallet(), profile, material.as_bytes()).map_err(|_| PARTIAL)?;
+    drop(material);
+    layout.finish_initialization()?;
+    output(b"Created a locked wallet and its checkpoint store. Run setup serve to start the authority.\n")
+}
+
+fn recover_endpoints(layout: &Layout) -> Result<()> {
+    let wallet = layout.wallet();
+    if Wallet::recover_local_endpoints(&wallet, layout.profile).is_err() {
+        let absent = ["owner.sock", "agent.sock"].iter().all(|name| {
+            fs::symlink_metadata(wallet.join(name))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        });
+        return Err(if absent {
+            "No socket names were found. Try ordinary setup serve. If startup fails, keep the setup files and inspect the owner recovery procedure."
+        } else {
+            "Could not recover recorded endpoints. Check that the authority has stopped. Preserve ambiguous endpoint files and use the owner recovery procedure."
+        });
+    }
+    output(
+        b"Recorded stale endpoints recovered. Start the authority again; it will start locked.\n",
+    )
+}
+
+fn serve(layout: &Layout, peer: SocketAddr) -> Result<()> {
+    layout.check_existing()?;
+    let context = checkpoint_context(layout.profile)?;
+    let headers = ChainStore::open(&layout.headers(), layout.profile, &context).map_err(|_| {
+        "Cannot open the contextual header store. Check for an existing authority or use the owner recovery procedure. Keep the store files."
+    })?;
+    let runtime = Runtime::open(Config {
+        profile: layout.profile,
+        state_dir: layout.wallet(),
+        peer,
+        headers: Some(headers),
+    })
+    .map_err(|_| AUTHORITY_UNAVAILABLE)?;
+    let _ = writeln!(
+        io::stderr().lock(),
+        "Olivine authority started locked. Use setup unlock in the owner Terminal."
+    );
+    runtime.run().map_err(|_| AUTHORITY_UNAVAILABLE)
+}
+
+impl Layout {
+    fn request(&self, context: OwnerContext, command: Command) -> Result<Reply> {
+        self.root
+            .verify()
+            .map_err(|_| "The setup directory changed. Keep its files and inspect it.")?;
+        runtime_client::owner_request(
+            &self.wallet(),
+            self.profile,
+            context,
+            Request {
+                id: CorrelationId::new("setup").expect("fixed ASCII ID"),
+                command,
+            },
+        )
+        .map_err(|_| AUTHORITY_UNAVAILABLE)
+    }
+
+    fn status(&self) -> Result<OwnerStatus> {
+        self.root
+            .verify()
+            .map_err(|_| "The setup directory changed. Keep its files and inspect it.")?;
+        runtime_client::inspect_owner(&self.wallet(), self.profile)
+            .ok()
+            .and_then(|reply| reply.into_owner_status().ok())
+            .filter(|status| status.profile == self.profile)
+            .ok_or(AUTHORITY_UNAVAILABLE)
+    }
+}
+
+struct Owner<'a> {
+    layout: &'a Layout,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+}
+impl<'a> Owner<'a> {
+    fn unlocked(layout: &'a Layout, status: OwnerStatus) -> Result<Self> {
+        match (
+            status.process_state,
+            status.wallet_id,
+            status.recovery_generation,
+        ) {
+            (ProcessState::Unlocked, Some(wallet_id), Some(recovery_generation)) => Ok(Self {
+                layout,
+                wallet_id,
+                recovery_generation,
+            }),
+            (ProcessState::Locked, _, _) => {
+                Err("Wallet is locked. Run setup unlock from the owner Terminal.")
+            }
+            _ => Err(
+                "The wallet is changing state. Wait for the foreground action to finish and run setup status.",
+            ),
+        }
+    }
+
+    fn context(&self) -> OwnerContext {
+        OwnerContext::Unlocked {
+            wallet_id: self.wallet_id,
+            recovery_generation: self.recovery_generation,
+        }
+    }
+
+    fn call(&self, command: Command) -> Result<Reply> {
+        self.layout.request(self.context(), command)
+    }
+
+    fn recovery(&self) -> Result<RecoveryProjection> {
+        let view = self
+            .call(Command::Read(ReadRequest::GetRecoveryStatus {
+                wallet_id: self.wallet_id,
+            }))?
+            .into_setup_recovery()
+            .map_err(|_| "Cannot inspect wallet recovery status. Check the owner authority.")?;
+        if view.wallet_id != self.wallet_id
+            || view.generation != self.recovery_generation
+            || view.profile != self.layout.profile
+        {
+            return Err(
+                "The wallet identity changed. Select the intended setup and inspect its owner status.",
+            );
+        }
+        Ok(view)
+    }
+}
+
+fn unlock(layout: &Layout) -> Result<()> {
+    match layout.status()?.process_state {
+        ProcessState::Locked => {}
+        ProcessState::Unlocked => return output(b"Wallet is already unlocked.\n"),
+        _ => {
+            return Err(
+                "The wallet is changing state. Wait for the foreground action to finish and run setup status.",
+            );
+        }
+    }
+    let material = local_client::read_unlock_stdin().map_err(
+        |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
+    )?;
+    let reply = layout.request(OwnerContext::Locked, Command::Unlock(material))?;
+    let status = reply.into_owner_status().map_err(|_| {
+        "Unlock could not be confirmed. Run setup status first, then retry with the vault passphrase if it is still locked."
+    })?;
+    match status.process_state {
+        ProcessState::Unlocked => {
+            output(b"Wallet unlocked. Run setup connect to enroll or select an integration.\n")
+        }
+        ProcessState::Unlocking => {
+            output(b"Wallet is unlocking and reconciling. Run setup status before connecting.\n")
+        }
+        _ => Err("Unlock could not be confirmed. Run setup status."),
+    }
+}
+
+fn stop(layout: &Layout) -> Result<()> {
+    let status = layout.status()?;
+    let context = match status.process_state {
+        ProcessState::Locked => OwnerContext::Locked,
+        _ => Owner::unlocked(layout, status)?.context(),
+    };
+    let status = layout
+        .request(context, Command::Shutdown)?
+        .into_owner_status()
+        .map_err(
+            |_| "Could not confirm shutdown. Check the foreground process before restarting.",
+        )?;
+    if status.process_state != ProcessState::Stopping {
+        return Err("Could not confirm shutdown. Check the foreground process before restarting.");
+    }
+    output(b"Shutdown acknowledged. Wait for the foreground process to exit before restarting.\n")
+}

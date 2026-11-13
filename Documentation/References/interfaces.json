@@ -473,9 +473,11 @@
       "cursor_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f012a0000000000000028000000"
     }
   ],
+  "mcp_server_instructions": "Check access with list_wallets, then list_accounts. Check get_sync_status before payments. Null amounts are unavailable. For a new effect, save the method, payload and request_key (32 OS-random bytes as 64 lowercase hex characters) before sending. After a lost or uncertain reply, replay exactly or use get_operation. Ask the owner to check unavailable access. For pendingApproval, the owner reviews and approves the exact preview. Report confirmation only after confirmed chain accounting.",
   "tool_catalogue": [
     {
       "name": "list_wallets",
+      "description": "Check the connection with an authenticated wallet read. Use the returned wallet ID with list_accounts.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -486,6 +488,7 @@
     },
     {
       "name": "list_accounts",
+      "description": "Read account IDs and payment policy for this wallet. Use an account ID with get_sync_status before requesting a payment.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -505,6 +508,7 @@
     },
     {
       "name": "get_balance",
+      "description": "Read amounts with their coverage and proof time. Treat null as unavailable and historical amounts as as-of. Check get_sync_status for spending readiness.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -531,6 +535,7 @@
     },
     {
       "name": "list_transactions",
+      "description": "Read a page of transaction history as of the reported proof. Continue with the returned cursor while current. Restart paging after staleCursor.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -563,6 +568,7 @@
     },
     {
       "name": "list_utxos",
+      "description": "Read a page of unspent outputs and their eligibility. Continue with the returned cursor while current. Check get_sync_status for spending readiness.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -595,6 +601,7 @@
     },
     {
       "name": "get_sync_status",
+      "description": "Check selected and scanned tips, coverage, spend readiness and the blocker. Poll any queued or running synchronization with get_operation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -621,6 +628,7 @@
     },
     {
       "name": "synchronize_account",
+      "description": "Start or replay synchronization for this account. Keep the operation ID. Poll get_operation until it finishes, then check get_sync_status. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -654,6 +662,7 @@
     },
     {
       "name": "create_receive_request",
+      "description": "Allocate or replay a receive address request. Keep the result. A new key requests another address. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -687,6 +696,7 @@
     },
     {
       "name": "prepare_payment",
+      "description": "Prepare an exact unsigned payment preview for this recipient and amount in satoshis. Check spend readiness first. Keep the preview and operation ID. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -733,6 +743,7 @@
     },
     {
       "name": "submit_payment",
+      "description": "Record submission intent for the retained payment. If pendingApproval, ask the owner to review and approve the exact preview. Follow this operation through confirmation. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -766,6 +777,7 @@
     },
     {
       "name": "get_operation",
+      "description": "Read retained status by operation_id, or look up the retained result by effect_kind and the original request_key. For lookup, reuse the saved key of exactly 64 lowercase hexadecimal characters encoding the original 32 OS-random bytes. Track synchronization, payment approval and confirmation here.",
       "inputSchema": {
         "type": "object",
         "oneOf": [
@@ -830,6 +842,7 @@
     },
     {
       "name": "cancel_operation",
+      "description": "Close a provably unsubmitted payment. Keep the operation ID. Inspect any admitted or uncertain liability with get_operation. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
       "inputSchema": {
         "type": "object",
         "properties": {

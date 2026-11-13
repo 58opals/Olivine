@@ -32,7 +32,9 @@ Separate startup publications from steady-state observations. For example, unloc
 
 For idle cadence comparisons, use repeated matched multi-minute windows with zero and 83 historical accounting rows and a third shape that retains more terminal request and operation records at the same 83 rows. Exclude RPCs from the quiet windows. Report the first authenticated status request after idle separately from subsequent requests, and include sample counts with latency medians and tails. Record the host power and load conditions, the elapsed sample span, the observer cadence and the time charged to its helpers. Compare wall time and monotonic elapsed time when judging interruptions. A diagnostic build can count idle turns, socket polling waits and logical full-source reads separately from the normal Release CPU and latency measurements.
 
-## Open macOS idle-CPU follow-up
+<a id="open-macos-idle-cpu-follow-up"></a>
+
+## macOS idle CPU
 
 The November 11, 2026 comparison of the MCP and owner-approval changes against the preceding implementation used normal Release executables on an Apple M1 Max, macOS 27.2.1 and APFS. The largest matched fixture retained 83 historical accounting rows plus additional terminal request and operation records. Two matched pairs used 120-second quiet windows, with the executable order reversed in the second pair.
 
@@ -41,6 +43,23 @@ The November 11, 2026 comparison of the MCP and owner-approval changes against t
 | Baseline then updated | 9.124 | 9.551 | 0.427 |
 | Updated then baseline | 8.613 | 9.247 | 0.634 |
 
-The idle-CPU increase remains unexplained and is an open performance issue. Locked-window results varied in direction. In the separate matched warm-request measurements for the same fixture shape, MCP history p95 changed from 160.02 ms to 160.77 ms across 96 samples per executable. Those latency results do not establish idle-CPU neutrality.
+The cause of the earlier increase remains unestablished. Locked-window results varied in direction. In the separate warm comparison, MCP history p95 changed from 160.02 ms to 160.77 ms across 96 samples per executable. That workload used a different request mix and pacing from the follow-up below.
 
-The follow-up is to attribute and reduce the unlocked idle increase on this Mac, repeating matched quiet windows and warm-request measurements with unchanged fixture bytes. Preserve source verification, durable payment identities, owner-approval checks and warm-request latency. Keep the implementation entirely in safe Rust with zero third-party dependencies. Local measurements do not complete external qualification or authorize public release; those remain deferred under the [product acceptance requirements](Product.md#acceptance-before-10).
+In the follow-up against Release revision `73f64f4`, an instrumented run attributed 95% of elapsed wallet snapshot verification time on the largest fixture to SHA-256. The updated compression loop expands two independently computable message-schedule words per iteration. The normal Release build verifies all wallet and header source bytes at each existing guard. Work per check continues to grow with the number of source bytes.
+
+The follow-up used the same Apple M1 Max, macOS 27.2.1 (26B131), APFS and Rust 1.99.1. Each fixture used two serial pairs of 120-second locked and unlocked quiet windows, reversing the executable order. Both executables started from matching wallet, header and bootstrap bytes. The two smaller wallets advanced to the same sequence during unlock and used fresh ciphertext nonces. The largest wallet stayed byte-identical. The table shows landed → updated foreground CPU as a percentage of one core.
+
+| Accounting rows / operations | Unlocked wallet bytes | Execution order | Locked CPU | Unlocked CPU |
+| --- | ---: | --- | ---: | ---: |
+| 0 / 7 | 15,223 | Landed then updated | 2.840 → 2.802 | 2.726 → 2.829 |
+| 0 / 7 | 15,223 | Updated then landed | 3.196 → 2.817 | 3.166 → 2.819 |
+| 83 / 7 | 76,690 | Landed then updated | 4.745 → 5.522 | 4.771 → 4.905 |
+| 83 / 7 | 76,690 | Updated then landed | 5.101 → 4.536 | 5.076 → 4.788 |
+| 83 / 263 | 331,666 | Landed then updated | 10.730 → 10.190 | 10.965 → 10.325 |
+| 83 / 263 | 331,666 | Updated then landed | 11.381 → 10.026 | 10.429 → 10.378 |
+
+The largest fixture's unlocked CPU fell by 0.641 and 0.051 percentage points, a paired mean reduction of 0.346 points and partial recovery of the earlier 0.427–0.634-point increase. The smaller fixtures varied by order in the primary comparison. Two additional zero-history pairs showed unlocked reductions of 0.357 and 0.044 points. Each quiet runtime had one thread and 13 descriptors. Sampled MCP bridge CPU was zero at the process counter's precision.
+
+Warm reads used the authenticated owner socket and the native MCP bridge, with 96 samples per method and executable for each fixture. On the largest fixture all nine p95 values fell, including owner history (124.48 → 108.34 ms) and MCP history (152.79 → 137.72 ms). Both smaller fixtures had lower median owner status, with p95 rising from 24.91 to 27.93 ms at zero history and from 37.82 to 40.01 ms at 83 rows. A zero-history repeat brought the combined total to 192 status samples per executable. The median was 14.18 → 13.93 ms and p95 was 23.94 → 26.71 ms. The tail increase was concentrated in the first request of a paced batch. Later-in-batch p95 fell from 21.51 to 20.46 ms. The repeat gave mixed results for the first status after the unlocked quiet window. Status timing includes connection, authentication and reply, so the source of the tail difference remains unestablished.
+
+The same Release binary completed a paced 30-minute native MCP run with disposable fixtures. The run exercised request replay, orderly and abrupt restart, explicit endpoint recovery, grant revocation and expiry, and retention of an existing payment liability. It used isolated loopback and recorded zero new payment admissions. External qualification and public release remain deferred under the product acceptance requirements. [Product acceptance](Product.md#acceptance-before-10)

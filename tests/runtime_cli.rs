@@ -78,6 +78,9 @@ mod mcp;
 #[path = "runtime_cli/chain_store.rs"]
 mod chain_store;
 
+#[path = "runtime_cli/setup.rs"]
+mod setup;
+
 fn bytes(text: &str) -> Vec<u8> {
     let text: String = text.split_ascii_whitespace().collect();
     assert!(text.len().is_multiple_of(2));

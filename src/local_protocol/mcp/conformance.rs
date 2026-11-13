@@ -80,9 +80,8 @@ fn output_value(output: &Output) -> Value {
     parse(bytes)
 }
 
-fn catalogue() -> Value {
-    let references = json::parse(REFERENCES, Limits::SNAPSHOT).unwrap();
-    let Value::Array(mut catalogue) = member(&references, "tool_catalogue").clone() else {
+fn catalogue(references: &Value) -> Value {
+    let Value::Array(mut catalogue) = member(references, "tool_catalogue").clone() else {
         panic!("expected independent catalogue")
     };
     assert_eq!(catalogue.len(), 12);
@@ -97,7 +96,7 @@ fn catalogue() -> Value {
     Value::Array(catalogue)
 }
 
-fn substitute(expected: &mut Value, catalogue: &Value) {
+fn substitute(expected: &mut Value, catalogue: &Value, instructions: &Value) {
     match expected {
         Value::String(value) if value == "@CARGO_PKG_VERSION@" => {
             *value = env!("CARGO_PKG_VERSION").into();
@@ -107,12 +106,17 @@ fn substitute(expected: &mut Value, catalogue: &Value) {
         }
         Value::Array(values) => {
             for value in values {
-                substitute(value, catalogue);
+                substitute(value, catalogue, instructions);
             }
         }
         Value::Object(fields) => {
+            // Add the current optional metadata to the retained initialize
+            // fixture without changing its version, capability or identity bytes.
+            if fields.iter().any(|(key, _)| key == "serverInfo") {
+                fields.push(("instructions".into(), instructions.clone()));
+            }
             for (_, value) in fields {
-                substitute(value, catalogue);
+                substitute(value, catalogue, instructions);
             }
         }
         _ => {}
@@ -156,7 +160,10 @@ fn retained_golden_frames_are_exact_bytes() {
 fn independent_sessions_match_all_frame_expectations() {
     let fixture = parse(SUPPLEMENTAL);
     assert_eq!(integer(member(&fixture, "version")), 1);
-    let catalogue = catalogue();
+    let references = json::parse(REFERENCES, Limits::SNAPSHOT).unwrap();
+    let catalogue = catalogue(&references);
+    let instructions = member(&references, "mcp_server_instructions");
+    assert!((1..=512).contains(&text(instructions).len()));
     let mut executed = 0;
     for scenario in array(member(&fixture, "sessions")) {
         let mut session = Session::new(Profile::Mainnet);
@@ -168,7 +175,7 @@ fn independent_sessions_match_all_frame_expectations() {
                 ("ignore", Event::Ignore) => {}
                 ("reply" | "catalogue", Event::Reply(output)) => {
                     let mut expected = member(expectation, "value").clone();
-                    substitute(&mut expected, &catalogue);
+                    substitute(&mut expected, &catalogue, instructions);
                     assert_object(output_value(&output), &expected, name);
                 }
                 ("call", Event::Call { id, request }) => {

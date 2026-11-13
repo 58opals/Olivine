@@ -159,6 +159,16 @@ enum Outcome {
     Success(Value),
     Error(SafeError),
 }
+/// Selected grant facts from an authenticated owner reply.
+#[derive(PartialEq, Eq)]
+pub(crate) enum SetupGrantStatus {
+    Active,
+    Revoked,
+    Expired,
+    Superseded,
+    Missing,
+}
+
 impl fmt::Debug for Reply {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Reply(..)")
@@ -280,6 +290,42 @@ impl Reply {
         recovery_data(self.into_data()?)?
             .commitment()
             .map_err(|_| CodecError::UnsupportedData)
+    }
+    pub(crate) fn into_setup_recovery(self) -> Result<RecoveryProjection> {
+        recovery_data(self.into_data()?)
+    }
+    pub(crate) fn into_setup_grant_status(
+        self,
+        target: [u8; 16],
+        generation: u64,
+    ) -> Result<SetupGrantStatus> {
+        let mut fields = Obj::new(self.into_data()?)?;
+        let Value::Array(grants) = fields.take("integrations")? else {
+            return Err(CodecError::InvalidArguments);
+        };
+        fields.finish()?;
+        for grant in grants {
+            let mut grant = Obj::new(grant)?;
+            if identifier(grant.take("integration_id")?)? != target {
+                continue;
+            }
+            let actual_generation = positive(grant.take("credential_generation")?)?;
+            let (Value::Bool(revoked), Value::Bool(expired)) =
+                (grant.take("revoked")?, grant.take("expired")?)
+            else {
+                return Err(CodecError::InvalidArguments);
+            };
+            return Ok(if revoked {
+                SetupGrantStatus::Revoked
+            } else if expired {
+                SetupGrantStatus::Expired
+            } else if actual_generation != generation {
+                SetupGrantStatus::Superseded
+            } else {
+                SetupGrantStatus::Active
+            });
+        }
+        Ok(SetupGrantStatus::Missing)
     }
     fn into_data(self) -> Result<Value> {
         match self.outcome {

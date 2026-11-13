@@ -27,9 +27,11 @@ Usage:
           [--timeout-seconds SECONDS]
   olivine verify-headers --profile mainnet|chipnet --context PATH --headers PATH
           [--format hex|raw|olivhdr1]
+  olivine setup --help
   olivine runtime --help
   olivine watch-only --help
 
+Use 'olivine setup --help' for guided wallet and client setup.
 Use 'olivine runtime --help' for the foreground wallet and its local clients.
 Use 'olivine watch-only --help' for the local historical chain reader.
 The legacy headers flags connect to one trusted mainnet peer, complete
@@ -360,6 +362,13 @@ fn store_error(error: io::Error) -> io::Error {
 
 fn main() -> ExitCode {
     if let Some(command) = env::args_os().nth(1) {
+        if command == "--version" && env::args_os().count() == 2 {
+            println!("olivine {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        if command == "setup" {
+            return olivine::setup::run(env::args_os().skip(2));
+        }
         if command == "runtime" {
             return runtime_cli::run(env::args_os().skip(2));
         }

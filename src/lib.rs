@@ -42,4 +42,5 @@ pub mod local_protocol;
 pub mod local_client;
 pub mod runtime;
 pub mod runtime_client;
+pub mod setup;
 pub mod watch_only;

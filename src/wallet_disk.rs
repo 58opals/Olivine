@@ -508,7 +508,7 @@ impl Directory {
 pub(crate) fn read_owner_bootstrap(path: &Path) -> io::Result<[u8; 32]> {
     read_owner_bootstrap_with(path, read_bootstrap_bytes)
 }
-fn read_bootstrap_bytes(file: &mut File, bytes: &mut [u8; 32]) -> io::Result<()> {
+fn read_bootstrap_bytes<const N: usize>(file: &mut File, bytes: &mut [u8; N]) -> io::Result<()> {
     file.read_exact(bytes)?;
     let mut extra = [0; 1];
     loop {
@@ -527,32 +527,47 @@ fn read_owner_bootstrap_with(
     path: &Path,
     read: impl FnOnce(&mut File, &mut [u8; 32]) -> io::Result<()>,
 ) -> io::Result<[u8; 32]> {
+    read_private_key_with(path, "owner.bootstrap", || Ok(()), read)
+}
+
+/// Read an exact-size file from the checked private directory.
+pub(crate) fn read_private_fixed<const N: usize>(path: &Path, name: &str) -> io::Result<[u8; N]> {
+    credential_output::CredentialName::new(name.to_owned())?;
+    read_private_key_with(path, name, || Ok(()), read_bootstrap_bytes)
+}
+
+pub(crate) use credential_output::publish_private_new;
+
+fn read_private_key_with<const N: usize>(
+    path: &Path,
+    name: &str,
+    verify_scope: impl Fn() -> io::Result<()>,
+    read: impl FnOnce(&mut File, &mut [u8; N]) -> io::Result<()>,
+) -> io::Result<[u8; N]> {
+    verify_scope()?;
     let (directory, owner) = open_private_root(path)?;
-    let key_path = path.join("owner.bootstrap");
+    let key_path = path.join(name);
     let named = fs::symlink_metadata(&key_path)?;
     private_file(&named, owner)?;
-    if named.len() != 32 {
+    if named.len() != N as u64 {
         return Err(invalid());
     }
     let mut file = File::open(&key_path)?;
     let held = file.metadata()?;
     private_file(&held, owner)?;
-    if held.len() != 32 || !same_read(&named, &held) {
+    if !same_read(&named, &held) {
         return Err(invalid());
     }
-    let mut bytes = [0; 32];
+    let mut bytes = [0; N];
     let outcome = (|| {
         read(&mut file, &mut bytes)?;
         verify_directory(path, owner, &directory)?;
+        verify_scope()?;
         let after = fs::symlink_metadata(&key_path)?;
         let held_after = file.metadata()?;
         private_file(&after, owner)?;
         private_file(&held_after, owner)?;
-        if after.len() != 32
-            || held_after.len() != 32
-            || !same_read(&named, &after)
-            || !same_read(&named, &held_after)
-        {
+        if !same_read(&named, &after) || !same_read(&named, &held_after) {
             return Err(invalid());
         }
         Ok(())

@@ -19,7 +19,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use crate::wallet_disk::credential_output::{CredentialName, CredentialOutput};
+pub use crate::{
+    local_client::IntegrationCredentialFile,
+    wallet_disk::credential_output::{CredentialName, CredentialOutput},
+};
 
 type Result<T> = std::result::Result<T, ClientError>;
 const PAUSE: Duration = Duration::from_millis(1);
@@ -171,26 +174,7 @@ impl VerifiedIntegrationReply {
     }
 }
 
-pub(crate) fn bridge_integration_request(
-    directory: &Path,
-    profile: Profile,
-    wallet_id: [u8; 16],
-    recovery_generation: [u8; 16],
-    request: Request,
-    control: BridgeControl<'_>,
-) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
-    bridge_integration_with(
-        directory,
-        profile,
-        wallet_id,
-        recovery_generation,
-        local_client::integration_credentials,
-        request,
-        control,
-    )
-}
-
-fn bridge_integration_with(
+pub(crate) fn bridge_integration_with(
     directory: &Path,
     profile: Profile,
     wallet_id: [u8; 16],

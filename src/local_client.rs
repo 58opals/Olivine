@@ -13,7 +13,7 @@ use std::{
     fs::File,
     io::{self, Read},
     os::{fd::AsFd, unix::fs::FileTypeExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +86,46 @@ impl OwnerBootstrapKey {
             challenge,
         )
         .map_err(|_| ClientError)
+    }
+}
+
+/// An explicit raw credential file and its public integration binding.
+pub struct IntegrationCredentialFile {
+    path: PathBuf,
+    name: wallet_disk::credential_output::CredentialName,
+    integration_id: [u8; 16],
+    generation: u64,
+}
+impl IntegrationCredentialFile {
+    /// Construction validates configuration only. The admitted call reads the key.
+    pub fn new(
+        path: PathBuf,
+        name: wallet_disk::credential_output::CredentialName,
+        integration_id: [u8; 16],
+        generation: u64,
+    ) -> io::Result<Self> {
+        if path.as_os_str().is_empty() || integration_id == [0; 16] || generation == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid integration credential file configuration",
+            ));
+        }
+        Ok(Self {
+            path,
+            name,
+            integration_id,
+            generation,
+        })
+    }
+
+    pub(crate) fn read(&self, state: &Path) -> Result<IntegrationCredentials> {
+        let key = wallet_disk::credential_output::read_integration(state, &self.path, &self.name)
+            .map_err(|_| ClientError)?;
+        Ok(IntegrationCredentials {
+            principal_id: self.integration_id,
+            credential_generation: self.generation,
+            key: CredentialKey::from_wire_bytes(key),
+        })
     }
 }
 

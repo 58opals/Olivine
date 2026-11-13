@@ -1,5 +1,8 @@
-//! Writer-free, create-only raw integration credential output.
-use super::{Temporary, invalid, open_private_root, private_file, same_node, verify_directory};
+//! Writer-free raw integration credential delivery and checked input.
+use super::{
+    Temporary, invalid, open_private_root, private_file, read_bootstrap_bytes,
+    read_private_key_with, same_node, verify_directory,
+};
 use std::{
     fs::{self, File},
     io,
@@ -28,7 +31,7 @@ impl CredentialName {
 /// Preparation checks absence but does not reserve the selected final name.
 pub struct CredentialOutput {
     path: PathBuf,
-    state: PathBuf,
+    state: Option<PathBuf>,
     name: CredentialName,
     owner: u32,
     directory: File,
@@ -37,18 +40,7 @@ pub struct CredentialOutput {
 }
 impl CredentialOutput {
     pub fn prepare(state: &Path, path: &Path, name: CredentialName) -> io::Result<Self> {
-        outside_state(state, path)?;
-        let (directory, owner) = open_private_root(path)?;
-        let output = Self {
-            path: path.to_owned(),
-            state: state.to_owned(),
-            name,
-            owner,
-            directory,
-            #[cfg(test)]
-            fault: std::cell::RefCell::new(None),
-        };
-        output.verify_current()?;
+        let output = Self::open(Some(state), path, name)?;
         match fs::symlink_metadata(output.destination()) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -58,9 +50,31 @@ impl CredentialOutput {
         Ok(output)
     }
 
+    fn open(state: Option<&Path>, path: &Path, name: CredentialName) -> io::Result<Self> {
+        if let Some(state) = state {
+            outside_state(state, path)?;
+        }
+        let (directory, owner) = open_private_root(path)?;
+        let output = Self {
+            path: path.to_owned(),
+            state: state.map(Path::to_owned),
+            name,
+            owner,
+            directory,
+            #[cfg(test)]
+            fault: std::cell::RefCell::new(None),
+        };
+        output.verify_current()?;
+        Ok(output)
+    }
+
     /// Publishes exactly these raw bytes, including any NUL or LF bytes.
     /// An error after linking can leave the final file. It is never rolled back.
     pub fn write(self, bytes: &[u8; 32]) -> io::Result<()> {
+        self.write_bytes(bytes)
+    }
+
+    fn write_bytes(self, bytes: &[u8]) -> io::Result<()> {
         self.verify_current()?;
         #[cfg(test)]
         self.cut(Cut::Create, None)?;
@@ -79,7 +93,7 @@ impl CredentialOutput {
         #[cfg(test)]
         self.cut(Cut::BeforeLink, Some(&mut temp))?;
         self.verify_current()?;
-        self.verify_file(&temp, &temp.path)?;
+        self.verify_file(&temp, &temp.path, bytes.len())?;
         #[cfg(test)]
         self.cut(Cut::Link, Some(&mut temp))?;
         fs::hard_link(&temp.path, self.destination())?;
@@ -91,7 +105,7 @@ impl CredentialOutput {
         #[cfg(test)]
         self.cut(Cut::FinalCheck, Some(&mut temp))?;
         self.verify_current()?;
-        self.verify_file(&temp, &self.destination())?;
+        self.verify_file(&temp, &self.destination(), bytes.len())?;
         #[cfg(test)]
         let _ = self.cut(Cut::Cleanup, Some(&mut temp));
         Ok(())
@@ -102,15 +116,18 @@ impl CredentialOutput {
     }
     fn verify_current(&self) -> io::Result<()> {
         verify_directory(&self.path, self.owner, &self.directory)?;
-        outside_state(&self.state, &self.path)
+        if let Some(state) = &self.state {
+            outside_state(state, &self.path)?;
+        }
+        Ok(())
     }
-    fn verify_file(&self, temp: &Temporary, path: &Path) -> io::Result<()> {
+    fn verify_file(&self, temp: &Temporary, path: &Path, len: usize) -> io::Result<()> {
         let held = temp.file.as_ref().ok_or_else(invalid)?.metadata()?;
         let named = fs::symlink_metadata(path)?;
         private_file(&held, self.owner)?;
         private_file(&named, self.owner)?;
-        if held.len() != 32
-            || named.len() != 32
+        if held.len() != len as u64
+            || named.len() != len as u64
             || !same_node(&temp.identity, &held)
             || !same_node(&held, &named)
         {
@@ -126,6 +143,25 @@ impl CredentialOutput {
         }
         Ok(())
     }
+}
+
+/// Publish fixed setup metadata using the same private no-replace handoff.
+pub(crate) fn publish_private_new(path: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    CredentialOutput::open(None, path, CredentialName::new(name.to_owned())?)?.write_bytes(bytes)
+}
+
+/// Read one explicitly configured raw integration key outside the wallet state.
+pub(crate) fn read_integration(
+    state: &Path,
+    path: &Path,
+    name: &CredentialName,
+) -> io::Result<[u8; 32]> {
+    read_private_key_with(
+        path,
+        &name.0,
+        || outside_state(state, path),
+        read_bootstrap_bytes,
+    )
 }
 
 fn outside_state(state: &Path, output: &Path) -> io::Result<()> {
