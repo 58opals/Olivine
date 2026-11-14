@@ -1,9 +1,9 @@
 //! Owner-readable status assembled from authenticated local projections.
 
-use super::{AUTHORITY_OFFLINE, Layout, Owner, Result, connection, output};
+use super::{AUTHORITY_OFFLINE, Layout, Owner, OwnerContext, Result, connection, output};
 use crate::{
     contextual::Profile,
-    local_protocol::{Command, ProcessState, SetupAccount},
+    local_protocol::{Command, ProcessState, Reply, SetupAccount},
     wallet_freshness::Blocker,
     wallet_state::hex,
 };
@@ -14,15 +14,29 @@ pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
     let status = match layout.status() {
         Ok(status) => status,
         Err(AUTHORITY_OFFLINE) => {
-            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nNext: Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
+            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nAuthority version: unknown.\nNext: Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
         }
         Err(error) => return Err(error),
     };
     match status.process_state {
-        ProcessState::Locked => output(b"Wallet is locked. Coverage, payment readiness and client permissions are unavailable.\nNext: Run setup unlock from the owner Terminal.\n"),
-        ProcessState::Unlocking => output(b"Wallet is unlocking and reconciling.\nNext: Wait for setup status to show unlocked.\n"),
-        ProcessState::Locking | ProcessState::Stopping => output(b"Wallet authority is stopping or locking.\nNext: Wait for the foreground operation to finish.\n"),
+        ProcessState::Locked => {
+            let version = layout.request(OwnerContext::Locked, Command::GetRuntimeVersion);
+            let mut text = String::from("Wallet is locked. Coverage, payment readiness and client permissions are unavailable.\n");
+            write_version(&mut text, version);
+            text.push_str("Next: Run setup unlock from the owner Terminal.\n");
+            output(text.as_bytes())
+        }
+        ProcessState::Unlocking => output(b"Wallet is unlocking and reconciling.\nAuthority version: unknown.\nNext: Wait for setup status to show unlocked.\n"),
+        ProcessState::Locking | ProcessState::Stopping => output(b"Wallet authority is stopping or locking.\nAuthority version: unknown.\nNext: Wait for the foreground operation to finish.\n"),
         ProcessState::Unlocked => unlocked(layout, client, &Owner::unlocked(layout, status)?),
+    }
+}
+
+fn write_version(text: &mut String, reply: Result<Reply>) {
+    let version = reply.as_ref().ok().and_then(|r| r.runtime_version().ok());
+    let _ = writeln!(text, "Authority version: {}.", version.unwrap_or("unknown"));
+    if version.is_some_and(|version| version != env!("CARGO_PKG_VERSION")) {
+        text.push_str("Version differs from this executable. Verify which executable serves this wallet before restarting. See the installation guide.\n");
     }
 }
 
@@ -38,6 +52,7 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
         hex(&recovery.account_id),
         hex(&owner.recovery_generation),
     );
+    write_version(&mut text, owner.call(Command::GetRuntimeVersion));
     let clock = owner
         .call(Command::GetClockStatus)
         .ok()

@@ -293,6 +293,21 @@ impl Reply {
     pub fn into_owner_status(self) -> Result<OwnerStatus> {
         OwnerStatus::decode(self.into_data()?)
     }
+    /// Reads the diagnostic's bounded display token from an exact success object.
+    pub fn runtime_version(&self) -> Result<&str> {
+        if let Outcome::Success(Value::Object(fields)) = &self.outcome
+            && let [(name, Value::String(version))] = fields.as_slice()
+            && name == "runtime_version"
+            && version.len() <= 128
+            && version.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            && version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        {
+            return Ok(version);
+        }
+        Err(CodecError::InvalidArguments)
+    }
     pub(crate) fn into_clock_accepted(self) -> Result<bool> {
         let mut fields = Obj::new(self.into_data()?)?;
         let accepted = match text(fields.take("clock_status")?)?.as_str() {
@@ -691,6 +706,12 @@ pub(crate) fn encode_recovery_discovery_reply(
 }
 pub fn encode_owner_status_reply(id: &CorrelationId, status: OwnerStatus) -> Result<Frame> {
     encode_data_reply(id, status.value()?)
+}
+pub(crate) fn encode_runtime_version_reply(id: &CorrelationId) -> Result<Frame> {
+    encode_data_reply(
+        id,
+        object([("runtime_version", string(env!("CARGO_PKG_VERSION")))]),
+    )
 }
 pub(crate) fn encode_clock_status_reply(id: &CorrelationId, accepted: bool) -> Result<Frame> {
     let status = if accepted { "accepted" } else { "notAccepted" };

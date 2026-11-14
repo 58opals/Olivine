@@ -94,6 +94,7 @@ enum ReplyKind {
         command: Command,
     },
     Status,
+    RuntimeVersion,
     ClockStatus(bool),
     Control {
         stamp: ControlStamp,
@@ -543,11 +544,15 @@ impl Authority {
         }
         let Request { id, command } = request;
         let kind = match command {
-            Command::GetOwnerStatus => {
+            Command::GetOwnerStatus | Command::GetRuntimeVersion => {
                 if let Ok(owner) = session.owner() {
                     let outcome = self.wallet.runtime_control(owner, OwnerControl::Status);
                     self.sdk(outcome)?;
-                    ReplyKind::Status
+                    if matches!(command, Command::GetRuntimeVersion) {
+                        ReplyKind::RuntimeVersion
+                    } else {
+                        ReplyKind::Status
+                    }
                 } else {
                     refused(RefusalCode::Unavailable, None)
                 }
@@ -986,7 +991,10 @@ impl Authority {
                 .runtime_cancel_time(session.actor(), sample)
                 .map_err(|_| BoundaryError::Unavailable);
         }
-        if !matches!(recipe.kind, ReplyKind::Status | ReplyKind::ClockStatus(_)) {
+        if !matches!(
+            recipe.kind,
+            ReplyKind::Status | ReplyKind::RuntimeVersion | ReplyKind::ClockStatus(_)
+        ) {
             self.final_expiry(sample, entropy)?;
         }
         if let ReplyKind::ClockStatus(accepted) = recipe.kind
@@ -1182,14 +1190,18 @@ impl Authority {
                 self.sources()?;
                 wire::encode_error_reply(&recipe.id, safe(code(&error)))
             }
-            ReplyKind::Status => {
+            ReplyKind::Status | ReplyKind::RuntimeVersion => {
                 let owner = session.owner().map_err(|_| BoundaryError::Unavailable)?;
                 let result = self.wallet.runtime_control(owner, OwnerControl::Status);
                 self.sdk(result)?;
-                wire::encode_owner_status_reply(
-                    &recipe.id,
-                    self.status().map_err(|_| BoundaryError::Unavailable)?,
-                )
+                if matches!(recipe.kind, ReplyKind::RuntimeVersion) {
+                    wire::encode_runtime_version_reply(&recipe.id)
+                } else {
+                    wire::encode_owner_status_reply(
+                        &recipe.id,
+                        self.status().map_err(|_| BoundaryError::Unavailable)?,
+                    )
+                }
             }
             ReplyKind::ClockStatus(accepted) => {
                 if self.phase != ProcessState::Unlocked || *accepted != sample.is_some() {

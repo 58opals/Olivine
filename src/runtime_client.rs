@@ -304,18 +304,23 @@ fn exchange(
     } else {
         None
     };
+    let version_query = matches!(&request.command, wire::Command::GetRuntimeVersion);
     let body = wire::encode_request(&request, profile).map_err(|_| ClientError)?;
     drop(request);
     let (response, inspection) = exchange_frame(directory, profile, credentials, body, None, None)?;
     if let Some(owner) = inspection {
         return received_inspection_reply(&response, &owner);
     }
-    received_reply(
+    let reply = received_reply(
         &response,
         &id,
         export_filename.as_deref(),
         rotation_status.as_ref(),
-    )
+    )?;
+    if version_query && reply.error().is_none() {
+        reply.runtime_version().map_err(|_| ClientError)?;
+    }
+    Ok(reply)
 }
 
 fn exchange_frame(

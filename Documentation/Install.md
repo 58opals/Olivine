@@ -38,7 +38,7 @@ if olivine_install; then
 fi
 ```
 
-Continue after the `Verified executable` message. Check `BUILD-INFO.txt` against the platform and build details supplied with the archive. If the digest differs, obtain the intended archive. If extraction or file verification fails after the directory is created, preserve the failed install for inspection and use a new directory for another verified attempt.
+Continue after the `Verified executable` message. Check `BUILD-INFO.txt` against the version, platform and build details supplied with the archive. `--version` identifies the executable at the path you just ran. Keep the archive and file digests to identify the exact bytes. If the digest differs, obtain the intended archive. If extraction or file verification fails after the directory is created, preserve the failed install for inspection and use a new directory for another verified attempt.
 
 An ad hoc local executable can pass signature integrity verification and still be rejected by Gatekeeper. If macOS blocks it, stop and check archive provenance and signing status with the provider.
 
@@ -70,7 +70,7 @@ fi
 
 The passphrase function reads silently in macOS Terminal's zsh and sends the exact typed bytes through a pipe. Keep the passphrase in your own custody. To select an already complete matching guided wallet, run `setup init` with the same arguments directly. If setup reports an incomplete or ambiguous directory, preserve it and check the diagnostic. Choose a fresh directory only when you intend to create a distinct wallet. An existing advanced runtime layout continues to use the owner commands for that layout. [Runtime guide](Runtime.md#run-the-wallet-on-macos)
 
-The foreground authority starts locked. The loopback port zero shown above is for the offline exercise. Select an explicit supported peer when operating a connected wallet. Leave the authority Terminal open.
+The foreground authority starts locked. The loopback port zero shown above is for the offline exercise. For a connected wallet, select an explicit peer for its network and check the [supported parent median-time interval](ChainProfile.md#bounded-rule-interval). Leave the authority Terminal open.
 
 ### Owner Terminal
 
@@ -103,6 +103,8 @@ Connect enrolls one account-scoped integration for inspection and receive reques
 
 Use the host’s tool interface to call `list_wallets` and verify authenticated access. Call `list_accounts` with the wallet ID. Use both IDs for `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable amounts and blocked spending. The offline exercise can still allocate a receive address and replay that request. Leave the exercise wallet unfunded. [First host tool calls](MCP.md#inspect-status-and-coverage) · [Receive and replay](MCP.md#request-a-receive-address)
 
+If the host exposes the bridge’s initialize response, check `serverInfo.version` for the version of the process that answered. A saved command path and a tool list can outlive a running connection. [Check the bridge version](MCP.md#identify-the-responding-bridge)
+
 An existing project with support for project-scoped local stdio servers can use the launch configuration. Keep the dedicated wallet and its protected credential outside the project. After a disconnect, follow the reconnect steps and verify with an authenticated read before replaying a request. [Connection troubleshooting](MCP.md#reconnect-revoke-and-stop)
 
 ### Connect a client for owner-approved payments
@@ -123,7 +125,9 @@ Run status from the owner Terminal. Omit `--client` to inspect the default `mcp`
 "$OLIVINE" setup status --directory "$WALLET_DIR" --client payments
 ```
 
-Locked status reports the process state. Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s permissions. Historical coverage can remain readable after its observation ages out. An active grant gives the selected client its listed capabilities. Verify the host connection separately with `list_wallets`.
+Status reports the process state and the version reported by the authenticated foreground authority, including while locked. If the authority is offline or the version read is unavailable or unsupported, status reports the version as unknown. If the version differs from the executable you intended to run, check the foreground authority Terminal, stop the authority normally, wait for it to exit and start it with the intended compatible executable.
+
+Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s recorded permissions. Historical coverage can remain readable after its observation ages out. Verify the host connection separately with `list_wallets`.
 
 - For the offline exercise, incomplete synchronization and blocked spending are expected. Connect the receive client and verify authenticated reads and receive replay while the wallet stays unfunded.
 - If the authority reports that it cannot accept the clock after wake, follow the manual restart steps below.
@@ -160,7 +164,9 @@ olivine_owner --method get_operation \
 
 ## Restart if clock is unavailable after wake
 
-Run `setup status` in the owner Terminal. If the authority still cannot accept the clock, check macOS Date & Time and wait for the system clock to be correct and stable. The status reports whether the authority accepts its current observation. It can report failure for more than one reason. A listed grant can remain on record while current client authorization is unavailable.
+Run `setup status` in the owner Terminal. When unlocked, it shows whether the authority accepted a clock sample. An older authority or a failed status exchange can leave the clock status unknown. A rejected observation can occur after wake or when time is otherwise uncertain. A listed grant can remain on record while current client authorization is unavailable.
+
+If the authority reports a rejected clock sample, check macOS Date & Time and wait for the system clock to be correct and stable. Run status again. If the authority still cannot accept time, follow these steps.
 
 1. Keep any outstanding request’s original method, request key and arguments. Stop the authority with `setup stop --directory "$WALLET_DIR"` from the owner Terminal and wait for the foreground command to exit.
 2. In the authority Terminal, run the same `setup serve` command as before with the same executable, wallet directory and intended peer. The authority starts locked. For the unfunded offline exercise, keep `127.0.0.1:0`.
@@ -312,9 +318,9 @@ Wait for the authority Terminal’s foreground command to exit and return to a p
 1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
 2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable path in the authority and owner Terminals. Keep the existing `WALLET_DIR`, network, intended peer and client name. Start the same wallet with `setup serve`. Check that it starts locked and unlock using its existing vault passphrase.
 3. In the owner Terminal, run the same `setup connect` command used for the existing client, including its name when relevant. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
-4. Start the host bridge and verify `list_wallets`, `list_accounts` and a retained request lookup or exact replay. Check owner status separately. Keep the earlier executable until those checks pass.
+4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still shows the prior version, replace that bridge and check its new initialize response. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 
-An older executable can reopen the wallet only when it supports the stored wallet and header formats. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state.
+An older executable can reopen the wallet only when it supports the stored wallet and header formats. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. A connected wallet also needs reviewed support for its selected chain interval. On Chipnet, the current profile refuses a new header when the parent’s 11-header median time past reaches `1794744000` (2026-11-15 12:00 UTC). Continuing live validation beyond that median-time boundary requires reviewed profile support. [Supported intervals](ChainProfile.md#bounded-rule-interval)
 
 ### Remove an installation
 

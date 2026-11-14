@@ -22,6 +22,8 @@ Local replies contain Data directly in result or the fixed safe error directly i
 
 Owner clock status is a separate typed query with empty parameters and a single `clock_status` member in successful Data. It uses the established request/reply envelope and leaves OwnerStatus and control acknowledgments unchanged. The runtime supplies the accepted or rejected observation and checks the current owner before disclosure. [Owner clock status contract](LocalProtocol.md#owner-clock-status)
 
+Owner runtime version is a separate typed query with empty parameters and a single `runtime_version` string in successful Data. The reply reader checks its exact shape and allowed display bytes. Authentication, current owner checks and final disclosure remain with the foreground authority. [Owner runtime version contract](LocalProtocol.md#owner-runtime-version)
+
 A logical result that exceeds the fixed wire representation is refused before output as unsupportedData. History is never silently truncated to fit a frame. Full ASCII correlation IDs and all integer/hex/cursor/selector rules stay with LocalProtocol. The codecs use no general schema engine, transport/provider framework or floating-point conversion.
 
 ## Owned incremental framing

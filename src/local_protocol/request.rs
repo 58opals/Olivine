@@ -157,6 +157,7 @@ pub enum Command {
     SubmitPayment(OperationRequest),
     CancelOperation(OperationRequest),
     GetOwnerStatus,
+    GetRuntimeVersion,
     GetClockStatus,
     Unlock(UnlockMaterial),
     ExportRecovery {
@@ -252,6 +253,7 @@ impl Command {
             Self::SubmitPayment(_) => "submit_payment",
             Self::CancelOperation(_) => "cancel_operation",
             Self::GetOwnerStatus => "get_owner_status",
+            Self::GetRuntimeVersion => "get_runtime_version",
             Self::GetClockStatus => "get_clock_status",
             Self::Unlock(_) => "unlock",
             Self::ExportRecovery { .. } => "export_recovery",
@@ -584,6 +586,7 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             }
         }
         "get_owner_status" => Command::GetOwnerStatus,
+        "get_runtime_version" => Command::GetRuntimeVersion,
         "get_clock_status" => Command::GetClockStatus,
         "unlock" => Command::Unlock(UnlockMaterial::decode(p.take("passphrase_hex")?)?),
         "rotate_passphrase" => Command::RotatePassphrase {

@@ -1094,6 +1094,78 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
 }
 
 #[test]
+fn runtime_version_requires_current_owner_context_through_reply_handoff() {
+    const RESULT: &[u8] = br#"{"version":1,"id":"r","result":{"runtime_version":"0.1.0-rc.1"}}"#;
+    let scratch = Scratch::new();
+    let profile = Profile::Mainnet;
+    let mut runtime = fixture_runtime(&scratch, profile, true);
+    let mut entropy = FixtureEntropy::new();
+    let mut locked = authenticated(&mut runtime, &scratch, AuthRole::Owner, false);
+    locked.request("get_runtime_version", r#"{"extra":true}"#);
+    let bad_params = wire::decode_reply(&locked.receive(&mut runtime)).unwrap();
+    assert_eq!(
+        bad_params.error().unwrap().code,
+        RefusalCode::InvalidArguments
+    );
+    drop(locked);
+
+    let mut locked = authenticated(&mut runtime, &scratch, AuthRole::Owner, false);
+    locked.request("get_runtime_version", "{}");
+    assert_eq!(locked.receive(&mut runtime), RESULT);
+    drop(locked);
+
+    let a = &mut runtime.authority;
+    let old_session = owner_session(a, None);
+    let (_, mut old_reply) = ok(a.dispatch_with(
+        &old_session,
+        request(Command::GetRuntimeVersion),
+        None,
+        &mut entropy,
+    ));
+    unlock(&mut runtime, &scratch, profile);
+    assert!(matches!(
+        runtime
+            .authority
+            .check_reply_with(&old_session, &mut old_reply, None, &mut entropy),
+        Err(BoundaryError::Unavailable)
+    ));
+
+    let mut agent = authenticated(&mut runtime, &scratch, AuthRole::Integration, true);
+    agent.request("get_runtime_version", "{}");
+    assert_eq!(
+        agent.receive(&mut runtime),
+        br#"{"version":1,"id":"r","error":{"code":"unavailable","message":"Unavailable.","operation_id":null}}"#
+    );
+    drop(agent);
+
+    let mut owner = authenticated(&mut runtime, &scratch, AuthRole::Owner, true);
+    owner.request("get_runtime_version", "{}");
+    assert_eq!(owner.receive(&mut runtime), RESULT);
+    drop(owner);
+
+    let a = &mut runtime.authority;
+    let wallet_path = scratch.path("w/wallet.oliv");
+    let snapshot = fs::read(&wallet_path).unwrap();
+    let session = owner_session(a, None);
+    let (clockless, mut reply) = ok(a.dispatch_with(
+        &session,
+        request(Command::GetRuntimeVersion),
+        None,
+        &mut entropy,
+    ));
+    assert_eq!(text(&data(&clockless), "runtime_version"), "0.1.0-rc.1");
+    ok(a.check_reply_with(&session, &mut reply, None, &mut entropy));
+    ok(a.check_reply_time_with(&session, &reply, None, &mut entropy));
+
+    fs::write(scratch.path("w/owner.bootstrap"), [0x77; 32]).unwrap();
+    assert!(matches!(
+        a.check_reply_with(&session, &mut reply, None, &mut entropy),
+        Err(BoundaryError::Fatal(_))
+    ));
+    assert_eq!(fs::read(wallet_path).unwrap(), snapshot);
+}
+
+#[test]
 fn owner_clock_diagnostic_only_discloses_current_accepted_time_category() {
     let scratch = Scratch::new();
     let profile = Profile::Mainnet;

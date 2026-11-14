@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
-Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The current package version is `0.1.0`. [Install and set up Olivine](Install.md)
+Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The package is the `0.1.0-rc.1` prerelease. [Install and set up Olivine](Install.md)
 
 ## Payment workflow
 
@@ -16,7 +16,7 @@ Fresh wallets start with `approvalRequired`. Existing wallets retain their store
 
 | Surface | Implemented | Local evidence |
 | --- | --- | --- |
-| MCP and owner control | Twelve scoped tools over MCP 2025-11-25 stdio. Authenticated owner CLI for status, unlock, grants, policy, payment discovery, approval and revocation. | Disposable executable and loopback checks exercise initialization, discovery, calls, authentication, disconnect and retained outcomes. |
+| MCP and owner control | Twelve scoped tools over MCP 2025-11-25 stdio. Authenticated owner CLI for status, running authority version, unlock, grants, policy, payment discovery, approval and revocation. | Disposable executable and loopback checks exercise initialization, discovery, calls, authentication, disconnect and retained outcomes. |
 | Payments | One plain BCH P2PKH recipient per operation. Exact approval, internal signing, durable request keys and bounded relay. Reconciliation preserves unresolved liabilities and distinguishes confirmed accounting from handoff. | Ordinary executable checks use actual OS time and historical chain fixtures to verify spend refusal. Owning tests use explicit test-only accepted time for positive approval and relay semantics. |
 | macOS runtime | Native Apple silicon with local APFS is the first operating profile. One foreground writer, owner-private files and explicit locked restart and endpoint recovery. | Local native runs exercise restart, exclusive ownership and recovery. Process-crash checks cover the tested failure cuts. |
 | Encrypted recovery | A final checkpoint retires the original wallet and preserves its retained address and authority history, payment liabilities and contextual headers. The restored wallet starts locked and restricted until the owner confirms exclusive succession. The legacy encrypted package restores known address ranges but leaves authority history incomplete. | The [macOS recovery walkthrough](Install.md#recover-a-wallet-from-a-final-checkpoint) covers owner cutover. Controlled-time fixture relay and live deployment have separate evidence requirements. |

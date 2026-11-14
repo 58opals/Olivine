@@ -317,7 +317,10 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
         let context = if fields.remove("--locked").is_some() {
             if fields.contains_key("--wallet-id")
                 || fields.contains_key("--recovery-generation")
-                || !matches!(method.as_str(), "get_owner_status" | "unlock" | "shutdown")
+                || !matches!(
+                    method.as_str(),
+                    "get_owner_status" | "get_runtime_version" | "unlock" | "shutdown"
+                )
             {
                 return Err(Usage);
             }
@@ -365,6 +368,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                     | "export_recovery"
                     | "rotate_passphrase"
                     | "get_owner_status"
+                    | "get_runtime_version"
                     | "get_clock_status"
                     | "unlock"
                     | "lock"

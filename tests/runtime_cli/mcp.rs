@@ -481,8 +481,13 @@ fn initialize_reply(frames: &Value) -> Vec<u8> {
     let retained = string(frames, "initialize_reply")
         .strip_suffix("}}\n")
         .expect("initialize result is the last object");
+    let current = replace_once(
+        retained,
+        r#""version":"0.1.0""#,
+        r#""version":"0.1.0-rc.1""#,
+    );
     [
-        retained.as_bytes(),
+        current.as_bytes(),
         b",\"instructions\":",
         &instructions,
         b"}}\n",
