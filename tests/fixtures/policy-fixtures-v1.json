@@ -444,8 +444,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 15286,
-      "sha256": "1edac8bf75b603c0bde69ed96b2ce7f9d8e9fccb647aa745d5632a7d5e236532"
+      "bytes": 15513,
+      "sha256": "5ef4972bd059f6745f0e246c5db795a9015a808b26e7796e7173bf8a30356d0e"
     },
     {
       "path": "tests/fixtures/README.md",
@@ -1384,13 +1384,13 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 18614,
-      "sha256": "165f29e0bee8b6acbe3e29025e02cfd56a24e2fc5a9baef1ab565832ad9fea75"
+      "bytes": 21889,
+      "sha256": "c8043e87cc4f9ef9ee2e9f95f592f36e36bd4a7bc88b8035b2c0fe1c1584b8f8"
     },
     {
       "path": "Documentation/MCP.md",
-      "bytes": 17009,
-      "sha256": "69321cf9c19d8a62dff3eb728140004a09359e9a13b0c7eafa78b7471324def2"
+      "bytes": 17398,
+      "sha256": "8d3ba58ad888f5fb78723e531881fa76cfef49bce5a3b30391fec3f6f6c2fdfe"
     },
     {
       "path": "Documentation/Product.md",
@@ -1399,8 +1399,8 @@
     },
     {
       "path": "src/setup.rs",
-      "bytes": 22282,
-      "sha256": "4ba8b5e6c8657a027f95badc867448141f671e8cf40d758d0604078364ab6d7e"
+      "bytes": 22704,
+      "sha256": "90e69e34bba917ae664b06eb9f04e1af160434a3b2af61017fd5d5ef0a99cab9"
     },
     {
       "path": "src/setup/layout.rs",
@@ -1414,8 +1414,8 @@
     },
     {
       "path": "tests/runtime_cli/setup.rs",
-      "bytes": 10619,
-      "sha256": "3b74bc42cb2ff2aa47029d27026e553d8e52437d7f2760929b7a91dc4cb6c273"
+      "bytes": 11278,
+      "sha256": "bdc9b948324b691004a34c18445469a0552cc24e18680cf76897375f25e4eba1"
     },
     {
       "path": "src/local_client/recovery_package.rs",

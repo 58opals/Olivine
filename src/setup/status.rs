@@ -1,24 +1,19 @@
 //! Owner-readable status assembled from authenticated local projections.
 
-use super::{Layout, Owner, Result, connection, output};
+use super::{AUTHORITY_OFFLINE, Layout, Owner, Result, connection, output};
 use crate::{
     contextual::Profile,
     local_protocol::{ProcessState, SetupAccount},
     wallet_freshness::Blocker,
     wallet_state::hex,
 };
-use std::{fmt::Write as _, fs, io::ErrorKind};
+use std::fmt::Write as _;
 
 pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
     layout.check_existing()?;
     let status = match layout.status() {
         Ok(status) => status,
-        Err(_)
-            if ["owner.sock", "agent.sock"].iter().all(|name| {
-                fs::symlink_metadata(layout.wallet().join(name))
-                    .is_err_and(|error| error.kind() == ErrorKind::NotFound)
-            }) =>
-        {
+        Err(AUTHORITY_OFFLINE) => {
             return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nNext: Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
         }
         Err(error) => return Err(error),
@@ -96,14 +91,15 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
         connection::status(layout, client, owner, recovery.account_id)
             .unwrap_or_else(|error| (format!("unavailable. {error}"), error))
     };
-    let _ = writeln!(
-        text,
-        "Client {client}: {client_status}\nClient action: {client_action}\nHost access: verify with list_wallets from the client host."
-    );
-    let next = recovery_action
-        .or(liability_action)
-        .or(account_action)
-        .unwrap_or(client_action);
+    let _ = writeln!(text, "Client {client}: {client_status}");
+    let payment_action = liability_action.or(account_action);
+    if let Some(action) = payment_action {
+        let _ = writeln!(text, "Payment action: {action}");
+    }
+    if !recovery.restricted {
+        text.push_str("Host access: verify with list_wallets from the client host.\n");
+    }
+    let next = recovery_action.unwrap_or(client_action);
     let _ = writeln!(text, "Next: {next}");
     output(text.as_bytes())
 }

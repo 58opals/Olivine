@@ -65,6 +65,7 @@ Activate only after confirming all other writers are fenced and none advanced pa
 ";
 const USAGE: &str = "Invalid setup arguments. Use olivine setup --help.";
 const AUTHORITY_UNAVAILABLE: &str = "Owner authority is unavailable. Check the foreground process. After an abrupt exit, use setup recover-endpoints before starting again.";
+const AUTHORITY_OFFLINE: &str = "Wallet authority is offline. Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.";
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -365,11 +366,7 @@ fn initialize(directory: PathBuf, profile: Profile) -> Result<()> {
 fn recover_endpoints(layout: &Layout) -> Result<()> {
     let wallet = layout.wallet();
     if Wallet::recover_local_endpoints(&wallet, layout.profile).is_err() {
-        let absent = ["owner.sock", "agent.sock"].iter().all(|name| {
-            fs::symlink_metadata(wallet.join(name))
-                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        });
-        return Err(if absent {
+        return Err(if layout.endpoints_absent() {
             "No socket names were found. Try ordinary setup serve. If startup fails, keep the setup files and inspect the owner recovery procedure."
         } else {
             "Could not recover recorded endpoints. Check that the authority has stopped. Preserve ambiguous endpoint files and use the owner recovery procedure."
@@ -425,7 +422,20 @@ impl Layout {
             .ok()
             .and_then(|reply| reply.into_owner_status().ok())
             .filter(|status| status.profile == self.profile)
-            .ok_or(AUTHORITY_UNAVAILABLE)
+            .ok_or_else(|| {
+                if self.endpoints_absent() {
+                    AUTHORITY_OFFLINE
+                } else {
+                    AUTHORITY_UNAVAILABLE
+                }
+            })
+    }
+
+    fn endpoints_absent(&self) -> bool {
+        ["owner.sock", "agent.sock"].iter().all(|name| {
+            fs::symlink_metadata(self.wallet().join(name))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        })
     }
 }
 

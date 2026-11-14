@@ -35,9 +35,9 @@ If the reply is lost or its outcome is uncertain, reuse the original method, key
 
 Use these instructions if you manage the wallet layout, contextual headers and credential delivery directly. A guided installation already created the layout and can continue with the status examples. [Inspect status and coverage](#inspect-status-and-coverage)
 
-Use native Apple silicon and local APFS. Build Olivine and follow the [macOS wallet setup](Runtime.md#run-the-wallet-on-macos) to create a fresh wallet with protected FIFO input. Use the absolute executable path in `OLIVINE` and the same `PROFILE` and `STATE_DIR` in every command. Set `PEER` to the explicitly selected numeric IP address and port for that profile.
+Use native Apple silicon and local APFS. Use the installed executable and follow the [advanced macOS wallet setup](Runtime.md#run-the-wallet-on-macos) to create a fresh wallet with protected FIFO input. Use the absolute executable path in `OLIVINE` and the same `PROFILE` and `STATE_DIR` in every command. Set `PEER` to the explicitly selected numeric IP address and port for that profile.
 
-Set `CONTEXT` to a regular file containing the eleven authenticated context headers in hexadecimal, oldest first. Use the matching [mainnet](../tests/fixtures/mainnet-970882-970892.headers.hex) or [Chipnet](../tests/fixtures/chipnet-325617-325627.headers.hex) context. Set `CHAIN_STORE` to a new file path under an existing owner-controlled directory. Initialize the store once, then use it for subsequent starts. [Checkpoint and supported rule interval](ChainProfile.md)
+Set `CONTEXT` to a regular file containing the eleven authenticated context headers in hexadecimal, oldest first. The source checkout has the matching [mainnet](../tests/fixtures/mainnet-970882-970892.headers.hex) and [Chipnet](../tests/fixtures/chipnet-325617-325627.headers.hex) contexts. Guided `setup init` and `setup serve` use embedded headers from the packaged executable. Set `CHAIN_STORE` to a new file path under an existing owner-controlled directory. Initialize the store once, then use it for subsequent starts. [Checkpoint and supported rule interval](ChainProfile.md)
 
 ```sh
 "$OLIVINE" runtime initialize-chain-store --profile "$PROFILE" \
@@ -95,39 +95,27 @@ The bridge advertises twelve tools. Each admitted tool call uses a fresh authent
 
 ## Inspect status and coverage
 
-Use `list_wallets` with empty arguments, then `list_accounts` with the wallet ID. A successful authenticated call verifies that the integration can read the wallet. Use `get_sync_status` and `get_balance` with both wallet and account IDs. For example, send the following call after replacing the identifiers.
+Use your host’s tool interface, or ask it to make the following tool calls in order. Use the identifiers from each successful reply in the next call.
 
-```json
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_sync_status","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>"}}}
-```
+1. Call `list_wallets` with no arguments. Save the returned `wallet_id`. A successful read verifies that the integration can access the wallet through the host.
+2. Call `list_accounts` with that `wallet_id`. Save the returned `account_id`.
+3. Call `get_sync_status` and `get_balance` with those two IDs. Check the selected and scanned tips, whether the scan is complete, and any spending blocker. A fresh wallet in the offline exercise is expected to have incomplete coverage and blocked spending.
 
-Check `structuredContent.ok` and read the successful result from `structuredContent.data`. Check the selected and scanned tips, `view.scan_complete`, `view.spend_ready` and any blocker. In a guided installation, the owner can check this evidence and the selected client’s permissions with `setup status`. Historical or incomplete coverage can leave amounts unavailable and spending blocked. The separate [watch-only service](WatchOnly.md) is for historical reads. [Owner status and synchronization](Install.md#inspect-owner-status) · [Tool arguments and public results](LocalProtocol.md#agent-method-catalogue)
+In a guided installation, the owner can check this evidence and the selected client’s permissions with `setup status`. Historical or incomplete coverage can leave amounts unavailable and spending blocked. The separate watch-only service is for historical reads. [Owner status and synchronization](Install.md#inspect-owner-status) · [Tool arguments and public results](LocalProtocol.md#agent-method-catalogue) · [Watch-only service](WatchOnly.md)
 
 ## Request a receive address
 
-Use a client with receive permission. Generate and save a new request key with `olivine request-key`, then fill in the request with that key and the wallet and account IDs from authenticated reads. For a disposable offline exercise, leave the wallet unfunded.
+Use a client with receive permission. Generate and save a new request key with `olivine request-key`. Ask the host to call `create_receive_request` with the `wallet_id` and `account_id` from authenticated reads and that exact `request_key`. For a disposable offline exercise, leave the wallet unfunded.
 
-```json
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_receive_request","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<generated-64-character-key>"}}}
-```
-
-On success, retain the operation ID and the CashAddr in the result. To verify replay, repeat `create_receive_request` with the same argument values, including the original key. Use a fresh JSON-RPC correlation ID. The same operation ID and address should return. For a new address intention, generate a new request key.
+On success, retain the operation ID and CashAddr from the result. To verify replay, ask the host to repeat `create_receive_request` with the same three values, including the original key. The same operation ID and address should return. Generate a new key when you intend to allocate another address.
 
 ## Request and approve a payment
 
 Proceed only with eligible confirmed BCH and a spend-ready view. Fresh wallets start with `approvalRequired`. For guided setup, enroll an explicit named client with `setup connect --scope payments` while that policy is active. It grants reads, receive requests, preparation, submission requests and cancellation. The owner controls payment decisions and the policy. [Guided enrollment](Install.md#connect-a-client-for-owner-approved-payments)
 
-Call `prepare_payment` with the wallet and account IDs, a new request key, the recipient CashAddr and the amount as a decimal satoshi string. In this template, substitute the saved lowercase hex key for `<generated-64-character-key>` and replace the other placeholders before sending.
-
-```json
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"prepare_payment","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<generated-64-character-key>","recipient":"<recipient-cashaddr>","amount_sat":"1000"}}}
-```
+Call `prepare_payment` through the host. Supply `wallet_id`, `account_id`, a new saved `request_key`, the recipient CashAddr in `recipient`, and the amount in `amount_sat` as a decimal string of satoshis.
 
 Keep the preview and operation ID from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. Under `approvalRequired`, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
-
-```json
-{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"submit_payment","arguments":{"wallet_id":"<wallet-id>","operation_id":"<operation-id>","request_key":"<generated-64-character-submit-key>"}}}
-```
 
 In the owner Terminal, find the retained operation. The list includes pending approvals and admitted payments awaiting reconciliation. Set `OPERATION_ID` to the chosen ID and read its exact record from the authenticated authority. For a pending approval, verify the recipient, amount, fee and original expiry before making a decision.
 
@@ -174,6 +162,17 @@ olivine_owner --method shutdown
 ```
 
 An intact authority restart begins locked. A live bridge can deliver a structured refusal while the authority is locked. After unlock, the authority reconciles retained operations before admitting integration calls. Provably unsubmitted preparations can close during restart, and admitted liabilities and counters persist. [Runtime lifecycle](Runtime.md#process-lifecycle)
+
+## Direct stdio call examples
+
+Use JSON-RPC only if you are driving the bridge directly. Initialize the session first. Then send one LF-terminated JSON request per call, replacing the placeholders with authenticated IDs and the saved key. Use a new JSON-RPC correlation ID for a replay and keep the business request key and arguments unchanged.
+
+```jsonl
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_sync_status","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_receive_request","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<saved-64-character-receive-key>"}}}
+```
+
+A successful response has `structuredContent.ok` set to true and the result in `structuredContent.data`. Check `view.scan_complete`, `view.spend_ready` and `view.blocker` in the synchronization result. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
 
 ## Reproduce the local checks
 

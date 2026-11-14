@@ -1,31 +1,54 @@
 # Install and set up Olivine on macOS
 
-Use a native Apple silicon Mac with local APFS storage and Terminal. A local macOS archive contains the standalone `olivine` executable and this guide. The executable uses macOS system services. It can run without a development toolchain or language runtime. Confirm the archive identity, supported macOS build and signing status in its accompanying release information before opening it.
+Use a native Apple silicon Mac with local APFS storage and zsh in Terminal. The macOS archive contains the standalone `olivine` executable, documentation, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. Obtain the archive’s SHA-256 separately through a trusted release channel. The bundled manifest checks extracted files. The separately obtained digest establishes which archive to extract. The executable runs with macOS system services and needs no source checkout, development tools or language runtime.
 
 ## Install alongside your data
 
-Keep each executable in its own installation directory and keep wallet state elsewhere. Set `ARCHIVE` to the archive’s absolute path and print its SHA-256. Compare that value with the digest supplied through your trusted release channel before proceeding.
+Keep executable installs separate from wallets. Set `ARCHIVE` to the absolute archive path and replace `EXPECTED_ARCHIVE_SHA256` with the 64 lowercase hexadecimal digits supplied through your trusted channel. Choose an unused `INSTALL_DIR` for this archive, even when its version string matches a previous build. Keep paths with spaces quoted.
 
 ```zsh
-shasum -a 256 "$ARCHIVE"
-```
-
-Choose an unused `INSTALL_DIR` for this archive, even when the version string matches a previous build.
-
-```zsh
+ARCHIVE='/absolute/path/to/olivine-macos-arm64.tar.gz'
+EXPECTED_ARCHIVE_SHA256='replace-with-trusted-archive-digest'
 INSTALL_DIR="$HOME/Olivine-bin/local-build"
-mkdir -p "$HOME/Olivine-bin"
-if mkdir -m 700 "$INSTALL_DIR" && tar -xzf "$ARCHIVE" -C "$INSTALL_DIR"; then
+
+olivine_install() {
+  local archive_hash expected="${EXPECTED_ARCHIVE_SHA256:-}"
+  if [[ ${ARCHIVE:-} != /* || ${INSTALL_DIR:-} != /* ||
+        ${#expected} -ne 64 || "$expected" == *[!0-9a-f]* ]]; then
+    builtin print -u2 'Set absolute archive and installation paths and the trusted SHA-256.'
+    return 1
+  fi
+  archive_hash=$(/usr/bin/shasum -a 256 < "$ARCHIVE") || return 1
+  if [[ ${archive_hash%% *} != "$expected" ]]; then
+    builtin print -u2 'The archive SHA-256 differs from the expected digest.'
+    return 1
+  fi
+  /bin/mkdir -p -- "${INSTALL_DIR:h}" &&
+    /bin/mkdir -m 700 -- "$INSTALL_DIR" &&
+    /usr/bin/tar -xzf "$ARCHIVE" -C "$INSTALL_DIR" &&
+    (cd -- "$INSTALL_DIR" &&
+      /usr/bin/shasum -a 256 -c FILE-SHA256SUMS &&
+      /bin/cat BUILD-INFO.txt) &&
+    "$INSTALL_DIR/olivine" --version || return 1
   OLIVINE="$INSTALL_DIR/olivine"
-  "$OLIVINE" --version
+}
+
+if olivine_install; then
+  builtin print -r -- "Verified executable $OLIVINE"
 fi
 ```
 
-An ad hoc local archive can pass signature integrity verification and still be rejected by Gatekeeper. If macOS blocks the executable, stop and check the archive provenance and signing status with the provider.
+Continue after the `Verified executable` message. Check `BUILD-INFO.txt` against the platform and build details supplied with the archive. If the digest differs, obtain the intended archive. If extraction or file verification fails after the directory is created, preserve the failed install for inspection and use a new directory for another verified attempt.
+
+An ad hoc local executable can pass signature integrity verification and still be rejected by Gatekeeper. If macOS blocks it, stop and check archive provenance and signing status with the provider.
 
 ## Set up a dedicated wallet
 
-Use a short absolute path in an existing owner-controlled directory. The wallet authority uses Unix socket paths beneath this directory. For an offline first-use exercise, choose a fresh directory, leave the wallet unfunded and select Mainnet. The checkpoint headers are embedded in the executable.
+Use a short absolute path in an existing owner-controlled directory. The wallet authority uses Unix socket paths beneath this directory. For a first offline exercise, choose a fresh, absent wallet path, leave the wallet unfunded and select Mainnet. The checkpoint headers are embedded in the executable.
+
+### Authority Terminal
+
+In the Terminal with the verified `OLIVINE` path, define the hidden-input helper and initialize the wallet. The shell starts the foreground authority only if initialization succeeds.
 
 ```zsh
 WALLET_DIR="$HOME/Olivine-wallet"
@@ -39,23 +62,46 @@ olivine_passphrase() {
   builtin print -rn -- "$phrase"
 }
 
-olivine_passphrase | "$OLIVINE" setup init --directory "$WALLET_DIR" --profile mainnet
-"$OLIVINE" setup serve --directory "$WALLET_DIR" --peer 127.0.0.1:0
+if (setopt pipefail; olivine_passphrase |
+    "$OLIVINE" setup init --directory "$WALLET_DIR" --profile mainnet); then
+  "$OLIVINE" setup serve --directory "$WALLET_DIR" --peer 127.0.0.1:0
+fi
 ```
 
 The passphrase function reads silently in macOS Terminal's zsh and sends the exact typed bytes through a pipe. Keep the passphrase in your own custody. To select an already complete matching guided wallet, run `setup init` with the same arguments directly. If setup reports an incomplete or ambiguous directory, preserve it and check the diagnostic. Choose a fresh directory only when you intend to create a distinct wallet. An existing advanced runtime layout continues to use the owner commands for that layout. [Runtime guide](Runtime.md#run-the-wallet-on-macos)
 
-The foreground authority starts locked. The loopback port zero shown above is for the offline exercise. Select an explicit supported peer when operating a connected wallet. Leave the authority terminal open. In a second zsh Terminal, set the same `OLIVINE` and `WALLET_DIR` variables and define the same passphrase function.
+The foreground authority starts locked. The loopback port zero shown above is for the offline exercise. Select an explicit supported peer when operating a connected wallet. Leave the authority Terminal open.
+
+### Owner Terminal
+
+Open a second zsh Terminal. Set `OLIVINE` and `WALLET_DIR` to the same paths and define the same `olivine_passphrase` helper there. Use the actual absolute path from your installation.
 
 ```zsh
+OLIVINE="$HOME/Olivine-bin/local-build/olivine"
+WALLET_DIR="$HOME/Olivine-wallet"
 "$OLIVINE" setup status --directory "$WALLET_DIR"
-olivine_passphrase | "$OLIVINE" setup unlock --directory "$WALLET_DIR"
+```
+
+When status reports that the wallet is locked, unlock with the passphrase used at initialization. Then check that status is unlocked.
+
+```zsh
+if (setopt pipefail; olivine_passphrase |
+    "$OLIVINE" setup unlock --directory "$WALLET_DIR"); then
+  "$OLIVINE" setup status --directory "$WALLET_DIR"
+fi
+```
+
+### Connect the host
+
+From the owner Terminal after unlock, enroll the default receive client.
+
+```zsh
 "$OLIVINE" setup connect --directory "$WALLET_DIR"
 ```
 
 Connect enrolls one account-scoped integration for inspection and receive requests. The grant lasts until revoked. Copy the printed `command` and `args` into a local stdio MCP server entry in your host. Start it under the same macOS account as the authority. The bridge reads its own protected credential file. The launch configuration needs no key or passphrase. Keep the credential, owner bootstrap and passphrase out of host configuration, prompts and logs. Run the same connect command again to show an existing launch configuration. If setup reports a consumed credential and a missing key file, revoke that client and explicitly choose a new client name with `setup connect --client NAME`. [MCP operation and payment scopes](MCP.md)
 
-After discovery, call `list_wallets` to verify authenticated access and `list_accounts` to find its account. Use those identities for `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable amounts and blocked spending. The offline exercise can still allocate a receive address and replay that request. Leave the exercise wallet unfunded. [Receive and replay](MCP.md#request-a-receive-address)
+Use the host’s tool interface to call `list_wallets` and verify authenticated access. Call `list_accounts` with the wallet ID. Use both IDs for `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable amounts and blocked spending. The offline exercise can still allocate a receive address and replay that request. Leave the exercise wallet unfunded. [First host tool calls](MCP.md#inspect-status-and-coverage) · [Receive and replay](MCP.md#request-a-receive-address)
 
 An existing project with support for project-scoped local stdio servers can use the launch configuration. Keep the dedicated wallet and its protected credential outside the project. After a disconnect, follow the reconnect steps and verify with an authenticated read before replaying a request. [Connection troubleshooting](MCP.md#reconnect-revoke-and-stop)
 
@@ -79,7 +125,8 @@ Run status from the owner Terminal. Omit `--client` to inspect the default `mcp`
 
 Locked status reports the process state. Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s permissions. Historical coverage can remain readable after its observation ages out. An active grant gives the selected client its listed capabilities. Verify the host connection separately with `list_wallets`.
 
-- For incomplete or stale synchronization, check the configured peer and the selected and scanned tips. Leave the wallet offline when rehearsing. To request synchronization with a configured supported peer, use the owner command below.
+- For the offline exercise, incomplete synchronization and blocked spending are expected. Connect the receive client and verify authenticated reads and receive replay while the wallet stays unfunded.
+- For a wallet operating with a supported peer, check incomplete or stale coverage against the selected and scanned tips. Request synchronization using the owner command below.
 - For pending approval or payment reconciliation, use `setup payments`, then inspect the exact operation. A held liability can survive a restart, revocation or checkpoint restore.
 - For a pending final checkpoint restore, check the printed recovery point and the exclusive-succession requirements before activation. A restricted legacy package lacks the retained authority history required for spending. [Recovery options](#recover-a-wallet-from-a-final-checkpoint)
 
@@ -186,10 +233,11 @@ For restore, set `CHECKPOINT` to the absolute path of the released artifact, `RE
 
 ```zsh
 RESTORED_DIR="$HOME/Olivine-restored"
-olivine_restore_input "Checkpoint recovery passphrase" "New wallet passphrase" |
-  "$OLIVINE" setup restore-checkpoint --directory "$RESTORED_DIR" --profile mainnet \
-    --package "$CHECKPOINT" --point "$RECOVERY_POINT"
-"$OLIVINE" setup serve --directory "$RESTORED_DIR" --peer 127.0.0.1:0
+if (setopt pipefail; olivine_restore_input "Checkpoint recovery passphrase" "New wallet passphrase" |
+    "$OLIVINE" setup restore-checkpoint --directory "$RESTORED_DIR" --profile mainnet \
+      --package "$CHECKPOINT" --point "$RECOVERY_POINT"); then
+  "$OLIVINE" setup serve --directory "$RESTORED_DIR" --peer 127.0.0.1:0
+fi
 ```
 
 The example serves on loopback port zero for local inspection. In the owner Terminal, set the same `OLIVINE`, `RESTORED_DIR` and `RECOVERY_POINT` values. Unlock with the new vault phrase and inspect the recovery point and retained liability count.
@@ -204,8 +252,8 @@ Activate only after confirming that every other copy capable of allocating addre
 
 ```zsh
 "$OLIVINE" setup activate-recovery --directory "$RESTORED_DIR" \
-  --point "$RECOVERY_POINT" --confirm-exclusive yes
-"$OLIVINE" setup connect --directory "$RESTORED_DIR" --client restored --scope receive
+  --point "$RECOVERY_POINT" --confirm-exclusive yes &&
+  "$OLIVINE" setup connect --directory "$RESTORED_DIR" --client restored --scope receive
 ```
 
 Use the fresh launch configuration in your MCP host. The new owner can inspect retained operations and replay owner-origin requests. Old integration credentials are retired. Activation creates no live chain evidence or new payment permission. An admitted payment may still hold its inputs even if handoff is unknown or the peer reported nothing. A local handoff does not establish confirmation. Spending still requires current synchronization, confirmed eligible funds, resolution of held liabilities and applicable approval. [Recovery contract](Wallet.md#final-recovery-checkpoints) · [Payment lifecycle](Payments.md)
@@ -237,8 +285,25 @@ For a local inspection, start the restored authority with `setup serve --directo
 
 ## Disconnect, update and remove
 
-Disable the client entry in the MCP host and close its bridge. To withdraw access, use `setup revoke --directory "$WALLET_DIR"` from the owner terminal while unlocked. Include `--client NAME` for a named client. Use `setup stop --directory "$WALLET_DIR"` and wait for the authority to exit. If an abrupt exit left stale endpoints, run `setup recover-endpoints --directory "$WALLET_DIR"` with the authority stopped, then start it again. A restart begins locked.
+### Stop the current installation
 
-For an update, verify the archive and read its compatibility and recovery notes before opening the wallet. Extract it into a new installation directory. Stop the bridge and authority, point the owner Terminal at the new executable, and keep the original wallet directory and client name. Start the new executable and inspect its locked status before unlocking. Then run the same `setup connect` command to obtain the launch configuration with the new executable path. Replace the host entry, start a bridge, and verify authenticated inspection and request replay before retiring the previous executable. Downgrade safety depends on the wallet and store formats supported by both versions. A retired source cannot serve. Executables that predate final checkpoints cannot open checkpoint-restored wallets. Preserve existing data and follow the release’s recovery instructions if startup fails.
+Disable the client entry in the MCP host and close its bridge. If you want to withdraw the grant, use `setup revoke --directory "$WALLET_DIR"` while unlocked. Include `--client NAME` for a named client. For an update that keeps access, keep the existing client name and grant.
 
-To remove the software, disconnect and stop it, then remove only the installation directory you chose above. Keep the dedicated wallet directory, including its encrypted wallet, headers and owner bootstrap, if you intend to use it again. Deleting or revoking a client credential does not resolve an already admitted payment liability. [Payment lifecycle](Payments.md)
+```zsh
+"$OLIVINE" setup stop --directory "$WALLET_DIR"
+```
+
+Wait for the authority Terminal’s foreground command to exit and return to a prompt. If startup refuses stale endpoints after an abrupt exit, run `setup recover-endpoints --directory "$WALLET_DIR"` with the authority stopped. A restart begins locked.
+
+### Update the executable
+
+1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
+2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable path in the authority and owner Terminals. Keep the existing `WALLET_DIR`, network, intended peer and client name. Start the same wallet with `setup serve`. Check that it starts locked and unlock using its existing vault passphrase.
+3. In the owner Terminal, run the same `setup connect` command used for the existing client, including its name when relevant. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
+4. Start the host bridge and verify `list_wallets`, `list_accounts` and a retained request lookup or exact replay. Check owner status separately. Keep the earlier executable until those checks pass.
+
+An older executable can reopen the wallet only when it supports the stored wallet and header formats. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state.
+
+### Remove an installation
+
+Disable any host entry that still points to the installation and stop its processes. In Finder, choose Go to Folder and enter the exact `INSTALL_DIR` used for that extraction. Move only that installation directory to Trash. Keep `WALLET_DIR`, its wallet, headers and owner bootstrap, and separately stored recovery artifacts. Removing the installation leaves wallet data and recorded payment liabilities intact. [Payment lifecycle](Payments.md)

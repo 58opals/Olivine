@@ -6,6 +6,8 @@ A local MCP wallet runtime built entirely in safe Rust, with zero third-party de
 
 An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. Start with the [macOS install and setup guide](Documentation/Install.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
 
+If you have a macOS archive, use its separately supplied digest to [verify and extract it](Documentation/Install.md#install-alongside-your-data). The packaged executable supports the guided workflow without a source checkout.
+
 ## Build from source
 
 Use Rust and Cargo 1.99.1, edition 2024.

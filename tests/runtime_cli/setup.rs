@@ -162,6 +162,12 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     let offline = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(offline.contains("Wallet authority is offline"));
     assert!(!offline.contains("Wallet ID:"));
+    let stopped = invoke(&state, "connect", &[], None);
+    assert_eq!(stopped.status.code(), Some(1));
+    assert!(stopped.stdout.is_empty());
+    let stopped = String::from_utf8(stopped.stderr).unwrap();
+    assert!(stopped.contains("Wallet authority is offline. Run setup serve"));
+    assert!(!stopped.contains("recover-endpoints"));
     let runtime = start(&state);
     let locked = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(locked.contains("Wallet is locked"));
@@ -170,6 +176,9 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Wallet is locked"));
     success(invoke(&state, "unlock", &[], Some(PASS)));
+    let unenrolled = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
+    assert!(unenrolled.contains("Payment readiness: blocked"));
+    assert!(unenrolled.contains("Next: Run setup connect to enroll this client."));
     let wallet = state.join("wallet");
     let status = olivine::runtime_client::inspect_owner(&wallet, Profile::Mainnet)
         .unwrap()
@@ -276,6 +285,7 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     success(invoke(&state, "revoke", &selected, None));
     let revoked = String::from_utf8(success(invoke(&state, "status", &selected, None))).unwrap();
     assert!(revoked.contains("Client payment-client: revoked"));
+    assert!(revoked.contains("Next: Disconnect this client from the host."));
     assert!(!revoked.contains("Permissions:"));
     success(invoke(&state, "stop", &[], None));
     assert!(runtime.finish().status.success());
