@@ -365,6 +365,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                     | "export_recovery"
                     | "rotate_passphrase"
                     | "get_owner_status"
+                    | "get_clock_status"
                     | "unlock"
                     | "lock"
                     | "shutdown"

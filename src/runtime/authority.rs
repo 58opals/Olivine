@@ -94,6 +94,7 @@ enum ReplyKind {
         command: Command,
     },
     Status,
+    ClockStatus(bool),
     Control {
         stamp: ControlStamp,
         phase: ProcessState,
@@ -551,6 +552,13 @@ impl Authority {
                     refused(RefusalCode::Unavailable, None)
                 }
             }
+            Command::GetClockStatus => {
+                if self.phase == ProcessState::Unlocked && session.owner().is_ok() {
+                    ReplyKind::ClockStatus(sample.is_some())
+                } else {
+                    refused(RefusalCode::Unavailable, None)
+                }
+            }
             Command::Unlock(material) => {
                 let owner = match session.owner() {
                     Ok(owner) => owner,
@@ -978,8 +986,13 @@ impl Authority {
                 .runtime_cancel_time(session.actor(), sample)
                 .map_err(|_| BoundaryError::Unavailable);
         }
-        if !matches!(recipe.kind, ReplyKind::Status) {
+        if !matches!(recipe.kind, ReplyKind::Status | ReplyKind::ClockStatus(_)) {
             self.final_expiry(sample, entropy)?;
+        }
+        if let ReplyKind::ClockStatus(accepted) = recipe.kind
+            && (self.phase != ProcessState::Unlocked || accepted != sample.is_some())
+        {
+            return Err(BoundaryError::Unavailable);
         }
         self.wallet
             .runtime_session_time(session.actor(), sample)
@@ -1177,6 +1190,15 @@ impl Authority {
                     &recipe.id,
                     self.status().map_err(|_| BoundaryError::Unavailable)?,
                 )
+            }
+            ReplyKind::ClockStatus(accepted) => {
+                if self.phase != ProcessState::Unlocked || *accepted != sample.is_some() {
+                    return Err(BoundaryError::Unavailable);
+                }
+                let owner = session.owner().map_err(|_| BoundaryError::Unavailable)?;
+                let result = self.wallet.runtime_control(owner, OwnerControl::Status);
+                self.sdk(result)?;
+                wire::encode_clock_status_reply(&recipe.id, *accepted)
             }
             ReplyKind::Refused { code, command } => {
                 if let Some(command) = command {

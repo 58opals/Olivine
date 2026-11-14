@@ -293,6 +293,16 @@ impl Reply {
     pub fn into_owner_status(self) -> Result<OwnerStatus> {
         OwnerStatus::decode(self.into_data()?)
     }
+    pub(crate) fn into_clock_accepted(self) -> Result<bool> {
+        let mut fields = Obj::new(self.into_data()?)?;
+        let accepted = match text(fields.take("clock_status")?)?.as_str() {
+            "accepted" => true,
+            "notAccepted" => false,
+            _ => return Err(CodecError::InvalidArguments),
+        };
+        fields.finish()?;
+        Ok(accepted)
+    }
     pub fn into_credential_issue(self) -> Result<CredentialIssue> {
         credential_data(self.into_data()?)
     }
@@ -681,6 +691,10 @@ pub(crate) fn encode_recovery_discovery_reply(
 }
 pub fn encode_owner_status_reply(id: &CorrelationId, status: OwnerStatus) -> Result<Frame> {
     encode_data_reply(id, status.value()?)
+}
+pub(crate) fn encode_clock_status_reply(id: &CorrelationId, accepted: bool) -> Result<Frame> {
+    let status = if accepted { "accepted" } else { "notAccepted" };
+    encode_data_reply(id, object([("clock_status", string(status))]))
 }
 pub fn encode_export_recovery_reply(
     id: &CorrelationId,

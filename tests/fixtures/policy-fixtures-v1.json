@@ -424,8 +424,8 @@
     },
     {
       "path": "Documentation/LocalProtocol.md",
-      "bytes": 72980,
-      "sha256": "b25682154ff0c8f28edc4b1e378a17ec71878d1403b963518255fc2849410074"
+      "bytes": 73942,
+      "sha256": "a2809a9d38e27ca7510ddbab51e272c219f23840f6a5e9b620b30d531c756a73"
     },
     {
       "path": "Documentation/ReadsAndSync.md",
@@ -434,8 +434,8 @@
     },
     {
       "path": "Documentation/Runtime.md",
-      "bytes": 85711,
-      "sha256": "c2cc65ddc49156fe06601f66b26dcc4b7233caa93111dd744b3f7c8511395c39"
+      "bytes": 87080,
+      "sha256": "e37060567866bacc640facac4c746a5406988ce82842f15f8f31c454f4c63c0d"
     },
     {
       "path": "Documentation/AgentRuntime.md",
@@ -574,8 +574,8 @@
     },
     {
       "path": "src/runtime_cli.rs",
-      "bytes": 27598,
-      "sha256": "5cb5bfbc5d7bdd4c94a2d191d91831b372d298f1ae6c34efc9141d301fe1a281"
+      "bytes": 27639,
+      "sha256": "be8996dcacf499ca7fff102905826abc2ec664ed958da99b9a0d305919fb20bb"
     },
     {
       "path": "src/wallet_disk/credential_output.rs",
@@ -659,8 +659,8 @@
     },
     {
       "path": "src/runtime/authority/conformance.rs",
-      "bytes": 48083,
-      "sha256": "23f90e75704d7e593b6f442d4b13929b7aba166bd3798800371a8db291a52336"
+      "bytes": 51570,
+      "sha256": "a4ab6947a5639d9840534adf0cd14e2ede31167d1c1e815fde5708fb021c643c"
     },
     {
       "path": "src/runtime/authority/conformance/payments/approval/owner.rs",
@@ -674,8 +674,8 @@
     },
     {
       "path": "src/local_protocol/reply.rs",
-      "bytes": 29705,
-      "sha256": "267e359d4209c24d08a4f46274ccd33f0aaafcf0c39419ea174b48735a09a6ae"
+      "bytes": 30324,
+      "sha256": "4208890126d37ffec8e6e2e27ca655254f6ff592851f0a538c51a0451b79349f"
     },
     {
       "path": "src/local_protocol/reply/conformance.rs",
@@ -684,13 +684,13 @@
     },
     {
       "path": "src/local_protocol/request.rs",
-      "bytes": 27276,
-      "sha256": "146dd40e16810b541eab6715f390505c3560d7fa7e388e2cd2ff39326e12f26a"
+      "bytes": 27407,
+      "sha256": "456c7a5d9ab89321f46631ce7c8ee79fdd7592381b7b50ffd45c6dc6a01162dd"
     },
     {
       "path": "src/local_protocol/request_encode.rs",
-      "bytes": 12214,
-      "sha256": "42e36096cbb924d14e90336d21f888290879be2158702453b5ca84ee9ae74fff"
+      "bytes": 12263,
+      "sha256": "2bcd24bdd484e4bfa417dd93da2a56724fe1ff4a10f0fd40bf179d6b682e23c2"
     },
     {
       "path": "src/local_protocol/request_encode/conformance.rs",
@@ -699,8 +699,8 @@
     },
     {
       "path": "src/runtime/authority.rs",
-      "bytes": 58486,
-      "sha256": "58f6c2c004af617fd9d65b4f897a929443cbb1330d171196689ca4ab1b6cbba2"
+      "bytes": 59573,
+      "sha256": "8eaa854462e9610c194960f9ffaea98f2bd98b3e9f5bc25834d406ce5b639a9f"
     },
     {
       "path": "src/runtime/authority/conformance/export_recovery.rs",
@@ -1019,8 +1019,8 @@
     },
     {
       "path": "Documentation/LocalWire.md",
-      "bytes": 4981,
-      "sha256": "df38cacb11bd056609ac5525d1539623624a4a229443a6572a9706a5ec54f69a"
+      "bytes": 5386,
+      "sha256": "5c045995b161020446a477549c63dab89a25c9c33882fa4b80e67c9b0ea1ebdc"
     },
     {
       "path": "src/local_protocol/conformance.rs",
@@ -1384,13 +1384,13 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 21889,
-      "sha256": "c8043e87cc4f9ef9ee2e9f95f592f36e36bd4a7bc88b8035b2c0fe1c1584b8f8"
+      "bytes": 24023,
+      "sha256": "7062a6f489618fce42ef1ac595d7165bf0bba5c6de3cba38aed253a43a47d5a0"
     },
     {
       "path": "Documentation/MCP.md",
-      "bytes": 17398,
-      "sha256": "8d3ba58ad888f5fb78723e531881fa76cfef49bce5a3b30391fec3f6f6c2fdfe"
+      "bytes": 18080,
+      "sha256": "35201e03f1bf3b8946f12682034f478ff8590b92d518cdb561a2ac508f653478"
     },
     {
       "path": "Documentation/Product.md",

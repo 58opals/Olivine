@@ -1094,6 +1094,103 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
 }
 
 #[test]
+fn owner_clock_diagnostic_only_discloses_current_accepted_time_category() {
+    let scratch = Scratch::new();
+    let profile = Profile::Mainnet;
+    let mut runtime = fixture_runtime(&scratch, profile, true);
+    let mut entropy = FixtureEntropy::new();
+    let unavailable = |frame: &Frame| {
+        assert_eq!(
+            frame.as_bytes(),
+            br#"{"version":1,"id":"kernel","error":{"code":"unavailable","message":"Unavailable.","operation_id":null}}"#
+        );
+    };
+    let a = &mut runtime.authority;
+    let locked_owner = owner_session(a, None);
+    let (locked, _) = ok(a.dispatch_with(
+        &locked_owner,
+        request(Command::GetClockStatus),
+        None,
+        &mut entropy,
+    ));
+    unavailable(&locked);
+
+    let mut runtime = unlock_existing(runtime);
+    let a = &mut runtime.authority;
+    let wallet_path = scratch.path("w/wallet.oliv");
+    let wallet_before = fs::read(&wallet_path).unwrap();
+    let headers_before = fs::read(scratch.path("headers")).unwrap();
+    let utc = base(profile);
+    let (mut monitor, anchor) = clock(a, utc);
+    let accepted = sample(&mut monitor, a, utc, anchor, 1_000_000_000);
+    let owner = owner_session(a, Some(&accepted));
+    let agent = agent_session(a, &accepted);
+    let (denied, _) = ok(a.dispatch_with(
+        &agent,
+        request(Command::GetClockStatus),
+        Some(&accepted),
+        &mut entropy,
+    ));
+    unavailable(&denied);
+
+    let (healthy, healthy_reply) = ok(a.dispatch_with(
+        &owner,
+        request(Command::GetClockStatus),
+        Some(&accepted),
+        &mut entropy,
+    ));
+    assert_eq!(
+        healthy.as_bytes(),
+        br#"{"version":1,"id":"kernel","result":{"clock_status":"accepted"}}"#
+    );
+    ok(a.check_reply_time_with(&owner, &healthy_reply, Some(&accepted), &mut entropy));
+
+    let rejected = monitor.sample_at(
+        a.wallet.effect_floor().unwrap(),
+        Some(Duration::from_secs(utc + 8)),
+        anchor + Duration::from_secs(2),
+    );
+    assert!(matches!(rejected, Err(crate::runtime_clock::Error::Drift)));
+    let rejected = rejected.ok();
+    assert!(
+        a.check_reply_time_with(&owner, &healthy_reply, rejected.as_ref(), &mut entropy)
+            .is_err()
+    );
+    let (unhealthy, unhealthy_reply) = ok(a.dispatch_with(
+        &owner,
+        request(Command::GetClockStatus),
+        rejected.as_ref(),
+        &mut entropy,
+    ));
+    assert_eq!(
+        unhealthy.as_bytes(),
+        br#"{"version":1,"id":"kernel","result":{"clock_status":"notAccepted"}}"#
+    );
+    ok(a.check_reply_time_with(&owner, &unhealthy_reply, rejected.as_ref(), &mut entropy));
+
+    // The rejected wall reading must not move the retained high-water or
+    // replace the original anchor. This correction still shares that anchor.
+    let corrected = sample(&mut monitor, a, utc, anchor, 3_000_000_000);
+    assert_eq!(
+        corrected.elapsed_since(&accepted),
+        Some((Duration::from_secs(2), Duration::from_secs(2)))
+    );
+    assert!(
+        a.check_reply_time_with(&owner, &unhealthy_reply, Some(&corrected), &mut entropy)
+            .is_err()
+    );
+    let (restored, _) = ok(a.dispatch_with(
+        &owner,
+        request(Command::GetClockStatus),
+        Some(&corrected),
+        &mut entropy,
+    ));
+    assert_eq!(restored.as_bytes(), healthy.as_bytes());
+    assert_eq!(fs::read(wallet_path).unwrap(), wallet_before);
+    assert_eq!(fs::read(scratch.path("headers")).unwrap(), headers_before);
+}
+
+#[test]
 fn post_work_accepted_time_consumes_all_independent_boundary_rows() {
     let mut count = 0;
     for profile in [Profile::Mainnet, Profile::Chipnet] {

@@ -11,6 +11,7 @@ For a first connection on macOS, follow the packaged install guide. It issues an
 | The client can list tools | The catalogue may be cached. Call `list_wallets` and require a successful authenticated response before relying on wallet access. |
 | The host reports `Transport closed` | Refresh the host's MCP connection, then check `list_wallets` again. Preserve any outstanding request for exact replay. |
 | Owner status is locked or unlocking | Unlock in the owner terminal or wait for reconciliation to finish. Then retry the read. Guided wallets use `setup status` and `setup unlock`. |
+| A call fails after the Mac wakes | Check owner `setup status`. If the authority cannot accept the clock, use the orderly restart procedure. [Clock and wake recovery](Install.md#restart-if-clock-is-unavailable-after-wake) |
 | A synchronization operation is `queued` or `running` | Retain its operation ID and poll `get_operation`. Use `get_sync_status` to check selected and scanned tips, coverage and blockers. A scoped inspection and receive grant leaves synchronization to the owner. |
 | `view.spend_ready` is true | Check the grant and account policy before preparing a payment. Treat a null amount as unavailable and historical accounting as of its reported observation. |
 | `pendingApproval` with `approvalNeeded` | Retain the operation ID. The owner can also find it with `setup payments`, then inspect the exact preview in the owner Terminal before deciding. |
@@ -145,6 +146,8 @@ Approval authorizes this payment's bounded ordinary relay under current conditio
 ## Reconnect, revoke and stop
 
 When a stdio bridge exits, its host must launch a new process and initialize a new session. A host can show cached tools during a transport failure. Use the host's connection controls to replace the exited bridge, then verify with `list_wallets`. A structured Olivine refusal shows that the bridge responded. Ask the owner to run `setup status` for the selected client and check the authority and grant before replaying. [Owner startup and recovery](Runtime.md#explicit-stale-endpoint-recovery)
+
+After sleep, a still-running authority may refuse client authentication because it cannot accept the clock. The bridge can return `unavailable` in that case. Use owner status and follow the orderly restart guide if needed. A live bridge can authenticate new calls after the authority restarts and unlocks, subject to the grant and current checks. Verify with `list_wallets`. [Clock and wake recovery](Install.md#restart-if-clock-is-unavailable-after-wake)
 
 Once access works, look up or replay the saved request. An equal replay resolves the original operation. Changing its bound payload with the same key conflicts. A new MCP correlation ID is fine.
 

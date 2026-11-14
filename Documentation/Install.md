@@ -126,6 +126,7 @@ Run status from the owner Terminal. Omit `--client` to inspect the default `mcp`
 Locked status reports the process state. Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s permissions. Historical coverage can remain readable after its observation ages out. An active grant gives the selected client its listed capabilities. Verify the host connection separately with `list_wallets`.
 
 - For the offline exercise, incomplete synchronization and blocked spending are expected. Connect the receive client and verify authenticated reads and receive replay while the wallet stays unfunded.
+- If the authority reports that it cannot accept the clock after wake, follow the manual restart steps below.
 - For a wallet operating with a supported peer, check incomplete or stale coverage against the selected and scanned tips. Request synchronization using the owner command below.
 - For pending approval or payment reconciliation, use `setup payments`, then inspect the exact operation. A held liability can survive a restart, revocation or checkpoint restore.
 - For a pending final checkpoint restore, check the printed recovery point and the exclusive-succession requirements before activation. A restricted legacy package lacks the retained authority history required for spending. [Recovery options](#recover-a-wallet-from-a-final-checkpoint)
@@ -156,6 +157,17 @@ Retain the returned operation ID. To follow progress, replace `OPERATION_ID` wit
 olivine_owner --method get_operation \
   --params "{\"wallet_id\":\"$WALLET_ID\",\"operation_id\":\"$OPERATION_ID\"}"
 ```
+
+## Restart if clock is unavailable after wake
+
+Run `setup status` in the owner Terminal. If the authority still cannot accept the clock, check macOS Date & Time and wait for the system clock to be correct and stable. The status reports whether the authority accepts its current observation. It can report failure for more than one reason. A listed grant can remain on record while current client authorization is unavailable.
+
+1. Keep any outstanding request’s original method, request key and arguments. Stop the authority with `setup stop --directory "$WALLET_DIR"` from the owner Terminal and wait for the foreground command to exit.
+2. In the authority Terminal, run the same `setup serve` command as before with the same executable, wallet directory and intended peer. The authority starts locked. For the unfunded offline exercise, keep `127.0.0.1:0`.
+3. Unlock with the existing vault passphrase in the owner Terminal and run `setup status` again. A healthy clock observation leaves synchronization and other spending checks in force. When connected to a supported peer, request fresh synchronization if status says chain evidence is unavailable.
+4. Follow any recovery or client instructions in status. Once time is accepted and the client is usable, verify host access with `list_wallets`. After the read succeeds, look up or replay the outstanding request with its original method, key and arguments. An expired grant stays expired. A provably unsubmitted payment can close on restart, while admitted payment liabilities stay held.
+
+If the clock remains unavailable, keep the wallet state and wait for a valid observation. The authority still requires UTC at or above the retained effect time. Use endpoint recovery only when starting after an abrupt exit leaves stale endpoints. If the host bridge exited, use the host’s connection controls to launch and initialize its replacement. [Stale endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery) · [Host reconnect](MCP.md#reconnect-revoke-and-stop)
 
 ## Find and review payments
 

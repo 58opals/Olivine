@@ -3,7 +3,7 @@
 use super::{AUTHORITY_OFFLINE, Layout, Owner, Result, connection, output};
 use crate::{
     contextual::Profile,
-    local_protocol::{ProcessState, SetupAccount},
+    local_protocol::{Command, ProcessState, SetupAccount},
     wallet_freshness::Blocker,
     wallet_state::hex,
 };
@@ -38,9 +38,23 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
         hex(&recovery.account_id),
         hex(&owner.recovery_generation),
     );
+    let clock = owner
+        .call(Command::GetClockStatus)
+        .ok()
+        .and_then(|reply| reply.into_clock_accepted().ok());
+    text.push_str(match clock {
+        Some(true) => "Time: the running authority accepted a clock sample.\n",
+        Some(false) => "Time: the running authority did not accept a clock sample. Authenticated client access and new payments are blocked at this check. A recorded grant can show expired=false and still be unusable.\n",
+        None => "Time: the running authority's clock status could not be verified.\n",
+    });
     let account = owner.account(recovery.account_id);
     let account_action = match &account {
-        Ok(account) => render_account(&mut text, account, recovery.restricted),
+        Ok(account) => render_account(
+            &mut text,
+            account,
+            recovery.restricted,
+            clock == Some(false),
+        ),
         Err(_) => {
             text.push_str("Synchronization: authenticated coverage unavailable.\nPayment readiness: unavailable.\nPayment policy: unavailable.\n");
             Some("Check the contextual store and run setup status again.")
@@ -93,13 +107,24 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
     };
     let _ = writeln!(text, "Client {client}: {client_status}");
     let payment_action = liability_action.or(account_action);
-    if let Some(action) = payment_action {
+    if let Some(action) = payment_action
+        && clock != Some(false)
+    {
         let _ = writeln!(text, "Payment action: {action}");
     }
-    if !recovery.restricted {
+    if !recovery.restricted && clock != Some(false) {
         text.push_str("Host access: verify with list_wallets from the client host.\n");
     }
-    let next = recovery_action.unwrap_or(client_action);
+    let next = if clock == Some(false) {
+        concat!(
+            "Check macOS Date & Time and run setup status again. If the authority still cannot accept time, run setup stop and wait for it to exit. ",
+            "Run setup serve with the same directory and intended peer. Confirm locked status and unlock with the existing passphrase. ",
+            "Run setup status again to confirm time and follow its client or recovery guidance. ",
+            "Keep a responding bridge. Replay the original method, request key and arguments only after list_wallets verifies access."
+        )
+    } else {
+        recovery_action.unwrap_or(client_action)
+    };
     let _ = writeln!(text, "Next: {next}");
     output(text.as_bytes())
 }
@@ -108,6 +133,7 @@ fn render_account(
     text: &mut String,
     account: &SetupAccount,
     restricted: bool,
+    time_blocked: bool,
 ) -> Option<&'static str> {
     let coverage = if account.scan_complete {
         "complete through the selected tip"
@@ -131,6 +157,10 @@ fn render_account(
         text.push_str("Payment readiness: blocked by recovery restriction.\n");
         return None;
     }
+    if time_blocked {
+        text.push_str("Payment readiness: blocked by the clock check.\n");
+        return None;
+    }
     let Some(blocker) = account.blocker else {
         debug_assert!(account.spend_ready);
         text.push_str("Payment readiness: ready at this check. Each payment still requires its current authority and policy checks.\n");
@@ -142,8 +172,8 @@ fn render_account(
             "Check the selected peer and synchronize as described in the installation guide.",
         ),
         Blocker::ClockUncertain => (
-            "the authority clock is uncertain",
-            "Check the system time and synchronize again.",
+            "the wallet lacks current time-checked chain evidence",
+            "After the authority accepts time, synchronize again with the intended peer.",
         ),
         Blocker::UnsupportedData => (
             "the selected chain rules or data are unsupported",

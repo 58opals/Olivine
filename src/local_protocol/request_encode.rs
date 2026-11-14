@@ -143,7 +143,9 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             f.push(("operation_id", hex(&r.operation_id)));
             f
         }
-        Command::GetOwnerStatus | Command::Lock | Command::Shutdown => vec![],
+        Command::GetOwnerStatus | Command::GetClockStatus | Command::Lock | Command::Shutdown => {
+            vec![]
+        }
         Command::Unlock(material) => vec![("passphrase_hex", hex(material.as_bytes()))],
         Command::RotatePassphrase { passphrase } => {
             vec![("passphrase_hex", hex(passphrase.as_bytes()))]

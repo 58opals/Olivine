@@ -20,6 +20,8 @@ Framing and parsing produce data. The runtime must own the actual session/descri
 
 Local replies contain Data directly in result or the fixed safe error directly in error. Existing SDK/MCP public-result wrappers remain unchanged. ReadResponse supplies its typed Data directly without a serialized JSON round trip. Typed owner status, credential delivery and revoke acknowledgment encoders enforce their closed variant grammar. A received Reply is data and can be converted to the existing public-result format or the expected typed owner result. Credential decoding reuses the existing clearing CredentialKey type; it does not issue or enroll a key. No error serializes an SDK description, arbitrary exception or raw request body.
 
+Owner clock status is a separate typed query with empty parameters and a single `clock_status` member in successful Data. It uses the established request/reply envelope and leaves OwnerStatus and control acknowledgments unchanged. The runtime supplies the accepted or rejected observation and checks the current owner before disclosure. [Owner clock status contract](LocalProtocol.md#owner-clock-status)
+
 A logical result that exceeds the fixed wire representation is refused before output as unsupportedData. History is never silently truncated to fit a frame. Full ASCII correlation IDs and all integer/hex/cursor/selector rules stay with LocalProtocol. The codecs use no general schema engine, transport/provider framework or floating-point conversion.
 
 ## Owned incremental framing
