@@ -156,6 +156,12 @@ Retained owner mutation commands use a `request_key` under the stable service-de
 
 For a final checkpoint restore, recovery status appends `checkpoint` with `point` (32-byte lowercase hex), `instance` (16-byte lowercase hex) and Boolean `activated`. Other wallets keep the existing recovery status projection. [Final checkpoint activation](#final-checkpoint-activation)
 
+### Owner payment discovery
+
+`list_payments` is an unlocked owner read. Its closed parameters are `wallet_id` and optional `cursor`. An integration cannot use it. Successful DATA contains `wallet_id`, `network`, up to 40 rows in `payments`, and a nullable `next_cursor`. Each row contains `operation_id`, `state` and `original_expiry_utc` as a Unix-second string for pending approval and null for a reconciliation liability.
+
+The list contains retained pending approvals first, then admitted payments that still hold liabilities. Both groups sort by operation ID. Continue an unchanged view with its returned cursor. A stale cursor requires a fresh first-page read. The list exposes retained facts and creates no binding, proof or payment authority. The owner can use `get_operation` to inspect the exact original preview and retained attempts. [Guided inspection](Install.md#find-and-review-payments)
+
 ### Owner recovery discovery
 
 `inspect_recovery_discovery_block` is an unretained one-block observation for the current authenticated owner of a restricted, discovery-incomplete wallet. Its closed params are `wallet_id`, `block_height`, `block_hash`, `branch`, `child_start` and `child_end`. Wallet ID is nonzero 16-byte lowercase hex. The raw block hash is 32-byte lowercase hex. The block point must be selected in the current held store. Use `receive` or `change` and canonical unsigned decimal strings for the height and child indices. Height is at most 2,147,483,647. The nonempty half-open interval has at most 64 indices and ends at or below 2,147,483,648. The request has no durable request key.

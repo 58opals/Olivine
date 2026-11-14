@@ -6,7 +6,7 @@ use crate::{
     contextual::Profile,
     local_protocol::{ApprovalRequest, Command, Reply, SetupPayment},
     runtime_client::OwnerContext,
-    wallet::{OperationSelector, ReadRequest},
+    wallet::{OperationSelector, ReadRequest, RefusalCode},
     wallet_state::{hex, unhex},
 };
 use std::{ffi::OsString, fmt::Write};
@@ -37,6 +37,56 @@ pub(super) fn request_key(value: OsString) -> Result<[u8; 32]> {
         .to_str()
         .and_then(|value| unhex(value).ok())
         .ok_or("Use a stable decision request key of 64 lowercase hexadecimal digits.")
+}
+
+pub(super) fn cursor(value: OsString) -> Result<String> {
+    let cursor = value
+        .into_string()
+        .map_err(|_| "Use the cursor printed by setup payments.")?;
+    unhex::<45>(&cursor).map_err(|_| "Use the cursor printed by setup payments.")?;
+    Ok(cursor)
+}
+
+pub(super) fn list(layout: &Layout, cursor: Option<String>) -> Result<()> {
+    let owner = Owner::unlocked(layout, layout.status()?)?;
+    let reply = owner.call(Command::Read(ReadRequest::ListPayments {
+        wallet_id: owner.wallet_id,
+        cursor,
+    }))?;
+    if let Some(error) = reply.error() {
+        return Err(match error.code {
+            RefusalCode::StaleCursor => {
+                "The payment list changed. Run setup payments again without a cursor."
+            }
+            _ => error.message(),
+        });
+    }
+    let page = reply
+        .into_setup_payment_list(layout.profile, owner.wallet_id)
+        .map_err(|_| "Cannot verify the payment list. Check the owner authority and retry.")?;
+    if page.payments.is_empty() {
+        return output(b"No retained payments awaiting approval or reconciliation.\n");
+    }
+
+    let mut text = String::from("Payments awaiting approval or reconciliation\n");
+    for row in page.payments {
+        write!(
+            text,
+            "{}  {}",
+            hex(&row.operation_id),
+            state_label(row.state)
+        )
+        .unwrap();
+        if let Some(expiry) = row.original_expiry_utc {
+            write!(text, "  (original expiry {expiry}, UTC Unix seconds)").unwrap();
+        }
+        text.push('\n');
+    }
+    text.push_str("Run setup payment with the operation ID to review the payment.\n");
+    if let Some(cursor) = page.next_cursor {
+        writeln!(text, "Next page. Run setup payments with --cursor {cursor}").unwrap();
+    }
+    output(text.as_bytes())
 }
 
 fn read_payment(
@@ -154,8 +204,8 @@ pub(crate) fn decide_with(
     Ok(decided)
 }
 
-fn render(payment: &SetupPayment) -> String {
-    let state = match payment.state {
+fn state_label(state: PaymentState) -> &'static str {
+    match state {
         PaymentState::Preparing => "Preparing a preview",
         PaymentState::Prepared => "Prepared and awaiting submission intent",
         PaymentState::PendingApproval => "Pending owner approval",
@@ -165,7 +215,11 @@ fn render(payment: &SetupPayment) -> String {
         PaymentState::Confirmed => "Confirmed in retained accounting",
         PaymentState::Conflicted => "Conflicting spend recorded in retained accounting",
         PaymentState::ClosedUnsubmitted => "Closed before any relay admission",
-    };
+    }
+}
+
+fn render(payment: &SetupPayment) -> String {
+    let state = state_label(payment.state);
     let mut text = format!(
         "Payment {} on {}\n{state}\n",
         hex(&payment.operation_id),

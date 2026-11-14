@@ -2,6 +2,29 @@
 
 use super::initialize::Temporary;
 use super::*;
+
+#[test]
+fn request_key_prints_one_fresh_lowercase_key_without_wallet_access() {
+    let generate = || success(command(&["request-key".into()]).output().unwrap());
+    let first = generate();
+    let second = generate();
+    for line in [&first, &second] {
+        assert_eq!(line.len(), 65);
+        assert_eq!(line[64], b'\n');
+        assert!(
+            line[..64]
+                .iter()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+        );
+        assert!(line[..64].iter().any(|byte| *byte != b'0'));
+    }
+    assert_ne!(first, second);
+    let extra = command(&["request-key".into(), "retry".into()])
+        .output()
+        .unwrap();
+    assert_eq!(extra.status.code(), Some(2));
+    assert!(extra.stdout.is_empty());
+}
 use std::os::unix::fs::FileTypeExt;
 
 pub(super) fn setup(state: &Path, action: &str, args: &[&str]) -> Command {
@@ -136,7 +159,13 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
         &["--profile", "mainnet"],
         Some(PASS),
     ));
+    let offline = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
+    assert!(offline.contains("Wallet authority is offline"));
+    assert!(!offline.contains("Wallet ID:"));
     let runtime = start(&state);
+    let locked = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
+    assert!(locked.contains("Wallet is locked"));
+    assert!(!locked.contains("Wallet ID:"));
     let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Wallet is locked"));
@@ -192,6 +221,23 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     assert!(grants.contains(r#""capabilities":["read","receive","prepare","submit","cancel"]"#));
     assert_eq!(grants.matches(r#""integration_id""#).count(), 1);
     let before = fs::read(wallet.join("wallet.oliv")).unwrap();
+    let status = String::from_utf8(success(invoke(
+        &state,
+        "status",
+        &["--client", "payment-client"],
+        None,
+    )))
+    .unwrap();
+    for expected in [
+        "Synchronization: scan incomplete",
+        "Payment readiness: blocked",
+        "Payment policy: approvalRequired",
+        "Permissions: read, receive, prepare, submit, cancel",
+        "Host access: verify with list_wallets",
+    ] {
+        assert!(status.contains(expected), "{status}");
+    }
+    assert_eq!(fs::read(wallet.join("wallet.oliv")).unwrap(), before);
     let reference = fixture();
     let mut bridge_command = setup(&state, "mcp", &["--client", "payment-client"]);
     bridge_command
@@ -226,6 +272,11 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
     assert_eq!(fs::read(wallet.join("wallet.oliv")).unwrap(), before);
+    let selected = ["--client", "payment-client"];
+    success(invoke(&state, "revoke", &selected, None));
+    let revoked = String::from_utf8(success(invoke(&state, "status", &selected, None))).unwrap();
+    assert!(revoked.contains("Client payment-client: revoked"));
+    assert!(!revoked.contains("Permissions:"));
     success(invoke(&state, "stop", &[], None));
     assert!(runtime.finish().status.success());
 }

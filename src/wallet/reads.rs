@@ -111,6 +111,10 @@ pub enum ReadRequest {
         wallet_id: [u8; 16],
         selector: OperationSelector,
     },
+    ListPayments {
+        wallet_id: [u8; 16],
+        cursor: Option<String>,
+    },
     ListIntegrations {
         wallet_id: [u8; 16],
     },
@@ -375,6 +379,11 @@ impl Wallet {
                 check_scope(state, wallet_id, None)?;
                 operation_json(self, session, store, context, selector)?
             }
+            ReadRequest::ListPayments { wallet_id, cursor } => {
+                owner_only(session)?;
+                check_scope(state, wallet_id, None)?;
+                super::payment_attention::payments_json(state, cursor.as_deref())?
+            }
             ReadRequest::ListIntegrations { wallet_id } => {
                 owner_only(session)?;
                 check_scope(state, wallet_id, None)?;
@@ -586,6 +595,7 @@ impl Wallet {
             ReadRequest::ListIntegrations { .. }
                 | ReadRequest::GetRecoveryStatus { .. }
                 | ReadRequest::GetAllocationFrontiers { .. }
+                | ReadRequest::ListPayments { .. }
         ) {
             return Ok(());
         }
@@ -1172,7 +1182,12 @@ fn utxos_json(state: &State, evaluation: &Evaluation, cursor: Option<&str>) -> R
         ("next_cursor", next_cursor(state, 2, end, rows.len())?),
     ]))
 }
-fn page_start(state: &State, collection: u8, length: usize, cursor: Option<&str>) -> Result<usize> {
+pub(super) fn page_start(
+    state: &State,
+    collection: u8,
+    length: usize,
+    cursor: Option<&str>,
+) -> Result<usize> {
     let Some(cursor) = cursor else { return Ok(0) };
     let bytes = wallet_state::unhex::<45>(cursor).map_err(|_| Error::InvalidArguments)?;
     if bytes[..16] != state.wallet_id
@@ -1188,7 +1203,12 @@ fn page_start(state: &State, collection: u8, length: usize, cursor: Option<&str>
     }
     Ok(offset)
 }
-fn next_cursor(state: &State, collection: u8, offset: usize, length: usize) -> Result<Value> {
+pub(super) fn next_cursor(
+    state: &State,
+    collection: u8,
+    offset: usize,
+    length: usize,
+) -> Result<Value> {
     if offset == length {
         return Ok(Value::Null);
     }
@@ -1371,7 +1391,7 @@ pub(super) fn recovery_commitment(state: &State) -> Result<[u8; 32]> {
 fn recovery_json(state: &State) -> Value {
     RecoveryProjection::from_state(state).value()
 }
-fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+pub(super) fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
     Value::Object(
         fields
             .into_iter()
@@ -1379,22 +1399,22 @@ fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
             .collect(),
     )
 }
-fn string(value: &str) -> Value {
+pub(super) fn string(value: &str) -> Value {
     Value::String(value.into())
 }
 fn uint(value: u64) -> Value {
     Value::String(value.to_string())
 }
-fn optional_uint(value: Option<u64>) -> Value {
+pub(super) fn optional_uint(value: Option<u64>) -> Value {
     value.map_or(Value::Null, uint)
 }
 fn optional_string(value: Option<&str>) -> Value {
     value.map_or(Value::Null, string)
 }
-fn hex(bytes: &[u8]) -> Value {
+pub(super) fn hex(bytes: &[u8]) -> Value {
     Value::String(wallet_state::hex(bytes))
 }
-fn network(profile: Profile) -> Value {
+pub(super) fn network(profile: Profile) -> Value {
     Value::Number(
         match profile {
             Profile::Mainnet => "1",

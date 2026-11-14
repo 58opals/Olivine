@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
-An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The separate authenticated owner CLI controls unlock, grants, approval, revocation and recovery. Start with the [macOS install and setup guide](Documentation/Install.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
+An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. Start with the [macOS install and setup guide](Documentation/Install.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
 
 ## Build from source
 
@@ -16,7 +16,7 @@ cargo build --locked --offline
 ./target/debug/olivine runtime --help
 ```
 
-Native Apple silicon with local APFS is the first operating profile. Use the [MCP walkthrough](Documentation/MCP.md) to start the authority and connect the stdio bridge. The [macOS foreground walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers owner-only setup and restart. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
+Native Apple silicon with local APFS is the first operating profile. Use the [guided macOS walkthrough](Documentation/Install.md#set-up-a-dedicated-wallet) to start the authority and connect the stdio bridge. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
 ## Implementation principles
 

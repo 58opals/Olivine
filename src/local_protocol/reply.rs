@@ -1,10 +1,11 @@
 //! Fixed local reply envelopes and typed owner data, without authority checks.
 use super::*;
-use crate::authority::{BlockerCode, ClosureReason, PaymentState};
+use crate::authority::{BlockerCode, ClosureReason, PaymentState, Policy};
 use crate::wallet::{
     Acknowledged, CheckpointProjection, CredentialIssue, CredentialKey, OwnerAcknowledged,
     ReadResponse, RecoveryProjection, RecoveryReceipt,
 };
+use crate::wallet_freshness::Blocker;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessState {
@@ -168,6 +169,21 @@ pub(crate) enum SetupGrantStatus {
     Expired,
     Superseded,
     Missing,
+}
+
+pub(crate) struct SetupGrant {
+    pub(crate) status: SetupGrantStatus,
+    pub(crate) capabilities: Vec<String>,
+}
+
+pub(crate) struct SetupAccount {
+    pub(crate) policy: Policy,
+    pub(crate) selected_height: u32,
+    pub(crate) scan_height: Option<u32>,
+    pub(crate) observed_at_utc: Option<u64>,
+    pub(crate) scan_complete: bool,
+    pub(crate) spend_ready: bool,
+    pub(crate) blocker: Option<Blocker>,
 }
 
 pub(crate) struct SetupPayment {
@@ -387,11 +403,72 @@ impl Reply {
             liability_held,
         })
     }
-    pub(crate) fn into_setup_grant_status(
+    pub(crate) fn into_setup_account(
         self,
-        target: [u8; 16],
-        generation: u64,
-    ) -> Result<SetupGrantStatus> {
+        expected_wallet: [u8; 16],
+        expected_account: [u8; 16],
+        profile: Profile,
+    ) -> Result<SetupAccount> {
+        let mut data = Obj::new(self.into_data()?)?;
+        let Value::Array(accounts) = data.take("accounts")? else {
+            return Err(CodecError::InvalidArguments);
+        };
+        data.finish()?;
+        let [account] = accounts
+            .try_into()
+            .map_err(|_| CodecError::InvalidArguments)?;
+        let mut account = Obj::new(account)?;
+        if identifier(account.take("wallet_id")?)? != expected_wallet
+            || identifier(account.take("account_id")?)? != expected_account
+            || network(account.take("network")?)? != profile
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        let policy = Policy::try_from(text(account.take("policy")?)?.as_str())
+            .map_err(|_| CodecError::InvalidArguments)?;
+        let mut view = Obj::new(account.take("view")?)?;
+        account.finish()?;
+        let selected_height = setup_height(view.take("selected_tip")?)?;
+        let scan_height = optional_setup(view.take("scan_tip")?, setup_height)?;
+        let observed_at_utc = optional_setup(view.take("observed_at_utc")?, decimal)?;
+        let scan_complete = boolean(view.take("scan_complete")?)?;
+        let spend_ready = boolean(view.take("spend_ready")?)?;
+        let blocker = optional_setup(view.take("blocker")?, |value| {
+            let code = text(value)?;
+            [
+                Blocker::Unavailable,
+                Blocker::ClockUncertain,
+                Blocker::UnsupportedData,
+                Blocker::StaleState,
+                Blocker::ScanIncomplete,
+                Blocker::RecoveryRequired,
+                Blocker::AccountRestricted,
+                Blocker::PendingReconciliation,
+                Blocker::InsufficientFunds,
+            ]
+            .into_iter()
+            .find(|blocker| blocker.as_str() == code)
+            .ok_or(CodecError::InvalidArguments)
+        })?;
+        view.finish()?;
+        if spend_ready != blocker.is_none()
+            || scan_height.is_some_and(|height| height > selected_height)
+            || (scan_complete && scan_height != Some(selected_height))
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        Ok(SetupAccount {
+            policy,
+            selected_height,
+            scan_height,
+            observed_at_utc,
+            scan_complete,
+            spend_ready,
+            blocker,
+        })
+    }
+
+    pub(crate) fn into_setup_grant(self, target: [u8; 16], generation: u64) -> Result<SetupGrant> {
         let mut fields = Obj::new(self.into_data()?)?;
         let Value::Array(grants) = fields.take("integrations")? else {
             return Err(CodecError::InvalidArguments);
@@ -403,12 +480,9 @@ impl Reply {
                 continue;
             }
             let actual_generation = positive(grant.take("credential_generation")?)?;
-            let (Value::Bool(revoked), Value::Bool(expired)) =
-                (grant.take("revoked")?, grant.take("expired")?)
-            else {
-                return Err(CodecError::InvalidArguments);
-            };
-            return Ok(if revoked {
+            let revoked = boolean(grant.take("revoked")?)?;
+            let expired = boolean(grant.take("expired")?)?;
+            let status = if revoked {
                 SetupGrantStatus::Revoked
             } else if expired {
                 SetupGrantStatus::Expired
@@ -416,15 +490,63 @@ impl Reply {
                 SetupGrantStatus::Superseded
             } else {
                 SetupGrantStatus::Active
+            };
+            let Value::Array(capabilities) = grant.take("capabilities")? else {
+                return Err(CodecError::InvalidArguments);
+            };
+            let mut capabilities = capabilities
+                .into_iter()
+                .map(text)
+                .collect::<Result<Vec<_>>>()?;
+            if capabilities.iter().any(|value| {
+                !matches!(
+                    value.as_str(),
+                    "read" | "synchronize" | "receive" | "prepare" | "submit" | "cancel"
+                )
+            }) {
+                return Err(CodecError::InvalidArguments);
+            }
+            if status != SetupGrantStatus::Active {
+                capabilities.clear();
+            }
+            return Ok(SetupGrant {
+                status,
+                capabilities,
             });
         }
-        Ok(SetupGrantStatus::Missing)
+        Ok(SetupGrant {
+            status: SetupGrantStatus::Missing,
+            capabilities: Vec::new(),
+        })
     }
     pub(crate) fn into_data(self) -> Result<Value> {
         match self.outcome {
             Outcome::Success(data) => Ok(data),
             Outcome::Error(_) => Err(CodecError::InvalidArguments),
         }
+    }
+}
+
+fn boolean(value: Value) -> Result<bool> {
+    match value {
+        Value::Bool(value) => Ok(value),
+        _ => Err(CodecError::InvalidArguments),
+    }
+}
+
+fn setup_height(value: Value) -> Result<u32> {
+    let mut point = Obj::new(value)?;
+    let height =
+        u32::try_from(decimal(point.take("height")?)?).map_err(|_| CodecError::InvalidArguments)?;
+    fixed_hex::<32>(point.take("hash")?)?;
+    point.finish()?;
+    Ok(height)
+}
+
+fn optional_setup<T>(value: Value, parse: impl FnOnce(Value) -> Result<T>) -> Result<Option<T>> {
+    match value {
+        Value::Null => Ok(None),
+        value => parse(value).map(Some),
     }
 }
 

@@ -3,7 +3,7 @@
 use super::{Owner, Result, output};
 use crate::{
     json::{self, Limits, Value},
-    local_protocol::{Command, SetupGrantStatus, mcp},
+    local_protocol::{Command, SetupGrant, SetupGrantStatus, mcp},
     runtime_client::{CredentialName, CredentialOutput, IntegrationCredentialFile},
     wallet::{Enrollment, ReadRequest, Revocation, Secret, fresh_client_nonce},
 };
@@ -163,11 +163,15 @@ impl Binding {
     }
 
     fn status(self, owner: &Owner<'_>) -> Result<SetupGrantStatus> {
+        Ok(self.grant(owner)?.status)
+    }
+
+    fn grant(self, owner: &Owner<'_>) -> Result<SetupGrant> {
         owner
             .call(Command::Read(ReadRequest::ListIntegrations {
                 wallet_id: owner.wallet_id,
             }))?
-            .into_setup_grant_status(self.id, self.generation)
+            .into_setup_grant(self.id, self.generation)
             .map_err(
                 |_| "Could not inspect the selected grant. Check the owner authority and retry.",
             )
@@ -314,69 +318,74 @@ pub(super) fn connect(layout: &Layout, name: &str, scope: Option<Scope>) -> Resu
 
 fn require_owner_approval(owner: &Owner<'_>, account_id: [u8; 16]) -> Result<()> {
     const POLICY: &str = "The payments scope requires an account with owner approval enabled. Check the existing payment policy in the owner terminal.";
-    let data = owner
-        .call(Command::Read(ReadRequest::ListAccounts {
-            wallet_id: owner.wallet_id,
-        }))?
-        .into_data()
-        .map_err(|_| POLICY)?;
-    let Value::Object(fields) = data else {
-        return Err(POLICY);
-    };
-    let [(name, Value::Array(accounts))] = fields.as_slice() else {
-        return Err(POLICY);
-    };
-    let [Value::Object(account)] = accounts.as_slice() else {
-        return Err(POLICY);
-    };
-    let expected_id = crate::wallet_state::hex(&account_id);
-    let has = |name: &str, value: &str| {
-        account.iter().any(|(key, field)| {
-            key == name && matches!(field, Value::String(actual) if actual == value)
-        })
-    };
-    if name == "accounts" && has("account_id", &expected_id) && has("policy", "approvalRequired") {
+    if owner.account(account_id)?.policy == crate::authority::Policy::ApprovalRequired {
         Ok(())
     } else {
         Err(POLICY)
     }
 }
 
-pub(super) fn status(layout: &Layout, name: &str, owner: &Owner<'_>) -> Result<()> {
-    let recovery = owner.recovery()?;
-    if let Some(checkpoint) = recovery.checkpoint
-        && !checkpoint.activated
-    {
-        return super::checkpoint::status(checkpoint.point, recovery.liability_ids.len());
-    }
-    if !recovery.authority_complete {
-        return output(b"Wallet access is restricted because authority history is incomplete. Client enrollment and spending are unavailable. Preserve the original wallet for payment and authorization history.\n");
-    }
-    if recovery.blocker().is_some() {
-        return output(b"Wallet access is restricted. Inspect the recovery state and complete the owner recovery procedure before connecting a client. Spend readiness requires restored history and current chain evidence.\n");
-    }
+pub(super) fn status(
+    layout: &Layout,
+    name: &str,
+    owner: &Owner<'_>,
+    account: [u8; 16],
+) -> Result<(String, &'static str)> {
     let Some(client) = layout.client(name, false)? else {
-        return output(b"Wallet is unlocked. Run setup connect to enroll the selected client for reads and receive requests.\n");
+        return Ok((
+            "not enrolled".into(),
+            "Run setup connect to enroll this client.",
+        ));
     };
     let intent = Intent::read(&client)?;
     let Some(binding) = Binding::read(&client, intent.as_ref())? else {
-        return output(b"Wallet is unlocked. Run setup connect again with this client to resolve its enrollment.\n");
+        return Ok((
+            "enrollment incomplete".into(),
+            "Repeat setup connect with the same client to resolve its enrollment.",
+        ));
     };
     let intent = intent.ok_or(BAD_RECORD)?;
     intent.check_owner(owner)?;
-    match binding.status(owner)? {
-        SetupGrantStatus::Active => {
-            check_key(&client)?;
-            match intent.scope {
-                Scope::Receive => output(b"Wallet is unlocked. The client grant is active for reads and receive requests. Use list_wallets to check the connection and get_sync_status to check coverage.\n"),
-                Scope::Payments => output(b"Wallet is unlocked. The client grant also permits payment preparation, submission requests and cancellation. Use get_sync_status to check readiness and setup payment to review a retained preview.\n"),
-            }
-        }
-        SetupGrantStatus::Revoked => output(b"This client is revoked. Disconnect it from the host. Choose a new client name if you need a replacement.\n"),
-        SetupGrantStatus::Expired => output(b"This client grant is expired. Revoke it before choosing a replacement.\n"),
-        SetupGrantStatus::Superseded => output(b"This client's credential was superseded. Revoke it before choosing a replacement.\n"),
-        SetupGrantStatus::Missing => Err("This setup has no matching grant in the authenticated wallet."),
+    if intent.account_id != account {
+        return Err("This client belongs to a different account.");
     }
+    let grant = binding.grant(owner)?;
+    let (state, next) = match grant.status {
+        SetupGrantStatus::Active => {
+            let key_error = check_key(&client).err();
+            let credential = if key_error.is_none() {
+                "present"
+            } else {
+                "unavailable"
+            };
+            let permissions = grant.capabilities.join(", ");
+            return Ok((
+                format!(
+                    "active recorded grant. Permissions: {permissions}. Local credential: {credential}."
+                ),
+                key_error.unwrap_or(
+                    "Use list_wallets from the client host to verify authenticated access.",
+                ),
+            ));
+        }
+        SetupGrantStatus::Revoked => (
+            "revoked",
+            "Disconnect this client from the host. Choose a new client name if you need a replacement.",
+        ),
+        SetupGrantStatus::Expired => (
+            "expired",
+            "Revoke this client before choosing a replacement.",
+        ),
+        SetupGrantStatus::Superseded => (
+            "credential superseded",
+            "Revoke this client before choosing a replacement.",
+        ),
+        SetupGrantStatus::Missing => (
+            "grant missing",
+            "Keep the setup files and check that you selected the intended wallet.",
+        ),
+    };
+    Ok((state.into(), next))
 }
 
 pub(super) fn revoke(layout: &Layout, name: &str) -> Result<()> {

@@ -128,13 +128,6 @@ pub(super) fn restore(
     output(b"Restored a locked, restricted wallet. Start setup serve and unlock with the new vault phrase. Inspect recovery status before activation.\n")
 }
 
-pub(super) fn status(point: [u8; 32], liabilities: usize) -> Result<()> {
-    output(format!(
-        "Wallet access is restricted pending recovery activation.\nRecovery point {}.\nRetained payment liabilities: {liabilities}.\nBefore using setup activate-recovery, confirm that every other copy is fenced and none advanced past this point.\n",
-        hex(&point),
-    ).as_bytes())
-}
-
 pub(super) fn activate(layout: &Layout, point: [u8; 32]) -> Result<()> {
     let owner = Owner::unlocked(layout, layout.status()?)?;
     let view = owner.recovery()?;

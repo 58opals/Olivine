@@ -51,6 +51,7 @@ mod coverage_conformance;
 mod enable_conformance;
 mod integrations;
 mod local_endpoints;
+pub(crate) mod payment_attention;
 pub(crate) mod payments;
 pub(crate) mod runtime_bridge;
 pub use local_endpoints::LocalEndpoints;

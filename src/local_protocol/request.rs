@@ -240,6 +240,7 @@ impl Command {
                 ReadRequest::ListUtxos { .. } => "list_utxos",
                 ReadRequest::GetSyncStatus { .. } => "get_sync_status",
                 ReadRequest::GetOperation { .. } => "get_operation",
+                ReadRequest::ListPayments { .. } => "list_payments",
                 ReadRequest::ListIntegrations { .. } => "list_integrations",
                 ReadRequest::GetRecoveryStatus { .. } => "get_recovery_status",
                 ReadRequest::GetAllocationFrontiers { .. } => "get_allocation_frontiers",
@@ -600,6 +601,14 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
         "list_integrations" => Command::Read(ReadRequest::ListIntegrations {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
+        "list_payments" => {
+            let wallet_id = identifier(p.take("wallet_id")?)?;
+            let cursor = p.optional("cursor").map(text).transpose()?;
+            if let Some(cursor) = &cursor {
+                wallet_state::unhex::<45>(cursor).map_err(|_| CodecError::InvalidArguments)?;
+            }
+            Command::Read(ReadRequest::ListPayments { wallet_id, cursor })
+        }
         "get_recovery_status" => Command::Read(ReadRequest::GetRecoveryStatus {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),

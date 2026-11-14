@@ -197,6 +197,12 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
         | ReadRequest::ListIntegrations { wallet_id }
         | ReadRequest::GetRecoveryStatus { wallet_id }
         | ReadRequest::GetAllocationFrontiers { wallet_id } => wallet_id,
+        ReadRequest::ListPayments { wallet_id, cursor } => {
+            if let Some(cursor) = cursor {
+                assert_eq!(cursor, text_field(params, "cursor"));
+            }
+            wallet_id
+        }
         ReadRequest::GetBalance {
             wallet_id,
             account_id,

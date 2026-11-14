@@ -4,10 +4,16 @@ Use a native Apple silicon Mac with local APFS storage and Terminal. A local mac
 
 ## Install alongside your data
 
-Choose a new directory for the executable. Keep wallet state in a separate dedicated directory. Set `ARCHIVE` to the absolute path of the verified archive.
+Keep each executable in its own installation directory and keep wallet state elsewhere. Set `ARCHIVE` to the archive’s absolute path and print its SHA-256. Compare that value with the digest supplied through your trusted release channel before proceeding.
 
 ```zsh
-INSTALL_DIR="$HOME/Olivine-bin/0.1.0"
+shasum -a 256 "$ARCHIVE"
+```
+
+Choose an unused `INSTALL_DIR` for this archive, even when the version string matches a previous build.
+
+```zsh
+INSTALL_DIR="$HOME/Olivine-bin/local-build"
 mkdir -p "$HOME/Olivine-bin"
 if mkdir -m 700 "$INSTALL_DIR" && tar -xzf "$ARCHIVE" -C "$INSTALL_DIR"; then
   OLIVINE="$INSTALL_DIR/olivine"
@@ -15,7 +21,7 @@ if mkdir -m 700 "$INSTALL_DIR" && tar -xzf "$ARCHIVE" -C "$INSTALL_DIR"; then
 fi
 ```
 
-If macOS blocks the executable, stop and check the archive provenance and signing status with the provider.
+An ad hoc local archive can pass signature integrity verification and still be rejected by Gatekeeper. If macOS blocks the executable, stop and check the archive provenance and signing status with the provider.
 
 ## Set up a dedicated wallet
 
@@ -47,11 +53,11 @@ olivine_passphrase | "$OLIVINE" setup unlock --directory "$WALLET_DIR"
 "$OLIVINE" setup connect --directory "$WALLET_DIR"
 ```
 
-Connect enrolls one account-scoped integration for inspection and receive requests. The grant lasts until revoked. The command prints the executable and argument array to configure as a local stdio MCP server. The bridge reads its protected credential file under the same macOS account. Keep the credential, owner bootstrap and passphrase out of host configuration, prompts and logs. An existing connection can be shown again with the same command. If setup reports a consumed credential and a missing key file, revoke that client and explicitly choose a new client name with `setup connect --client NAME`. [MCP operation and payment scopes](MCP.md)
+Connect enrolls one account-scoped integration for inspection and receive requests. The grant lasts until revoked. Copy the printed `command` and `args` into a local stdio MCP server entry in your host. Start it under the same macOS account as the authority. The bridge reads its own protected credential file. The launch configuration needs no key or passphrase. Keep the credential, owner bootstrap and passphrase out of host configuration, prompts and logs. Run the same connect command again to show an existing launch configuration. If setup reports a consumed credential and a missing key file, revoke that client and explicitly choose a new client name with `setup connect --client NAME`. [MCP operation and payment scopes](MCP.md)
 
-After discovery, call `list_wallets` to verify authenticated access and `list_accounts` to find its account. Use those identities for `get_sync_status` and `get_balance`. Expect incomplete coverage, unavailable amounts and blocked spending on the fresh offline wallet.
+After discovery, call `list_wallets` to verify authenticated access and `list_accounts` to find its account. Use those identities for `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable amounts and blocked spending. The offline exercise can still allocate a receive address and replay that request. Leave the exercise wallet unfunded. [Receive and replay](MCP.md#request-a-receive-address)
 
-An existing project with support for project-scoped local stdio servers can use the launch configuration. Keep the dedicated wallet and its protected credential outside the project. If the host shows tools after a disconnect, verify the transport with a real read and follow the reconnect steps before replaying a request. [Connection troubleshooting](MCP.md#reconnect-revoke-and-stop)
+An existing project with support for project-scoped local stdio servers can use the launch configuration. Keep the dedicated wallet and its protected credential outside the project. After a disconnect, follow the reconnect steps and verify with an authenticated read before replaying a request. [Connection troubleshooting](MCP.md#reconnect-revoke-and-stop)
 
 ### Connect a client for owner-approved payments
 
@@ -62,6 +68,61 @@ The default scope for a new client is `receive`, which permits inspection and re
 ```
 
 Use the printed command and arguments for that client. The wallet's current payment policy governs later calls. Keep `approvalRequired` enabled for owner-approved payments. Revoke the payment grant before changing that policy if you want this client to retain access only under owner approval. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
+
+## Inspect owner status
+
+Run status from the owner Terminal. Omit `--client` to inspect the default `mcp` client. For a named client, use the name selected at enrollment.
+
+```zsh
+"$OLIVINE" setup status --directory "$WALLET_DIR" --client payments
+```
+
+Locked status reports the process state. Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s permissions. Historical coverage can remain readable after its observation ages out. An active grant gives the selected client its listed capabilities. Verify the host connection separately with `list_wallets`.
+
+- For incomplete or stale synchronization, check the configured peer and the selected and scanned tips. Leave the wallet offline when rehearsing. To request synchronization with a configured supported peer, use the owner command below.
+- For pending approval or payment reconciliation, use `setup payments`, then inspect the exact operation. A held liability can survive a restart, revocation or checkpoint restore.
+- For a pending final checkpoint restore, check the printed recovery point and the exclusive-succession requirements before activation. A restricted legacy package lacks the retained authority history required for spending. [Recovery options](#recover-a-wallet-from-a-final-checkpoint)
+
+### Request synchronization as the owner
+
+A guided inspection and receive client leaves synchronization to the owner. This procedure uses the same running authority and its managed wallet path. Copy the wallet ID, account ID and recovery generation from authenticated unlocked `setup status` into `WALLET_ID`, `ACCOUNT_ID` and `RECOVERY_GENERATION`. Set `PROFILE` to the network used at setup.
+
+```zsh
+PROFILE=mainnet
+olivine_owner() {
+  "$OLIVINE" runtime owner --profile "$PROFILE" --state-dir "$WALLET_DIR/wallet" \
+    --wallet-id "$WALLET_ID" --recovery-generation "$RECOVERY_GENERATION" "$@"
+}
+```
+
+Generate `SYNC_KEY` once for a new synchronization intention. Keep the command, key and exact parameters before sending. If the result is uncertain, keep that key and inspect or replay the same intention.
+
+```zsh
+SYNC_KEY=$("$OLIVINE" request-key)
+olivine_owner --method synchronize_account \
+  --params "{\"wallet_id\":\"$WALLET_ID\",\"account_id\":\"$ACCOUNT_ID\",\"request_key\":\"$SYNC_KEY\"}"
+```
+
+Retain the returned operation ID. To follow progress, replace `OPERATION_ID` with that ID and run the read below. Check `setup status` again for coverage, freshness and spend readiness.
+
+```zsh
+olivine_owner --method get_operation \
+  --params "{\"wallet_id\":\"$WALLET_ID\",\"operation_id\":\"$OPERATION_ID\"}"
+```
+
+## Find and review payments
+
+```zsh
+"$OLIVINE" setup payments --directory "$WALLET_DIR"
+```
+
+The unlocked owner can find retained payments awaiting approval and admitted payments that still need reconciliation. The list shows the original expiry for a pending approval. Copy the printed operation ID to inspect the exact record.
+
+```zsh
+"$OLIVINE" setup payment --directory "$WALLET_DIR" --operation-id "$OPERATION_ID"
+```
+
+If a page ends with a cursor, set `CURSOR` to the printed value and continue with `setup payments --directory "$WALLET_DIR" --cursor "$CURSOR"`. Start again without the cursor if it becomes stale. Check the exact preview before approving or rejecting. [Decide a payment and retain its request key](MCP.md#request-and-approve-a-payment)
 
 ## Read two passphrases in Terminal
 
@@ -178,6 +239,6 @@ For a local inspection, start the restored authority with `setup serve --directo
 
 Disable the client entry in the MCP host and close its bridge. To withdraw access, use `setup revoke --directory "$WALLET_DIR"` from the owner terminal while unlocked. Include `--client NAME` for a named client. Use `setup stop --directory "$WALLET_DIR"` and wait for the authority to exit. If an abrupt exit left stale endpoints, run `setup recover-endpoints --directory "$WALLET_DIR"` with the authority stopped, then start it again. A restart begins locked.
 
-For an update, verify the archive and read its compatibility and recovery notes before opening the wallet. Extract it into a new installation directory. Stop the bridge and authority, point the client command and owner terminal at the new executable, and keep the original wallet directory and client name. Start the authority and inspect its locked status before unlocking. Verify authenticated inspection and reconnect before retiring the previous executable. Keeping the old executable provides a separate install. Downgrade safety depends on the wallet and store formats supported by both versions. Preserve the original state and follow the release's recovery instructions if startup fails.
+For an update, verify the archive and read its compatibility and recovery notes before opening the wallet. Extract it into a new installation directory. Stop the bridge and authority, point the owner Terminal at the new executable, and keep the original wallet directory and client name. Start the new executable and inspect its locked status before unlocking. Then run the same `setup connect` command to obtain the launch configuration with the new executable path. Replace the host entry, start a bridge, and verify authenticated inspection and request replay before retiring the previous executable. Downgrade safety depends on the wallet and store formats supported by both versions. A retired source cannot serve. Executables that predate final checkpoints cannot open checkpoint-restored wallets. Preserve existing data and follow the release’s recovery instructions if startup fails.
 
 To remove the software, disconnect and stop it, then remove only the installation directory you chose above. Keep the dedicated wallet directory, including its encrypted wallet, headers and owner bootstrap, if you intend to use it again. Deleting or revoking a client credential does not resolve an already admitted payment liability. [Payment lifecycle](Payments.md)

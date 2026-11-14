@@ -4,7 +4,9 @@ use crate::{
     chain_store::ChainStore,
     contextual::Profile,
     local_client,
-    local_protocol::{Command, CorrelationId, OwnerStatus, ProcessState, Reply, Request},
+    local_protocol::{
+        Command, CorrelationId, OwnerStatus, ProcessState, Reply, Request, SetupAccount,
+    },
     runtime::{Config, Runtime},
     runtime_client::{self, CredentialName, OwnerContext},
     wallet::{ReadRequest, RecoveryProjection, Wallet},
@@ -24,6 +26,7 @@ mod connection;
 mod layout;
 pub(crate) mod payment;
 mod recovery;
+mod status;
 use layout::{Layout, PrivateDirectory, checkpoint_context, setup_path};
 
 const HELP: &str = "Olivine guided setup
@@ -37,6 +40,7 @@ Usage:
   olivine setup revoke --directory ABS [--client NAME]
   olivine setup stop --directory ABS
   olivine setup recover-endpoints --directory ABS
+  olivine setup payments --directory ABS [--cursor CURSOR]
   olivine setup payment --directory ABS --operation-id ID
   olivine setup approve-payment --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
   olivine setup reject-payment --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
@@ -52,7 +56,7 @@ Fresh init and unlock read the vault passphrase through a protected FIFO on stdi
 Serve runs the authority locked in the foreground. Use unlock from a second Terminal.
 Connect defaults to wallet reads and receive requests. The payments scope also permits
 preparation, submission requests and cancellation under the wallet's approval policy.
-Use payment to inspect the exact preview before making an owner decision.
+Use payments to find retained approvals and liabilities, then payment to inspect the exact preview.
 The default client name is mcp. Revoke retires its grant while preserving wallet data.
 Stop and wait for the authority to exit before sealing. Sealing retires the source.
 Seal uses protected restore input with the current vault phrase and a recovery phrase.
@@ -85,6 +89,7 @@ enum Action {
     Revoke(String),
     Mcp(String),
     Payment([u8; 16]),
+    Payments(Option<String>),
     DecidePayment(payment::Decision, [u8; 16], [u8; 32], [u8; 32]),
     ExportRecovery(String),
 }
@@ -147,6 +152,12 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         Some("unlock") => Action::Unlock,
         Some("stop") => Action::Stop,
         Some("recover-endpoints") => Action::RecoverEndpoints,
+        Some("payments") => Action::Payments(
+            options
+                .remove(&OsString::from("--cursor"))
+                .map(payment::cursor)
+                .transpose()?,
+        ),
         Some(action @ ("seal-recovery" | "resume-sealed-recovery")) => {
             let path = checkpoint::absolute_file(options.remove(&OsString::from("--output")))?;
             if action == "seal-recovery" {
@@ -259,6 +270,26 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
+/// Print a fresh request key for one new intention.
+pub fn request_key() -> ExitCode {
+    let result = crate::wallet::fresh_client_nonce()
+        .ok()
+        .filter(|key| *key != [0; 32])
+        .ok_or("Cannot generate a request key from OS randomness.")
+        .and_then(|key| {
+            let mut line = crate::wallet_state::hex(&key);
+            line.push('\n');
+            output(line.as_bytes())
+        });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn execute(invocation: Invocation) -> Result<()> {
     let Invocation::At(directory, action) = invocation else {
         return output(HELP.as_bytes());
@@ -285,6 +316,7 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::Revoke(name) => connection::revoke(&layout, &name),
         Action::Mcp(name) => connection::serve_stdio(&layout, &name),
         Action::Payment(operation) => payment::show(&layout, operation),
+        Action::Payments(cursor) => payment::list(&layout, cursor),
         Action::DecidePayment(decision, operation, digest, key) => {
             payment::decide(&layout, decision, operation, digest, key)
         }
@@ -292,19 +324,7 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::SealCheckpoint(path) => checkpoint::seal(&layout, &path),
         Action::ResumeCheckpoint(path) => checkpoint::resume(&layout, &path),
         Action::ActivateCheckpoint(point) => checkpoint::activate(&layout, point),
-        Action::Status(name) => {
-            let status = layout.status()?;
-            match status.process_state {
-                ProcessState::Locked => output(b"Wallet is locked. Run setup unlock from the owner Terminal.\n"),
-                ProcessState::Unlocking => output(b"Wallet is unlocking and reconciling. Wait for setup status to show unlocked.\n"),
-                ProcessState::Locking | ProcessState::Stopping => {
-                    output(b"Wallet authority is stopping or locking. Wait for the foreground operation to finish.\n")
-                }
-                ProcessState::Unlocked => {
-                    connection::status(&layout, &name, &Owner::unlocked(&layout, status)?)
-                }
-            }
-        }
+        Action::Status(name) => status::show(&layout, &name),
     }
 }
 
@@ -462,6 +482,14 @@ impl<'a> Owner<'a> {
             );
         }
         Ok(view)
+    }
+
+    fn account(&self, account_id: [u8; 16]) -> Result<SetupAccount> {
+        self.call(Command::Read(ReadRequest::ListAccounts {
+            wallet_id: self.wallet_id,
+        }))?
+        .into_setup_account(self.wallet_id, account_id, self.layout.profile)
+        .map_err(|_| "Cannot inspect authenticated account coverage or payment policy.")
     }
 }
 

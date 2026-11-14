@@ -1,0 +1,175 @@
+//! Owner-readable status assembled from authenticated local projections.
+
+use super::{Layout, Owner, Result, connection, output};
+use crate::{
+    contextual::Profile,
+    local_protocol::{ProcessState, SetupAccount},
+    wallet_freshness::Blocker,
+    wallet_state::hex,
+};
+use std::{fmt::Write as _, fs, io::ErrorKind};
+
+pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
+    layout.check_existing()?;
+    let status = match layout.status() {
+        Ok(status) => status,
+        Err(_)
+            if ["owner.sock", "agent.sock"].iter().all(|name| {
+                fs::symlink_metadata(layout.wallet().join(name))
+                    .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+            }) =>
+        {
+            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nNext: Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
+        }
+        Err(error) => return Err(error),
+    };
+    match status.process_state {
+        ProcessState::Locked => output(b"Wallet is locked. Coverage, payment readiness and client permissions are unavailable.\nNext: Run setup unlock from the owner Terminal.\n"),
+        ProcessState::Unlocking => output(b"Wallet is unlocking and reconciling.\nNext: Wait for setup status to show unlocked.\n"),
+        ProcessState::Locking | ProcessState::Stopping => output(b"Wallet authority is stopping or locking.\nNext: Wait for the foreground operation to finish.\n"),
+        ProcessState::Unlocked => unlocked(layout, client, &Owner::unlocked(layout, status)?),
+    }
+}
+
+fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
+    let recovery = owner.recovery()?;
+    let profile = match layout.profile {
+        Profile::Mainnet => "mainnet",
+        Profile::Chipnet => "chipnet",
+    };
+    let mut text = format!(
+        "Wallet is unlocked.\nNetwork: {profile}\nWallet ID: {}\nAccount ID: {}\nRecovery generation: {}\n",
+        hex(&owner.wallet_id),
+        hex(&recovery.account_id),
+        hex(&owner.recovery_generation),
+    );
+    let account = owner.account(recovery.account_id);
+    let account_action = match &account {
+        Ok(account) => render_account(&mut text, account, recovery.restricted),
+        Err(_) => {
+            text.push_str("Synchronization: authenticated coverage unavailable.\nPayment readiness: unavailable.\nPayment policy: unavailable.\n");
+            Some("Check the contextual store and run setup status again.")
+        }
+    };
+    let recovery_action = if let Some(checkpoint) = recovery.checkpoint
+        && !checkpoint.activated
+    {
+        let _ = writeln!(
+            text,
+            "Recovery: pending activation.\nRecovery point {}.",
+            hex(&checkpoint.point)
+        );
+        Some(
+            "Confirm that every other copy is fenced and none advanced past this point before using setup activate-recovery.",
+        )
+    } else if !recovery.authority_complete || !recovery.discovery_complete {
+        let missing = if !recovery.authority_complete {
+            "authority history is incomplete"
+        } else {
+            "address discovery is incomplete"
+        };
+        let _ = writeln!(text, "Recovery: restricted because {missing}.");
+        Some("Preserve the original state and consult recovery limits in the installation guide.")
+    } else if recovery.restricted {
+        text.push_str("Recovery: restricted.\n");
+        Some("Inspect the recovery state and follow the owner recovery procedure.")
+    } else {
+        text.push_str("Recovery: enabled.\n");
+        if let Some(checkpoint) = recovery.checkpoint {
+            let _ = writeln!(text, "Recovery point {}.", hex(&checkpoint.point));
+        }
+        None
+    };
+    let _ = writeln!(
+        text,
+        "Retained payment liabilities: {}.",
+        recovery.liability_ids.len()
+    );
+    let liability_action = (!recovery.liability_ids.is_empty())
+        .then_some("Run setup payments to inspect the held payment liabilities.");
+    let (client_status, client_action) = if recovery.restricted {
+        (
+            "unavailable while the wallet is restricted".into(),
+            "Inspect recovery status.",
+        )
+    } else {
+        connection::status(layout, client, owner, recovery.account_id)
+            .unwrap_or_else(|error| (format!("unavailable. {error}"), error))
+    };
+    let _ = writeln!(
+        text,
+        "Client {client}: {client_status}\nClient action: {client_action}\nHost access: verify with list_wallets from the client host."
+    );
+    let next = recovery_action
+        .or(liability_action)
+        .or(account_action)
+        .unwrap_or(client_action);
+    let _ = writeln!(text, "Next: {next}");
+    output(text.as_bytes())
+}
+
+fn render_account(
+    text: &mut String,
+    account: &SetupAccount,
+    restricted: bool,
+) -> Option<&'static str> {
+    let coverage = if account.scan_complete {
+        "complete through the selected tip"
+    } else {
+        "incomplete"
+    };
+    let scan = account
+        .scan_height
+        .map_or_else(|| "none".into(), |height| height.to_string());
+    let observed = account.observed_at_utc.map_or_else(
+        || "none".into(),
+        |time| format!("{time} (Unix UTC seconds)"),
+    );
+    let _ = writeln!(
+        text,
+        "Synchronization: scan {coverage}. Selected tip: {}. Scan tip: {scan}.\nLast retained peer observation: {observed}.\nPayment policy: {}.",
+        account.selected_height,
+        account.policy.as_str(),
+    );
+    if restricted {
+        text.push_str("Payment readiness: blocked by recovery restriction.\n");
+        return None;
+    }
+    let Some(blocker) = account.blocker else {
+        debug_assert!(account.spend_ready);
+        text.push_str("Payment readiness: ready at this check. Each payment still requires its current authority and policy checks.\n");
+        return None;
+    };
+    let (reason, next) = match blocker {
+        Blocker::Unavailable | Blocker::StaleState => (
+            "current chain evidence is unavailable",
+            "Check the selected peer and synchronize as described in the installation guide.",
+        ),
+        Blocker::ClockUncertain => (
+            "the authority clock is uncertain",
+            "Check the system time and synchronize again.",
+        ),
+        Blocker::UnsupportedData => (
+            "the selected chain rules or data are unsupported",
+            "Check the supported chain profile and runtime version.",
+        ),
+        Blocker::ScanIncomplete => (
+            "required scan or address coverage is incomplete",
+            "Check the selected peer and synchronize as described in the installation guide.",
+        ),
+        Blocker::RecoveryRequired | Blocker::AccountRestricted => (
+            "wallet recovery is required",
+            "Follow the owner recovery procedure.",
+        ),
+        Blocker::PendingReconciliation => (
+            "another payment is in progress or still holds its inputs",
+            "Run setup payments for approvals and held liabilities. For other in-progress payments, inspect the originating client's retained operation.",
+        ),
+        Blocker::InsufficientFunds => (
+            "no eligible confirmed BCH is available",
+            "Use a receive address and verify confirmation and coverage before preparing a payment.",
+        ),
+    };
+    let _ = writeln!(text, "Payment readiness: blocked because {reason}.");
+    Some(next)
+}

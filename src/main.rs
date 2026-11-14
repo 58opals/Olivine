@@ -28,10 +28,12 @@ Usage:
   olivine verify-headers --profile mainnet|chipnet --context PATH --headers PATH
           [--format hex|raw|olivhdr1]
   olivine setup --help
+  olivine request-key
   olivine runtime --help
   olivine watch-only --help
 
 Use 'olivine setup --help' for guided wallet and client setup.
+Use 'olivine request-key' to print a fresh request key for a new intention.
 Use 'olivine runtime --help' for the foreground wallet and its local clients.
 Use 'olivine watch-only --help' for the local historical chain reader.
 The legacy headers flags connect to one trusted mainnet peer, complete
@@ -368,6 +370,13 @@ fn main() -> ExitCode {
         }
         if command == "setup" {
             return olivine::setup::run(env::args_os().skip(2));
+        }
+        if command == "request-key" {
+            if env::args_os().nth(2).is_some() {
+                eprintln!("Usage: olivine request-key");
+                return ExitCode::from(2);
+            }
+            return olivine::setup::request_key();
         }
         if command == "runtime" {
             return runtime_cli::run(env::args_os().skip(2));

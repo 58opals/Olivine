@@ -2,7 +2,7 @@
 
 Olivine connects an MCP client to one dedicated Bitcoin Cash wallet. Run the wallet authority in its own foreground process and give the client a scoped integration credential. The separate owner CLI controls unlocking, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
 
-For a first connection on macOS, follow the guided setup. It issues an account-scoped inspection and receive grant and prints the launch command and arguments. A named client can explicitly enroll for payments under the owner-approval policy. The local MCP host starts the command with stdio and leaves credential delivery to Olivine. The advanced commands below let an owner configure the runtime directly and select other capabilities. [Install and set up Olivine](Install.md)
+For a first connection on macOS, follow the packaged install guide. It issues an account-scoped inspection and receive grant and prints the launch command and arguments. A named client can explicitly enroll for payments under the owner-approval policy. Configure the printed command and argument array as a local stdio server in your MCP host. The bridge reads its credential under the same macOS account as the authority. [Install and set up Olivine](Install.md) · [Check your connection and coverage](#inspect-status-and-coverage) · [Request a receive address](#request-a-receive-address)
 
 ## Understand connection and wallet state
 
@@ -13,19 +13,27 @@ For a first connection on macOS, follow the guided setup. It issues an account-s
 | Owner status is locked or unlocking | Unlock in the owner terminal or wait for reconciliation to finish. Then retry the read. Guided wallets use `setup status` and `setup unlock`. |
 | A synchronization operation is `queued` or `running` | Retain its operation ID and poll `get_operation`. Use `get_sync_status` to check selected and scanned tips, coverage and blockers. A scoped inspection and receive grant leaves synchronization to the owner. |
 | `view.spend_ready` is true | Check the grant and account policy before preparing a payment. Treat a null amount as unavailable and historical accounting as of its reported observation. |
-| `pendingApproval` with `approvalNeeded` | Retain the operation ID. The owner independently inspects the exact preview and decides whether to approve it in the owner terminal. |
+| `pendingApproval` with `approvalNeeded` | Retain the operation ID. The owner can also find it with `setup payments`, then inspect the exact preview in the owner Terminal before deciding. |
 | Olivine returns structured `unavailable` | The response reached the client through the bridge. Ask the owner to check authority and grant status. A stopped or locked authority, missing credential, or revoked integration can give the same response. |
 | The owner reports a revoked grant | Disconnect the client. If the owner intends to restore access, enroll a new named client and replace the launch configuration. |
 | Startup reports stale endpoints | Stop the authority if it is running, then use the supported endpoint recovery command and restart locked. [Endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery) |
-| A request reports `recoveryRequired` | Ask the owner to inspect the wallet and preserve the original state and payment records. [Guided recovery](Install.md#export-and-restore-an-encrypted-recovery-package) |
+| A request reports `recoveryRequired` | Ask the owner to inspect the wallet and preserve the original state and payment records. [Final checkpoint recovery](Install.md#recover-a-wallet-from-a-final-checkpoint) · [Restricted package recovery](Install.md#export-and-restore-a-restricted-recovery-package) |
 
 ## Choose and retain request keys
 
-For each new intention, generate 32 bytes using the operating system's secure randomness and encode them as exactly 64 lowercase hexadecimal characters. On macOS, `/usr/bin/openssl rand -hex 32` produces the required text. Save the method and all arguments, including `request_key`, before sending. Replace every key placeholder in the examples with the key for that specific intention. A human-readable key, uppercase hex, or the wrong length is invalid and fails MCP parameter validation before dispatch.
+In the owner Terminal, use the installed executable to generate a key for each new intention. It prints 64 lowercase hexadecimal characters from the operating system’s secure randomness. Generating a key does not contact the wallet.
+
+```zsh
+REQUEST_KEY=$("$OLIVINE" request-key)
+```
+
+Save the method and all arguments, including the generated `request_key`, before sending. Replace the key placeholder in each example with the saved key for that intention. A human-readable key, uppercase hex, or the wrong length is invalid and fails MCP parameter validation before dispatch.
 
 If the reply is lost or its outcome is uncertain, reuse the original method, key and payload. If the operation ID is known, read it with `get_operation`. Otherwise, the originating integration can use `get_operation` with the wallet ID, original `effect_kind` and original `request_key`. Keep any returned operation ID. Use a new key only for a new intention.
 
-## Start the wallet authority
+## Advanced setup for a directly managed authority
+
+Use these instructions if you manage the wallet layout, contextual headers and credential delivery directly. A guided installation already created the layout and can continue with the status examples. [Inspect status and coverage](#inspect-status-and-coverage)
 
 Use native Apple silicon and local APFS. Build Olivine and follow the [macOS wallet setup](Runtime.md#run-the-wallet-on-macos) to create a fresh wallet with protected FIFO input. Use the absolute executable path in `OLIVINE` and the same `PROFILE` and `STATE_DIR` in every command. Set `PEER` to the explicitly selected numeric IP address and port for that profile.
 
@@ -49,7 +57,7 @@ olivine_owner --method get_allocation_frontiers \
   --params "{\"wallet_id\":\"$WALLET_ID\"}"
 ```
 
-## Enroll and connect an integration
+## Advanced integration enrollment
 
 Set `ACCOUNT_ID` from the owner response and `NETWORK` to the JSON integer `1` for mainnet or `2` for Chipnet. Generate and retain `ENROLL_KEY` for this enrollment as described above, and set `EXPIRES_AT` to a future Unix timestamp in seconds. The credential directory must already exist with mode 0700 outside the state directory. Choose a new credential filename in it. This example grants reads, payment preparation and submission requests. [Grant and credential contract](Runtime.md#protected-integration-credential-output)
 
@@ -87,13 +95,23 @@ The bridge advertises twelve tools. Each admitted tool call uses a fresh authent
 
 ## Inspect status and coverage
 
-Use `list_wallets` with empty arguments, then `list_accounts` with the wallet ID. Use `get_sync_status` and `get_balance` with both wallet and account IDs. For example, send the following call after replacing the identifiers.
+Use `list_wallets` with empty arguments, then `list_accounts` with the wallet ID. A successful authenticated call verifies that the integration can read the wallet. Use `get_sync_status` and `get_balance` with both wallet and account IDs. For example, send the following call after replacing the identifiers.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_sync_status","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>"}}}
 ```
 
-Check `structuredContent.ok` and read the successful result from `structuredContent.data`. Check the selected and scanned tips, `view.scan_complete`, `view.spend_ready` and any blocker. The owner can request `synchronize_account` through the owner CLI with both IDs and a fresh request key. Follow that operation using `get_operation` and check readiness again. Historical or incomplete coverage can leave amounts unavailable and spending blocked. The separate [watch-only service](WatchOnly.md) is for historical reads. [Tool arguments and public results](LocalProtocol.md#agent-method-catalogue)
+Check `structuredContent.ok` and read the successful result from `structuredContent.data`. Check the selected and scanned tips, `view.scan_complete`, `view.spend_ready` and any blocker. In a guided installation, the owner can check this evidence and the selected client’s permissions with `setup status`. Historical or incomplete coverage can leave amounts unavailable and spending blocked. The separate [watch-only service](WatchOnly.md) is for historical reads. [Owner status and synchronization](Install.md#inspect-owner-status) · [Tool arguments and public results](LocalProtocol.md#agent-method-catalogue)
+
+## Request a receive address
+
+Use a client with receive permission. Generate and save a new request key with `olivine request-key`, then fill in the request with that key and the wallet and account IDs from authenticated reads. For a disposable offline exercise, leave the wallet unfunded.
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_receive_request","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<generated-64-character-key>"}}}
+```
+
+On success, retain the operation ID and the CashAddr in the result. To verify replay, repeat `create_receive_request` with the same argument values, including the original key. Use a fresh JSON-RPC correlation ID. The same operation ID and address should return. For a new address intention, generate a new request key.
 
 ## Request and approve a payment
 
@@ -102,18 +120,30 @@ Proceed only with eligible confirmed BCH and a spend-ready view. Fresh wallets s
 Call `prepare_payment` with the wallet and account IDs, a new request key, the recipient CashAddr and the amount as a decimal satoshi string. In this template, substitute the saved lowercase hex key for `<generated-64-character-key>` and replace the other placeholders before sending.
 
 ```json
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"prepare_payment","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<generated-64-character-key>","recipient":"<recipient-cashaddr>","amount_sat":"1000"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"prepare_payment","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<generated-64-character-key>","recipient":"<recipient-cashaddr>","amount_sat":"1000"}}}
 ```
 
-Keep the preview and set `OPERATION_ID` from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. Under `approvalRequired`, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
+Keep the preview and operation ID from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. Under `approvalRequired`, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
 
-In the owner terminal, use the operation ID to read the preview directly from the authenticated authority. Check that it is pending owner approval and verify the recipient, amount, fee and original expiry before making a decision.
+```json
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"submit_payment","arguments":{"wallet_id":"<wallet-id>","operation_id":"<operation-id>","request_key":"<generated-64-character-submit-key>"}}}
+```
+
+In the owner Terminal, find the retained operation. The list includes pending approvals and admitted payments awaiting reconciliation. Set `OPERATION_ID` to the chosen ID and read its exact record from the authenticated authority. For a pending approval, verify the recipient, amount, fee and original expiry before making a decision.
+
+```sh
+"$OLIVINE" setup payments --directory "$WALLET_DIR"
+```
 
 ```sh
 "$OLIVINE" setup payment --directory "$WALLET_DIR" --operation-id "$OPERATION_ID"
 ```
 
-Set `PREVIEW_DIGEST` to the digest from that owner review. Generate and save a separate 64-character lowercase hex `DECISION_KEY` for this decision. Run the appropriate owner command. The command checks the exact preview again and binds the decision to its policy revision and recovery generation.
+Set `PREVIEW_DIGEST` to the digest from that owner review. Generate and save a separate `DECISION_KEY` for the decision, along with the chosen command, operation ID and preview digest. The command checks the exact preview again and binds the decision to its policy revision and recovery generation.
+
+```sh
+DECISION_KEY=$("$OLIVINE" request-key)
+```
 
 ```sh
 "$OLIVINE" setup approve-payment --directory "$WALLET_DIR" \
@@ -126,11 +156,11 @@ Approval authorizes this payment's bounded ordinary relay under current conditio
 
 ## Reconnect, revoke and stop
 
-When a stdio bridge exits, its host must launch a new process and initialize a new session. A host can continue to show the cached tools during a transport failure. In one desktop trial, the next call after deliberate bridge termination returned host `Transport closed` while the chat remained loaded. Resuming the same chat after the host later unloaded it restored transport. Use any connection refresh control available for your project and host version, then verify with `list_wallets`. A fresh message alone does not establish reconnect. A structured Olivine refusal shows that the response reached the client. Ask the owner to inspect lock and grant status before replaying. [Owner startup and recovery](Runtime.md#explicit-stale-endpoint-recovery)
+When a stdio bridge exits, its host must launch a new process and initialize a new session. A host can show cached tools during a transport failure. Use the host's connection controls to replace the exited bridge, then verify with `list_wallets`. A structured Olivine refusal shows that the bridge responded. Ask the owner to run `setup status` for the selected client and check the authority and grant before replaying. [Owner startup and recovery](Runtime.md#explicit-stale-endpoint-recovery)
 
 Once access works, look up or replay the saved request. An equal replay resolves the original operation. Changing its bound payload with the same key conflicts. A new MCP correlation ID is fine.
 
-For guided setup, revoke from the unlocked owner terminal with `setup revoke --directory "$WALLET_DIR"` and add `--client NAME` for a named client. With an advanced runtime layout, use the integration ID and a new revocation request key. Successful revocation prevents later handoff under that grant. Any already admitted liability remains subject to reconciliation, and the owner can inspect it by operation ID.
+For guided setup, revoke from the unlocked owner Terminal with `setup revoke --directory "$WALLET_DIR"` and add `--client NAME` for a named client. With an advanced runtime layout, use the integration ID and a new revocation request key. Successful revocation prevents later handoff under that grant. Any already admitted liability remains subject to reconciliation. The owner can find it with `setup payments` and inspect it by operation ID.
 
 ```sh
 olivine_owner --method revoke_integration \

@@ -17,6 +17,7 @@ mod auth;
 mod client_auth;
 mod discovery;
 pub mod mcp;
+mod payment_list;
 mod reply;
 mod request;
 mod request_encode;

@@ -349,6 +349,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
             || matches!(
                 method.as_str(),
                 "list_integrations"
+                    | "list_payments"
                     | "get_recovery_status"
                     | "get_allocation_frontiers"
                     | RECOVERY_DISCOVERY_METHOD

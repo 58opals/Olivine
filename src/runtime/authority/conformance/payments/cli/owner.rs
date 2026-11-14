@@ -567,6 +567,26 @@ fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
         .unwrap();
         let key = request.command.normalized().unwrap().unwrap().request_key();
         let original = saved(&driver.runtime.authority);
+        let list = || {
+            Command::Read(ReadRequest::ListPayments {
+                wallet_id: WALLET,
+                cursor: None,
+            })
+        };
+        if method == "approve_payment" {
+            let sample = driver.tick();
+            let a = &mut driver.runtime.authority;
+            let agent = agent_session(a, &sample);
+            let (frame, _) =
+                ok(a.dispatch_with(&agent, rrequest(list()), Some(&sample), &mut entropy));
+            let denial = wire::decode_reply(frame.as_bytes())
+                .unwrap()
+                .error()
+                .unwrap();
+            assert_eq!(denial.code, RefusalCode::Unavailable);
+            assert!(denial.operation_id.is_none());
+            assert_eq!(saved(a).sequence, original.sequence);
+        }
         let context = OwnerContext::Unlocked {
             wallet_id: WALLET,
             recovery_generation: RECOVERY,
@@ -579,6 +599,20 @@ fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
                 ok(authority.dispatch_with(&owner, rrequest(command), Some(&sample), &mut entropy));
             Ok(wire::decode_reply(frame.as_bytes()).unwrap())
         };
+        let attention = call(list())
+            .unwrap()
+            .into_setup_payment_list(profile, WALLET)
+            .unwrap();
+        let [pending] = attention.payments.as_slice() else {
+            panic!("expected one pending payment");
+        };
+        assert_eq!(pending.operation_id, pc::OP);
+        assert_eq!(pending.state, PaymentState::PendingApproval);
+        assert_eq!(
+            pending.original_expiry_utc.unwrap().to_string(),
+            text(preview, "expires_at_utc")
+        );
+        assert!(attention.next_cursor.is_none());
 
         let mut changed = digest;
         changed[0] ^= 1;
@@ -626,6 +660,14 @@ fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
         let replay =
             decide_with(profile, context, decision, pc::OP, digest, key, &mut call).unwrap();
         assert_eq!(replay.state, PaymentState::ClosedUnsubmitted);
+        assert!(
+            call(list())
+                .unwrap()
+                .into_setup_payment_list(profile, WALLET)
+                .unwrap()
+                .payments
+                .is_empty()
+        );
         let state = saved(&driver.runtime.authority);
         assert_eq!(state.policy_revision, 3);
         assert_eq!(
