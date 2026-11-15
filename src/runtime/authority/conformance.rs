@@ -1095,7 +1095,7 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
 
 #[test]
 fn runtime_version_requires_current_owner_context_through_reply_handoff() {
-    const RESULT: &[u8] = br#"{"version":1,"id":"r","result":{"runtime_version":"0.1.0-rc.1"}}"#;
+    const RESULT: &[u8] = br#"{"version":1,"id":"r","result":{"runtime_version":"0.1.0-rc.2"}}"#;
     let scratch = Scratch::new();
     let profile = Profile::Mainnet;
     let mut runtime = fixture_runtime(&scratch, profile, true);
@@ -1153,7 +1153,7 @@ fn runtime_version_requires_current_owner_context_through_reply_handoff() {
         None,
         &mut entropy,
     ));
-    assert_eq!(text(&data(&clockless), "runtime_version"), "0.1.0-rc.1");
+    assert_eq!(text(&data(&clockless), "runtime_version"), "0.1.0-rc.2");
     ok(a.check_reply_with(&session, &mut reply, None, &mut entropy));
     ok(a.check_reply_time_with(&session, &reply, None, &mut entropy));
 

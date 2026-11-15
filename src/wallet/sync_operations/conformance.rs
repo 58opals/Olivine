@@ -239,6 +239,112 @@ fn ordinary_open_is_read_only_and_explicit_startup_preserves_admission_provenanc
     }
 }
 #[test]
+fn requested_sync_retains_profile_boundary_refusal_and_delivers_it_on_replay() {
+    let scratch = fixtures::Scratch::new();
+    let profile = Profile::Chipnet;
+    let path = scratch.path("wallet");
+    let (mut wallet, utc) = fixtures::protected_fixture(&path, profile, false);
+    let headers = scratch.path("headers");
+    let store = fixtures::store(&headers, profile);
+    let stored_headers = fs::read(&headers).unwrap();
+    let old_scan = wallet.scan_view().unwrap();
+    let mut coordinator = controller(&mut wallet, &scratch);
+    let (mut clock, start) = fixtures::monitor(utc);
+    let at = fixtures::sample(&mut clock, start, utc, 0, utc);
+    let mut auth = fixtures::auth_entropy();
+    let owner = fixtures::owner_session(&mut wallet, &mut auth);
+    let mut entropy = fixtures::FixtureEntropy::new();
+    let cutoff = 1_794_744_000;
+    let height = store.chain().selected_tip().height + 1;
+    let mut failures = Vec::new();
+    for (key, failure, expected) in [
+        (
+            0xaa,
+            crate::contextual::Error::UnsupportedInterval {
+                height,
+                parent_mtp: cutoff,
+                cutoff,
+            },
+            PublicErrorCode::UnsupportedData,
+        ),
+        (
+            0xab,
+            crate::contextual::Error::Linkage { height },
+            PublicErrorCode::StaleState,
+        ),
+    ] {
+        let request = command(&wallet, key);
+        let queued = wallet
+            .synchronize_owner_with(
+                &owner,
+                request,
+                &store,
+                Some(&at),
+                &mut entropy,
+                ordinary_publish,
+            )
+            .unwrap();
+        let target = Some(point(&store));
+        wallet
+            .sync_transition_with(
+                queued.operation_id,
+                SyncState::Running,
+                target,
+                None,
+                Some(&at),
+            )
+            .unwrap();
+        coordinator.active = Some(Active {
+            purpose: RunPurpose::Requested(Some(queued.operation_id)),
+            run: None,
+        });
+        // This is the store error observed by the controller when contextual
+        // admission rejects a header. A future mined block is not required to
+        // exercise the durable failure and replay path.
+        coordinator.failed(
+            &mut wallet,
+            crate::chain_store::Error::Chain(crate::chain::Error::Validation(failure)).into(),
+        );
+        let failed = wallet.synchronization_view(queued.operation_id).unwrap();
+        assert_eq!(failed.state, SyncState::Failed);
+        assert_eq!(failed.blocker, Some(BlockerCode::Error(expected)));
+        assert_eq!(failed.requested_from, queued.requested_from);
+        assert_eq!(failed.target_tip, target);
+        assert!(failed.completed_tip.is_none());
+        assert!(coordinator.active.is_none());
+        failures.push((request, failed));
+    }
+    assert_eq!(fs::read(&headers).unwrap(), stored_headers);
+    let scan = wallet.scan_view().unwrap();
+    assert_eq!(scan.scan_tip, old_scan.scan_tip);
+    assert_eq!(scan.observed_at_utc, old_scan.observed_at_utc);
+    assert!(!scan.spend_ready);
+
+    drop(coordinator);
+    drop(wallet);
+    let mut reopened = Wallet::open(&path, profile).unwrap();
+    reopened.unlock(fixtures::PASS).unwrap();
+    let owner = fixtures::owner_session(&mut reopened, &mut auth);
+    let snapshot = fs::read(path.join("wallet.oliv")).unwrap();
+    for (request, failed) in failures {
+        assert_eq!(
+            reopened
+                .synchronize_owner_with(
+                    &owner,
+                    request,
+                    &store,
+                    None,
+                    &mut entropy,
+                    ordinary_publish
+                )
+                .unwrap(),
+            failed
+        );
+    }
+    assert_eq!(fs::read(path.join("wallet.oliv")).unwrap(), snapshot);
+}
+
+#[test]
 fn complete_requires_fresh_actual_view_zero_funds_succeed_and_partial_stays_running() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         for scenario in ["current-zero", "stale", "partial"] {

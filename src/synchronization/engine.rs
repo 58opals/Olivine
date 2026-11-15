@@ -733,10 +733,7 @@ impl SyncRun {
         self.connection = None;
         let status = match &error {
             Error::Clock(_) => Availability::ClockUncertain,
-            Error::Unsupported
-            | Error::Store(chain_store::Error::Chain(chain::Error::Validation(
-                contextual::Error::UnsupportedInterval { .. },
-            ))) => Availability::Unsupported,
+            error if error.is_unsupported_interval() => Availability::Unsupported,
             _ => Availability::Unavailable,
         };
         if self.validate_context(wallet).is_ok()

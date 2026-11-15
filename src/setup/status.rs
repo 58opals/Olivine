@@ -168,6 +168,9 @@ fn render_account(
         account.selected_height,
         account.policy.as_str(),
     );
+    if account.blocker == Some(Blocker::UnsupportedData) {
+        text.push_str("Synchronization: this release cannot continue with the selected chain rules or data. Keep this wallet and its header store. Check the supported chain interval and use a compatible Olivine update before attempting to synchronize beyond it.\n");
+    }
     if restricted {
         text.push_str("Payment readiness: blocked by recovery restriction.\n");
         return None;
@@ -190,10 +193,10 @@ fn render_account(
             "the wallet lacks current time-checked chain evidence",
             "After the authority accepts time, synchronize again with the intended peer.",
         ),
-        Blocker::UnsupportedData => (
-            "the selected chain rules or data are unsupported",
-            "Check the supported chain profile and runtime version.",
-        ),
+        Blocker::UnsupportedData => {
+            text.push_str("Payment readiness: blocked by unsupported chain rules or data.\n");
+            return None;
+        }
         Blocker::ScanIncomplete => (
             "required scan or address coverage is incomplete",
             "Check the selected peer and synchronize as described in the installation guide.",

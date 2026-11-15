@@ -72,9 +72,8 @@ fn point(store: &ChainStore) -> ChainPoint {
 fn blocker(error: &synchronization::Error) -> BlockerCode {
     let code = match error {
         synchronization::Error::Clock(_) => PublicErrorCode::ClockUncertain,
-        synchronization::Error::Unsupported | synchronization::Error::Body(_) => {
-            PublicErrorCode::UnsupportedData
-        }
+        error if error.is_unsupported_interval() => PublicErrorCode::UnsupportedData,
+        synchronization::Error::Body(_) => PublicErrorCode::UnsupportedData,
         synchronization::Error::InvalidView
         | synchronization::Error::InvalidWork
         | synchronization::Error::StaleWork => PublicErrorCode::StaleState,

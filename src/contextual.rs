@@ -399,26 +399,49 @@ mod tests {
                 })
                 .collect();
             let mut validator = Validator::new(profile, &context).unwrap();
-            validator.timestamps.fill(cutoff);
-            let original = validator.clone();
+            // An outlier parent timestamp alone must not reach the boundary.
+            // Mixed windows exercise the 11-header median, not wall time or
+            // the latest header's timestamp.
+            validator.timestamps = [
+                cutoff,
+                cutoff - 1,
+                cutoff,
+                cutoff - 1,
+                cutoff,
+                cutoff - 1,
+                cutoff,
+                cutoff - 1,
+                cutoff - 1,
+                cutoff - 1,
+                cutoff,
+            ];
+            let below = validator.clone();
             assert_eq!(
-                validator.replay_batch(&[[0; 80]]),
-                Err(Error::UnsupportedInterval {
-                    height: profile.checkpoint_height() + 1,
-                    parent_mtp: cutoff,
-                    cutoff,
-                })
-            );
-            assert_eq!(validator, original);
-            validator.timestamps.fill(cutoff - 1);
-            // Below the boundary the same bad input is a linkage failure,
-            // rather than an unsupported-interval refusal.
-            assert_eq!(
-                validator.replay_batch(&[[0; 80]]),
+                validator.admit_batch(&[[0; 80]], Clock::Healthy(u64::from(cutoff) + 1)),
                 Err(Error::Linkage {
                     height: profile.checkpoint_height() + 1,
                 })
             );
+            assert_eq!(validator, below);
+
+            // The last timestamp is still below the boundary, but the
+            // median has reached it. The same rule governs replay and live
+            // admission independently of the supplied wall-clock value.
+            validator.timestamps[9] = cutoff;
+            validator.timestamps[10] = cutoff - 1;
+            validator.timestamps[8] = cutoff;
+            let original = validator.clone();
+            let expected = Err(Error::UnsupportedInterval {
+                height: profile.checkpoint_height() + 1,
+                parent_mtp: cutoff,
+                cutoff,
+            });
+            assert_eq!(validator.replay_batch(&[[0; 80]]), expected);
+            assert_eq!(
+                validator.admit_batch(&[[0; 80]], Clock::Healthy(u64::from(cutoff) - 1)),
+                expected
+            );
+            assert_eq!(validator, original);
         }
     }
 }

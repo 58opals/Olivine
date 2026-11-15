@@ -207,7 +207,7 @@ fn guided_status_reports_only_a_supported_authority_version() {
     assert_output(
         command(&["--version".into()]).output().unwrap(),
         0,
-        b"olivine 0.1.0-rc.1\n",
+        b"olivine 0.1.0-rc.2\n",
         b"",
         "installed CLI version",
     );
@@ -218,9 +218,9 @@ fn guided_status_reports_only_a_supported_authority_version() {
     listener.set_nonblocking(true).unwrap();
     let replies = [
         r#""error":{"code":"invalidArguments","message":"Invalid arguments.","operation_id":null}"#,
-        r#""result":{"runtime_version":"0.1.0-rc.2"}"#,
-        r#""result":{"runtime_version":"0.1.0-rc.2\nNext: impersonated"}"#,
-        r#""result":{"runtime_version":"0.1.0-rc.2","extra":true}"#,
+        r#""result":{"runtime_version":"0.1.0-rc.3"}"#,
+        r#""result":{"runtime_version":"0.1.0-rc.3\nNext: impersonated"}"#,
+        r#""result":{"runtime_version":"0.1.0-rc.3","extra":true}"#,
     ];
     let peer = thread::spawn(move || {
         let mut wallet = olivine::wallet::Wallet::open(&wallet_path, Profile::Mainnet).unwrap();
@@ -243,7 +243,7 @@ fn guided_status_reports_only_a_supported_authority_version() {
         }
     });
 
-    for version in ["unknown", "0.1.0-rc.2", "unknown", "unknown"] {
+    for version in ["unknown", "0.1.0-rc.3", "unknown", "unknown"] {
         let status = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
         assert!(status.starts_with("Wallet is locked."));
         assert!(status.contains(&format!("\nAuthority version: {version}.\n")));
@@ -282,13 +282,13 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     let locked = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(locked.contains("Wallet is locked"));
     assert!(!locked.contains("Wallet ID:"));
-    assert!(locked.contains("\nAuthority version: 0.1.0-rc.1.\n"));
+    assert!(locked.contains("\nAuthority version: 0.1.0-rc.2.\n"));
     let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Wallet is locked"));
     success(invoke(&state, "unlock", &[], Some(PASS)));
     let unenrolled = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
-    assert!(unenrolled.contains("\nAuthority version: 0.1.0-rc.1.\n"));
+    assert!(unenrolled.contains("\nAuthority version: 0.1.0-rc.2.\n"));
     assert!(unenrolled.contains("Payment readiness: blocked"));
     assert!(unenrolled.contains("Next: Run setup connect to enroll this client."));
     let wallet = state.join("wallet");

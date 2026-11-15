@@ -105,7 +105,7 @@ Use the host’s tool interface to call `list_wallets` and verify authenticated 
 
 If the host exposes the bridge’s initialize response, check `serverInfo.version` for the version of the process that answered. A saved command path and a tool list can outlive a running connection. [Check the bridge version](MCP.md#identify-the-responding-bridge)
 
-An existing project with support for project-scoped local stdio servers can use the launch configuration. Keep the dedicated wallet and its protected credential outside the project. After a disconnect, follow the reconnect steps and verify with an authenticated read before replaying a request. [Connection troubleshooting](MCP.md#reconnect-revoke-and-stop)
+An existing project with support for project-scoped local stdio servers can use the launch configuration. Keep the dedicated wallet and its protected credential outside the project. If the host retains its previous configuration for the session, save and enable the intended entry, then open a fresh host session. After a disconnect, follow the reconnect steps and verify with an authenticated read before replaying a request. [Connection troubleshooting](MCP.md#reconnect-revoke-and-stop)
 
 ### Connect a client for owner-approved payments
 
@@ -161,6 +161,18 @@ Retain the returned operation ID. To follow progress, replace `OPERATION_ID` wit
 olivine_owner --method get_operation \
   --params "{\"wallet_id\":\"$WALLET_ID\",\"operation_id\":\"$OPERATION_ID\"}"
 ```
+
+If the operation ends with blocker `unsupportedData`, keep the wallet and header store and check the [supported rule interval](ChainProfile.md#bounded-rule-interval). If the selected chain has reached that limit, resume with a compatible Olivine update that supports the next interval. Keep the original key for exact replay. Use a new request key for a new synchronization after the update. [Update the executable](#update-the-executable)
+
+## Rehearse an orderly restart
+
+In the offline exercise, save one successful receive request and its result. Leave the responding host bridge connected. From the owner Terminal, run `setup stop` for this wallet and wait for the authority Terminal to return to its prompt.
+
+1. Check that `setup status` reports the authority offline. From the same host session, call `list_wallets` and check for a structured `unavailable` response.
+2. In the authority Terminal, rerun `"$OLIVINE" setup serve --directory "$WALLET_DIR" --peer 127.0.0.1:0`. Check locked status in the owner Terminal and confirm another `unavailable` response from the same bridge.
+3. Unlock in the owner Terminal with the original passphrase. Check for unlocked status and an accepted clock sample. From the host, verify `list_wallets`, then repeat the saved receive call with the same IDs and request key. Expect the original operation ID and address. Leave the wallet unfunded.
+
+If the host instead reports that its transport closed, follow the steps to start and initialize a new bridge. [Reconnect, revoke and stop](MCP.md#reconnect-revoke-and-stop)
 
 ## Restart if clock is unavailable after wake
 
@@ -238,7 +250,14 @@ olivine_restore_input "Current vault passphrase" "Checkpoint recovery passphrase
   "$OLIVINE" setup seal-recovery --directory "$WALLET_DIR" --output "$CHECKPOINT"
 ```
 
-Seal retires the source. Record the printed 64-digit recovery point separately and keep an independently stored copy of the encrypted checkpoint. Compare the file digest of the copy with the original using `shasum -a 256`. The recovery point identifies the captured wallet and header state. It cannot establish whether another copy advanced past that point.
+Seal retires the source. Record the printed recovery point of 64 hexadecimal digits separately. Copy the encrypted checkpoint to a new filename in independent owner-controlled storage. Keep the recovery phrase separately. Compare both SHA-256 values before using the copy.
+
+```zsh
+CHECKPOINT_COPY='/absolute/path/to/independent storage/wallet-final.oliv'
+/usr/bin/shasum -a 256 "$CHECKPOINT" "$CHECKPOINT_COPY"
+```
+
+Keep the original artifact and retired source. For a restore from the verified copy, set `CHECKPOINT="$CHECKPOINT_COPY"`. The recovery point identifies the captured wallet and header state. The owner must establish whether any other copy advanced past that point.
 
 If export was interrupted or the result was lost, keep the original directory and any output file. A retired source cannot serve again. Run `resume-sealed-recovery` with the same recovery phrase and output path to verify a matching output or complete publication. A mismatching file is preserved. You can supply a different absent output path in an existing private directory.
 
@@ -247,7 +266,7 @@ olivine_passphrase "Checkpoint recovery passphrase" |
   "$OLIVINE" setup resume-sealed-recovery --directory "$WALLET_DIR" --output "$CHECKPOINT"
 ```
 
-For restore, set `CHECKPOINT` to the absolute path of the released artifact, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
+For restore, use the authority Terminal. Define the two-phrase helper there. Set `CHECKPOINT` to the absolute path of the released artifact or verified copy, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
 
 ```zsh
 RESTORED_DIR="$HOME/Olivine-restored"
@@ -258,9 +277,10 @@ if (setopt pipefail; olivine_restore_input "Checkpoint recovery passphrase" "New
 fi
 ```
 
-The example serves on loopback port zero for local inspection. In the owner Terminal, set the same `OLIVINE`, `RESTORED_DIR` and `RECOVERY_POINT` values. Unlock with the new vault phrase and inspect the recovery point and retained liability count.
+The example serves on loopback port zero for local inspection. In the owner Terminal, set the same `OLIVINE`, `RESTORED_DIR` and `RECOVERY_POINT` values. Run status while locked, then unlock with the new vault phrase. Expect `Recovery: pending activation.` and check the recovery point and retained liability count.
 
 ```zsh
+"$OLIVINE" setup status --directory "$RESTORED_DIR"
 olivine_passphrase "New wallet passphrase" |
   "$OLIVINE" setup unlock --directory "$RESTORED_DIR"
 "$OLIVINE" setup status --directory "$RESTORED_DIR"
@@ -274,7 +294,7 @@ Activate only after confirming that every other copy capable of allocating addre
   "$OLIVINE" setup connect --directory "$RESTORED_DIR" --client restored --scope receive
 ```
 
-Use the fresh launch configuration in your MCP host. The new owner can inspect retained operations and replay owner-origin requests. Old integration credentials are retired. Activation creates no live chain evidence or new payment permission. An admitted payment may still hold its inputs even if handoff is unknown or the peer reported nothing. A local handoff does not establish confirmation. Spending still requires current synchronization, confirmed eligible funds, resolution of held liabilities and applicable approval. [Recovery contract](Wallet.md#final-recovery-checkpoints) · [Payment lifecycle](Payments.md)
+Run `setup status --directory "$RESTORED_DIR" --client restored` and check that recovery is enabled and the new grant is active. In the offline exercise, the retained liability count stays at zero. Use the fresh launch configuration in your MCP host and verify access with `list_wallets`. The new owner can inspect retained operations and replay owner-origin requests. Old integration credentials are retired. Activation creates no live chain evidence or new payment permission. An admitted payment may still hold its inputs even if handoff is unknown or the peer reported nothing. A local handoff does not establish confirmation. Spending still requires current synchronization, confirmed eligible funds, resolution of held liabilities and applicable approval. [Recovery contract](Wallet.md#final-recovery-checkpoints) · [Payment lifecycle](Payments.md)
 
 ## Export and restore a restricted recovery package
 
@@ -318,7 +338,7 @@ Wait for the authority Terminal’s foreground command to exit and return to a p
 1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
 2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable path in the authority and owner Terminals. Keep the existing `WALLET_DIR`, network, intended peer and client name. Start the same wallet with `setup serve`. Check that it starts locked and unlock using its existing vault passphrase.
 3. In the owner Terminal, run the same `setup connect` command used for the existing client, including its name when relevant. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
-4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still shows the prior version, replace that bridge and check its new initialize response. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
+4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still uses its previous launch configuration, open a fresh session with the verified entry. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 
 An older executable can reopen the wallet only when it supports the stored wallet and header formats. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. A connected wallet also needs reviewed support for its selected chain interval. On Chipnet, the current profile refuses a new header when the parent’s 11-header median time past reaches `1794744000` (2026-11-15 12:00 UTC). Continuing live validation beyond that median-time boundary requires reviewed profile support. [Supported intervals](ChainProfile.md#bounded-rule-interval)
 

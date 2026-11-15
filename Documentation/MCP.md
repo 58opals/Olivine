@@ -25,7 +25,7 @@ For a first connection on macOS, follow the packaged install guide. It issues an
 
 On a new connection, the bridge reports its own version in the `initialize` response’s `serverInfo.version`. Read this from the session you want to check if your host exposes it. A host can retain the old bridge after its launch configuration changes. When the response is unavailable, treat the running bridge version as unknown.
 
-Compare the responding bridge version with `--version` from the intended executable. If they differ, end the old host connection, launch and initialize a new bridge with the verified command and argument array, and check its initialize response. To identify the foreground authority, run owner `setup status` separately. Verify access with `list_wallets` before replaying an outstanding request. [Updating a guided installation](Install.md#update-the-executable)
+Compare the responding bridge version with `--version` from the intended executable. If they differ, end the old host connection, launch and initialize a new bridge with the verified command and argument array, and check its initialize response. If the host retains its previous launch configuration for the session, save and enable the verified entry and open a fresh session. To identify the foreground authority, run owner `setup status` separately. Verify access with `list_wallets` before replaying an outstanding request. [Updating a guided installation](Install.md#update-the-executable)
 
 ## Choose and retain request keys
 
@@ -111,6 +111,8 @@ Use your host’s tool interface, or ask it to make the following tool calls in 
 
 In a guided installation, the owner can check this evidence and the selected client’s permissions with `setup status`. Historical or incomplete coverage can leave amounts unavailable and spending blocked. The separate watch-only service is for historical reads. [Owner status and synchronization](Install.md#inspect-owner-status) · [Tool arguments and public results](LocalProtocol.md#agent-method-catalogue) · [Watch-only service](WatchOnly.md)
 
+If a synchronization operation or `get_sync_status` view reports blocker `unsupportedData`, record the operation ID if present and check the selected profile and peer with the owner. The blocker can indicate an unsupported rule boundary or unsupported data. Existing authenticated historical reads and retained operation lookups remain available under their usual checks. Keep the wallet, header store and outstanding request keys. To continue past a profile rule boundary, use a reviewed compatible build that supports the selected network’s rules and follow the owner update procedure. [Supported rule interval](ChainProfile.md#bounded-rule-interval) · [Update the executable](Install.md#update-the-executable)
+
 ## Request a receive address
 
 Use a client with receive permission. Generate and save a new request key with `olivine request-key`. Ask the host to call `create_receive_request` with the `wallet_id` and `account_id` from authenticated reads and that exact `request_key`. For a disposable offline exercise, leave the wallet unfunded.
@@ -158,7 +160,7 @@ After sleep, a still-running authority may refuse client authentication because 
 
 Once access works, look up or replay the saved request. An equal replay resolves the original operation. Changing its bound payload with the same key conflicts. A new MCP correlation ID is fine.
 
-For guided setup, revoke from the unlocked owner Terminal with `setup revoke --directory "$WALLET_DIR"` and add `--client NAME` for a named client. With an advanced runtime layout, use the integration ID and a new revocation request key. Successful revocation prevents later handoff under that grant. Any already admitted liability remains subject to reconciliation. The owner can find it with `setup payments` and inspect it by operation ID.
+For guided setup, revoke from the unlocked owner Terminal with `setup revoke --directory "$WALLET_DIR"` and add `--client NAME` for a named client. In the offline exercise, revoke while the bridge is connected, then check that `list_wallets` returns `unavailable` before closing the bridge. With an advanced runtime layout, use the integration ID and a new revocation request key. Successful revocation prevents later handoff under that grant. Any already admitted liability remains subject to reconciliation. The owner can find it with `setup payments` and inspect it by operation ID.
 
 ```sh
 olivine_owner --method revoke_integration \

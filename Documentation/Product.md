@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
-Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The package is the `0.1.0-rc.1` prerelease. [Install and set up Olivine](Install.md)
+Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The package is the `0.1.0-rc.2` prerelease. [Install and set up Olivine](Install.md)
 
 ## Payment workflow
 

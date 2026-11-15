@@ -399,13 +399,13 @@
     },
     {
       "path": "Documentation/Synchronization.md",
-      "bytes": 15284,
-      "sha256": "f244dd5c73669b9c2a8102fcf8892ec7d001d230912fddc2982563c138b66f89"
+      "bytes": 16012,
+      "sha256": "4fe3ca0dd80084b8c5aa02ce3c441a53bece7fdf4b8574995fc8f2daeed3ecc4"
     },
     {
       "path": "Documentation/ChainProfile.md",
-      "bytes": 28614,
-      "sha256": "523cb7f239d7a9b831d5a5d53d88f23685f4e147521a663682c3e21ab8acb8ce"
+      "bytes": 29489,
+      "sha256": "efaac96ab4ee198c2027c5d0c56f9cb99b83f9c65ec19521170ba7daccfaca21"
     },
     {
       "path": "Documentation/Wallet.md",
@@ -425,7 +425,7 @@
     {
       "path": "Documentation/LocalProtocol.md",
       "bytes": 75210,
-      "sha256": "f5d0f57f453887e1afee671ccee9012733ad78c8ad7e343a63ddf33b7316a6d2"
+      "sha256": "049cbf0cf9f9c8e056efdd81da7a37e90a5d416ab439ac01dc8f0bc1d5cccb9f"
     },
     {
       "path": "Documentation/ReadsAndSync.md",
@@ -660,7 +660,7 @@
     {
       "path": "src/runtime/authority/conformance.rs",
       "bytes": 54322,
-      "sha256": "73065f65d2cfd95ea7f423f6076ad2c5080424057a9bb5653280fe570a7c969d"
+      "sha256": "c5a7cd4885591976d268be95f82411755db0854e11d9d10ef653afb5cd03786b"
     },
     {
       "path": "src/runtime/authority/conformance/payments/approval/owner.rs",
@@ -1319,8 +1319,8 @@
     },
     {
       "path": "src/synchronization/engine.rs",
-      "bytes": 29564,
-      "sha256": "00e8c8e7bcc320cea8bf1344417364472c152ea9ead4dd08205b0093934329f5"
+      "bytes": 29428,
+      "sha256": "04cf79f001150b753d09ffa43d925e123a4418b64ee640dfd0c256e0db3b5334"
     },
     {
       "path": "tests/chain_store.rs",
@@ -1365,7 +1365,7 @@
     {
       "path": "Cargo.toml",
       "bytes": 225,
-      "sha256": "586891beb1a2f681300b033578f26a8cd943234092ffc5ad64077215ecfe9609"
+      "sha256": "5b1da10f2254c684e4fecfd2f071d11d046e4f7705386a13cbab18a9779b6cef"
     },
     {
       "path": "src/main.rs",
@@ -1374,8 +1374,8 @@
     },
     {
       "path": "src/wallet/sync_operations.rs",
-      "bytes": 30783,
-      "sha256": "8e29abd35c7af4e981871ee22e4cd453b98b3a98fb268d6685f16943b9299a65"
+      "bytes": 30808,
+      "sha256": "4e22d641e294043be3dec11f278ffc4a3de71b13b8fe9c781679ca153c629f16"
     },
     {
       "path": "examples/foundation_bench/large_state.rs",
@@ -1384,18 +1384,18 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 25743,
-      "sha256": "f8eb1468a708327035a48107e4206d028bda7f551832bb7889b293c862d0088a"
+      "bytes": 28197,
+      "sha256": "37ade748e4452e03f37d0905bb7b6a7782aa283dd04c52528472195f87258c40"
     },
     {
       "path": "Documentation/MCP.md",
-      "bytes": 19296,
-      "sha256": "ff3bc44448faabbb73af4d971745e6b86e836d0bd83769ed01b21b58d1998f41"
+      "bytes": 20288,
+      "sha256": "294786e2be8521c668707d3bebbaed2de08f5fed47f5130e1eaf00c7069624e8"
     },
     {
       "path": "Documentation/Product.md",
       "bytes": 7998,
-      "sha256": "29a826cd34d04960a0f9dbf03fb5a41dbe5c58fb200e2f019b67e9f39c28cbd9"
+      "sha256": "264cc37aecdda9d82a05b806a06a8712e8ed086bbda364b0105d7cb8afc993c4"
     },
     {
       "path": "src/setup.rs",
@@ -1415,7 +1415,7 @@
     {
       "path": "tests/runtime_cli/setup.rs",
       "bytes": 15693,
-      "sha256": "bd925f5a4724ad7106572717f2814c1c81f4a963d844595dc3d062a2784e765c"
+      "sha256": "0ab68a618d895c70c3dee9b8a3c4fa570adc56162754564fc1d9b5ec7788ecf4"
     },
     {
       "path": "src/local_client/recovery_package.rs",

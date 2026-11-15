@@ -158,7 +158,7 @@ For a final checkpoint restore, recovery status appends `checkpoint` with `point
 
 ### Owner runtime version
 
-`get_runtime_version` takes exactly `{}`. It requires a current authenticated owner on the ordinary locked or unlocked connection. Its DATA contains exactly `runtime_version`, the serving authority's Cargo package version as a string. The reader accepts 1–128 ASCII letters, digits, dots, hyphens or plus signs with a leading digit. A successful `0.1.0-rc.1` authority result is `{"runtime_version":"0.1.0-rc.1"}`.
+`get_runtime_version` takes exactly `{}`. It requires a current authenticated owner on the ordinary locked or unlocked connection. Its DATA contains exactly `runtime_version`, the serving authority's Cargo package version as a string. The reader accepts 1–128 ASCII letters, digits, dots, hyphens or plus signs with a leading digit. A successful `0.1.0-rc.2` authority result is `{"runtime_version":"0.1.0-rc.2"}`.
 
 The authority checks current owner, sources and reply eligibility before initial and resumed writes. The diagnostic requires no accepted time, creates no retained binding, and changes neither the four-field OwnerStatus nor control acknowledgments. Integration callers receive a generic refusal. The method is absent from the integration CLI and MCP catalogues. Guided clients report an unsupported or failed version query as unknown. This package identifier is independent of local wire version 1 and MCP protocol version 2025-11-25. [Running authority version](Runtime.md#running-authority-version)
 

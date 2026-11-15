@@ -100,6 +100,16 @@ impl std::error::Error for Error {
     }
 }
 impl Error {
+    pub(crate) fn is_unsupported_interval(&self) -> bool {
+        matches!(
+            self,
+            Self::Unsupported
+                | Self::Store(chain_store::Error::Chain(chain::Error::Validation(
+                    contextual::Error::UnsupportedInterval { .. },
+                )))
+        )
+    }
+
     /// Failures of the authority's real durable sources are never passive
     /// acquisition failures or ordinary backoff. Public spool IO stays Acquire.
     pub(crate) fn authority_failure(&self) -> bool {
