@@ -18,7 +18,7 @@ cargo build --locked --offline
 ./target/debug/olivine runtime --help
 ```
 
-Native Apple silicon with local APFS is the first operating profile. Use the [guided macOS walkthrough](Documentation/Install.md#set-up-a-dedicated-wallet) to start the authority and connect the stdio bridge. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
+Native Apple silicon with local APFS is the first operating profile. Start with the [macOS owner walkthrough](Documentation/Install.md#owner-walkthrough) to verify the archive, start the authority and connect the stdio bridge. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
 ## Implementation principles
 

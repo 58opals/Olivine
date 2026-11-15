@@ -2,6 +2,19 @@
 
 Use a native Apple silicon Mac with local APFS storage and zsh in Terminal. The macOS archive contains the standalone `olivine` executable, documentation, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. Obtain the archive’s SHA-256 separately through a trusted release channel. The bundled manifest checks extracted files. The separately obtained digest establishes which archive to extract. The executable runs with macOS system services and needs no source checkout, development tools or language runtime.
 
+## Owner walkthrough
+
+For a first run, use a local private archive, two Terminals, a chosen local stdio MCP host under the same macOS account, and a separate owner-controlled location for a verified checkpoint copy. Pick fresh, distinct paths for the installation, wallet, and restore. Keep this disposable wallet and its addresses permanently unfunded. The walkthrough uses Mainnet with the offline peer setting `127.0.0.1:0`. Keep passphrases, seeds, credential files, and recovered artifacts out of host prompts, screenshots, logs, and reports.
+
+1. [Verify and install the archive](#install-alongside-your-data). Match its SHA-256 against the separately supplied digest. Compare the installed `BUILD-INFO.txt` archive revision and executable SHA-256 with the supplied record, then check the executable's `--version`. A documentation revision can preserve the same runtime version. If macOS blocks launch, keep system protections enabled and stop.
+2. [Create the dedicated wallet and connect the host](#set-up-a-dedicated-wallet). Check that the authority starts locked before entering the passphrase in the owner Terminal. After unlock, expect an accepted clock and an active receive grant. In the host, call [the discovery and coverage methods](MCP.md#inspect-status-and-coverage). Expect the new wallet and account, incomplete coverage, unavailable balances and blocked spending.
+3. [Save and submit a receive request](MCP.md#request-a-receive-address). Retain the original method, IDs and request key privately before sending. Repeat with the exact inputs and check that the operation ID and address match. Use `get_operation` with the wallet ID and operation ID to check that the retained result is still accessible. Keep the original inputs for the restart.
+4. [Observe a separate finite grant expire](#observe-a-finite-grant). Keep the guided receive grant and its bridge in service for the next step. The finite-grant check uses owner status.
+5. [Rehearse an orderly restart](#rehearse-an-orderly-restart). Record the stopped and locked refusals, then check for the same receive result after unlock. Check that the finite grant still shows its original expiry and is expired. If the host reports a closed transport, start a new host session as needed and record that separately. The [after-wake recovery steps](#restart-if-clock-is-unavailable-after-wake) describe manual stop, start and unlock when the clock guard refuses access.
+6. [Revoke the guided receive grant](MCP.md#reconnect-revoke-and-stop) while the host bridge still responds. Expect a structured `unavailable` response from both `list_wallets` and the saved receive replay. Then close the bridge and disable its host entry.
+7. [Seal and restore a final checkpoint](#recover-a-wallet-from-a-final-checkpoint). Sealing retires the source. Verify the encrypted copy's digest and restore into the fresh directory. Expect locked startup and restricted recovery after unlock. Activate only after you establish that every other surviving copy is fenced and none advanced past the recorded point. If you cannot establish that, leave the restore restricted. After activation, verify access with a newly enrolled receive client. Revoke this grant while unlocked before closing the bridge and stopping the restored authority.
+8. [Retire only the installation](#remove-an-installation). Check that the original and restored wallet directories, client records and separate checkpoints are still present. If a step fails or its result is uncertain, record the public error and stop before any new effect. Preserve the files and use the linked recovery steps. In your observations, record outcomes, elapsed time and friction without wallet identifiers, addresses, request keys or protected material.
+
 ## Install alongside your data
 
 Keep executable installs separate from wallets. Set `ARCHIVE` to the absolute archive path and replace `EXPECTED_ARCHIVE_SHA256` with the 64 lowercase hexadecimal digits supplied through your trusted channel. Choose an unused `INSTALL_DIR` for this archive, even when its version string matches a previous build. Keep paths with spaces quoted.
@@ -44,7 +57,7 @@ This local prerelease can run after ordinary local extraction. The archive and f
 
 ## Set up a dedicated wallet
 
-Use a short absolute path in an existing owner-controlled directory. The wallet authority uses Unix socket paths beneath this directory. For a first offline exercise, choose a fresh, absent wallet path, leave the wallet unfunded and select Mainnet. The checkpoint headers are embedded in the executable.
+Use a short absolute path in an existing owner-controlled directory. The wallet authority uses Unix socket paths beneath this directory. For a first offline exercise, substitute a fresh, absent wallet path for the example path, leave the wallet unfunded and select Mainnet. The checkpoint headers are embedded in the executable.
 
 ### Authority Terminal
 
@@ -173,6 +186,28 @@ In the offline exercise, save one successful receive request and its result. Lea
 3. Unlock in the owner Terminal with the original passphrase. Check for unlocked status and an accepted clock sample. From the host, verify `list_wallets`, then repeat the saved receive call with the same IDs and request key. Expect the original operation ID and address. Leave the wallet unfunded.
 
 If the host instead reports that its transport closed, follow the steps to start and initialize a new bridge. [Reconnect, revoke and stop](MCP.md#reconnect-revoke-and-stop)
+
+## Observe a finite grant
+
+The guided receive grant lasts until revoked. To observe expiry with the shipped owner CLI, enroll a separate read-only grant for 120 seconds. Keep the authority unlocked with an accepted clock. In the owner Terminal, run `"$OLIVINE" runtime inspect-owner --profile mainnet --state-dir "$WALLET_DIR/wallet"` and set `WALLET_ID` and `RECOVERY_GENERATION` from the response. Set `ACCOUNT_ID` from the authenticated host read. Set `EXPIRY_DIR` to a fresh absolute path outside the wallet and installation, then create it with `mkdir -m 700 "$EXPIRY_DIR"`.
+
+```zsh
+olivine_expiry_owner() {
+  "$OLIVINE" runtime owner --profile mainnet --state-dir "$WALLET_DIR/wallet" \
+    --wallet-id "$WALLET_ID" --recovery-generation "$RECOVERY_GENERATION" "$@"
+}
+EXPIRY_KEY=$("$OLIVINE" request-key)
+EXPIRY_AT=$(( $(/bin/date +%s) + 120 ))
+olivine_expiry_owner --method enroll_integration \
+  --credential-dir "$EXPIRY_DIR" --credential-name credential \
+  --params "{\"wallet_id\":\"$WALLET_ID\",\"account_id\":\"$ACCOUNT_ID\",\"network\":1,\"capabilities\":[\"read\"],\"expires_at\":\"$EXPIRY_AT\",\"request_key\":\"$EXPIRY_KEY\"}"
+```
+
+Expect `credential_delivery` to be `written`. Keep the returned integration ID for local comparison and leave the protected credential file unopened. Run the following command before the deadline, after it passes, and again after restart and unlock. The matching integration's `expires_at` should equal the original deadline and `expired` should change from `false` to `true` and stay true across restart. This observes the owner record. The guided bridge's refusal is checked separately when you revoke its grant.
+
+```zsh
+olivine_expiry_owner --method list_integrations --params "{\"wallet_id\":\"$WALLET_ID\"}"
+```
 
 ## Restart if clock is unavailable after wake
 
@@ -340,7 +375,7 @@ Wait for the authority Terminal’s foreground command to exit and return to a p
 3. In the owner Terminal, run the same `setup connect` command used for the existing client, including its name when relevant. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
 4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still uses its previous launch configuration, open a fresh session with the verified entry. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 
-An older executable can reopen the wallet only when it supports the stored wallet and header formats and the selected chain rules. Use a Faster Blocks-capable executable for a Chipnet wallet or header store that has advanced into the new interval. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. The Chipnet profile changes rules at parent 11-header median time `1794744000` and refuses new headers at and above `1826280000`. Compare the network and boundary before synchronizing. [Supported intervals](ChainProfile.md#bounded-rule-interval)
+An older executable can reopen the wallet only when it supports the stored wallet and header formats and the selected chain rules. Use a Faster Blocks-capable executable for a Chipnet wallet or header store that has advanced into the new interval. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. The Chipnet profile activates Faster Blocks at parent 11-header median time `1794744000` on each branch and refuses candidates whose parent's median reaches `1826280000`. Compare the network and boundary before synchronizing. [Supported intervals](ChainProfile.md#bounded-rule-interval)
 
 ### Remove an installation
 

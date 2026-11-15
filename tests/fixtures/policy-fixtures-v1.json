@@ -429,8 +429,8 @@
     },
     {
       "path": "Documentation/ReadsAndSync.md",
-      "bytes": 12049,
-      "sha256": "30dec20ab1f7769c849650b26496ac0f5a94f2a5f9ac2f7383383344e9121192"
+      "bytes": 12478,
+      "sha256": "87032876826225db320e3127453aa0dfe6a2038c66e5da80374cba18376926db"
     },
     {
       "path": "Documentation/Runtime.md",
@@ -439,13 +439,13 @@
     },
     {
       "path": "Documentation/AgentRuntime.md",
-      "bytes": 18602,
-      "sha256": "f747e9c2b65498248ea85c66df1c6b5d3af543fe7234a9fe969508b1ae63354c"
+      "bytes": 18738,
+      "sha256": "ace605a6156a000683904d0216bb0ce1b6d74e328fa3ac4e474624df0bab9f3a"
     },
     {
       "path": "README.md",
-      "bytes": 15513,
-      "sha256": "5ef4972bd059f6745f0e246c5db795a9015a808b26e7796e7173bf8a30356d0e"
+      "bytes": 15531,
+      "sha256": "5bb9e82f4370636d8d370d1a9ad5ca23b42055882bcb86e44f5da0f975331ac1"
     },
     {
       "path": "tests/fixtures/README.md",
@@ -489,8 +489,8 @@
     },
     {
       "path": "Documentation/Blocks.md",
-      "bytes": 7133,
-      "sha256": "0c6ef27d3ffd80b06088b4af995070df06cf747b1dab42d5d1054b6f1c37a081"
+      "bytes": 7560,
+      "sha256": "74ccb6511dced03e244446312594ad7fb9748f8ac055eca142d20f6fd5f3a721"
     },
     {
       "path": "tests/fixtures/confirmation-fixtures-v1.json",
@@ -1249,8 +1249,8 @@
     },
     {
       "path": "Documentation/References/chain.json",
-      "bytes": 60227,
-      "sha256": "601f87de3586481fc21d72b6fc75e9bc96b05a25536dac4037eb6e6d91cf0f80"
+      "bytes": 60624,
+      "sha256": "b2377cde2e6252753b2233f3309a03ccc2211a1a2403aee8582d1869a22b2fbb"
     },
     {
       "path": "Documentation/Performance.md",
@@ -1384,8 +1384,8 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 28451,
-      "sha256": "09afaa65f8524f48a6fe2ac1de95059050b939ba7bc6cf6eb25fd98cad508992"
+      "bytes": 34046,
+      "sha256": "5a068f67da0a20a7e89cd202e56d95f26ed1c3b6135a7641fdff426d1d5f22f3"
     },
     {
       "path": "Documentation/MCP.md",
@@ -1394,8 +1394,8 @@
     },
     {
       "path": "Documentation/Product.md",
-      "bytes": 7958,
-      "sha256": "775163c5ab866370df3ebb5cdac938402a838ccaeefc8d4a2a1fbd0e508bb6d9"
+      "bytes": 8106,
+      "sha256": "904e55268c6f4ba861ece8b2de5cfc0894ab92713d42d2c02ea6faed58947e2c"
     },
     {
       "path": "src/setup.rs",

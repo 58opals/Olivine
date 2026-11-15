@@ -18,6 +18,7 @@
     "exclude_candidate_when_parent_mtp_greater_than_or_equal": 1826280000,
     "legacy_tick_spacing_seconds": 600,
     "new_tick_spacing_seconds": 60,
+    "min_difficulty_candidate_delay_strictly_greater_than_seconds": 120,
     "coinbase_maturity_ticks": 60000,
     "chip": {
       "commit": "2b15bb825adf84d82aab2100fc1cc38479d59666",
@@ -113,9 +114,9 @@
       "genesis_hash_display": "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b",
       "cashaddr_prefix": "bchtest",
       "pow_limit_hex": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-      "target_spacing_seconds": 600,
+      "legacy_target_spacing_seconds": 600,
       "allow_min_difficulty": true,
-      "min_difficulty_candidate_delay_strictly_greater_than_seconds": 1200,
+      "legacy_min_difficulty_candidate_delay_strictly_greater_than_seconds": 1200,
       "asert": {
         "anchor_height": 16844,
         "anchor_bits_hex": "1d00ffff",
@@ -187,8 +188,13 @@
     "abla_state_at_checkpoint": "not authenticated/imported from HTTPS provider; full ABLA validation remains outside first scanner claim",
     "local_resource_limit": "resource-unavailable, never a consensus-invalidity verdict; no whole-frame allocation; bounded streaming/spooling required",
     "block_transactions_min_bytes": 65,
-    "block_transactions_max_bytes": 1000000,
-    "coinbase_maturity_blocks": 100
+    "block_transactions_max_bytes": 1000000
+  },
+  "coinbase_maturity": {
+    "minimum_ticks": 60000,
+    "interval": "coinbase creation block to next candidate block using the selected branch's schedule, including the next candidate's spacing",
+    "legacy_confirmations_at_uniform_600_ticks": 100,
+    "public_confirmations": "actual selected blocks from creation through the selected tip, inclusive"
   },
   "transaction_policy_reference": {
     "transaction_version": 2,
@@ -773,7 +779,7 @@
   "m2_acceptance_inventory": [
     "decode/check checkpoint and 11-header predecessor context; reject length/hash/linkage corruption",
     "mainnet required bits, MTP equality boundary, future-time temporary deferral and signed version floor",
-    "chipnet one-hour ASERT plus strict >1200-second minimum-difficulty reset and return to ASERT",
+    "legacy Chipnet one-hour ASERT plus strict >1200-second minimum-difficulty reset and return to ASERT",
     "chainwork/compact arithmetic; strictly greater-work branch switch, equal-work incumbent and atomic wallet undo/reapply",
     "explicit checkpoint and parent-MTP rule-interval stops; mainnet/chipnet/testnet4 profile mismatch",
     "full block exact consumption, canonical CompactSize/count/transaction parsing, transaction bounds, Merkle root and mutation rejection",
@@ -785,7 +791,7 @@
     "OLIVHDR1 contextual import rejects absent/mismatching context/profile or invalid descendants, publishes separate versioned state and preserves original file on failure",
     "new-wallet birthday equals selected checkpoint height/hash; inclusive checkpoint-body scan, preserved birthday across supported reorgs and no pre-checkpoint discovery"
   ],
-  "evidence_scope": "Historical public-data integrity checks and primary-source pinning only. The specified runtime is unimplemented; these references and fixtures do not qualify live networking, wallet custody, signing, relay, funding or production operation.",
+  "evidence_scope": "This inventory records historical public-data integrity checks, primary-source pins and local fixture coverage. Live networking, wallet custody, signing, relay, funding and production operation require separate evidence.",
   "existing_store_compatibility": {
     "format": "OLIVHDR1",
     "unchanged_contract": "linear checkpoint-relative store; linkage and declared-target PoW only",
