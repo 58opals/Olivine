@@ -1378,8 +1378,7 @@ impl Wallet {
             return Err(Error::ProfileMismatch);
         }
         let mut view = self.scan_view()?;
-        let selected = chain.selected_tip();
-        if view.selected_tip.height != selected.height || view.selected_tip.hash != selected.hash {
+        if !unlocked.state.scan.matches_selected_chain(chain) {
             view.blocker = Some(Blocker::StaleState);
             return Ok(view);
         }

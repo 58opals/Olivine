@@ -387,6 +387,47 @@ fn after(d: &Directory, b: &[u8], create: bool) -> std::result::Result<(), Publi
 }
 
 #[test]
+fn payment_planning_uses_selected_coinbase_ticks_at_equal_block_depth() {
+    let f = Fixture::new(Profile::Chipnet);
+    let mut state = f.wallet.authority().unwrap().state.clone();
+    let mut graph = f.store.chain().clone();
+    let parent = graph.selected_tip();
+    let coin = state
+        .scan
+        .utxos
+        .iter_mut()
+        .find(|coin| coin.asset_kind == AssetKind::PlainBch)
+        .unwrap();
+    // Exercise payment selection with a hypothetical coinbase and nodes
+    // already past header validation. Neither fixture is published.
+    coin.coinbase = true;
+    let outpoint = coin.outpoint;
+    let descendants = coin.creation_point.height + 99 - parent.height;
+    assert!((2..=99).contains(&descendants));
+
+    for (branch, work) in [(1, 1), (2, 2)] {
+        let mut tip = parent;
+        for offset in 1..=descendants {
+            let mut hash = [branch; 32];
+            hash[..4].copy_from_slice(&offset.to_le_bytes());
+            tip = graph.insert_chipnet_test_node(tip.hash, hash, work, branch == 2 && offset == 1);
+        }
+        assert_eq!(graph.selected_tip(), tip);
+        let point = ChainPoint {
+            height: tip.height,
+            hash: tip.hash,
+        };
+        state.scan.selected_tip = point;
+        state.scan.scan_tip = Some(point);
+        state.scan.chipnet_activation_height = graph.selected_chipnet_activation_height();
+        let eligible = available_coins(&state)
+            .iter()
+            .any(|coin| coin.previous_output == outpoint);
+        assert_eq!(eligible, branch == 1);
+    }
+}
+
+#[test]
 fn both_profiles_durable_two_phase_preview_cancel_and_replay_match_literals() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let mut f = Fixture::new(profile);

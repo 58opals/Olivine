@@ -49,6 +49,7 @@ pub enum Error {
     OutputCount,
     MoneyRange,
     Coinbase,
+    CoinbaseShape,
     NullOutpoint,
     DuplicateInput,
     DuplicateTransaction,
@@ -74,6 +75,7 @@ impl fmt::Display for Error {
             Self::OutputCount => "transaction requires at least one output",
             Self::MoneyRange => "native output value or transaction sum exceeds BCH money range",
             Self::Coinbase => "invalid first coinbase input, script length or token output",
+            Self::CoinbaseShape => "forbidden Faster Blocks Chipnet coinbase shape",
             Self::NullOutpoint => "non-coinbase transaction contains a null outpoint",
             Self::DuplicateInput => "transaction repeats an input outpoint",
             Self::DuplicateTransaction => "block repeats a transaction ID",
@@ -213,6 +215,24 @@ impl<'a> Block<'a> {
     }
     pub fn transactions(&self) -> &[ParsedTransaction<'a>] {
         &self.transactions
+    }
+
+    /// Called for a selected Chipnet block strictly after its activation ancestor.
+    pub(crate) fn check_faster_chipnet_coinbase(&self) -> Result<(), Error> {
+        let coinbase = &self.transactions[0];
+        if coinbase.version == 1
+            && coinbase.lock_time == 0
+            && coinbase.inputs[0].sequence == u32::MAX
+            && coinbase
+                .outputs
+                .iter()
+                .map(|output| output.amount_sat)
+                .sum::<u64>()
+                >= 2_500_000_000
+        {
+            return Err(Error::CoinbaseShape);
+        }
+        Ok(())
     }
 }
 
@@ -439,6 +459,39 @@ mod tests {
         std::array::from_fn(|index| {
             u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).unwrap()
         })
+    }
+
+    #[test]
+    fn faster_chipnet_coinbase_requires_all_four_forbidden_fields() {
+        // CHIP-2025-03 BIP34 grid at 2b15bb825adf84d82aab2100fc1cc38479d59666.
+        // The two outputs deliberately put the boundary in their sum.
+        for (version, lock_time, value_out, sequence, expected) in [
+            (1_i32, 0_u32, 2_499_999_999_u64, u32::MAX, Ok(())),
+            (1, 0, 2_500_000_000, u32::MAX, Err(Error::CoinbaseShape)),
+            (1, 0, 2_500_000_000, u32::MAX - 1, Ok(())),
+            (1, 1, 2_500_000_000, u32::MAX, Ok(())),
+            (2, 0, 2_500_000_000, u32::MAX, Ok(())),
+        ] {
+            let mut tx = version.to_le_bytes().to_vec();
+            tx.push(1);
+            tx.extend([0; 32]);
+            tx.extend(u32::MAX.to_le_bytes());
+            tx.extend([2, 1, 1]);
+            tx.extend(sequence.to_le_bytes());
+            tx.push(2);
+            for amount in [value_out - 1, 1] {
+                tx.extend(amount.to_le_bytes());
+                tx.extend([1, 0x51]);
+            }
+            tx.extend(lock_time.to_le_bytes());
+            let mut header = [0; 80];
+            header[36..68].copy_from_slice(&sha256d(&tx));
+            let mut body = header.to_vec();
+            body.push(1);
+            body.extend(tx);
+            let block = Block::parse(&body, &header, Limits::default()).unwrap();
+            assert_eq!(block.check_faster_chipnet_coinbase(), expected);
+        }
     }
 
     #[test]

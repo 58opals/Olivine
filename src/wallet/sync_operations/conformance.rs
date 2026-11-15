@@ -254,7 +254,7 @@ fn requested_sync_retains_profile_boundary_refusal_and_delivers_it_on_replay() {
     let mut auth = fixtures::auth_entropy();
     let owner = fixtures::owner_session(&mut wallet, &mut auth);
     let mut entropy = fixtures::FixtureEntropy::new();
-    let cutoff = 1_794_744_000;
+    let cutoff = 1_826_280_000;
     let height = store.chain().selected_tip().height + 1;
     let mut failures = Vec::new();
     for (key, failure, expected) in [

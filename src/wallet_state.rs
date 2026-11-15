@@ -383,6 +383,35 @@ impl State {
         } else if let Some(end) = self.change_watch_next {
             wallet.insert(6, ("change_watch_next", uint(end)));
         }
+        let mut chain_view = vec![
+            ("selected_tip", chain_point(self.scan.selected_tip)),
+            (
+                "wallet_scan_tip",
+                self.scan.scan_tip.map(chain_point).unwrap_or(Value::Null),
+            ),
+        ];
+        if let Some(activation) = self.scan.chipnet_activation_height {
+            chain_view.push(("rule_profile_id", string("olivine-bch-agent-chain-v2")));
+            chain_view.push(("chipnet_activation_height", uint(activation)));
+        } else {
+            chain_view.push(("rule_profile_id", string("olivine-bch-agent-chain-v1")));
+        }
+        chain_view.extend([
+            (
+                "last_peer_observation",
+                self.observation
+                    .as_ref()
+                    .map(|observation| {
+                        obj([
+                            ("tip", chain_point(observation.tip)),
+                            ("observed_utc", uint(observation.observed_utc)),
+                        ])
+                    })
+                    .unwrap_or(Value::Null),
+            ),
+            ("scan_complete", Value::Bool(self.scan.complete())),
+            ("availability", string(self.availability.as_str())),
+        ]);
         let mut root = obj([
             (
                 "schema_version",
@@ -394,28 +423,12 @@ impl State {
             ),
             (
                 "chain_view",
-                obj([
-                    ("selected_tip", chain_point(self.scan.selected_tip)),
-                    (
-                        "wallet_scan_tip",
-                        self.scan.scan_tip.map(chain_point).unwrap_or(Value::Null),
-                    ),
-                    ("rule_profile_id", string("olivine-bch-agent-chain-v1")),
-                    (
-                        "last_peer_observation",
-                        self.observation
-                            .as_ref()
-                            .map(|observation| {
-                                obj([
-                                    ("tip", chain_point(observation.tip)),
-                                    ("observed_utc", uint(observation.observed_utc)),
-                                ])
-                            })
-                            .unwrap_or(Value::Null),
-                    ),
-                    ("scan_complete", Value::Bool(self.scan.complete())),
-                    ("availability", string(self.availability.as_str())),
-                ]),
+                Value::Object(
+                    chain_view
+                        .into_iter()
+                        .map(|(k, v)| (k.to_owned(), v))
+                        .collect(),
+                ),
             ),
             (
                 "owner_reference",
@@ -955,7 +968,13 @@ fn decode_scan(root: &mut Object, profile: Profile) -> Result<DecodedScan> {
         Value::Null => None,
         value => Some(decode_point(value)?),
     };
-    view.exact("rule_profile_id", string("olivine-bch-agent-chain-v1"))?;
+    let chipnet_activation_height = match view.text("rule_profile_id")?.as_str() {
+        "olivine-bch-agent-chain-v1" => None,
+        "olivine-bch-agent-chain-v2" if profile == Profile::Chipnet => {
+            Some(view.u32("chipnet_activation_height")?)
+        }
+        _ => return Err(()),
+    };
     let observation = match view.take("last_peer_observation")? {
         Value::Null => None,
         value => {
@@ -1058,6 +1077,7 @@ fn decode_scan(root: &mut Object, profile: Profile) -> Result<DecodedScan> {
     }
     let scan = ScanState {
         selected_tip,
+        chipnet_activation_height,
         scan_tip,
         utxos,
         transaction_history,

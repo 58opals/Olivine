@@ -644,8 +644,17 @@ impl SyncRun {
                 if body.header() != &header {
                     return Err(Error::InvalidWork);
                 }
+                let chain = store.chain();
+                let hash = body.hash();
+                let point = chain.tip(&hash).ok_or(Error::StaleWork)?;
+                if chain
+                    .chipnet_activation_height(&hash)
+                    .is_some_and(|height| point.height > height)
+                {
+                    body.check_faster_chipnet_coinbase()?;
+                }
                 let (_, observed) = self.terminal.as_ref().ok_or(Error::StaleWork)?;
-                wallet.complete_sync_evidence(store.chain(), &body, observed, now)?;
+                wallet.complete_sync_evidence(chain, &body, observed, now)?;
                 self.evidence_probe_needed = true;
                 self.phase = Phase::Evidence;
             }

@@ -517,6 +517,8 @@ pub(crate) fn invalidate_chain(state: &mut State, chain: &Chain) -> Result<bool>
         return Ok(changed);
     };
     let path = chain.selected_path();
+    let selected_height = chain.selected_tip().height;
+    let activation_height = chain.selected_chipnet_activation_height();
     let invalid = preview.inputs.iter().any(|i| {
         let selected = i
             .creation_point
@@ -525,11 +527,11 @@ pub(crate) fn invalidate_chain(state: &mut State, chain: &Chain) -> Result<bool>
             .and_then(|n| path.get(n as usize))
             .is_some_and(|h| *h == i.creation_point.hash);
         let mature = !i.coinbase
-            || chain
-                .selected_tip()
-                .height
-                .checked_sub(i.creation_point.height)
-                .is_some_and(|n| n >= 99);
+            || crate::contextual::coinbase_mature(
+                selected_height,
+                i.creation_point.height,
+                activation_height,
+            );
         let row = state.scan.utxos.iter().find(|r| r.outpoint == i.outpoint);
         !selected
             || !mature
@@ -587,6 +589,7 @@ fn selected_inputs_current(state: &State, id: [u8; 16], chain: &Chain) -> Result
         return Err(Error::PaymentBlocked(PublicErrorCode::StaleState));
     }
     let path = chain.selected_path();
+    let activation_height = chain.selected_chipnet_activation_height();
     for input in &preview.inputs {
         let frontier = match input.chain {
             DerivationChain::Receive => state.receive_watch_end(),
@@ -599,10 +602,11 @@ fn selected_inputs_current(state: &State, id: [u8; 16], chain: &Chain) -> Result
             .and_then(|height| path.get(height as usize))
             == Some(&input.creation_point.hash);
         let mature = !input.coinbase
-            || selected
-                .height
-                .checked_sub(input.creation_point.height)
-                .is_some_and(|height| height >= 99);
+            || crate::contextual::coinbase_mature(
+                selected.height,
+                input.creation_point.height,
+                activation_height,
+            );
         if input.child_index >= frontier
             || !on_path
             || !mature
@@ -697,13 +701,7 @@ fn available_coins(state: &State) -> Vec<transaction::Input> {
         .iter()
         .filter(|r| {
             r.asset_kind == AssetKind::PlainBch
-                && (!r.coinbase
-                    || state
-                        .scan
-                        .selected_tip
-                        .height
-                        .checked_sub(r.creation_point.height)
-                        .is_some_and(|n| n >= 99))
+                && (!r.coinbase || state.scan.coinbase_mature(r.creation_point.height))
                 && reserved_outpoint(state, &r.outpoint).is_none()
         })
         .map(|r| transaction::Input {

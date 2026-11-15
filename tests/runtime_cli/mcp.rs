@@ -484,7 +484,7 @@ fn initialize_reply(frames: &Value) -> Vec<u8> {
     let current = replace_once(
         retained,
         r#""version":"0.1.0""#,
-        r#""version":"0.1.0-rc.2""#,
+        r#""version":"0.1.0-rc.3""#,
     );
     [
         current.as_bytes(),

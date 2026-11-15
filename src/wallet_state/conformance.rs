@@ -189,6 +189,58 @@ fn independent_both_network_authority_records_reserialize_exactly() {
 }
 
 #[test]
+fn faster_chipnet_wallet_round_trips_only_the_closed_chain_view_variant() {
+    const V1: &str = r#""rule_profile_id":"olivine-bch-agent-chain-v1""#;
+    const V2: &str = r#""rule_profile_id":"olivine-bch-agent-chain-v2""#;
+    const MARKER: &str = r#","chipnet_activation_height":"325700""#;
+    let (base, header) = fixture(Profile::Chipnet);
+    const CHECKPOINT_TIP: &str = r#""selected_tip":{"height":"325627""#;
+    const LATER_TIP: &str = r#""selected_tip":{"height":"325710""#;
+    let legacy = std::str::from_utf8(base)
+        .unwrap()
+        .replacen(CHECKPOINT_TIP, LATER_TIP, 1);
+    assert!(legacy.contains(LATER_TIP));
+    let legacy_state = State::decode(legacy.as_bytes(), &header).unwrap();
+    assert_eq!(legacy_state.scan.chipnet_activation_height, None);
+    assert_eq!(legacy_state.encode().unwrap(), legacy.as_bytes());
+
+    // Literal projection over an independent snapshot. No authority history or
+    // enclosing custody schema changes to carry this branch context.
+    let faster = legacy.replacen(V1, &format!("{V2}{MARKER}"), 1);
+    let mut state = State::decode(faster.as_bytes(), &header).unwrap();
+    assert_eq!(state.scan.chipnet_activation_height, Some(325_700));
+    assert_eq!(state.encode().unwrap(), faster.as_bytes());
+    state.scan.reset();
+    assert_eq!(state.encode().unwrap(), faster.as_bytes());
+
+    for malformed in [
+        faster.replace(MARKER, ""),
+        faster.replace(V2, V1),
+        faster.replace(V2, r#""rule_profile_id":"olivine-bch-agent-chain-v3""#),
+        faster.replace(MARKER, r#","chipnet_activation_height":325700"#),
+        faster.replace(MARKER, r#","chipnet_activation_height":"0325700""#),
+        faster.replace(MARKER, r#","chipnet_activation_height":"325627""#),
+        faster.replace(MARKER, r#","chipnet_activation_height":"325711""#),
+    ] {
+        assert!(State::decode(malformed.as_bytes(), &header).is_err());
+    }
+    let (mainnet, header) = fixture(Profile::Mainnet);
+    let mainnet = std::str::from_utf8(mainnet)
+        .unwrap()
+        .replacen(
+            r#""selected_tip":{"height":"970892""#,
+            r#""selected_tip":{"height":"970902""#,
+            1,
+        )
+        .replacen(
+            V1,
+            &format!(r#"{V2},"chipnet_activation_height":"970900""#),
+            1,
+        );
+    assert!(State::decode(mainnet.as_bytes(), &header).is_err());
+}
+
+#[test]
 fn elapsed_grant_expiry_does_not_invent_a_retirement_transition_on_decode() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let (plaintext, header) = fixture(profile);

@@ -7,6 +7,82 @@ const VAULT_PHRASE: &[u8] = b"public checkpoint cut vault phrase";
 const RECOVERY_PHRASE: &[u8] = b"public checkpoint cut recovery phrase";
 
 #[test]
+fn restore_preflight_pairs_the_saved_chipnet_marker_before_retiring_authority() {
+    let profile = Profile::Chipnet;
+    let context = include_str!("../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+        .lines()
+        .map(|line| bytes(line).try_into().unwrap())
+        .collect::<Vec<_>>();
+    let mut chain = Chain::new(profile, &context).unwrap();
+    // Exercise restore after graph admission. The test nodes lack proof of
+    // work, and neither the graph nor the payload goes through an archive.
+    let activation = chain.insert_chipnet_test_node(chain.selected_tip().hash, [1; 32], 5, true);
+    let selected = chain.insert_chipnet_test_node(activation.hash, [2; 32], 5, false);
+
+    let envelope = include_str!("../../../tests/fixtures/custody-envelope-v1.tsv")
+        .lines()
+        .find(|line| line.starts_with("chipnet-snapshot\t"))
+        .and_then(|line| line.split('\t').nth(11))
+        .unwrap();
+    let mut source = Header::parse(&bytes(envelope), profile, Kind::Snapshot).unwrap();
+    source.sequence = 9;
+    source.plaintext_schema = 2;
+    let plaintext = include_bytes!("../../../tests/fixtures/authority-chipnet-plaintext-v1.json")
+        .strip_suffix(b"\n")
+        .unwrap();
+    let mut original = State::decode(plaintext, &source).unwrap();
+    original.scan.reconcile(&chain).unwrap();
+    assert_eq!(original.scan.selected_tip.hash, selected.hash);
+    assert_eq!(original.scan.chipnet_activation_height, Some(325_628));
+
+    let prepare = |state: &State| {
+        let snapshot = state.encode().unwrap();
+        // A well-formed snapshot alone cannot establish the branch marker.
+        assert!(State::decode(&snapshot, &source).is_ok());
+        let headers = b"opaque header payload for restore preflight";
+        let source_digest = [0x11; 32];
+        let point = artifact::point(&source, source_digest, &snapshot, headers).unwrap();
+        let payload = artifact::Payload {
+            source: &source,
+            source_digest,
+            point,
+            snapshot: &snapshot,
+            headers,
+        };
+        prepare_restore(payload, &chain, &[0x22; 32], [0x33; 16])
+    };
+    let restored = prepare(&original).unwrap();
+    assert_eq!(restored.scan, original.scan);
+    assert!(restored.restricted);
+    assert!(restored.authority.grants.iter().all(|grant| grant.revoked));
+    assert!(!original.authority.operations.is_empty());
+    assert_eq!(restored.authority.operations, original.authority.operations);
+    assert!(
+        restored
+            .authority
+            .request_bindings
+            .starts_with(&original.authority.request_bindings)
+    );
+
+    let mut mismatched = original;
+    for marker in [Some(selected.height), None] {
+        mismatched.scan.chipnet_activation_height = marker;
+        assert!(matches!(
+            prepare(&mismatched),
+            Err(Error::Scan(ScanError::ChainMismatch))
+        ));
+    }
+    // The one legacy exception is a source last selected at the activation
+    // block itself. Even in that case the new branch context is reconciled.
+    mismatched.scan.selected_tip = ChainPoint {
+        height: activation.height,
+        hash: activation.hash,
+    };
+    let migrated = prepare(&mismatched).unwrap();
+    assert_eq!(migrated.scan, restored.scan);
+}
+
+#[test]
 fn interrupted_terminal_replacement_releases_only_from_the_bound_canonical_slot() {
     let scratch = Scratch::new();
     let root = scratch.path("source");

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "profile": "olivine-bch-agent-chain-v1",
-  "status": "specified_unimplemented",
+  "status": "implemented_with_bounded_rule_intervals",
   "prepared_on": "2026-10-29",
   "reference_release": {
     "project": "Bitcoin Cash Node",
@@ -11,6 +11,50 @@
     "tag_api_url": "https://api.github.com/repos/bitcoin-cash-node/bitcoin-cash-node/git/ref/tags/v29.2.0",
     "upgrade_specifications_commit": "f1fc6e2559a7d268a7a9d4c47a329debb0c2bcca",
     "qa_assets_commit": "e1a6a9d4b0cc701b9fdd57204a4d611af419b3d0"
+  },
+  "chipnet_faster_blocks": {
+    "status": "implemented_locally_against_accepted_chip_and_announced_preview",
+    "activation_parent_mtp": 1794744000,
+    "exclude_candidate_when_parent_mtp_greater_than_or_equal": 1826280000,
+    "legacy_tick_spacing_seconds": 600,
+    "new_tick_spacing_seconds": 60,
+    "coinbase_maturity_ticks": 60000,
+    "chip": {
+      "commit": "2b15bb825adf84d82aab2100fc1cc38479d59666",
+      "url": "https://gitlab.com/0353F40E/fablous/-/blob/2b15bb825adf84d82aab2100fc1cc38479d59666/readme.md",
+      "readme_sha256": "015a92e4afaa6f5fce9f519563759017d49172c9762ea3ebfa55777431ea0b04",
+      "tests/asert/asert.json_sha256": "1b609251aa35a3989f12a2f056c0566581a96566c67b2b2d7543b43d2793b9f1",
+      "tests/ticks/ticks.json_sha256": "6f925148e3f83bca2a5161e263b657db4e513b0a2517c63b790c651d9edb69a5",
+      "tests/timelock/timelock.json_sha256": "32a3c5f028b536cc7c0cd91e688335ff0503330ae6492b53589e2115dca39228"
+    },
+    "bchn_preview": {
+      "commit": "3e6827e95c7a17497e09ac15556debd116dea1d0",
+      "url": "https://gitlab.com/cculianu/bitcoin-cash-node/-/tree/3e6827e95c7a17497e09ac15556debd116dea1d0",
+      "src/chainparams.cpp_sha256": "3736a5b3cb16228d834d345e7ae646d9f3f36d31e594f18a51f7a5a83f5126ab",
+      "src/pow.cpp_sha256": "fa842151c0b8516f60240b1d2f022a06cebba7b0305d434b8710b92b0d1eb901",
+      "src/consensus/activation.cpp_sha256": "2b52046c17c17447c05b0dce32aaa9a4176773180901087d2a53648c1eb593dd",
+      "src/consensus/tx_verify.cpp_sha256": "549536ed40748ab400a6405e27d8e12945970ee562fa49ffe2bdad334752f736"
+    },
+    "wallet_scope": "branch-local contextual headers and derived work, selected complete-body integrity and coinbase shape, and tick-based next-block maturity; script, subsidy, and ABLA consensus validation remain with the validating peer",
+    "historical_experimental_header_fixture": {
+      "network": "Tempnet",
+      "path": "tests/fixtures/tempnet-327977-328004.headers.hex",
+      "first_height": 327977,
+      "last_height": 328004,
+      "last_legacy_height": 327988,
+      "experimental_activation_parent_mtp": 1792065600,
+      "last_legacy_hash_display": "00000000000002bcc82b979f71d827d7788c84b981975101cb9e415ace23c46c",
+      "final_hash_display": "000000000f42d74eaf61f17c698183659e4a0232aeb5a597007c8b4a92717146",
+      "file_bytes": 4508,
+      "file_sha256": "74db8cfeb74274b4aa382487b7d53490b76ee09e14849d95ea5aa5e6017d1201",
+      "decoded_bytes": 2240,
+      "decoded_sha256": "ec120a39403ad76694296c7d7870c98e1d84a9731919010d50311b916ec9360e",
+      "sources": [
+        "https://blockexplorer.cash/tempnet/blocks/327900-327999",
+        "https://blockexplorer.cash/tempnet/blocks/328000-328099"
+      ],
+      "scope": "Historical proof of work and target replay with an experimental activation bound in tests only. No Tempnet runtime profile or observed Chipnet cutover."
+    }
   },
   "networks": [
     {
@@ -48,7 +92,7 @@
         "source": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp"
       },
       "supported_interval": {
-        "status": "specified_unimplemented",
+        "status": "implemented",
         "first_new_header_height": 970893,
         "checkpoint_is_fixed_trust_root": true,
         "fork_at_or_below_checkpoint": "unsupported; pause for explicit recovery/profile decision",
@@ -94,14 +138,14 @@
         "source": "https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp"
       },
       "supported_interval": {
-        "status": "specified_unimplemented",
+        "status": "implemented",
         "first_new_header_height": 325628,
         "checkpoint_is_fixed_trust_root": true,
         "fork_at_or_below_checkpoint": "unsupported; pause for explicit recovery/profile decision",
         "upgrade12_first_block_height": 279792,
-        "exclude_candidate_when_parent_mtp_greater_than_or_equal": 1794744000,
-        "upper_bound_utc": "2026-11-15T12:00:00Z",
-        "upper_bound_reason": "next tentative activation boundary in pinned release; no implementation or acceptance of future upgrade rules",
+        "exclude_candidate_when_parent_mtp_greater_than_or_equal": 1826280000,
+        "upper_bound_utc": "2027-11-15T12:00:00Z",
+        "upper_bound_reason": "next activation boundary in the pinned Chipnet preview; Olivine models the preceding Faster Blocks interval",
         "older_history": "context fixtures only; no pre-checkpoint validation or restored-wallet discovery claim"
       },
       "network_separation": {

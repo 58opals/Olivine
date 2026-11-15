@@ -131,7 +131,7 @@ impl Proof {
         sample: &Sample,
     ) -> Result<Self, Blocker> {
         let tip = tip_context(chain).ok_or(Blocker::StaleState)?;
-        if !scan.complete() || scan.selected_tip != tip.point {
+        if !scan.complete() || !scan.matches_selected_chain(chain) {
             return Err(Blocker::ScanIncomplete);
         }
         if !discovery_complete {
@@ -250,7 +250,7 @@ fn evaluate_context(
         Live {
             matches: proof.profile == chain.profile()
                 && proof.observation.tip == tip.point
-                && context.scan.selected_tip == tip.point
+                && context.scan.matches_selected_chain(chain)
                 && context.scan.scan_tip == Some(tip.point)
                 && context.receive_next == proof.receive_next
                 && context.change_watch_next == proof.change_watch_next

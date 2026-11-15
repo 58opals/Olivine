@@ -439,6 +439,99 @@ fn synthetic_coinbase_is_immature_at99_and_next_block_eligible_at100_confirmatio
 }
 
 #[test]
+fn straddling_chipnet_coinbase_balance_uses_the_next_block_schedule() {
+    // CHIP maturity is 60,000 ticks. This coin has 99 old intervals
+    // (59,400 ticks), then needs ten 60-tick intervals instead of one.
+    let profile = Profile::Chipnet;
+    let mut state = ScanState::new(profile);
+    let outpoint = Outpoint {
+        txid: [1; 32],
+        index: 0,
+    };
+    let creation_height = 325_628;
+    let activation = 325_727;
+    for height in profile.checkpoint_height()..=325_736 {
+        let point = if height == profile.checkpoint_height() {
+            birthday(profile)
+        } else {
+            let mut hash = [2; 32];
+            hash[..4].copy_from_slice(&height.to_le_bytes());
+            ChainPoint { height, hash }
+        };
+        let created_outpoints = if height == creation_height {
+            state.utxos.push(Utxo {
+                outpoint,
+                amount_sat: 5_000,
+                asset_kind: AssetKind::PlainBch,
+                script: vec![0x51],
+                chain: DerivationChain::Receive,
+                child_index: 0,
+                creation_point: point,
+                coinbase: true,
+            });
+            state.transaction_history.push(TransactionRecord {
+                txid: outpoint.txid,
+                chain_point: point,
+                incoming_sat: 5_000,
+                outgoing_sat: 0,
+                fee_sat: None,
+            });
+            vec![outpoint]
+        } else {
+            Vec::new()
+        };
+        state.undo.push(Undo {
+            block: point,
+            created_outpoints,
+            spent_utxos: Vec::new(),
+            operation_observations: Vec::new(),
+        });
+        state.selected_tip = point;
+        state.scan_tip = Some(point);
+        let expected = match height {
+            325_726 => (5_000, 0), // Last legacy candidate is 59,400 ticks old.
+            325_727 => {
+                assert_eq!(state.totals().unwrap().eligible_plain_sat, 5_000);
+                state.chipnet_activation_height = Some(activation);
+                (5_000, 0) // Same depth with the faster next candidate is 59,460.
+            }
+            325_735 => (5_000, 0), // 59,940 ticks.
+            325_736 => (0, 5_000), // 60,000 ticks.
+            _ => continue,
+        };
+        state.validate_structural(profile).unwrap();
+        let totals = state.totals().unwrap();
+        assert_eq!(totals.confirmed_sat, 5_000);
+        assert_eq!((totals.immature_sat, totals.eligible_plain_sat), expected);
+    }
+}
+
+#[test]
+fn retained_chipnet_marker_cannot_override_the_authenticated_header_graph() {
+    let profile = Profile::Chipnet;
+    let context = include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex")
+        .split_ascii_whitespace()
+        .map(fixed)
+        .collect::<Vec<_>>();
+    let extension = include_str!("../../tests/fixtures/chipnet-325628-325635.headers.hex")
+        .split_ascii_whitespace()
+        .map(fixed)
+        .collect::<Vec<_>>();
+    let mut chain = Chain::new(profile, &context).unwrap();
+    chain.replay_batch(&extension).unwrap();
+    let mut state = ScanState::new(profile);
+    state.reconcile(&chain).unwrap();
+    assert!(state.matches_selected_chain(&chain));
+
+    state.chipnet_activation_height = Some(profile.checkpoint_height() + 1);
+    state.validate_structural(profile).unwrap();
+    assert!(!state.matches_selected_chain(&chain));
+    let before = state.clone();
+    assert_eq!(state.reconcile(&chain), Err(Error::ChainMismatch));
+    assert_eq!(state, before);
+}
+
+#[test]
 fn canonical_models_refuse_missing_undo_inconsistent_values_gaps_wrong_header_and_null_sentinel() {
     let fixture = synthetic();
     let watches = synthetic_watches(&fixture);

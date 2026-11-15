@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
-Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The package is the `0.1.0-rc.2` prerelease. [Install and set up Olivine](Install.md)
+Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. The foreground authority owns one wallet, its keys, encrypted state and payment operations. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The package is the `0.1.0-rc.3` prerelease. [Install and set up Olivine](Install.md)
 
 ## Payment workflow
 
@@ -29,11 +29,11 @@ The software custody model trusts the local OS and account, including control of
 | Network | Inclusive wallet checkpoint | Refuse a new header when its parent's 11-header median time past reaches |
 | --- | ---: | --- |
 | Mainnet | 970,892 | 2027-05-15 12:00 UTC (`1810382400`) |
-| Chipnet | 325,627 | 2026-11-15 12:00 UTC (`1794744000`) |
+| Chipnet | 325,627 | 2027-11-15 12:00 UTC (`1826280000`) |
 
 The runtime selects the greatest-work admitted branch from its pinned checkpoint and scans every selected block from the wallet's birthday. The operator selects one peer. This wallet scanner checks contextual headers and complete-block integrity within the supported rules. It does not establish global tip selection or full script consensus validation. Reaching a profile cutoff requires reviewed support for the later rule interval. [Chain profile](ChainProfile.md)
 
-When the parent median time reaches the Chipnet boundary, new headers at and beyond that boundary are refused. Historical evidence and owner operations remain subject to their existing requirements. Continuing live Chipnet qualification requires an independently reviewed profile for the next rule interval and fresh validation against that profile. [Supported rule intervals](ChainProfile.md)
+Chipnet uses the Faster Blocks interval for a candidate whose parent median time has reached `1794744000` and remains below `1826280000`. The header, scanner, and next-block maturity rules are tied to the selected branch. Public-peer validation and independent deployment acceptance require separate evidence. [Supported rule intervals](ChainProfile.md)
 
 Spend readiness requires complete coverage, intact authority history, eligible mature non-token value, an enabled wallet with no spending gate, healthy local time and current selected-peer evidence. The terminal peer observation expires after 60 seconds, and the selected tip timestamp must be within two hours of accepted local time. Restart requires new live evidence. Historical accounting can remain available while spending is unavailable. [Synchronization contract](Synchronization.md#first-profile-clock-and-freshness)
 

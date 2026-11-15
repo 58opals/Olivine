@@ -6,7 +6,7 @@ use std::{cmp::Ordering, fmt};
 use crate::{
     block::Block,
     chain::Chain,
-    contextual::Profile,
+    contextual::{self, Profile},
     transaction::{AssetKind, MAX_MONEY, Outpoint},
 };
 
@@ -125,6 +125,7 @@ pub(crate) struct Undo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScanState {
     pub(crate) selected_tip: ChainPoint,
+    pub(crate) chipnet_activation_height: Option<u32>,
     pub(crate) scan_tip: Option<ChainPoint>,
     pub(crate) utxos: Vec<Utxo>,
     pub(crate) transaction_history: Vec<TransactionRecord>,
@@ -210,6 +211,14 @@ pub(crate) fn selected_block_point(
     if selected_path.get(offset) != Some(&hash) {
         return Err(Error::ChainMismatch);
     }
+    if chain
+        .chipnet_activation_height(&hash)
+        .is_some_and(|activation| tip.height > activation)
+    {
+        block
+            .check_faster_chipnet_coinbase()
+            .map_err(|_| Error::InvalidState)?;
+    }
     Ok(ChainPoint {
         height: tip.height,
         hash,
@@ -231,6 +240,7 @@ impl ScanState {
     pub(crate) fn new(profile: Profile) -> Self {
         Self {
             selected_tip: birthday(profile),
+            chipnet_activation_height: None,
             scan_tip: None,
             utxos: Vec::new(),
             transaction_history: Vec::new(),
@@ -247,6 +257,21 @@ impl ScanState {
 
     pub(crate) fn complete(&self) -> bool {
         self.scan_tip == Some(self.selected_tip)
+    }
+
+    pub(crate) fn matches_selected_chain(&self, chain: &Chain) -> bool {
+        let tip = chain.selected_tip();
+        self.selected_tip.height == tip.height
+            && self.selected_tip.hash == tip.hash
+            && self.chipnet_activation_height == chain.selected_chipnet_activation_height()
+    }
+
+    pub(crate) fn coinbase_mature(&self, creation_height: u32) -> bool {
+        contextual::coinbase_mature(
+            self.selected_tip.height,
+            creation_height,
+            self.chipnet_activation_height,
+        )
     }
 
     pub(crate) fn record_count(&self) -> Result<usize> {
@@ -273,11 +298,10 @@ impl ScanState {
             unsupported_token_output_count: 0,
         };
         for row in &self.utxos {
-            let confirmations = u64::from(self.selected_tip.height)
-                .checked_sub(u64::from(row.creation_point.height))
-                .and_then(|n| n.checked_add(1))
-                .ok_or(Error::InvalidState)?;
-            let immature = row.coinbase && confirmations < 100;
+            if row.creation_point.height > self.selected_tip.height {
+                return Err(Error::InvalidState);
+            }
+            let immature = row.coinbase && !self.coinbase_mature(row.creation_point.height);
             totals.confirmed_sat = amount_add(totals.confirmed_sat, row.amount_sat)?;
             if immature {
                 totals.immature_sat = amount_add(totals.immature_sat, row.amount_sat)?;
@@ -307,6 +331,15 @@ impl ScanState {
                 return Err(Error::MissingHeader);
             }
         }
+        let retained_activation = chain.chipnet_activation_height(&self.selected_tip.hash);
+        // Older releases could admit the final 600-second block without the
+        // marker, but never a descendant subject to the faster rules.
+        if self.chipnet_activation_height != retained_activation
+            && !(self.chipnet_activation_height.is_none()
+                && retained_activation == Some(self.selected_tip.height))
+        {
+            return Err(Error::ChainMismatch);
+        }
         let hashes = chain.selected_path();
         let mut path = Vec::new();
         reserve(&mut path, hashes.len())?;
@@ -317,7 +350,9 @@ impl ScanState {
                 hash,
             });
         }
-        self.reconcile_validated(&path)
+        let observations = self.reconcile_validated(&path)?;
+        self.chipnet_activation_height = chain.selected_chipnet_activation_height();
+        Ok(observations)
     }
 
     /// Internal transition over an already validated checkpoint-first path.
@@ -423,10 +458,7 @@ impl ScanState {
         index: &mut BatchIndex,
     ) -> Result<usize> {
         let tip = chain.selected_tip();
-        if self.selected_tip.hash != tip.hash
-            || self.selected_tip.height != tip.height
-            || path.last() != Some(&tip.hash)
-        {
+        if !self.matches_selected_chain(chain) || path.last() != Some(&tip.hash) {
             return Err(Error::ChainMismatch);
         }
         let point = selected_block_point(chain, block, path)?;
@@ -542,6 +574,13 @@ impl ScanState {
             || (self.selected_tip.height == first.height && self.selected_tip != first)
         {
             return Err(Error::ProfileMismatch);
+        }
+        if self.chipnet_activation_height.is_some_and(|activation| {
+            profile != Profile::Chipnet
+                || activation <= first.height
+                || activation > self.selected_tip.height
+        }) {
+            return Err(Error::InvalidState);
         }
         if self.scan_tip.is_none() {
             return if self.utxos.is_empty()

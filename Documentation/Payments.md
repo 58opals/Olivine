@@ -63,6 +63,8 @@ Legacy schema 2 preparation behavior remains compatible: allocating new change e
 
 A receive allocation inside the established snapshot 4 watched range preserves outstanding preparation, reservations and the original proof/lifetime anchors. A receive/watch expansion closes existing unsubmitted work as failedUnsubmitted/staleState in the same transition. Positive detached, spent, changed or immature selected-input evidence does likewise; complete coherent replay cannot silently omit a selected input. Mere incomplete replay does not establish absence. Every closure preserves burned allocation frontiers and all request/operation history.
 
+Coinbase eligibility uses 60,000 ticks between creation and the next selected block. The owner checks the bound branch schedule in selection, before signing or relay, and when reconciling a reorganization. A slower-maturing coin can disqualify an unsubmitted preparation or block a retry. An existing admitted payment keeps its liability until normal positive reconciliation. [Chipnet schedule](ChainProfile.md#bounded-rule-interval)
+
 UTXO reservation annotations derive from every canonical unsubmitted or unresolved admitted operation, including restored/undo rows. If claims overlap, retain them all and annotate each row with the lexicographically lowest claiming operation ID, independent of array order. Count each known owned row once in reserved value. The annotation is not another mutable ledger. A reset may temporarily omit selected rows while the scan is incomplete. Replaying or undoing old rows cannot recreate a cancelled/revoked reservation. Known spendable value is zero while the gate is held; incomplete balances remain null, with their blocker.
 
 ## Exact records and disclosure

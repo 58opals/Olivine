@@ -131,6 +131,22 @@ impl Chain {
         self.nodes[self.selected].tip
     }
 
+    /// The last 600-tick block of the selected Chipnet branch once it reaches
+    /// the Faster Blocks threshold. `None` describes the legacy schedule.
+    pub fn selected_chipnet_activation_height(&self) -> Option<u32> {
+        self.nodes[self.selected]
+            .validator
+            .chipnet_activation_height()
+    }
+
+    /// The activation height of this known branch at the specified tip.
+    /// `None` is returned for a legacy schedule or an unknown tip.
+    pub fn chipnet_activation_height(&self, hash: &Hash) -> Option<u32> {
+        self.indices
+            .get(hash)
+            .and_then(|index| self.nodes[*index].validator.chipnet_activation_height())
+    }
+
     pub fn tip(&self, hash: &Hash) -> Option<Tip> {
         self.indices.get(hash).map(|index| self.nodes[*index].tip)
     }
@@ -265,6 +281,47 @@ impl Chain {
         if self.nodes[index].tip.work > self.nodes[self.selected].tip.work {
             self.selected = index;
         }
+    }
+
+    /// Opaque post-validation fixture for branch/maturity tests. The node
+    /// bytes have no proof of work and must not be published to a store.
+    #[cfg(test)]
+    pub(crate) fn insert_chipnet_test_node(
+        &mut self,
+        parent: Hash,
+        hash: Hash,
+        work_increment: u64,
+        activates: bool,
+    ) -> Tip {
+        assert!(!self.indices.contains_key(&hash));
+        let parent = self.indices[&parent];
+        let previous = &self.nodes[parent];
+        let time = u32::from_le_bytes(previous.header[68..72].try_into().unwrap()) + 60;
+        let validator = previous
+            .validator
+            .clone()
+            .synthetic_chipnet_descendant(hash, time, activates);
+        let mut header = [0; 80];
+        header[4..36].copy_from_slice(&previous.tip.hash);
+        header[68..72].copy_from_slice(&time.to_le_bytes());
+        let mut bytes = [0; 32];
+        bytes[..8].copy_from_slice(&work_increment.to_le_bytes());
+        let tip = Tip {
+            height: validator.tip_height(),
+            hash,
+            work: previous
+                .tip
+                .work
+                .checked_add(Work::from_le_bytes(bytes))
+                .unwrap(),
+        };
+        self.insert_validated(Node {
+            header,
+            tip,
+            parent: Some(parent),
+            validator,
+        });
+        tip
     }
 
     fn transition(&self, previous: usize, added: usize) -> Update {
@@ -436,5 +493,40 @@ mod tests {
         }
         assert_eq!(first.selected_tip(), replayed.selected_tip());
         assert_eq!(first.selected_path(), replayed.selected_path());
+    }
+
+    #[test]
+    fn synthetic_chipnet_work_switches_activation_with_the_selected_branch() {
+        let context: Vec<[u8; 80]> =
+            include_str!("../tests/fixtures/chipnet-325617-325627.headers.hex")
+                .lines()
+                .map(|line| {
+                    std::array::from_fn(|i| {
+                        u8::from_str_radix(&line[2 * i..2 * i + 2], 16).unwrap()
+                    })
+                })
+                .collect();
+        let mut chain = Chain::new(Profile::Chipnet, &context).unwrap();
+        let root = chain.selected_tip();
+        let early = chain.insert_chipnet_test_node(root.hash, [1; 32], 5, true);
+        let descended = chain.insert_chipnet_test_node(early.hash, [2; 32], 5, false);
+        assert_eq!(chain.selected_tip(), descended);
+        assert_eq!(chain.selected_chipnet_activation_height(), Some(325_628));
+        let previous = chain.selected;
+
+        let delayed = chain.insert_chipnet_test_node(root.hash, [3; 32], 11, false);
+        assert_eq!(chain.selected_tip(), delayed);
+        assert_eq!(chain.selected_chipnet_activation_height(), None);
+        assert_eq!(
+            chain.chipnet_activation_height(&descended.hash),
+            Some(325_628)
+        );
+        let later = chain.insert_chipnet_test_node(delayed.hash, [4; 32], 1, true);
+        assert_eq!(chain.selected_chipnet_activation_height(), Some(325_629));
+        assert_eq!(chain.chipnet_activation_height(&delayed.hash), None);
+        let update = chain.transition(previous, 2);
+        assert_eq!(update.common_ancestor, root);
+        assert_eq!(update.detached, [descended.hash, early.hash]);
+        assert_eq!(update.attached, [delayed.hash, later.hash]);
     }
 }

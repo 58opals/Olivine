@@ -1166,7 +1166,10 @@ fn utxos_json(state: &State, evaluation: &Evaluation, cursor: Option<&str>) -> R
             ("creation_point", optional_point(Some(row.creation_point))),
             ("confirmations", uint(confirmations)),
             ("coinbase", Value::Bool(row.coinbase)),
-            ("mature", Value::Bool(!row.coinbase || confirmations >= 100)),
+            (
+                "mature",
+                Value::Bool(!row.coinbase || state.scan.coinbase_mature(row.creation_point.height)),
+            ),
             (
                 "reserved",
                 Value::Bool(payments::reserved_outpoint(state, &row.outpoint).is_some()),
