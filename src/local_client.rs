@@ -273,7 +273,7 @@ fn read_recovery_file(file: File) -> Result<(UnlockMaterial, UnlockMaterial)> {
     read_recovery_bytes(&mut fifo_file(file)?)
 }
 
-fn read_unlock_bytes(reader: &mut impl Read) -> Result<UnlockMaterial> {
+pub(crate) fn read_unlock_bytes(reader: &mut impl Read) -> Result<UnlockMaterial> {
     let mut bytes = Secret::<1025>::from_bytes([0; 1025]);
     let mut used = 0;
     while used < 1025 {

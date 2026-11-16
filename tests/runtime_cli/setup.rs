@@ -74,6 +74,130 @@ pub(super) fn start(state: &Path) -> Process {
     runtime
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() {
+    fn wait_stopped(state: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while state.join("wallet/owner.sock").exists() || state.join("wallet/agent.sock").exists() {
+            assert!(Instant::now() < deadline, "managed authority did not stop");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    struct StopOnDrop<'a>(&'a Path);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            let stopped = setup(self.0, "stop", &[]).output();
+            if !thread::panicking() {
+                assert!(stopped.unwrap().status.success());
+                wait_stopped(self.0);
+            }
+        }
+    }
+
+    let parent = Temporary::new();
+    let state = parent.0.join("first run");
+    let check = |action, fields: &[&str]| {
+        let text = String::from_utf8(success(invoke(&state, action, &[], None))).unwrap();
+        for field in fields {
+            assert!(text.contains(field), "{field} missing from {text}");
+        }
+    };
+    check(
+        "prepare",
+        &[
+            r#""status":"ownerInputRequired""#,
+            r#""wallet_state":"absent""#,
+            r#""--expected-directory""#,
+        ],
+    );
+    let other = parent.0.join("different wallet");
+    let refused = invoke(
+        &state,
+        "authorize",
+        &["--expected-directory", other.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&refused.stdout).contains("resolved a different wallet directory")
+    );
+    assert!(!state.exists() && !other.exists());
+    let refused = invoke(&state, "authorize", &[], Some(PASS));
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stdout).contains(r#""code":"authorizationRefused""#));
+    assert!(!state.exists());
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "mainnet"],
+        Some(PASS),
+    ));
+    let guard = StopOnDrop(&state);
+    check(
+        "start",
+        &[
+            r#""authority_selection":"started""#,
+            r#""authority_state":"locked""#,
+            r#""network_configuration":"unconfigured""#,
+        ],
+    );
+    let socket = fs::symlink_metadata(state.join("wallet/owner.sock")).unwrap();
+    check(
+        "start",
+        &[
+            r#""authority_selection":"existing""#,
+            r#""authority_state":"locked""#,
+        ],
+    );
+    let same_socket = fs::symlink_metadata(state.join("wallet/owner.sock")).unwrap();
+    assert_eq!(
+        (socket.dev(), socket.ino()),
+        (same_socket.dev(), same_socket.ino())
+    );
+    check(
+        "prepare",
+        &[
+            r#""status":"ownerInputRequired""#,
+            r#""authority_state":"locked""#,
+        ],
+    );
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    check(
+        "prepare",
+        &[
+            r#""status":"hostRegistrationRequired""#,
+            r#""payment_policy":"approvalRequired""#,
+            r#""local_grant":"activeReadReceive""#,
+            r#""mcp_authentication":"unverified""#,
+            r#""expected_identity":{"wallet_id":"#,
+            r#""spend_ready":false"#,
+        ],
+    );
+    let snapshot = fs::read(state.join("wallet/wallet.oliv")).unwrap();
+    let binding = fs::read(state.join("clients/mcp/connection")).unwrap();
+    check("prepare", &[r#""status":"hostRegistrationRequired""#]);
+    assert_eq!(
+        fs::read(state.join("wallet/wallet.oliv")).unwrap(),
+        snapshot
+    );
+    assert_eq!(
+        fs::read(state.join("clients/mcp/connection")).unwrap(),
+        binding
+    );
+    success(invoke(&state, "stop", &[], None));
+    wait_stopped(&state);
+    check(
+        "prepare",
+        &[
+            r#""authority_state":"locked""#,
+            r#""status":"ownerInputRequired""#,
+        ],
+    );
+    drop(guard);
+}
+
 #[test]
 fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     let parent = Temporary::new();
@@ -207,7 +331,7 @@ fn guided_status_reports_only_a_supported_authority_version() {
     assert_output(
         command(&["--version".into()]).output().unwrap(),
         0,
-        b"olivine 0.1.0-rc.3\n",
+        b"olivine 0.1.0-rc.5\n",
         b"",
         "installed CLI version",
     );
@@ -218,9 +342,9 @@ fn guided_status_reports_only_a_supported_authority_version() {
     listener.set_nonblocking(true).unwrap();
     let replies = [
         r#""error":{"code":"invalidArguments","message":"Invalid arguments.","operation_id":null}"#,
-        r#""result":{"runtime_version":"0.1.0-rc.4"}"#,
-        r#""result":{"runtime_version":"0.1.0-rc.4\nNext: impersonated"}"#,
-        r#""result":{"runtime_version":"0.1.0-rc.4","extra":true}"#,
+        r#""result":{"runtime_version":"9.8.7"}"#,
+        r#""result":{"runtime_version":"9.8.7\nNext: impersonated"}"#,
+        r#""result":{"runtime_version":"9.8.7","extra":true}"#,
     ];
     let peer = thread::spawn(move || {
         let mut wallet = olivine::wallet::Wallet::open(&wallet_path, Profile::Mainnet).unwrap();
@@ -243,7 +367,7 @@ fn guided_status_reports_only_a_supported_authority_version() {
         }
     });
 
-    for version in ["unknown", "0.1.0-rc.4", "unknown", "unknown"] {
+    for version in ["unknown", "9.8.7", "unknown", "unknown"] {
         let status = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
         assert!(status.starts_with("Wallet is locked."));
         assert!(status.contains(&format!("\nAuthority version: {version}.\n")));
@@ -282,13 +406,13 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     let locked = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(locked.contains("Wallet is locked"));
     assert!(!locked.contains("Wallet ID:"));
-    assert!(locked.contains("\nAuthority version: 0.1.0-rc.3.\n"));
+    assert!(locked.contains("\nAuthority version: 0.1.0-rc.5.\n"));
     let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Wallet is locked"));
     success(invoke(&state, "unlock", &[], Some(PASS)));
     let unenrolled = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
-    assert!(unenrolled.contains("\nAuthority version: 0.1.0-rc.3.\n"));
+    assert!(unenrolled.contains("\nAuthority version: 0.1.0-rc.5.\n"));
     assert!(unenrolled.contains("Payment readiness: blocked"));
     assert!(unenrolled.contains("Next: Run setup connect to enroll this client."));
     let wallet = state.join("wallet");

@@ -1,6 +1,45 @@
 # Install and set up Olivine on macOS
 
-Use a native Apple silicon Mac with local APFS storage and zsh in Terminal. The macOS archive contains the standalone `olivine` executable, documentation, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. Obtain the archive’s SHA-256 separately through a trusted release channel. The bundled manifest checks extracted files. The separately obtained digest establishes which archive to extract. The executable runs with macOS system services and needs no source checkout, development tools or language runtime.
+Use a native Apple silicon Mac with local APFS storage. The uncompressed macOS USTAR archive (`.tar`) contains the standalone `olivine` executable, documentation, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. Obtain the archive’s SHA-256 separately through a trusted release channel. The bundled manifest checks extracted files. The separately obtained digest establishes which archive to extract. No source checkout, development tools or separately installed language runtime are required.
+
+## Install and connect to a local host
+
+For guided installation, use an exact macOS arm64 archive and its independently supplied SHA-256. Identify the runtime version and platform in the release information before running an executable. A source repository URL alone supplies no archive identity. If no reviewed MCP artifact is available for that URL, report the acquisition gap and preserve existing wallet and host state. Private preview artifacts are for local evaluation. If macOS blocks the executable, stop and keep its security protections enabled.
+
+An operator or local assistant can carry out the following steps. Use the same macOS account for the owner and the host.
+
+1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use that verified executable to run `setup install --archive ABS --sha256 HEX` for the durable managed installation. Use the returned `executable` value for all later commands. Quote paths with spaces or pass an argument array. An existing compatible installation returns its original path.
+2. Run that executable with `setup prepare`. The default wallet location requires no path input. Use the existing explicit `--directory` only when the owner has selected a custom wallet. A fresh wallet uses Mainnet. The default start has no selected network endpoint and uses the local offline setting. Existing wallet policy and recovery restrictions carry forward.
+3. When the result is `ownerInputRequired`, launch the entire returned `owner_command` in the owner's interactive Terminal. The included expected-directory argument binds the handoff to the selected wallet. The owner enters the passphrase there with echo suppressed, and confirms a new phrase in the same session. Keep passphrases out of chat, shell arguments, environment and diagnostic output. After that Terminal command finishes, run `setup prepare` again. It starts or reuses one authority and prepares the same inspection and receive grant on repeated runs.
+4. When prepare returns `hostRegistrationRequired`, use its returned `launcher` command and argument array in the [chosen local MCP host](MCP.md#register-a-local-mcp-host). Check the exact host and configuration scope. Apply any requested host permission, reload or session change only within that scope. Verify discovery, then compare the wallet and account IDs with prepare's `expected_identity` using `list_wallets` and `list_accounts`. Then call `get_sync_status`. A tool list can appear while the wallet is locked or unavailable. A fresh offline wallet has incomplete coverage, unavailable balances and blocked spending.
+
+`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. `setup authorize` uses macOS `/bin/zsh` for hidden Terminal line input. Olivine owns the prompt sequence, checks the exact confirmation bytes and handles wallet custody in Rust. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
+
+### Guided setup results
+
+The `setup prepare`, `setup authorize` and `setup start` commands return one JSON object with `schema_version: 1`. Read `status` and `next_action` before attempting another step. An operational refusal reports `status: "blocked"`, a stable `code`, a `next_action` and an owner-readable `message`. Invalid command syntax uses exit 2 and the usage diagnostic.
+
+| Status | Next action |
+| --- | --- |
+| `ownerInputRequired` | Run the returned command and argument array in the owner's Terminal, then prepare again. |
+| `ownerReady` | Run prepare again after protected input succeeds. |
+| `authorityAvailable` | Run prepare to inspect the wallet and determine its next step. |
+| `authorityBusy` or blocked `authorityPending` | Wait for a transition and retry prepare. |
+| `hostRegistrationRequired` | Install or reuse the exact generated host entry, check the live connection and authenticate a wallet read. Host discovery and authentication are still `unverified` in this response. |
+| Blocked `authorityIncompatible` or `authorityUnverified` | Inspect the selected authority. Preserve its data and resolve the installed version, interrupted startup or recorded stale endpoints before starting another process. |
+| Blocked `recoveryRequired` or `clockUnavailable` | Keep the wallet and use its recovery or clock instructions. |
+
+Machine results distinguish `wallet_state`, `authority_state`, `local_grant`, `sync_coverage`, `spend_ready` and the host checks when the observations are available. A fresh default authority starts with `network_configuration: "unconfigured"`. A compatible reused authority can report `"unknown"` for its configured endpoint. The authenticated sync tools report the current coverage and spending blocker. Keep that distinction when reporting status.
+
+### Stop and restart a managed authority
+
+`setup start` starts the authority locked with no terminal input and can reuse an authenticated, compatible authority for the same wallet. There is no login service. `setup stop` requests orderly shutdown. Wait until `setup status` reports offline before another start. Run `setup prepare` to resume and open the owner Terminal only if it asks for input. If the clock guard refuses after wake, check the clock and use the same stop, start and private authorization sequence. A responding host bridge can survive an authority restart. A host that closed its stdio transport may need to reconnect or open a fresh session. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
+
+### Managed updates and removal
+
+Install a reviewed update side by side. Stop the old authority and wait for it to exit. If you use an explicitly selected peer, run `setup start --peer IP:PORT` with that peer on the new executable before preparing the same wallet. Otherwise, prepare starts offline. Check compatibility with the stored wallet, header format and selected chain rules. Use the new generated launch entry when the host configuration is updated within the intended scope. Authenticate and confirm the same wallet after reconnect. Keep the old installation until the replacement works.
+
+After stopping the authority and removing or disabling the host entry that names an old install, use `setup uninstall --archive ABS --sha256 HEX` with the original verified archive and the same explicit destination if one was used. It validates the exact installation inventory and moves it to a retired sibling. Wallet state and recovery data remain in their separate locations. A changed install is preserved for inspection.
 
 ## Choose where files live
 
@@ -45,7 +84,7 @@ Use short wallet paths because macOS limits local socket path length. If the def
 
 ## Owner walkthrough
 
-For a first run, [prepare the parent directories](#choose-where-files-live) and use a local private archive, two Terminals, a chosen local stdio MCP host under the same macOS account, and a separate owner-controlled location for a verified checkpoint copy. Pick fresh, distinct paths for the installation, wallet, and restore. Keep this disposable wallet and its addresses permanently unfunded. The walkthrough uses Mainnet with the offline peer setting `127.0.0.1:0`. Keep passphrases, seeds, credential files, and recovered artifacts out of host prompts, screenshots, logs, and reports.
+For this manual rehearsal, [prepare the parent directories](#choose-where-files-live) and use a local private archive, two Terminals, a chosen local stdio MCP host under the same macOS account, and a separate owner-controlled location for a verified checkpoint copy. Pick fresh, distinct paths for the installation, wallet, and restore. Keep this disposable wallet and its addresses permanently unfunded. The walkthrough uses Mainnet with the offline peer setting `127.0.0.1:0`. Keep passphrases, seeds, credential files, and recovered artifacts out of host prompts, screenshots, logs, and reports.
 
 1. [Verify and install the archive](#install-alongside-your-data). Match its SHA-256 against the separately supplied digest. Compare the installed `BUILD-INFO.txt` archive revision and executable SHA-256 with the supplied record, then check the executable's `--version`. A documentation revision can preserve the same runtime version. If macOS blocks launch, keep system protections enabled and stop.
 2. [Create the dedicated wallet and connect the host](#set-up-a-dedicated-wallet). Check that the authority starts locked before entering the passphrase in the owner Terminal. After unlock, expect an accepted clock and an active receive grant. In the host, call [the discovery and coverage methods](MCP.md#inspect-status-and-coverage). Expect the new wallet and account, incomplete coverage, unavailable balances and blocked spending.
@@ -61,15 +100,20 @@ For a first run, [prepare the parent directories](#choose-where-files-live) and 
 Keep executable installs separate from wallets. Set `ARCHIVE` to the absolute archive path and replace `EXPECTED_ARCHIVE_SHA256` with the 64 lowercase hexadecimal digits supplied through your trusted channel. Choose an unused `INSTALL_DIR` for this archive, even when its version string matches a previous build. Keep paths with spaces quoted.
 
 ```zsh
-ARCHIVE='/absolute/path/to/olivine-macos-arm64.tar.gz'
+ARCHIVE='/absolute/path/to/olivine-macos-arm64.tar'
 EXPECTED_ARCHIVE_SHA256='replace-with-trusted-archive-digest'
 INSTALL_DIR="$HOME/Library/Application Support/Olivine/installs/local-build"
 
 olivine_install() {
-  local archive_hash expected="${EXPECTED_ARCHIVE_SHA256:-}"
+  local attributes archive_hash expected="${EXPECTED_ARCHIVE_SHA256:-}"
   if [[ ${ARCHIVE:-} != /* || ${INSTALL_DIR:-} != /* ||
         ${#expected} -ne 64 || "$expected" == *[!0-9a-f]* ]]; then
     builtin print -u2 'Set absolute archive and installation paths and the trusted SHA-256.'
+    return 1
+  fi
+  attributes=$(/usr/bin/xattr "$ARCHIVE") || return 1
+  if [[ $'\n'"$attributes"$'\n' == *$'\ncom.apple.quarantine\n'* ]]; then
+    builtin print -u2 'macOS quarantined the archive. Use the supported distribution path for this artifact.'
     return 1
   fi
   archive_hash=$(/usr/bin/shasum -a 256 < "$ARCHIVE") || return 1
@@ -79,7 +123,7 @@ olivine_install() {
   fi
   (umask 077; /bin/mkdir -p -- "${INSTALL_DIR:h}") &&
     /bin/mkdir -m 700 -- "$INSTALL_DIR" &&
-    /usr/bin/tar -xzf "$ARCHIVE" -C "$INSTALL_DIR" &&
+    /usr/bin/tar -xf "$ARCHIVE" -C "$INSTALL_DIR" &&
     (cd -- "$INSTALL_DIR" &&
       /usr/bin/shasum -a 256 -c FILE-SHA256SUMS &&
       /bin/cat BUILD-INFO.txt) &&

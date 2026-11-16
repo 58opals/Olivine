@@ -2,11 +2,11 @@
 
 **Bitcoin Cash for AI agents, under your control.**
 
-A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
+A local MCP wallet runtime built in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
 An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. Start with the [macOS install and setup guide](Documentation/Install.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
 
-If you have a macOS archive, use its separately supplied digest to [verify and extract it](Documentation/Install.md#install-alongside-your-data). The packaged executable supports the guided workflow without a source checkout. On macOS, guided setup defaults to `~/Library/Application Support/Olivine/wallets/default`. Run `olivine setup paths` to inspect the locations. Use `~/Documents/Olivine/` for explicitly saved encrypted recovery copies and reports; live wallet state stays in Application Support. Existing custom paths remain supported.
+With an exact macOS archive and its separately supplied digest, follow [Install and connect to a local host](Documentation/Install.md#install-and-connect-to-a-local-host). The packaged executable verifies a managed installation and starts a locked authority without keeping a Terminal window open. On macOS, guided setup defaults to `~/Library/Application Support/Olivine/wallets/default`. Run `olivine setup paths` to inspect the locations. Use `~/Documents/Olivine/` for explicitly saved encrypted recovery copies and reports; live wallet state stays in Application Support. Existing custom paths remain supported.
 
 ## Build from source
 
@@ -18,17 +18,17 @@ cargo build --locked --offline
 ./target/debug/olivine runtime --help
 ```
 
-Native Apple silicon with local APFS is the first operating profile. Start with the [macOS owner walkthrough](Documentation/Install.md#owner-walkthrough) to verify the archive, start the authority and connect the stdio bridge. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
+Native Apple silicon with local APFS is the first operating profile. The [manual owner walkthrough](Documentation/Install.md#owner-walkthrough) exercises the wallet lifecycle and final-checkpoint recovery. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
 ## Implementation principles
 
-Olivine implements its functionality from scratch in pure safe Rust with **no third-party dependencies**, including normal, build, development and target-specific dependencies. Cryptographic primitives, protocol handling and storage logic belong to Olivine's own implementation. Rust's standard library, toolchain and supported operating-system services remain the platform foundation; unsafe code, vendored substitutes, C/C++ libraries and FFI wrappers are excluded.
+Olivine implements its wallet, protocol, storage and package logic in safe Rust with **no third-party dependencies**, including normal, build, development and target-specific dependencies. The macOS setup CLI uses two system tools for operations the Rust standard library does not expose. `/usr/bin/xattr` reads the archive’s quarantine metadata and `/bin/zsh` reads one hidden Terminal line at a time. Olivine validates the passphrase and confirmation in Rust. The implementation excludes unsafe Rust, vendored substitutes, C/C++ libraries and FFI wrappers. The shipped executable needs no user-installed runtime or package manager. [macOS tools and installation](Documentation/Install.md#install-and-connect-to-a-local-host)
 
 Published specifications, independent test vectors and reference implementations may guide compatibility and verification without becoming code dependencies. Olivine implements [cryptographic primitives](Documentation/Primitives.md), including BCH Schnorr/secp256k1, HD derivation, CashAddr and encrypted custody foundations. The library also provides [library credential/authentication/receive authority](Documentation/Authority.md), [authorized reads/retained synchronization](Documentation/ReadsAndSync.md), canonical stored authority records and [durable unsubmitted preparation/submission intent/cancellation and internal signing](Documentation/Payments.md), bounded contextual headers/work/branch storage, an [owner wallet core](Documentation/Wallet.md), [offline transaction/digest/fee/change planning](Documentation/Transactions.md), [complete-block body/token/CTOR/Merkle integrity](Documentation/Blocks.md), [bounded one-block acquisition](Documentation/BlockDownload.md), [durable offline scan/history/undo](Documentation/Scanning.md), [contextual header acquisition](Documentation/HeaderDownload.md) and [durable synchronization/freshness](Documentation/Synchronization.md).
 
 ## Agent runtime specification
 
-One foreground authority owns wallet keys and encrypted state. The [runtime specification](Documentation/AgentRuntime.md) defines the dedicated-wallet profile. The [chain profile](Documentation/ChainProfile.md) defines checkpoint-relative validation, branch selection and the limits of peer-based synchronization. The [payment contract](Documentation/Payments.md) defines exact approval, retained operation state and when a payment is confirmed.
+One local authority owns wallet keys and encrypted state. The [runtime specification](Documentation/AgentRuntime.md) defines the dedicated-wallet profile. The [chain profile](Documentation/ChainProfile.md) defines checkpoint-relative validation, branch selection and the limits of peer-based synchronization. The [payment contract](Documentation/Payments.md) defines exact approval, retained operation state and when a payment is confirmed.
 
 The separate [local historical chain reader](Documentation/WatchOnly.md) verifies bounded checkpoint-inclusive history for registered public scripts over an inherited pipe session. It exposes coherent historical balance, history and UTXO observations without opening wallet custody.
 

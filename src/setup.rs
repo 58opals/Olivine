@@ -23,7 +23,10 @@ use std::{
 
 mod checkpoint;
 mod connection;
+mod first_run;
+mod install;
 mod layout;
+mod lifecycle;
 pub(crate) mod payment;
 mod recovery;
 mod status;
@@ -32,6 +35,11 @@ use layout::{Layout, MacLocations, PrivateDirectory, checkpoint_context, setup_p
 const HELP: &str = "Olivine guided setup
 Usage:
   olivine setup paths
+  olivine setup install --archive ABS --sha256 HEX [--destination ABS]
+  olivine setup uninstall --archive ABS --sha256 HEX [--destination ABS]
+  olivine setup prepare [--directory ABS] [--client NAME]
+  olivine setup authorize [--directory ABS] [--expected-directory ABS]
+  olivine setup start [--directory ABS] [--peer IP:PORT]
   olivine setup init [--directory ABS] --profile mainnet|chipnet
   olivine setup serve [--directory ABS] --peer IP:PORT
   olivine setup status [--directory ABS] [--client NAME]
@@ -60,7 +68,10 @@ saved encrypted checkpoints, exports and reports; it is never the default live w
 Other platforms require --directory. Keep live state on local storage, outside cloud sync.
 Initialize a fresh private directory or select an existing setup of the same profile.
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
-Serve runs the authority locked in the foreground. Use unlock from a second Terminal.
+Start runs a locked local authority without keeping a Terminal window open.
+Prepare starts or inspects it and returns the next setup action as JSON.
+Authorize prompts privately in Terminal to create or unlock the selected wallet.
+Serve runs the authority locked in the foreground for explicit owner operation.
 Connect defaults to wallet reads and receive requests. The payments scope also permits
 preparation, submission requests and cancellation under the wallet's approval policy.
 Use payments to find retained approvals and liabilities, then payment to inspect the exact preview.
@@ -79,6 +90,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 enum Invocation {
     Help,
     Paths,
+    Install(bool, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
 }
 
@@ -90,6 +102,11 @@ enum Action {
     ResumeCheckpoint(PathBuf),
     ActivateCheckpoint([u8; 32]),
     Serve(SocketAddr),
+    AuthorityServe(SocketAddr),
+    AuthorityProbe,
+    Start(SocketAddr),
+    Prepare(String),
+    Authorize(Option<PathBuf>),
     Unlock,
     Stop,
     RecoverEndpoints,
@@ -120,6 +137,27 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     if action == "paths" && options.is_empty() {
         return Ok(Invocation::Paths);
     }
+    if matches!(action.to_str(), Some("install" | "uninstall")) {
+        let archive = checkpoint::absolute_file(options.remove(&OsString::from("--archive")))?;
+        let digest = options
+            .remove(&OsString::from("--sha256"))
+            .as_deref()
+            .and_then(|value| value.to_str())
+            .and_then(|value| crate::wallet_state::unhex::<32>(value).ok())
+            .ok_or("Supply the archive's trusted SHA-256 as 64 lowercase hexadecimal digits.")?;
+        let destination = options
+            .remove(&OsString::from("--destination"))
+            .map(PathBuf::from);
+        if !options.is_empty() {
+            return Err(USAGE);
+        }
+        return Ok(Invocation::Install(
+            action == "install",
+            archive,
+            digest,
+            destination,
+        ));
+    }
     let directory = options.remove(&OsString::from("--directory"));
     let action = match action.to_str() {
         Some(action @ ("init" | "restore" | "restore-checkpoint")) => {
@@ -147,18 +185,32 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Action::Init(profile)
             }
         }
-        Some("serve") => {
-            let peer: SocketAddr = options
-                .remove(&OsString::from("--peer"))
-                .as_deref()
-                .and_then(|s| s.to_str())
-                .and_then(|s| s.parse().ok())
-                .ok_or("Choose a numeric peer IP and port for setup serve.")?;
+        Some(action @ ("serve" | "start" | "__authority-serve")) => {
+            let peer: SocketAddr = match options.remove(&OsString::from("--peer")) {
+                Some(value) => value
+                    .to_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("Choose a numeric peer IP and port.")?,
+                None if action == "start" => first_run::OFFLINE,
+                None => return Err("Choose a numeric peer IP and port for setup serve."),
+            };
             if peer.port() == 0 && !peer.ip().is_loopback() {
                 return Err("Port zero is reserved for an explicit loopback rehearsal target.");
             }
-            Action::Serve(peer)
+            match action {
+                "start" => Action::Start(peer),
+                "__authority-serve" if directory.is_some() => Action::AuthorityServe(peer),
+                "__authority-serve" => return Err(USAGE),
+                _ => Action::Serve(peer),
+            }
         }
+        Some("__authority-probe") if directory.is_some() => Action::AuthorityProbe,
+        Some("authorize") => Action::Authorize(
+            options
+                .remove(&OsString::from("--expected-directory"))
+                .map(|value| checkpoint::absolute_file(Some(value)))
+                .transpose()?,
+        ),
         Some("unlock") => Action::Unlock,
         Some("stop") => Action::Stop,
         Some("recover-endpoints") => Action::RecoverEndpoints,
@@ -225,7 +277,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Action::DecidePayment(decision, operation, digest, key)
             }
         }
-        Some(action @ ("status" | "connect" | "revoke" | "mcp")) => {
+        Some(action @ ("status" | "connect" | "revoke" | "mcp" | "prepare")) => {
             let client = match options.remove(&OsString::from("--client")) {
                 Some(value) => value.into_string().map_err(|_| USAGE)?,
                 None => connection::default_client(),
@@ -233,6 +285,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
             match action {
                 "status" => Action::Status(client),
+                "prepare" => Action::Prepare(client),
                 "connect" => {
                     let scope = match options.remove(&OsString::from("--scope")).as_deref() {
                         None => None,
@@ -277,10 +330,34 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let operation = match &invocation {
+        Invocation::Install(true, ..) => Some(("installRefused", "inspectInstallation")),
+        Invocation::Install(false, ..) => Some(("uninstallRefused", "inspectInstallation")),
+        Invocation::At(_, Action::Prepare(_)) => Some(("prepareRefused", "inspectSetup")),
+        Invocation::At(_, Action::Authorize(_)) => Some(("authorizationRefused", "inspectSetup")),
+        Invocation::At(_, Action::Start(_)) => Some(("startRefused", "inspectAuthority")),
+        _ => None,
+    };
     match execute(invocation) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("{message}");
+            if let Some((code, next)) = operation {
+                let (code, next) = match message {
+                    lifecycle::AUTHORITY_INCOMPATIBLE => {
+                        ("authorityIncompatible", "reviewInstalledVersion")
+                    }
+                    lifecycle::START_PENDING | lifecycle::AUTHORITY_BUSY => {
+                        ("authorityPending", "retryPrepare")
+                    }
+                    lifecycle::PROBE_FAILED => ("authorityUnverified", "inspectAuthority"),
+                    _ => (code, next),
+                };
+                if first_run::blocked(code, next, message).is_err() {
+                    eprintln!("{message}");
+                }
+            } else {
+                eprintln!("{message}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -310,6 +387,12 @@ fn execute(invocation: Invocation) -> Result<()> {
     let (directory, action) = match invocation {
         Invocation::Help => return output(HELP.as_bytes()),
         Invocation::Paths => return show_paths(),
+        Invocation::Install(true, archive, digest, destination) => {
+            return install::install(&archive, digest, destination.as_deref());
+        }
+        Invocation::Install(false, archive, digest, destination) => {
+            return install::uninstall(&archive, digest, destination.as_deref());
+        }
         Invocation::At(directory, action) => (directory, action),
     };
     let use_default = directory.is_none();
@@ -323,14 +406,30 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::RestoreCheckpoint(profile, package, point) => {
             return checkpoint::restore(directory, profile, package, point);
         }
+        Action::Prepare(name) => return first_run::prepare(directory, &name, use_default),
+        Action::Authorize(expected) => {
+            if expected.as_ref().is_some_and(|path| path != &directory) {
+                return Err(
+                    "The owner Terminal resolved a different wallet directory. Return to the setup that requested owner input.",
+                );
+            }
+            return first_run::authorize(directory, use_default);
+        }
         action => action,
     };
     let layout = Layout::open(directory)?;
     match action {
-        Action::Init(_) | Action::Restore(..) | Action::RestoreCheckpoint(..) => {
+        Action::Init(_)
+        | Action::Restore(..)
+        | Action::RestoreCheckpoint(..)
+        | Action::Prepare(_)
+        | Action::Authorize(_) => {
             unreachable!("creator handled before opening the layout")
         }
         Action::Serve(peer) => serve(&layout, peer),
+        Action::AuthorityServe(peer) => lifecycle::serve(&layout, peer),
+        Action::AuthorityProbe => lifecycle::probe(&layout),
+        Action::Start(peer) => first_run::start(&layout, peer),
         Action::Unlock => unlock(&layout),
         Action::Stop => stop(&layout),
         Action::RecoverEndpoints => recover_endpoints(&layout),
@@ -391,10 +490,20 @@ fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err("Cannot inspect the requested setup path. Keep any existing files."),
     }
-    let context = checkpoint_context(profile)?;
     let material = local_client::read_unlock_stdin().map_err(
         |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
     )?;
+    create_layout(directory, profile, use_default, material.as_bytes())?;
+    output(b"Created a locked wallet and its checkpoint store. Run setup serve to start the authority.\n")
+}
+
+fn create_layout(
+    directory: PathBuf,
+    profile: Profile,
+    use_default: bool,
+    passphrase: &[u8],
+) -> Result<Layout> {
+    let context = checkpoint_context(profile)?;
     if use_default {
         layout::prepare_default_parent(&directory)?;
     }
@@ -405,10 +514,9 @@ fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result
     const PARTIAL: &str = "Initialization stopped before completion. Keep the setup directory. Choose a new path for a fresh setup, or use the owner recovery procedure for any existing wallet data.";
     PrivateDirectory::create(layout.root.child("clients")).map_err(|_| PARTIAL)?;
     ChainStore::create(&layout.headers(), profile, &context).map_err(|_| PARTIAL)?;
-    Wallet::create(&layout.wallet(), profile, material.as_bytes()).map_err(|_| PARTIAL)?;
-    drop(material);
+    Wallet::create(&layout.wallet(), profile, passphrase).map_err(|_| PARTIAL)?;
     layout.finish_initialization()?;
-    output(b"Created a locked wallet and its checkpoint store. Run setup serve to start the authority.\n")
+    Ok(layout)
 }
 
 fn recover_endpoints(layout: &Layout) -> Result<()> {
@@ -425,19 +533,23 @@ fn recover_endpoints(layout: &Layout) -> Result<()> {
     )
 }
 
-fn serve(layout: &Layout, peer: SocketAddr) -> Result<()> {
+fn open_authority(layout: &Layout, peer: SocketAddr) -> Result<Runtime> {
     layout.check_existing()?;
     let context = checkpoint_context(layout.profile)?;
     let headers = ChainStore::open(&layout.headers(), layout.profile, &context).map_err(|_| {
         "Cannot open the contextual header store. Check for an existing authority or use the owner recovery procedure. Keep the store files."
     })?;
-    let runtime = Runtime::open(Config {
+    Runtime::open(Config {
         profile: layout.profile,
         state_dir: layout.wallet(),
         peer,
         headers: Some(headers),
     })
-    .map_err(|_| checkpoint::startup_error(layout))?;
+    .map_err(|_| checkpoint::startup_error(layout))
+}
+
+fn serve(layout: &Layout, peer: SocketAddr) -> Result<()> {
+    let runtime = open_authority(layout, peer)?;
     let _ = writeln!(
         io::stderr().lock(),
         "Olivine authority started locked. Use setup unlock in the owner Terminal."
@@ -564,10 +676,7 @@ fn unlock(layout: &Layout) -> Result<()> {
     let material = local_client::read_unlock_stdin().map_err(
         |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
     )?;
-    let reply = layout.request(OwnerContext::Locked, Command::Unlock(material))?;
-    let status = reply.into_owner_status().map_err(|_| {
-        "Unlock could not be confirmed. Run setup status first, then retry with the vault passphrase if it is still locked."
-    })?;
+    let status = unlock_with(layout, material)?;
     match status.process_state {
         ProcessState::Unlocked => {
             output(b"Wallet unlocked. Run setup connect to enroll or select an integration.\n")
@@ -577,6 +686,16 @@ fn unlock(layout: &Layout) -> Result<()> {
         }
         _ => Err("Unlock could not be confirmed. Run setup status."),
     }
+}
+
+fn unlock_with(
+    layout: &Layout,
+    material: crate::local_protocol::UnlockMaterial,
+) -> Result<OwnerStatus> {
+    layout.request(OwnerContext::Locked, Command::Unlock(material))?
+        .into_owner_status().map_err(|_| {
+            "Unlock could not be confirmed. Run setup status first, then retry with the vault passphrase if it is still locked."
+        })
 }
 
 fn stop(layout: &Layout) -> Result<()> {

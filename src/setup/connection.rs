@@ -2,7 +2,7 @@
 
 use super::{Owner, Result, output};
 use crate::{
-    json::{self, Limits, Value},
+    json::Value,
     local_protocol::{Command, SetupGrant, SetupGrantStatus, mcp},
     runtime_client::{CredentialName, CredentialOutput, IntegrationCredentialFile},
     wallet::{Enrollment, ReadRequest, Revocation, Secret, fresh_client_nonce},
@@ -191,6 +191,10 @@ fn check_key(client: &PrivateDirectory) -> Result<()> {
 }
 
 fn make_launcher(directory: &Path, client_name: &str) -> Result<()> {
+    super::first_run::emit(launcher(directory, client_name)?)
+}
+
+pub(super) fn launcher(directory: &Path, client_name: &str) -> Result<Value> {
     let binary = env::current_exe()
         .ok()
         .and_then(|path| path.into_os_string().into_string().ok())
@@ -205,14 +209,10 @@ fn make_launcher(directory: &Path, client_name: &str) -> Result<()> {
     if client_name != DEFAULT_CLIENT {
         args.extend(["--client", client_name].map(|s| Value::String(s.into())));
     }
-    let launcher = Value::Object(vec![
+    Ok(Value::Object(vec![
         ("command".into(), Value::String(binary)),
         ("args".into(), Value::Array(args)),
-    ]);
-    let mut bytes = json::encode(&launcher, Limits::WIRE)
-        .map_err(|_| "Cannot encode the client launch configuration.")?;
-    bytes.push(b'\n');
-    output(&bytes)
+    ]))
 }
 
 fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
@@ -231,6 +231,11 @@ fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
 }
 
 pub(super) fn connect(layout: &Layout, name: &str, scope: Option<Scope>) -> Result<()> {
+    ensure_grant(layout, name, scope)?;
+    make_launcher(layout.root.path(), name)
+}
+
+pub(super) fn ensure_grant(layout: &Layout, name: &str, scope: Option<Scope>) -> Result<()> {
     let owner = Owner::unlocked(layout, layout.status()?)?;
     let recovery = owner.recovery()?;
     if recovery.blocker().is_some() {
@@ -274,7 +279,7 @@ pub(super) fn connect(layout: &Layout, name: &str, scope: Option<Scope>) -> Resu
     if let Some(binding) = binding {
         require_active(binding, &owner)?;
         check_key(&client)?;
-        return make_launcher(layout.root.path(), name);
+        return Ok(());
     }
 
     let output = if key_present {
@@ -313,7 +318,7 @@ pub(super) fn connect(layout: &Layout, name: &str, scope: Option<Scope>) -> Resu
     }
     require_active(binding, &owner)?;
     check_key(&client)?;
-    make_launcher(layout.root.path(), name)
+    Ok(())
 }
 
 fn require_owner_approval(owner: &Owner<'_>, account_id: [u8; 16]) -> Result<()> {

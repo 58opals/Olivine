@@ -1,8 +1,16 @@
 # Use Olivine from an MCP client
 
-Olivine connects an MCP client to one dedicated Bitcoin Cash wallet. Run the wallet authority in its own foreground process and give the client a scoped integration credential. The separate owner CLI controls unlocking, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
+Olivine connects an MCP client to one dedicated Bitcoin Cash wallet. A separate authority process owns the wallet. The client uses a scoped integration credential. The separate owner CLI controls unlocking, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
 
-For a first connection on macOS, follow the packaged install guide. It issues an account-scoped inspection and receive grant and prints the launch command and arguments. A named client can explicitly enroll for payments under the owner-approval policy. Configure the printed command and argument array as a local stdio server in your MCP host. The bridge reads its credential under the same macOS account as the authority. [Install and set up Olivine](Install.md) · [Check your connection and coverage](#inspect-status-and-coverage) · [Request a receive address](#request-a-receive-address)
+For a first connection on macOS, follow the [guided install and connection flow](Install.md#install-and-connect-to-a-local-host). It issues an account-scoped inspection and receive grant and returns the launch command and arguments. The bridge reads its credential under the same macOS account as the authority. [Check your connection and coverage](#inspect-status-and-coverage) · [Request a receive address](#request-a-receive-address)
+
+## Register a local MCP host
+
+Choose the intended configuration scope before changing it. Reuse an existing server entry only when it is enabled and its complete stdio command and arguments match the prepared launcher. Check for unexpected environment, working directory or tool restrictions. A different or disabled entry requires a configuration decision.
+
+When registration is authorized and the server name is available, set the returned `launcher.command` and pass every element of `launcher.args` as a separate argument. Preserve unrelated entries. The bridge reads its credential directly. Use the host's reload or reconnect control for the intended session. Some hosts can require a fresh session to replace a closed transport.
+
+Verify the live tool connection. Compare the authenticated wallet and account from `list_wallets` and `list_accounts` with prepare’s `expected_identity`. Then call `get_sync_status`.
 
 ## Understand connection and wallet state
 

@@ -425,7 +425,7 @@
     {
       "path": "Documentation/LocalProtocol.md",
       "bytes": 75210,
-      "sha256": "c3eab51bd40f0ed62e2ff3f363d0879acf99ea5219f8f576bf870d7efe82e8f6"
+      "sha256": "4018d19d5218a1a29fae1533ba41964488f5d74f6671c9a52a1abacaf21c2ff5"
     },
     {
       "path": "Documentation/ReadsAndSync.md",
@@ -434,18 +434,18 @@
     },
     {
       "path": "Documentation/Runtime.md",
-      "bytes": 88548,
-      "sha256": "34d841c093e9b746040d83e0af8c41a2b890300968f8354a9b021e6010df5c0f"
+      "bytes": 89362,
+      "sha256": "9d5a7383caa3170da883a9c510d67b2f372df49e0527ebaba751cce7941017a9"
     },
     {
       "path": "Documentation/AgentRuntime.md",
-      "bytes": 18738,
-      "sha256": "ace605a6156a000683904d0216bb0ce1b6d74e328fa3ac4e474624df0bab9f3a"
+      "bytes": 19056,
+      "sha256": "5b104dfd735209d864ed089b45f8df7bd8594136c5453deb4a33cf7f4149b4f2"
     },
     {
       "path": "README.md",
-      "bytes": 15531,
-      "sha256": "5bb9e82f4370636d8d370d1a9ad5ca23b42055882bcb86e44f5da0f975331ac1"
+      "bytes": 16148,
+      "sha256": "eeca6f13dcb711e0c03080d21bf3e7f8543e741cbb82b309cc13c549a296fd5d"
     },
     {
       "path": "tests/fixtures/README.md",
@@ -660,7 +660,7 @@
     {
       "path": "src/runtime/authority/conformance.rs",
       "bytes": 54322,
-      "sha256": "907f8f27d8fe5068f18908da97fa08c0d37f0d23f00d56bd3a149591615a7695"
+      "sha256": "7cc933f64934c41f5558463efc0850650da5c3d66aba7de2964326e801f23f65"
     },
     {
       "path": "src/runtime/authority/conformance/payments/approval/owner.rs",
@@ -914,8 +914,8 @@
     },
     {
       "path": "src/local_client.rs",
-      "bytes": 11241,
-      "sha256": "980deff02daf1161eb21646f1f2450ce8acd1166035f829b20b5b492ced7c200"
+      "bytes": 11252,
+      "sha256": "3aab67c4030b51939fcbe958c10bf6a6043377f4a865d9110f26079a6ab7b059"
     },
     {
       "path": "src/local_client/recovery_conformance.rs",
@@ -1365,7 +1365,7 @@
     {
       "path": "Cargo.toml",
       "bytes": 225,
-      "sha256": "8fdcc3ee474cb9e06f564313532b0c57623e29cdd4af5f7e5dc53bcdff27a774"
+      "sha256": "179027b9c7b889f1083f931a09a16653057999b6a989caa69a36fec699ce0f8c"
     },
     {
       "path": "src/main.rs",
@@ -1384,38 +1384,38 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 34046,
-      "sha256": "5a068f67da0a20a7e89cd202e56d95f26ed1c3b6135a7641fdff426d1d5f22f3"
+      "bytes": 47065,
+      "sha256": "2b1583360e0bba4f31c7c8e626acb7ab07ceaa5c3465de16ce3782fb9ae65c82"
     },
     {
       "path": "Documentation/MCP.md",
-      "bytes": 20288,
-      "sha256": "294786e2be8521c668707d3bebbaed2de08f5fed47f5130e1eaf00c7069624e8"
+      "bytes": 21043,
+      "sha256": "9e6132c2fd3b76a8051cfbe5d951ee1d9e92a3c903e131f33f9af34808495672"
     },
     {
       "path": "Documentation/Product.md",
-      "bytes": 8106,
-      "sha256": "904e55268c6f4ba861ece8b2de5cfc0894ab92713d42d2c02ea6faed58947e2c"
+      "bytes": 8206,
+      "sha256": "51f3b0fa7829b9b9a1245cb1b7186c01c8389a977c8eb84a299bb6838d5bafd7"
     },
     {
       "path": "src/setup.rs",
-      "bytes": 22704,
-      "sha256": "90e69e34bba917ae664b06eb9f04e1af160434a3b2af61017fd5d5ef0a99cab9"
+      "bytes": 31625,
+      "sha256": "b9ae898316719edbdd7d6339f2bd845ba1e15d05eeda9b7fec5fb6ee432b3f57"
     },
     {
       "path": "src/setup/layout.rs",
-      "bytes": 8177,
-      "sha256": "02335a09981863fe36575e6d259ca2b4921ffb184b37d4b38e72a75e038342cf"
+      "bytes": 13361,
+      "sha256": "ec2c52a2d4c1f1a63b757a25ae0df01c3a98756d881698490df3caefa5f0d204"
     },
     {
       "path": "src/setup/connection.rs",
-      "bytes": 16839,
-      "sha256": "c839043e7240c806f60958012e90d5d3699e33929a46580dd9910f55627a4a67"
+      "bytes": 16897,
+      "sha256": "93845a7df5880fa44eec6759dec580d20e0ca1b6f8ca3c8b19dde3cf92e67f62"
     },
     {
       "path": "tests/runtime_cli/setup.rs",
-      "bytes": 15693,
-      "sha256": "1182a482642f539f0b84eb07ef91435e24b36ad5ea28470f949c01595e574c6f"
+      "bytes": 19676,
+      "sha256": "0bc8b9407add99643c37b6f81362595b9648a88aa7ae9ea93dc1acbcf277b5ce"
     },
     {
       "path": "src/local_client/recovery_package.rs",
