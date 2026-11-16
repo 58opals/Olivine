@@ -309,11 +309,26 @@ fn final_checkpoint_restores_without_the_source_and_replays_authoritative_histor
         fs::symlink_metadata(&artifact).unwrap().mode() & 0o777,
         0o600
     );
+    let source_files = [
+        source_wallet.join("wallet.oliv"),
+        source_wallet.join("owner.bootstrap"),
+        source.join("headers.dat"),
+        artifact.clone(),
+    ];
+    let before = source_files.each_ref().map(|path| fs::read(path).unwrap());
+    let retired = invoke(&source, "serve", &["--peer", "127.0.0.1:0"], None);
+    assert_eq!(retired.status.code(), Some(1));
+    assert!(retired.stdout.is_empty());
+    let guidance = String::from_utf8(retired.stderr).unwrap();
+    assert!(guidance.contains("retired"), "{guidance}");
+    assert!(guidance.contains("setup restore-checkpoint"));
+    assert!(guidance.contains("setup resume-sealed-recovery"));
+    assert!(!guidance.contains("recover-endpoints"));
+    assert!(!source_wallet.join("owner.sock").exists());
+    assert!(!source_wallet.join("agent.sock").exists());
     assert_eq!(
-        invoke(&source, "serve", &["--peer", "127.0.0.1:0"], None)
-            .status
-            .code(),
-        Some(1)
+        source_files.each_ref().map(|path| fs::read(path).unwrap()),
+        before
     );
     let resume = |path: &Path| {
         invoke(

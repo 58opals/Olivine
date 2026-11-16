@@ -8,9 +8,11 @@ use super::{
 use crate::{
     chain_store::ChainStore,
     contextual::Profile,
+    custody::{Header, Kind, MAX_CHECKPOINT_BYTES},
     local_client,
     local_protocol::{ActivateRecoveryRequest, Command, EnableRequest},
     wallet::{Error, Wallet},
+    wallet_disk::Directory,
     wallet_state::{RestoreContext, hex, unhex},
 };
 use std::{
@@ -22,6 +24,19 @@ use std::{
 
 const PARTIAL: &str = "Restore could not complete. Preserve the checkpoint and all existing files. Use a new destination after checking the failure.";
 const SEAL_FAILED: &str = "Could not confirm checkpoint export. Preserve the source and output files. If retirement occurred, use setup resume-sealed-recovery. Keep all other wallet copies fenced.";
+
+pub(super) fn startup_error(layout: &Layout) -> &'static str {
+    // Only refine a failed startup. The checked envelope shape is a diagnostic,
+    // not authenticated recovery evidence or permission to activate a restore.
+    let sealed = Directory::open_existing(&layout.wallet())
+        .and_then(|directory| directory.read("wallet.oliv", MAX_CHECKPOINT_BYTES))
+        .is_ok_and(|bytes| Header::parse(&bytes, layout.profile, Kind::CheckpointStage).is_ok());
+    if sealed {
+        "This wallet source is retired for a final recovery checkpoint and cannot serve again. Keep its files. Restore a verified checkpoint copy with setup restore-checkpoint. If checkpoint export was interrupted, use setup resume-sealed-recovery first."
+    } else {
+        super::AUTHORITY_UNAVAILABLE
+    }
+}
 
 pub(super) fn absolute_file(value: Option<OsString>) -> Result<PathBuf> {
     value

@@ -389,7 +389,7 @@ fn serve(layout: &Layout, peer: SocketAddr) -> Result<()> {
         peer,
         headers: Some(headers),
     })
-    .map_err(|_| AUTHORITY_UNAVAILABLE)?;
+    .map_err(|_| checkpoint::startup_error(layout))?;
     let _ = writeln!(
         io::stderr().lock(),
         "Olivine authority started locked. Use setup unlock in the owner Terminal."
