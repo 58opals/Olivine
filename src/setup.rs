@@ -27,30 +27,37 @@ mod layout;
 pub(crate) mod payment;
 mod recovery;
 mod status;
-use layout::{Layout, PrivateDirectory, checkpoint_context, setup_path};
+use layout::{Layout, MacLocations, PrivateDirectory, checkpoint_context, setup_path};
 
 const HELP: &str = "Olivine guided setup
 Usage:
-  olivine setup init --directory ABS --profile mainnet|chipnet
-  olivine setup serve --directory ABS --peer IP:PORT
-  olivine setup status --directory ABS [--client NAME]
-  olivine setup unlock --directory ABS
-  olivine setup connect --directory ABS [--client NAME] [--scope receive|payments]
-  olivine setup mcp --directory ABS [--client NAME]
-  olivine setup revoke --directory ABS [--client NAME]
-  olivine setup stop --directory ABS
-  olivine setup recover-endpoints --directory ABS
-  olivine setup payments --directory ABS [--cursor CURSOR]
-  olivine setup payment --directory ABS --operation-id ID
-  olivine setup approve-payment --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
-  olivine setup reject-payment --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
-  olivine setup export-recovery --directory ABS --filename NAME
+  olivine setup paths
+  olivine setup init [--directory ABS] --profile mainnet|chipnet
+  olivine setup serve [--directory ABS] --peer IP:PORT
+  olivine setup status [--directory ABS] [--client NAME]
+  olivine setup unlock [--directory ABS]
+  olivine setup connect [--directory ABS] [--client NAME] [--scope receive|payments]
+  olivine setup mcp [--directory ABS] [--client NAME]
+  olivine setup revoke [--directory ABS] [--client NAME]
+  olivine setup stop [--directory ABS]
+  olivine setup recover-endpoints [--directory ABS]
+  olivine setup payments [--directory ABS] [--cursor CURSOR]
+  olivine setup payment [--directory ABS] --operation-id ID
+  olivine setup approve-payment [--directory ABS] --operation-id ID --preview-digest HEX --request-key HEX
+  olivine setup reject-payment [--directory ABS] --operation-id ID --preview-digest HEX --request-key HEX
+  olivine setup export-recovery [--directory ABS] --filename NAME
   olivine setup restore --directory NEW_ABS --profile mainnet|chipnet --recovery-package PATH
-  olivine setup seal-recovery --directory ABS --output ABS_FILE
-  olivine setup resume-sealed-recovery --directory ABS --output ABS_FILE
+  olivine setup seal-recovery [--directory ABS] --output ABS_FILE
+  olivine setup resume-sealed-recovery [--directory ABS] --output ABS_FILE
   olivine setup restore-checkpoint --directory NEW_ABS --profile mainnet|chipnet --package ABS_FILE --point HEX
-  olivine setup activate-recovery --directory ABS --point HEX --confirm-exclusive yes
+  olivine setup activate-recovery [--directory ABS] --point HEX --confirm-exclusive yes
 
+On macOS, omitted --directory selects ~/Library/Application Support/Olivine/wallets/default.
+Use setup paths to display locations without creating files. Use --directory for another
+wallet or an existing custom layout; restore always requires an explicit fresh destination.
+Init creates only the private live-state parents it needs. Documents/Olivine is for explicitly
+saved encrypted checkpoints, exports and reports; it is never the default live wallet.
+Other platforms require --directory. Keep live state on local storage, outside cloud sync.
 Initialize a fresh private directory or select an existing setup of the same profile.
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
 Serve runs the authority locked in the foreground. Use unlock from a second Terminal.
@@ -71,7 +78,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 enum Invocation {
     Help,
-    At(OsString, Action),
+    Paths,
+    At(Option<OsString>, Action),
 }
 
 enum Action {
@@ -109,9 +117,10 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             return Err(USAGE);
         }
     }
-    let directory = options
-        .remove(&OsString::from("--directory"))
-        .ok_or(USAGE)?;
+    if action == "paths" && options.is_empty() {
+        return Ok(Invocation::Paths);
+    }
+    let directory = options.remove(&OsString::from("--directory"));
     let action = match action.to_str() {
         Some(action @ ("init" | "restore" | "restore-checkpoint")) => {
             let profile = match options
@@ -242,6 +251,12 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     if !options.is_empty() {
         return Err(USAGE);
     }
+    if directory.is_none() && matches!(action, Action::Restore(..) | Action::RestoreCheckpoint(..))
+    {
+        return Err(
+            "Restore requires an explicit --directory NEW_ABS destination. Keep the existing wallet and choose a fresh path.",
+        );
+    }
     Ok(Invocation::At(directory, action))
 }
 
@@ -292,12 +307,18 @@ pub fn request_key() -> ExitCode {
 }
 
 fn execute(invocation: Invocation) -> Result<()> {
-    let Invocation::At(directory, action) = invocation else {
-        return output(HELP.as_bytes());
+    let (directory, action) = match invocation {
+        Invocation::Help => return output(HELP.as_bytes()),
+        Invocation::Paths => return show_paths(),
+        Invocation::At(directory, action) => (directory, action),
     };
-    let directory = setup_path(&directory)?;
+    let use_default = directory.is_none();
+    let directory = match directory {
+        Some(directory) => setup_path(&directory)?,
+        None => MacLocations::current()?.default_directory()?,
+    };
     let action = match action {
-        Action::Init(profile) => return initialize(directory, profile),
+        Action::Init(profile) => return initialize(directory, profile, use_default),
         Action::Restore(profile, package) => return recovery::restore(directory, profile, package),
         Action::RestoreCheckpoint(profile, package, point) => {
             return checkpoint::restore(directory, profile, package, point);
@@ -329,7 +350,31 @@ fn execute(invocation: Invocation) -> Result<()> {
     }
 }
 
-fn initialize(directory: PathBuf, profile: Profile) -> Result<()> {
+fn show_paths() -> Result<()> {
+    use crate::json::{self, Limits, Value};
+    let locations = MacLocations::current()?;
+    let paths = Value::Object(
+        [
+            ("wallet_directory", locations.wallet()),
+            ("installation_parent", locations.support.join("installs")),
+            ("documents_directory", locations.documents),
+        ]
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                key.into(),
+                Value::String(value.to_str().expect("validated Unicode home").into()),
+            )
+        })
+        .collect(),
+    );
+    let mut bytes = json::encode(&paths, Limits::WIRE)
+        .map_err(|_| "Cannot display the macOS locations. Use an explicit --directory path.")?;
+    bytes.push(b'\n');
+    output(&bytes)
+}
+
+fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result<()> {
     match fs::symlink_metadata(&directory) {
         Ok(_) => {
             let layout = Layout::open(directory)?;
@@ -350,6 +395,9 @@ fn initialize(directory: PathBuf, profile: Profile) -> Result<()> {
     let material = local_client::read_unlock_stdin().map_err(
         |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
     )?;
+    if use_default {
+        layout::prepare_default_parent(&directory)?;
+    }
     let root = PrivateDirectory::create(directory).map_err(|_| {
         "Cannot create a fresh private setup directory. Keep any existing files and choose a new path if this setup is incomplete."
     })?;
@@ -547,4 +595,50 @@ fn stop(layout: &Layout) -> Result<()> {
         return Err("Could not confirm shutdown. Check the foreground process before restarting.");
     }
     output(b"Shutdown acknowledged. Wait for the foreground process to exit before restarting.\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guided_defaults_do_not_supply_a_restore_destination() {
+        let invocation = |args: &[&str]| parse(args.iter().map(OsString::from));
+        assert!(matches!(invocation(&["paths"]), Ok(Invocation::Paths)));
+        assert!(invocation(&["paths", "--directory", "/tmp/example"]).is_err());
+        assert!(matches!(
+            invocation(&["status"]),
+            Ok(Invocation::At(None, Action::Status(_)))
+        ));
+        assert!(matches!(
+            invocation(&["init", "--profile", "mainnet"]),
+            Ok(Invocation::At(None, Action::Init(Profile::Mainnet)))
+        ));
+        assert!(matches!(
+            invocation(&["status", "--directory", "/tmp/existing"]),
+            Ok(Invocation::At(Some(path), Action::Status(_))) if path == "/tmp/existing"
+        ));
+        for args in [
+            vec![
+                "restore",
+                "--profile",
+                "mainnet",
+                "--recovery-package",
+                "/tmp/package",
+            ],
+            vec![
+                "restore-checkpoint",
+                "--profile",
+                "mainnet",
+                "--package",
+                "/tmp/package",
+                "--point",
+                "1111111111111111111111111111111111111111111111111111111111111111",
+            ],
+        ] {
+            assert!(
+                matches!(invocation(&args), Err(message) if message.contains("explicit --directory"))
+            );
+        }
+    }
 }

@@ -164,6 +164,8 @@ Due ordinary retries use that same controller and relay slot. An unlocked foregr
 
 `olivine request-key` prints a new 32-byte OS-random request key as 64 lowercase hexadecimal characters followed by LF. It takes no arguments and uses no wallet or peer connection. Retain the original method, key and payload for an uncertain outcome. [Request keys and replay](MCP.md#choose-and-retain-request-keys)
 
+Guided setup on macOS defaults to `~/Library/Application Support/Olivine/wallets/default` when `--directory` is omitted. `setup paths` displays locations without creating files. Restore requires an explicit new directory, and existing custom layouts still require their original paths. Documents is reserved for explicitly saved encrypted artifacts and reports; live state stays on local APFS outside cloud sync. [macOS file locations](Install.md#choose-where-files-live)
+
 The guided owner can use `olivine setup status --directory ABS [--client NAME]` for authenticated wallet and grant inspection, and `olivine setup payments --directory ABS [--cursor CURSOR]` to find pending approvals and reconciliation liabilities. Use `setup payment --operation-id` for the exact record. The payment list is an unlocked owner read and leaves the agent and MCP catalogues unchanged. [Guided owner inspection](Install.md#find-and-review-payments) · [Owner payment discovery protocol](LocalProtocol.md#owner-payment-discovery)
 
 ```text

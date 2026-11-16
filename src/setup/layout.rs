@@ -19,6 +19,79 @@ use std::{
 const PROFILE: &str = "profile";
 const MAGIC: [u8; 8] = *b"OLIVSET1";
 const INCOMPLETE: &str = "This directory is not a complete Olivine setup. Keep its files. Choose a new directory for fresh setup, or use the owner recovery procedure for existing wallet data.";
+const DEFAULT_PARENT: &str = "Cannot prepare Olivine's private Application Support directories. Keep existing files; use owner-only directories or select an explicit --directory path.";
+
+pub(super) struct MacLocations {
+    pub(super) support: PathBuf,
+    pub(super) documents: PathBuf,
+}
+
+impl MacLocations {
+    fn for_home(home: &Path) -> Result<Self> {
+        if !home.is_absolute()
+            || home.to_str().is_none()
+            || home.components().any(|part| part == Component::ParentDir)
+        {
+            return Err(
+                "Cannot resolve the macOS home directory. Use an explicit --directory path.",
+            );
+        }
+        Ok(Self {
+            support: home.join("Library/Application Support/Olivine"),
+            documents: home.join("Documents/Olivine"),
+        })
+    }
+
+    pub(super) fn current() -> Result<Self> {
+        if !cfg!(target_os = "macos") {
+            return Err(
+                "Default locations are available on macOS. Use an explicit --directory path.",
+            );
+        }
+        let home = std::env::var_os("HOME")
+            .ok_or("Cannot resolve the macOS home directory. Use an explicit --directory path.")?;
+        Self::for_home(Path::new(&home))
+    }
+
+    pub(super) fn wallet(&self) -> PathBuf {
+        self.support.join("wallets/default")
+    }
+
+    pub(super) fn default_directory(&self) -> Result<PathBuf> {
+        // Resolve the existing platform parent before creating any Olivine data.
+        let support = setup_path(self.support.as_os_str())?;
+        let directory = support.join("wallets/default");
+        check_socket_path(&directory)?;
+        for parent in [&support, &support.join("wallets")] {
+            match fs::symlink_metadata(parent) {
+                Ok(_) => {
+                    PrivateDirectory::open(parent.clone()).map_err(|_| DEFAULT_PARENT)?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+                Err(_) => return Err(DEFAULT_PARENT),
+            }
+        }
+        Ok(directory)
+    }
+}
+
+pub(super) fn prepare_default_parent(directory: &Path) -> Result<()> {
+    let wallets = directory.parent().ok_or(DEFAULT_PARENT)?;
+    let support = wallets.parent().ok_or(DEFAULT_PARENT)?;
+    let root = PrivateDirectory::open_or_create(support.to_owned()).map_err(|_| DEFAULT_PARENT)?;
+    let parent =
+        PrivateDirectory::open_or_create(wallets.to_owned()).map_err(|_| DEFAULT_PARENT)?;
+    root.verify()
+        .and_then(|()| parent.verify())
+        .map_err(|_| DEFAULT_PARENT)
+}
+
+fn check_socket_path(path: &Path) -> Result<()> {
+    SocketAddr::from_pathname(path.join("wallet/owner.sock")).map_err(
+        |_| "The setup path is too long for the local socket. Choose a shorter --directory path.",
+    )?;
+    Ok(())
+}
 
 pub(super) fn setup_path(value: &OsStr) -> Result<PathBuf> {
     let path = Path::new(value);
@@ -37,9 +110,7 @@ pub(super) fn setup_path(value: &OsStr) -> Result<PathBuf> {
         .filter(|p| p.is_dir() && p.to_str().is_some())
         .ok_or("The setup directory's parent must already exist.")?;
     let path = parent.join(name);
-    SocketAddr::from_pathname(path.join("wallet/owner.sock")).map_err(
-        |_| "The setup path is too long for the local socket. Choose a shorter directory.",
-    )?;
+    check_socket_path(&path)?;
     Ok(path)
 }
 
@@ -224,4 +295,65 @@ pub(super) fn checkpoint_context(profile: Profile) -> Result<[[u8; 80]; CONTEXT_
         return Err(ERROR);
     }
     Ok(headers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_locations_separate_live_state_and_owner_documents() {
+        let locations = MacLocations::for_home(Path::new("/Users/owner")).unwrap();
+        assert_eq!(
+            locations.wallet(),
+            Path::new("/Users/owner/Library/Application Support/Olivine/wallets/default")
+        );
+        assert_eq!(
+            locations.documents,
+            Path::new("/Users/owner/Documents/Olivine")
+        );
+        for home in ["", "relative", "/Users/owner/../other"] {
+            assert!(MacLocations::for_home(Path::new(home)).is_err());
+        }
+        let long = MacLocations::for_home(&Path::new("/Users").join("a".repeat(100))).unwrap();
+        assert!(
+            check_socket_path(&long.wallet())
+                .unwrap_err()
+                .contains("shorter --directory")
+        );
+    }
+
+    #[test]
+    fn default_parents_are_private_and_refuse_links_or_shared_directories() {
+        use std::os::unix::fs::symlink;
+        // This test creates no wallet or credentials and owns this absent scratch path.
+        let path = std::env::temp_dir().join(format!("olivine-layout-{}", std::process::id()));
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                fs::remove_dir_all(&self.0).unwrap();
+            }
+        }
+        DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let scratch = Scratch(path);
+        let support = scratch.0.join("Olivine");
+        let wallets = support.join("wallets");
+        let directory = wallets.join("default");
+        prepare_default_parent(&directory).unwrap();
+        prepare_default_parent(&directory).unwrap();
+        for parent in [&support, &wallets] {
+            assert_eq!(fs::metadata(parent).unwrap().mode() & 0o777, 0o700);
+        }
+        assert!(!directory.exists());
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+        fs::set_permissions(&wallets, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(prepare_default_parent(&directory).is_err());
+        assert_eq!(fs::metadata(&wallets).unwrap().mode() & 0o777, 0o755);
+        fs::remove_dir(&wallets).unwrap();
+        let outside = scratch.0.join("outside");
+        DirBuilder::new().mode(0o700).create(&outside).unwrap();
+        symlink(&outside, &wallets).unwrap();
+        assert!(prepare_default_parent(&directory).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
 }

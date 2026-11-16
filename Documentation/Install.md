@@ -4,16 +4,17 @@ Use a native Apple silicon Mac with local APFS storage and zsh in Terminal. The 
 
 ## Choose where files live
 
-Keep local files under one owner-controlled directory on native APFS. The examples below use `~/Olivine/`. Create its parent directories once:
+Use macOS Application Support for application-managed files on local APFS. Use Documents for files you explicitly save and manage. Create the installation and wallet parents once for the explicit-path examples below:
 
 ```zsh
-(umask 077; mkdir -p "$HOME/Olivine/installs" "$HOME/Olivine/wallets" "$HOME/Olivine/checkpoints")
+(umask 077; mkdir -p "$HOME/Library/Application Support/Olivine/installs" \
+  "$HOME/Library/Application Support/Olivine/wallets")
 ```
 
 ```text
-~/Olivine/
+~/Library/Application Support/Olivine/
   installs/local-build/          executable, build identity and shipped documentation
-  wallets/mainnet/              one guided wallet setup
+  wallets/default/              default guided wallet setup
     profile                     selected network
     headers.dat                 contextual header store
     headers.dat.lock            header writer lock
@@ -26,14 +27,21 @@ Keep local files under one owner-controlled directory on native APFS. The exampl
       enrollment                retained enrollment intention
       connection                public connection binding
       credential                protected integration credential
-  checkpoints/                  explicitly exported encrypted recovery artifacts
+~/Documents/Olivine/             owner-created, only when saving files
+  checkpoints/                  explicitly exported encrypted recovery checkpoints
+  exports/                      selected copies of encrypted recovery packages
+  reports/                      reports you choose to retain
 ```
 
-Normal use needs two selected storage locations: an installation directory and a wallet setup directory. `setup init --directory` creates the wallet setup and its `wallet/` and `clients/` children. `setup connect` adds one `clients/NAME/` directory for each explicitly named client. These commands do not scatter additional wallet roots around your home directory. Temporary publication and synchronization files stay within their owning stores; lock files can remain after shutdown.
+On macOS, `setup init --profile mainnet` uses `~/Library/Application Support/Olivine/wallets/default` when `--directory` is omitted. Other guided setup commands use that same default, regardless of network. A matching existing setup is selected without creating another wallet; a different profile is refused. Choose an explicit `--directory` for an additional wallet or network. `setup paths` prints the default wallet directory, installation parent and suggested Documents directory as JSON without creating or opening wallet data. It reads the current process's `HOME`; start the authority and owner tools under the intended macOS account. Other platforms require explicit paths.
 
-Checkpoint export uses an explicitly chosen output path, and restore requires a separate, fresh wallet setup directory. Keep a verified checkpoint copy in independent owner-controlled storage; the local `checkpoints/` directory alone is not protection against losing this Mac. A finite-grant exercise and manually retained request receipts may use a separate private test directory under `~/Olivine/`; they are walkthrough material, not extra directories required by normal operation. MCP host configuration belongs to the host.
+Fresh default initialization creates the private `Olivine/` and `wallets/` parents when needed, then one setup with `wallet/` and `clients/` children. It requires the existing macOS `Library/Application Support` parent. Explicit custom paths still require an existing parent. `setup connect` adds one `clients/NAME/` directory for each explicitly named client and prints an absolute wallet path for the host, so a host's default location cannot select another wallet. Temporary publication and synchronization files stay within their owning stores; lock files can remain after shutdown. Existing directories with incompatible permissions or ambiguous contents are preserved and refused, not repaired automatically.
 
-Use short wallet paths because macOS limits local socket path length. Existing installations and wallet paths remain supported: this layout is a convention, not an automatic migration. Remove an old installation by its exact `installs/NAME` path, never the whole `~/Olivine/` directory. [Removal and data preservation](#remove-an-installation)
+Documents is an optional destination for owner-saved files, never the live-state default. macOS can synchronize Documents through iCloud Drive. Keep the live wallet, headers, bootstrap and client credentials on local APFS outside cloud-synchronized folders. Olivine does not detect or qualify cloud synchronization. Creating or using a wallet does not create Documents folders or export anything there automatically. Final checkpoint export requires an explicit output path outside the setup; the older restricted recovery export first writes inside `wallet/`, from which you can retain a protected encrypted copy. [Checkpoint recovery](#recover-a-wallet-from-a-final-checkpoint) · [Restricted recovery packages](#export-and-restore-a-restricted-recovery-package)
+
+Restore always requires an explicit, fresh `--directory` destination; it never replaces the default wallet or makes a restored wallet the default automatically. Keep a verified checkpoint copy in independent owner-controlled storage; a local Documents copy alone does not protect against losing this Mac. Finite-grant exercises and manually retained request receipts are walkthrough material, not extra folders required by normal operation. Keep any such material in one dedicated private test directory. MCP host configuration belongs to the host.
+
+Use short wallet paths because macOS limits local socket path length. If the default is too long for your account's home path, select a shorter absolute local `--directory`. Existing installations and wallets, including earlier `~/Olivine/` layouts, remain supported with explicit paths. No files are moved automatically. Continue using the old path until an intentional stop and recovery/migration procedure is complete; do not create a replacement wallet accidentally by omitting `--directory`. Remove an old installation by its exact `installs/NAME` path, never the whole Application Support or Documents directory. [Removal and data preservation](#remove-an-installation)
 
 ## Owner walkthrough
 
@@ -55,7 +63,7 @@ Keep executable installs separate from wallets. Set `ARCHIVE` to the absolute ar
 ```zsh
 ARCHIVE='/absolute/path/to/olivine-macos-arm64.tar.gz'
 EXPECTED_ARCHIVE_SHA256='replace-with-trusted-archive-digest'
-INSTALL_DIR="$HOME/Olivine/installs/local-build"
+INSTALL_DIR="$HOME/Library/Application Support/Olivine/installs/local-build"
 
 olivine_install() {
   local archive_hash expected="${EXPECTED_ARCHIVE_SHA256:-}"
@@ -69,7 +77,7 @@ olivine_install() {
     builtin print -u2 'The archive SHA-256 differs from the expected digest.'
     return 1
   fi
-  /bin/mkdir -p -- "${INSTALL_DIR:h}" &&
+  (umask 077; /bin/mkdir -p -- "${INSTALL_DIR:h}") &&
     /bin/mkdir -m 700 -- "$INSTALL_DIR" &&
     /usr/bin/tar -xzf "$ARCHIVE" -C "$INSTALL_DIR" &&
     (cd -- "$INSTALL_DIR" &&
@@ -97,7 +105,7 @@ Use a short absolute path in an existing owner-controlled directory. The wallet 
 In the Terminal with the verified `OLIVINE` path, define the hidden-input helper and initialize the wallet. The shell starts the foreground authority only if initialization succeeds.
 
 ```zsh
-WALLET_DIR="$HOME/Olivine/wallets/mainnet"
+WALLET_DIR="$HOME/Library/Application Support/Olivine/wallets/default"
 
 olivine_passphrase() {
   builtin setopt localoptions noxtrace
@@ -123,8 +131,8 @@ The foreground authority starts locked. The loopback port zero shown above is fo
 Open a second zsh Terminal. Set `OLIVINE` and `WALLET_DIR` to the same paths and define the same `olivine_passphrase` helper there. Use the actual absolute path from your installation.
 
 ```zsh
-OLIVINE="$HOME/Olivine/installs/local-build/olivine"
-WALLET_DIR="$HOME/Olivine/wallets/mainnet"
+OLIVINE="$HOME/Library/Application Support/Olivine/installs/local-build/olivine"
+WALLET_DIR="$HOME/Library/Application Support/Olivine/wallets/default"
 "$OLIVINE" setup status --directory "$WALLET_DIR"
 ```
 
@@ -301,10 +309,10 @@ olivine_restore_input() {
 
 Use a final checkpoint when you are ready to retire the original wallet. It preserves the complete retained address and authority history, payment liabilities and contextual headers. Plan an interruption and close your integration bridges. Stop the authority, then wait for its foreground Terminal command to exit before sealing. If an abrupt exit left stale endpoints, use the endpoint recovery procedure before sealing.
 
-Create a private directory outside the wallet setup, such as a dedicated owner-only directory on local APFS. Choose an absent output filename. Use a separate recovery passphrase of 16–1024 bytes and keep it apart from the encrypted checkpoint. The [two-phrase helper](#read-two-passphrases-in-terminal) accepts prompt labels and keeps typed input out of arguments, environment variables and terminal output.
+Create a private directory outside the wallet setup. The example uses Documents for the explicitly saved encrypted artifact; choose another owner-controlled location if you do not want it included in Documents synchronization. Choose an absent output filename. Use a separate recovery passphrase of 16–1024 bytes and keep it apart from the encrypted checkpoint. The [two-phrase helper](#read-two-passphrases-in-terminal) accepts prompt labels and keeps typed input out of arguments, environment variables and terminal output.
 
 ```zsh
-CHECKPOINT_DIR="$HOME/Olivine/checkpoints"
+CHECKPOINT_DIR="$HOME/Documents/Olivine/checkpoints"
 (umask 077; mkdir -p "$CHECKPOINT_DIR")
 CHECKPOINT="$CHECKPOINT_DIR/wallet-final.oliv"
 
@@ -337,7 +345,7 @@ olivine_passphrase "Checkpoint recovery passphrase" |
 For restore, use the authority Terminal. Define the two-phrase helper there. Set `CHECKPOINT` to the absolute path of the released artifact or verified copy, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
 
 ```zsh
-RESTORED_DIR="$HOME/Olivine/wallets/restored"
+RESTORED_DIR="$HOME/Library/Application Support/Olivine/wallets/restored"
 if (setopt pipefail; olivine_restore_input "Checkpoint recovery passphrase" "New wallet passphrase" |
     "$OLIVINE" setup restore-checkpoint --directory "$RESTORED_DIR" --profile mainnet \
       --package "$CHECKPOINT" --point "$RECOVERY_POINT"); then
@@ -379,7 +387,7 @@ To rehearse restore, select the same network as the package and a new, absent de
 
 ```zsh
 RECOVERY_PACKAGE="$WALLET_DIR/wallet/recovery.oliv"
-RESTORED_DIR="$HOME/Olivine/wallets/restored"
+RESTORED_DIR="$HOME/Library/Application Support/Olivine/wallets/restored"
 olivine_restore_input |
   "$OLIVINE" setup restore --directory "$RESTORED_DIR" --profile mainnet \
     --recovery-package "$RECOVERY_PACKAGE"

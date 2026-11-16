@@ -6,7 +6,7 @@ A local MCP wallet runtime built entirely in safe Rust, with zero third-party de
 
 An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. Start with the [macOS install and setup guide](Documentation/Install.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
 
-If you have a macOS archive, use its separately supplied digest to [verify and extract it](Documentation/Install.md#install-alongside-your-data). The packaged executable supports the guided workflow without a source checkout.
+If you have a macOS archive, use its separately supplied digest to [verify and extract it](Documentation/Install.md#install-alongside-your-data). The packaged executable supports the guided workflow without a source checkout. On macOS, guided setup defaults to `~/Library/Application Support/Olivine/wallets/default`. Run `olivine setup paths` to inspect the locations. Use `~/Documents/Olivine/` for explicitly saved encrypted recovery copies and reports; live wallet state stays in Application Support. Existing custom paths remain supported.
 
 ## Build from source
 
