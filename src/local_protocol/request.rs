@@ -246,6 +246,7 @@ impl Command {
                 ReadRequest::ListIntegrations { .. } => "list_integrations",
                 ReadRequest::GetRecoveryStatus { .. } => "get_recovery_status",
                 ReadRequest::GetAllocationFrontiers { .. } => "get_allocation_frontiers",
+                ReadRequest::GetPaymentPolicy { .. } => "get_payment_policy",
             },
             Self::Synchronize(_) => "synchronize_account",
             Self::Receive(_) => "create_receive_request",
@@ -619,6 +620,9 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
         "get_allocation_frontiers" => Command::Read(ReadRequest::GetAllocationFrontiers {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+        }),
+        "get_payment_policy" => Command::Read(ReadRequest::GetPaymentPolicy {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
         "enroll_integration" => Command::EnrollIntegration(Enrollment {

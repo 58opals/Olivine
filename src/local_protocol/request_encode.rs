@@ -57,7 +57,8 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             ReadRequest::ListAccounts { wallet_id }
             | ReadRequest::ListIntegrations { wallet_id }
             | ReadRequest::GetRecoveryStatus { wallet_id }
-            | ReadRequest::GetAllocationFrontiers { wallet_id } => wallet_fields(wallet_id),
+            | ReadRequest::GetAllocationFrontiers { wallet_id }
+            | ReadRequest::GetPaymentPolicy { wallet_id } => wallet_fields(wallet_id),
             ReadRequest::ListPayments { wallet_id, cursor } => {
                 let mut fields = wallet_fields(wallet_id);
                 if let Some(cursor) = cursor {

@@ -355,6 +355,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                     | "list_payments"
                     | "get_recovery_status"
                     | "get_allocation_frontiers"
+                    | "get_payment_policy"
                     | RECOVERY_DISCOVERY_METHOD
                     | "create_receive_request"
                     | "synchronize_account"

@@ -2,6 +2,7 @@
 
 use super::{Owner, Result, output};
 use crate::{
+    authority::Policy,
     json::Value,
     local_protocol::{Command, SetupGrant, SetupGrantStatus, mcp},
     runtime_client::{CredentialName, CredentialOutput, IntegrationCredentialFile},
@@ -230,12 +231,22 @@ fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
     }
 }
 
-pub(super) fn connect(layout: &Layout, name: &str, scope: Option<Scope>) -> Result<()> {
-    ensure_grant(layout, name, scope)?;
+pub(super) fn connect(
+    layout: &Layout,
+    name: &str,
+    scope: Option<Scope>,
+    expected_mode: Option<Policy>,
+) -> Result<()> {
+    ensure_grant(layout, name, scope, expected_mode)?;
     make_launcher(layout.root.path(), name)
 }
 
-pub(super) fn ensure_grant(layout: &Layout, name: &str, scope: Option<Scope>) -> Result<()> {
+pub(super) fn ensure_grant(
+    layout: &Layout,
+    name: &str,
+    scope: Option<Scope>,
+    expected_mode: Option<Policy>,
+) -> Result<()> {
     let owner = Owner::unlocked(layout, layout.status()?)?;
     let recovery = owner.recovery()?;
     if recovery.blocker().is_some() {
@@ -258,8 +269,12 @@ pub(super) fn ensure_grant(layout: &Layout, name: &str, scope: Option<Scope>) ->
             "This client already has a different scope. Revoke it and choose a new client name to change scope.",
         );
     }
-    if binding.is_none() && selected == Scope::Payments {
-        require_owner_approval(&owner, account_id)?;
+    if selected == Scope::Payments && (binding.is_none() || expected_mode.is_some()) {
+        require_payment_mode(
+            &owner,
+            account_id,
+            expected_mode.unwrap_or(Policy::ApprovalRequired),
+        )?;
     }
     let intent = match intent {
         Some(intent) => intent,
@@ -321,12 +336,18 @@ pub(super) fn ensure_grant(layout: &Layout, name: &str, scope: Option<Scope>) ->
     Ok(())
 }
 
-fn require_owner_approval(owner: &Owner<'_>, account_id: [u8; 16]) -> Result<()> {
-    const POLICY: &str = "The payments scope requires an account with owner approval enabled. Check the existing payment policy in the owner terminal.";
-    if owner.account(account_id)?.policy == crate::authority::Policy::ApprovalRequired {
+fn require_payment_mode(owner: &Owner<'_>, account_id: [u8; 16], expected: Policy) -> Result<()> {
+    if owner.account(account_id)?.policy == expected {
         Ok(())
     } else {
-        Err(POLICY)
+        Err(match expected {
+            Policy::ApprovalRequired => {
+                "This wallet is in Yolo Mode. To grant autonomous payment access, deliberately select --scope payments --payment-mode yolo."
+            }
+            Policy::Autonomous => {
+                "This wallet is in Owner Approval mode. Run setup status and use setup set-payment-mode in the owner Terminal if you want to enable Yolo Mode for the whole wallet."
+            }
+        })
     }
 }
 

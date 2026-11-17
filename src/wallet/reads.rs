@@ -124,6 +124,9 @@ pub enum ReadRequest {
     GetAllocationFrontiers {
         wallet_id: [u8; 16],
     },
+    GetPaymentPolicy {
+        wallet_id: [u8; 16],
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -407,6 +410,15 @@ impl Wallet {
                     ("discovery_complete", Value::Bool(info.discovery_complete)),
                 ])
             }
+            ReadRequest::GetPaymentPolicy { wallet_id } => {
+                owner_only(session)?;
+                check_scope(state, wallet_id, None)?;
+                object([
+                    ("wallet_id", hex(wallet_id)),
+                    ("policy", string(state.default_policy.as_str())),
+                    ("policy_revision", uint(state.policy_revision)),
+                ])
+            }
             _ => {
                 validate_session(self, session, store, context.sample.as_ref(), 1)?;
                 let store = store.ok_or(Error::AuthorityUnavailable)?;
@@ -595,6 +607,7 @@ impl Wallet {
             ReadRequest::ListIntegrations { .. }
                 | ReadRequest::GetRecoveryStatus { .. }
                 | ReadRequest::GetAllocationFrontiers { .. }
+                | ReadRequest::GetPaymentPolicy { .. }
                 | ReadRequest::ListPayments { .. }
         ) {
             return Ok(());

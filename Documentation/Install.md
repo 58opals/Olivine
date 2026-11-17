@@ -224,7 +224,39 @@ The default scope for a new client is `receive`, which permits inspection and re
 "$OLIVINE" setup connect --directory "$WALLET_DIR" --client payments --scope payments
 ```
 
-Use the printed command and arguments for that client. The wallet's current payment policy governs later calls. Keep `approvalRequired` enabled for owner-approved payments. Revoke the payment grant before changing that policy if you want this client to retain access only under owner approval. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
+Use the printed command and arguments for that client. The wallet's current mode governs every payment grant on the wallet. Keep Owner Approval enabled if any payment client should remain approval-only. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
+
+### Enable Yolo Mode for a dedicated wallet
+
+Use a separate wallet for each Yolo agent. Create a fresh setup at an explicit absolute directory if you need a separate wallet. Start it locked and unlock privately as usual. The first wallet profile has one account. Yolo Mode applies to the entire selected wallet: every active payment grant on that wallet can spend its full eligible BCH balance, including later receipts, without per-payment approval from Olivine. Revoke any clients that should not have that authority before enabling the mode. Host tool approval settings still apply.
+
+Run `setup status --directory "$WALLET_DIR"` in the owner Terminal. Verify the wallet ID, current mode and payment policy revision. Set `REVISION` to that revision and save the new request key and complete command before sending it.
+
+```zsh
+MODE_KEY=$("$OLIVINE" request-key)
+"$OLIVINE" setup set-payment-mode --directory "$WALLET_DIR" --mode yolo \
+  --expected-policy-revision "$REVISION" --request-key "$MODE_KEY" \
+  --acknowledge-wallet-wide-spending yes
+```
+
+Recheck status for **Yolo Mode** and the committed revision. A receipt belongs to its original request; a replay can return it after the mode has changed again. If you lose the response, repeat the same wallet, mode, expected revision and key. If a new request is refused as stale, check the current status and use a fresh key only when making a new decision.
+
+Mode selection does not issue access on its own. Explicitly enroll the agent's named payment grant, then use the returned launcher in its MCP host. New or incomplete payment enrollment requires the matching mode; the flag checks the wallet mode during setup and does not assign a separate mode to that client.
+
+```zsh
+"$OLIVINE" setup connect --directory "$WALLET_DIR" --client agent --scope payments --payment-mode yolo
+"$OLIVINE" setup status --directory "$WALLET_DIR" --client agent
+```
+
+Use `setup revoke --directory "$WALLET_DIR" --client agent` to withdraw that client's grant. To return the whole wallet to **Owner Approval**, read the new revision into `REVISION` and save a fresh key for this change.
+
+```zsh
+MODE_KEY=$("$OLIVINE" request-key)
+"$OLIVINE" setup set-payment-mode --directory "$WALLET_DIR" --mode owner-approval \
+  --expected-policy-revision "$REVISION" --request-key "$MODE_KEY"
+```
+
+Returning to Owner Approval keeps payment grants in place and requires exact owner approval for new submissions. A mode change closes active work that has not been admitted for relay. Switching modes or revoking access cannot recall an already handed-off payment; any admitted liability remains subject to reconciliation. The authority still starts locked after a stop or restart. [Payment transitions and accounting](Payments.md#wallet-policy-and-pending-intent)
 
 ## Inspect owner status
 
@@ -236,7 +268,7 @@ Run status from the owner Terminal. Omit `--client` to inspect the default `mcp`
 
 Status reports the process state and runtime version from the authenticated authority, including while locked. If the authority is offline or the version read is unavailable or unsupported, status reports the version as unknown. For a version mismatch, follow the [stop and restart steps](#stop-restart-and-reconnect) with the intended compatible executable. Different archives can share a runtime version, so stop the old authority before switching builds even when their versions match.
 
-Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s recorded permissions. Historical coverage can remain readable after its observation ages out. Verify the host connection separately with `list_wallets`.
+Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the wallet-wide mode and policy revision, and the selected client’s recorded permissions. If the running authority predates the policy read, use the orderly restart procedure with the updated executable to obtain the current revision. Historical coverage can remain readable after its observation ages out. Verify the host connection separately with `list_wallets`.
 
 - For the offline exercise, incomplete synchronization and blocked spending are expected. Connect the receive client and verify authenticated reads and receive replay while the wallet stays unfunded.
 - If the authority reports that it cannot accept the clock after wake, follow the manual restart steps below.
@@ -467,7 +499,7 @@ Wait for `setup status --directory "$WALLET_DIR"` to report offline before resta
 
 1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
 2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable to [restart the same wallet](#stop-restart-and-reconnect). Keep the existing `WALLET_DIR`, network, intended peer and client name. Check that it starts locked and unlock using its existing vault passphrase.
-3. In the owner Terminal, run the same `setup connect` command used for the existing client, including its name when relevant. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
+3. In the owner Terminal, use `setup connect` with the existing wallet directory and client name to reprint the launcher. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
 4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still uses its previous launch configuration, open a fresh session with the verified entry. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 
 An older executable can reopen the wallet only when it supports the stored wallet and header formats and the selected chain rules. Use a Faster Blocks-capable executable for a Chipnet wallet or header store that has advanced into the new interval. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. The Chipnet profile activates Faster Blocks at parent 11-header median time `1794744000` on each branch and refuses candidates whose parent's median reaches `1826280000`. Compare the network and boundary before synchronizing. [Supported intervals](ChainProfile.md#bounded-rule-interval)

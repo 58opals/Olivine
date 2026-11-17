@@ -1,7 +1,8 @@
 //! Owner-readable status assembled from authenticated local projections.
 
-use super::{AUTHORITY_OFFLINE, Layout, Owner, OwnerContext, Result, connection, output};
+use super::{AUTHORITY_OFFLINE, Layout, Owner, OwnerContext, Result, connection, mode, output};
 use crate::{
+    authority::Policy,
     contextual::Profile,
     local_protocol::{Command, ProcessState, Reply, SetupAccount},
     wallet_freshness::Blocker,
@@ -71,10 +72,35 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
             clock == Some(false),
         ),
         Err(_) => {
-            text.push_str("Synchronization: authenticated coverage unavailable.\nPayment readiness: unavailable.\nPayment policy: unavailable.\n");
+            text.push_str("Synchronization: authenticated coverage unavailable.\nPayment readiness: unavailable.\n");
             Some("Check the contextual store and run setup status again.")
         }
     };
+    let current_policy = mode::current(owner);
+    if let Some(policy) = current_policy
+        .as_ref()
+        .ok()
+        .map(|(policy, _)| *policy)
+        .or_else(|| account.as_ref().ok().map(|account| account.policy))
+    {
+        let _ = writeln!(
+            text,
+            "Payment policy: {}.\nPayment mode: {} (whole wallet).",
+            policy.as_str(),
+            mode::label(policy),
+        );
+        if policy == Policy::Autonomous {
+            text.push_str("Any active payment grant can spend the full eligible BCH balance, including later receipts, without per-payment approval.\n");
+        }
+    } else {
+        text.push_str("Payment policy: unavailable.\nPayment mode: unavailable.\n");
+    }
+    match current_policy {
+        Ok((_, revision)) => {
+            let _ = writeln!(text, "Payment policy revision: {revision}.");
+        }
+        Err(_) => text.push_str("Payment policy revision: unavailable. Check the running authority version and use a matching version that supports setup set-payment-mode.\n"),
+    }
     let recovery_action = if let Some(checkpoint) = recovery.checkpoint
         && !checkpoint.activated
     {
@@ -164,9 +190,8 @@ fn render_account(
     );
     let _ = writeln!(
         text,
-        "Synchronization: scan {coverage}. Selected tip: {}. Scan tip: {scan}.\nLast retained peer observation: {observed}.\nPayment policy: {}.",
+        "Synchronization: scan {coverage}. Selected tip: {}. Scan tip: {scan}.\nLast retained peer observation: {observed}.",
         account.selected_height,
-        account.policy.as_str(),
     );
     if account.blocker == Some(Blocker::UnsupportedData) {
         text.push_str("Synchronization: this release cannot continue with the selected chain rules or data. Keep this wallet and its header store. Check the supported chain interval and use a compatible Olivine update before attempting to synchronize beyond it.\n");

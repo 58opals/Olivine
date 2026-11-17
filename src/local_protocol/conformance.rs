@@ -196,7 +196,8 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
         ReadRequest::ListAccounts { wallet_id }
         | ReadRequest::ListIntegrations { wallet_id }
         | ReadRequest::GetRecoveryStatus { wallet_id }
-        | ReadRequest::GetAllocationFrontiers { wallet_id } => wallet_id,
+        | ReadRequest::GetAllocationFrontiers { wallet_id }
+        | ReadRequest::GetPaymentPolicy { wallet_id } => wallet_id,
         ReadRequest::ListPayments { wallet_id, cursor } => {
             if let Some(cursor) = cursor {
                 assert_eq!(cursor, text_field(params, "cursor"));

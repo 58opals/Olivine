@@ -2,15 +2,18 @@
 
 **Bitcoin Cash for AI agents, under your control.**
 
-A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
+A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment modes.
 
 Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. One local authority owns the wallet, its keys, encrypted state and payment operations. On macOS, guided setup starts it on demand. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. [Install from the repository URL](Install.md#install-from-the-repository-url)
 
 ## Payment workflow
 
-The authority starts locked. The owner supplies the passphrase privately in Terminal. Guided setup defaults to inspection and receive requests. A separately selected payments scope permits preparation, submission requests and cancellation on an account with owner approval enabled at enrollment. Owner status reports coverage, spending blockers, the client’s permissions and the current payment policy. A submit request under owner approval records an unsigned pending approval. Use `setup payments` to find it, then inspect the exact recipient, amount, fee and original expiry before deciding. A decision remains subject to the original lifetime and authority checks. The client can retrieve the retained outcome after reconnecting. [MCP walkthrough](MCP.md) · [Payment lifecycle](Payments.md)
+The authority starts locked. The owner supplies the passphrase privately in Terminal. Guided setup defaults to inspection and receive requests. A separate payment grant permits preparation, submission requests and cancellation. Owner status reports the wallet-wide mode and policy revision alongside coverage, spending blockers and client permissions.
 
-Fresh wallets start with `approvalRequired`. Existing wallets retain their stored policy and legacy decoding. Final checkpoint restores start restricted and require owner approval for payments. An owner who explicitly enables autonomous payments can authorize prepare and submit for the full available BCH balance of the named account, including later deposits, until expiry or revocation. That grant carries no recipient allowlist or spending budget. An integration cannot approve its own payment, change owner policy or retrieve wallet keys. [Runtime specification](AgentRuntime.md#wallet-and-payment-profile) · [Local protocol](LocalProtocol.md)
+- **Owner Approval** (`approvalRequired`) is the default for fresh wallets. Submission records an unsigned pending approval. The owner uses `setup payments` and `setup payment` to inspect the exact recipient, amount, fee and original expiry before deciding. The decision remains subject to the original lifetime and authority checks. The client can retrieve the retained outcome after reconnecting.
+- **Yolo Mode** (`autonomous`) requires explicit owner opt-in. Give each autonomous agent a dedicated wallet. The active mode governs all payment grants on the wallet's single account in the first profile, including grants issued before a mode change. A valid prepare/submit grant can spend the full eligible BCH balance, including later receipts, without Olivine per-payment approval, a recipient allowlist or a spending budget. Host tool approvals still apply. [Enable Yolo Mode](Install.md#enable-yolo-mode-for-a-dedicated-wallet)
+
+The owner can change the mode or revoke a client. Neither action can recall an already handed-off payment. An integration cannot approve its own payment, change the policy or retrieve keys through its credential. Existing wallets retain their stored policy; final checkpoint restores start restricted and require Owner Approval. [MCP walkthrough](MCP.md) · [Payment lifecycle](Payments.md) · [Runtime specification](AgentRuntime.md#wallet-and-payment-profile)
 
 ## Capability and maturity
 

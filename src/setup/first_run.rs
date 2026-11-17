@@ -196,7 +196,7 @@ pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Resu
     // Obtain a launch path before enrollment and use the existing durable intent
     // for every retry under this client name.
     let launcher = connection::launcher(layout.root.path(), name)?;
-    connection::ensure_grant(&layout, name, Some(connection::Scope::Receive))?;
+    connection::ensure_grant(&layout, name, Some(connection::Scope::Receive), None)?;
     emit(object([
         ("schema_version", Value::Number("1".into())),
         ("status", string("hostRegistrationRequired")),

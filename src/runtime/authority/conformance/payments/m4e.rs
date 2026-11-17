@@ -1,4 +1,4 @@
-//! One mined support-loss case with real local transport and fixture time.
+//! Mined payment cases with real local transport and fixture time.
 use super::*;
 use crate::{
     authority::{
@@ -9,6 +9,7 @@ use crate::{
     chainwork::Work,
     custody::Key,
     hash::sha256d,
+    local_protocol::{PaymentPolicy, PolicyRequest},
     peer,
     synchronization::conformance::m4e::run_loopback,
     transaction::{AssetKind, Outpoint},
@@ -17,7 +18,7 @@ use crate::{
         payments::{liability_ids, reserved_outpoint, reserved_sat, spending_gate_clear},
     },
 };
-use std::io::Read;
+use std::{io::Read, net::TcpStream};
 
 const CHIPNET: Profile = Profile::Chipnet;
 // The last fixture timestamp is within the age limit of all three selected tips.
@@ -38,7 +39,11 @@ struct FixtureTime {
 
 impl FixtureTime {
     fn new(authority: &Authority) -> Self {
-        let utc = UTC.max(authority.wallet.effect_floor().unwrap());
+        Self::starting_at(authority, UTC)
+    }
+
+    fn starting_at(authority: &Authority, utc: u64) -> Self {
+        let utc = utc.max(authority.wallet.effect_floor().unwrap());
         let (monitor, anchor) = clock(authority, utc);
         Self {
             monitor,
@@ -203,6 +208,307 @@ fn unlock_restored(a: &mut Authority, owner_key: [u8; 32], entropy: &mut Fixture
     assert_eq!(a.phase(), ProcessState::Unlocked);
 }
 
+fn funding_bodies() -> Vec<Vec<u8>> {
+    [
+        include_str!("../../../../../tests/fixtures/chipnet-325627.block.hex"),
+        include_str!("../../../../../tests/fixtures/chipnet-325628.block.hex"),
+        include_str!("../../../../../tests/fixtures/chipnet-325629-b.block.hex"),
+        include_str!("../../../../../tests/fixtures/chipnet-325630-b2.block.hex"),
+    ]
+    .into_iter()
+    .chain(
+        include_str!("../../../../../tests/fixtures/chipnet-m4e-maturity-prefix-v1.block.hex")
+            .lines(),
+    )
+    .map(bytes)
+    .collect()
+}
+
+fn relay_peer(a: &mut Authority, at: &Sample) -> TcpStream {
+    let candidate = a
+        .wallet
+        .runtime_relay_candidate(a.headers.as_ref().unwrap(), at)
+        .unwrap()
+        .unwrap();
+    let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
+    let context = a.wallet.capture_runtime_context().unwrap();
+    let (address, server) = relay::handshake_peer(CHIPNET);
+    let connection =
+        peer::Connection::open(address, CHIPNET, Duration::from_secs(3), 2 * 1024 * 1024).unwrap();
+    let remote = server.join().unwrap();
+    a.relay = Some(RelaySlot::Ready {
+        candidate,
+        context,
+        sender: connection.into_relay(frame).unwrap(),
+    });
+    remote
+}
+
+fn transmit(
+    a: &mut Authority,
+    time: &mut FixtureTime,
+    admitted_at: &Sample,
+    entropy: &mut FixtureEntropy,
+    mut remote: TcpStream,
+) -> Vec<u8> {
+    // Use the conservative post-write checkpoint under historical fixture time.
+    a.clock = Some(clock(a, admitted_at.utc()).0);
+    assert!(a.sample().is_none());
+    let write_at = time.next(a);
+    for _ in 0..1_000 {
+        ok(a.sources());
+        a.pump_relay_with(Some(&write_at), entropy).unwrap();
+        if a.relay.is_none() {
+            break;
+        }
+    }
+    assert!(a.relay.is_none());
+    let mut transmitted = Vec::new();
+    remote.read_to_end(&mut transmitted).unwrap();
+    transmitted
+}
+
+#[test]
+fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopback() {
+    // From the fixture: B matures at 325728 and B2 is still immature.
+    // A one-input, one-output Schnorr P2PKH transaction is 185 bytes at 1 sat/byte.
+    const ELIGIBLE: u64 = 2_002;
+    const FEE: u64 = 185;
+    const SEND: u64 = ELIGIBLE - FEE;
+    const BEFORE_RECEIPT: u64 = 1_790_714_700;
+    let branch = json::parse(
+        include_bytes!("../../../../../tests/fixtures/chipnet-m4e-admitted-reorg-v1.json"),
+        Limits::SNAPSHOT,
+    )
+    .unwrap();
+    let mature_terminal = bytes(text(field(&branch, "wire"), "mature_terminal_headers_hex"));
+    let funding = funding_bodies();
+    let headers = funding.iter().map(|raw| header(raw)).collect::<Vec<_>>();
+    let mature = point(325_728, funding.last().unwrap());
+    let context = include_str!("../../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+        .lines()
+        .map(|line| bytes(line).try_into().unwrap())
+        .collect::<Vec<[u8; 80]>>();
+    let scratch = Scratch::new();
+    let wallet_path = scratch.path("w");
+    pc::create_m4e_wallet(&wallet_path, BEFORE_RECEIPT);
+    let store = ChainStore::create(&scratch.path("headers"), CHIPNET, &context).unwrap();
+    let mut runtime = unlock_existing(
+        Runtime::open(Config {
+            profile: CHIPNET,
+            state_dir: wallet_path,
+            peer: scratch.1.local_addr().unwrap(),
+            headers: Some(store),
+        })
+        .unwrap(),
+    );
+    let a = &mut runtime.authority;
+    let mut time = FixtureTime::starting_at(a, BEFORE_RECEIPT);
+    let mut entropy = FixtureEntropy::new();
+    let owner = owner_session(a, None);
+    let fresh = saved(a);
+    assert_eq!(
+        fresh.default_policy,
+        crate::authority::Policy::ApprovalRequired
+    );
+    assert_eq!(fresh.policy_revision, 2);
+    let policy_at = time.next(a);
+    let (_, recipe) = ok(a.dispatch_with(
+        &owner,
+        rrequest(Command::SetPaymentPolicy(PolicyRequest {
+            wallet_id: WALLET,
+            request_key: [0xa8; 32],
+            expected_policy_revision: 2,
+            policy: PaymentPolicy::Autonomous,
+        })),
+        Some(&policy_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&policy_at), &mut entropy));
+    let enrollment_at = time.next(a);
+    let (credential, recipe) = enroll(a, &owner, &enrollment_at, &mut entropy, 0xa1, None);
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&enrollment_at), &mut entropy));
+    let enrollment = saved(a);
+    assert_issue_receipt(&enrollment, 0xa1);
+    assert!(enrollment.scan.utxos.is_empty());
+    assert_eq!(
+        enrollment.default_policy,
+        crate::authority::Policy::Autonomous
+    );
+    assert_eq!(enrollment.policy_revision, 3);
+
+    // Use that same grant to allocate the address before the mined fixture
+    // outputs can enter the wallet's scan or become eligible to spend.
+    let receive_at = time.next(a);
+    let actor = session(
+        a,
+        Some(&receive_at),
+        credential.integration_id,
+        credential.credential_generation,
+        *credential.credential_key.as_ref().unwrap().as_bytes(),
+    );
+    let (receive, recipe) = ok(a.dispatch_with(
+        &actor,
+        rrequest(Command::Receive(ReceiveRequest {
+            wallet_id: WALLET,
+            account_id: ACCOUNT,
+            profile: CHIPNET,
+            request_key: [0xa0; 32],
+        })),
+        Some(&receive_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&actor, &recipe, Some(&receive_at), &mut entropy));
+    assert_eq!(
+        text(field(&data(&receive), "operation"), "script_hex"),
+        RECEIVE_SCRIPT
+    );
+    let receipt_time = u32::from_le_bytes(headers[2][68..72].try_into().unwrap());
+    assert!(receive_at.utc() < u64::from(receipt_time));
+
+    // Advance both fixture clocks to the selected maturity tip's time.
+    time.seconds = UTC - BEFORE_RECEIPT;
+    let begin = time.next(a);
+    let store = a.headers.as_mut().unwrap();
+    a.wallet.begin_sync(store.chain(), &begin).unwrap();
+    store.admit_batch(&headers[1..], UTC).unwrap();
+    for (body, header) in funding.iter().zip(&headers) {
+        let block = Block::parse(body, header, BlockLimits::default()).unwrap();
+        a.wallet.scan_block(store.chain(), &block).unwrap();
+    }
+    let mature_samples = time.sync(a);
+    let complete = run_loopback(
+        &mut a.wallet,
+        a.headers.as_mut().unwrap(),
+        &a.spool,
+        mature_samples.each_ref(),
+        &[&mature_terminal],
+        |_, _, _| {},
+    );
+    assert!(complete.view.spend_ready);
+    assert_totals(&complete.view, mature, 5_005, 3_003, ELIGIBLE);
+    let prepare = wallet::PrepareRequest {
+        wallet_id: WALLET,
+        account_id: ACCOUNT,
+        profile: CHIPNET,
+        request_key: PREPARE_KEY,
+        recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
+        amount_sat: SEND,
+    };
+    let before = time.next(a);
+    let work = a
+        .start_prepare_with(&actor, prepare, Some(&before), &mut entropy)
+        .unwrap();
+    let prepared_at = time.next(a);
+    let (prepared, recipe) = ok(a.prepare_reply_with(
+        &actor,
+        wire::CorrelationId::new("yolo").unwrap(),
+        prepare,
+        work,
+        Some(&prepared_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&actor, &recipe, Some(&prepared_at), &mut entropy));
+    let operation_id = bytes(text(field(&data(&prepared), "operation"), "operation_id"))
+        .try_into()
+        .unwrap();
+    let prepared = saved(a);
+    let operation = payment_operation(&prepared);
+    assert_eq!(operation.origin_grant_id, Some(credential.grant_id));
+    let preview = payment(operation).preview.as_ref().unwrap();
+    let [input] = preview.inputs.as_slice() else {
+        panic!("only the mature receipt is eligible");
+    };
+    assert_eq!(input.amount_sat, ELIGIBLE);
+    assert_eq!(input.creation_point, point(325_629, &funding[2]));
+    assert_eq!(
+        (preview.amount_sat, preview.fee_sat, preview.serialized_size),
+        (SEND, FEE, 185)
+    );
+    assert!(preview.change.is_none());
+
+    let submit_at = time.next(a);
+    let submit = OperationRequest {
+        wallet_id: WALLET,
+        operation_id,
+        request_key: SUBMIT_KEY,
+    };
+    let (_, recipe) = ok(a.dispatch_with(
+        &actor,
+        rrequest(Command::SubmitPayment(submit)),
+        Some(&submit_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&actor, &recipe, Some(&submit_at), &mut entropy));
+    let intended = saved(a);
+    let detail = payment(payment_operation(&intended));
+    assert_eq!(detail.state, PaymentState::Ready);
+    assert!(detail.approval.is_none() && detail.signed.is_none());
+    let work = a
+        .wallet
+        .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submit_at)
+        .unwrap()
+        .unwrap();
+    let sign_at = time.next(a);
+    a.wallet
+        .runtime_sign_ready_finish(work, a.headers.as_ref().unwrap(), &sign_at, &mut entropy)
+        .unwrap();
+    let signed = saved(a);
+    let evidence = payment(payment_operation(&signed)).signed.as_ref().unwrap();
+    assert_eq!(evidence.bytes.len(), FEE as usize);
+    assert_eq!(evidence.txid, sha256d(&evidence.bytes));
+    let mut outputs = vec![1]; // One output, followed by the four-byte lock time.
+    outputs.extend_from_slice(&SEND.to_le_bytes());
+    outputs.push(25);
+    outputs.extend_from_slice(&prepare.recipient_script);
+    assert_eq!(&evidence.bytes[146..181], outputs.as_slice());
+
+    let admit_at = time.next(a);
+    let mut remote = relay_peer(a, &admit_at);
+    relay::no_bytes(&mut remote);
+    assert!(a.admit_relay_with(Some(&admit_at), &mut entropy).unwrap());
+    relay::no_bytes(&mut remote);
+    let transmitted = transmit(a, &mut time, &admit_at, &mut entropy, remote);
+    assert_eq!(transmitted.len(), 24 + FEE as usize);
+    assert_eq!(&transmitted[4..16], b"tx\0\0\0\0\0\0\0\0\0\0");
+    assert_eq!(&transmitted[24..], evidence.bytes.as_slice());
+
+    let ended = saved(a);
+    assert_eq!(liability_ids(&ended), [operation_id]);
+    assert_eq!(reserved_sat(&ended).unwrap(), ELIGIBLE);
+    let operation = payment_operation(&ended);
+    let detail = payment(operation);
+    assert_eq!(detail.state, PaymentState::Uncertain);
+    let [attempt] = detail.attempts.as_slice() else {
+        panic!("one ordinary attempt");
+    };
+    assert_eq!(attempt.authority.grant_id, Some(credential.grant_id));
+    assert_eq!(attempt.authority.policy_revision, 3);
+    assert_eq!(attempt.authority.approval_binding_digest, None);
+    assert_eq!(
+        attempt.transport_outcome,
+        TransportOutcome::LocalWriteComplete
+    );
+    let before_replay = fs::read(a.spool.join("wallet.oliv")).unwrap();
+    let replay_at = time.next(a);
+    let (replay, recipe) = ok(a.dispatch_with(
+        &actor,
+        rrequest(Command::SubmitPayment(submit)),
+        Some(&replay_at),
+        &mut entropy,
+    ));
+    ok(a.check_reply_time_with(&actor, &recipe, Some(&replay_at), &mut entropy));
+    assert_eq!(
+        bytes(text(field(&data(&replay), "operation"), "operation_id")),
+        operation_id
+    );
+    assert_eq!(
+        fs::read(a.spool.join("wallet.oliv")).unwrap(),
+        before_replay
+    );
+    assert!(a.relay.is_none());
+}
+
 #[test]
 fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     let branch = json::parse(
@@ -255,19 +561,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     assert_eq!(sha256d(tx), txid);
     assert!(inclusion_body.ends_with(tx));
 
-    let funding = [
-        include_str!("../../../../../tests/fixtures/chipnet-325627.block.hex"),
-        include_str!("../../../../../tests/fixtures/chipnet-325628.block.hex"),
-        include_str!("../../../../../tests/fixtures/chipnet-325629-b.block.hex"),
-        include_str!("../../../../../tests/fixtures/chipnet-325630-b2.block.hex"),
-    ]
-    .into_iter()
-    .chain(
-        include_str!("../../../../../tests/fixtures/chipnet-m4e-maturity-prefix-v1.block.hex")
-            .lines(),
-    )
-    .map(bytes)
-    .collect::<Vec<_>>();
+    let funding = funding_bodies();
     assert_eq!(funding.len(), 102);
     let headers = funding.iter().map(|raw| header(raw)).collect::<Vec<_>>();
     let near_mature = point(325_727, &funding[100]);
@@ -533,22 +827,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     }
 
     let admit_at = time.next(a);
-    let candidate = a
-        .wallet
-        .runtime_relay_candidate(a.headers.as_ref().unwrap(), &admit_at)
-        .unwrap()
-        .unwrap();
-    let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-    let context_stamp = a.wallet.capture_runtime_context().unwrap();
-    let (address, server) = relay::handshake_peer(CHIPNET);
-    let connection =
-        peer::Connection::open(address, CHIPNET, Duration::from_secs(3), 2 * 1024 * 1024).unwrap();
-    let mut remote = server.join().unwrap();
-    a.relay = Some(RelaySlot::Ready {
-        candidate,
-        context: context_stamp,
-        sender: connection.into_relay(frame).unwrap(),
-    });
+    let mut remote = relay_peer(a, &admit_at);
     relay::no_bytes(&mut remote);
     ok(a.sources());
     assert!(a.admit_relay_with(Some(&admit_at), &mut entropy).unwrap());
@@ -584,21 +863,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     assert_eq!(attempt.authority.principal_id, credential.integration_id);
     relay::no_bytes(&mut remote);
 
-    // The existing post-write owner samples the OS. A historical anchor keeps
-    // that path on its conservative checkpoint without moving the effect floor.
-    a.clock = Some(clock(a, admit_at.utc()).0);
-    assert!(a.sample().is_none());
-    let write_at = time.next(a);
-    for _ in 0..1_000 {
-        ok(a.sources());
-        a.pump_relay_with(Some(&write_at), &mut entropy).unwrap();
-        if a.relay.is_none() {
-            break;
-        }
-    }
-    assert!(a.relay.is_none());
-    let mut transmitted = Vec::new();
-    remote.read_to_end(&mut transmitted).unwrap();
+    let transmitted = transmit(a, &mut time, &admit_at, &mut entropy, remote);
     assert_eq!(transmitted, tx_frame);
     let ended = saved(a);
     assert_eq!(ended.last_effect, admitted.last_effect);

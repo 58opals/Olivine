@@ -530,3 +530,158 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     success(invoke(&state, "stop", &[], None));
     assert!(runtime.finish().status.success());
 }
+
+#[test]
+fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants() {
+    use super::mcp::{Bridge, call_tool, fixture, member, string};
+
+    let parent = Temporary::new();
+    let state = parent.0.join("dedicated payment setup");
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "mainnet"],
+        Some(PASS),
+    ));
+    let runtime = start(&state);
+    let set_mode = |mode: &str, revision: &str, key: &str, acknowledge| {
+        let mut args = vec![
+            "--mode",
+            mode,
+            "--expected-policy-revision",
+            revision,
+            "--request-key",
+            key,
+        ];
+        if acknowledge {
+            args.extend(["--acknowledge-wallet-wide-spending", "yes"]);
+        }
+        invoke(&state, "set-payment-mode", &args, None)
+    };
+    let status = |client| {
+        String::from_utf8(success(invoke(
+            &state,
+            "status",
+            &["--client", client],
+            None,
+        )))
+        .unwrap()
+    };
+    let connect = |client, mode| {
+        let mut args = vec!["--client", client, "--scope", "payments"];
+        if let Some(mode) = mode {
+            args.extend(["--payment-mode", mode]);
+        }
+        invoke(&state, "connect", &args, None)
+    };
+    let refuse = |output: Output, code, message| {
+        assert_eq!(output.status.code(), Some(code));
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(message), "{stderr}");
+    };
+    let yolo_key = "82".repeat(32);
+    let approval_key = "83".repeat(32);
+    refuse(
+        set_mode("yolo", "2", &yolo_key, true),
+        1,
+        "Wallet is locked",
+    );
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    assert!(status("legacy").contains("Payment mode: Owner Approval (whole wallet)."));
+    assert!(status("legacy").contains("Payment policy revision: 2."));
+    refuse(
+        connect("yolo", Some("yolo")),
+        1,
+        "This wallet is in Owner Approval mode.",
+    );
+    let old_launcher = success(connect("legacy", None));
+    let snapshot = || fs::read(state.join("wallet/wallet.oliv")).unwrap();
+    let before_ack = snapshot();
+    refuse(
+        set_mode("yolo", "2", &yolo_key, false),
+        2,
+        "Every active client with payment access can spend its full eligible BCH",
+    );
+    assert_eq!(snapshot(), before_ack);
+    let receipt = success(set_mode("yolo", "2", &yolo_key, true));
+    assert!(
+        String::from_utf8_lossy(&receipt).contains("Yolo Mode (whole wallet), policy revision 3")
+    );
+    let after_switch = snapshot();
+    assert_eq!(success(set_mode("yolo", "2", &yolo_key, true)), receipt);
+    assert_eq!(snapshot(), after_switch);
+    let legacy_status = status("legacy");
+    assert!(legacy_status.contains("Payment mode: Yolo Mode (whole wallet)."));
+    assert!(legacy_status.contains("including later receipts"));
+    assert!(legacy_status.contains("Permissions: read, receive, prepare, submit, cancel"));
+    assert_eq!(
+        success(invoke(&state, "connect", &["--client", "legacy"], None)),
+        old_launcher
+    );
+    refuse(
+        connect("yolo", None),
+        1,
+        "deliberately select --scope payments --payment-mode yolo",
+    );
+    assert_eq!(snapshot(), after_switch);
+    let yolo_launcher = success(connect("yolo", Some("yolo")));
+
+    success(invoke(&state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
+    let runtime = start(&state);
+    let locked = status("yolo");
+    assert!(locked.starts_with("Wallet is locked."));
+    assert!(!locked.contains("Payment mode: Yolo Mode"));
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    assert!(status("yolo").contains("Payment policy revision: 3."));
+    assert_eq!(success(connect("yolo", Some("yolo"))), yolo_launcher);
+
+    let reference = fixture();
+    let mut child = setup(&state, "mcp", &["--client", "yolo"]);
+    child
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut bridge = Bridge::spawn(child);
+    bridge.initialize(member(&reference, "frames"));
+    let tool = |bridge: &mut Bridge, method, params| {
+        let reply = call_tool(bridge, "policy-lifecycle", method, params);
+        member(member(&reply, "result"), "structuredContent").clone()
+    };
+    let identity = olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Mainnet)
+        .unwrap()
+        .into_owner_status()
+        .unwrap();
+    let wallet_id = super::initialize::hex(&identity.wallet_id.unwrap());
+    let params = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
+    let assert_policy = |bridge: &mut Bridge, expected| {
+        let reply = tool(bridge, "list_accounts", &params);
+        let super::mcp::Value::Array(accounts) = member(member(&reply, "data"), "accounts") else {
+            panic!("expected the dedicated account");
+        };
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(string(&accounts[0], "policy"), expected);
+    };
+    assert_policy(&mut bridge, "autonomous");
+    refuse(
+        set_mode("owner-approval", "2", &"84".repeat(32), false),
+        1,
+        "State has changed.",
+    );
+    assert_policy(&mut bridge, "autonomous");
+    success(set_mode("owner-approval", "3", &approval_key, false));
+    assert!(status("legacy").contains("Payment policy revision: 4."));
+    assert_policy(&mut bridge, "approvalRequired");
+    assert_eq!(success(set_mode("yolo", "2", &yolo_key, true)), receipt);
+    assert_policy(&mut bridge, "approvalRequired");
+    success(invoke(&state, "revoke", &["--client", "yolo"], None));
+    assert!(status("yolo").contains("Client yolo: revoked"));
+    let denied = tool(&mut bridge, "list_wallets", "{}");
+    assert_eq!(string(member(&denied, "error"), "code"), "unavailable");
+    bridge.close_input();
+    bridge.finish(0, b"");
+    success(invoke(&state, "revoke", &["--client", "legacy"], None));
+    success(invoke(&state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
+}

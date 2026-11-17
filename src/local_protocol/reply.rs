@@ -356,6 +356,20 @@ impl Reply {
     pub(crate) fn into_setup_recovery(self) -> Result<RecoveryProjection> {
         recovery_data(self.into_data()?)
     }
+    pub(crate) fn into_setup_payment_policy(
+        self,
+        expected_wallet: [u8; 16],
+    ) -> Result<(Policy, u64)> {
+        let mut data = Obj::new(self.into_data()?)?;
+        if identifier(data.take("wallet_id")?)? != expected_wallet {
+            return Err(CodecError::InvalidArguments);
+        }
+        let policy = Policy::try_from(text(data.take("policy")?)?.as_str())
+            .map_err(|_| CodecError::InvalidArguments)?;
+        let revision = positive(data.take("policy_revision")?)?;
+        data.finish()?;
+        Ok((policy, revision))
+    }
     pub(crate) fn into_setup_payment(
         self,
         expected_profile: Profile,

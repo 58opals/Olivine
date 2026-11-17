@@ -2,9 +2,9 @@
 
 **Bitcoin Cash for AI agents, under your control.**
 
-A local MCP wallet runtime built in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
+A local MCP wallet runtime built in safe Rust, with zero third-party dependencies and owner-controlled payment modes.
 
-An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. See the [product contract](Documentation/Product.md) for the supported scope and release requirements.
+An MCP client can inspect a dedicated Bitcoin Cash wallet, request a receive address and, with payment access, prepare and submit a payment. Fresh wallets use **Owner Approval**. The authenticated owner can explicitly choose **Yolo Mode** for a dedicated wallet and let its payment client spend the full eligible balance, including later receipts, without per-payment approval from Olivine. See the [product contract](Documentation/Product.md) and [owner setup](Documentation/Install.md#enable-yolo-mode-for-a-dedicated-wallet).
 
 ## Install Olivine MCP on macOS
 

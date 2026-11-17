@@ -857,6 +857,65 @@ fn allocation_frontiers_wire_requires_unlocked_owner_and_matching_wallet() {
 }
 
 #[test]
+fn payment_policy_read_is_scoped_to_the_unlocked_owner_and_reports_the_committed_revision() {
+    let profile = Profile::Mainnet;
+    let scratch = Scratch::new();
+    let mut runtime = fixture_runtime(&scratch, profile, true);
+    let wallet_id = crate::wallet_state::hex(&WALLET);
+    let params = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
+    let method = "get_payment_policy";
+
+    let mut locked = authenticated(&mut runtime, &scratch, AuthRole::Owner, false);
+    locked.request(method, &params);
+    let denial = |body: &[u8]| wire::decode_reply(body).unwrap().error().unwrap().code;
+    assert_eq!(
+        denial(&locked.receive(&mut runtime)),
+        RefusalCode::Unavailable
+    );
+    drop(locked);
+
+    unlock(&mut runtime, &scratch, profile);
+    let mut integration = authenticated(&mut runtime, &scratch, AuthRole::Integration, true);
+    integration.request(method, &params);
+    assert_eq!(
+        denial(&integration.receive(&mut runtime)),
+        RefusalCode::Unavailable
+    );
+
+    let mut owner = authenticated(&mut runtime, &scratch, AuthRole::Owner, true);
+    owner.request(method, &format!(r#"{{"wallet_id":"{}"}}"#, "01".repeat(16)));
+    assert_eq!(
+        denial(&owner.receive(&mut runtime)),
+        RefusalCode::Unavailable
+    );
+
+    let snapshot = scratch.path("w/wallet.oliv");
+    let before = fs::read(&snapshot).unwrap();
+    owner.request(method, &params);
+    assert_eq!(
+        owner.receive(&mut runtime),
+        format!(r#"{{"version":1,"id":"r","result":{{"wallet_id":"{wallet_id}","policy":"autonomous","policy_revision":"1"}}}}"#).as_bytes()
+    );
+    assert_eq!(fs::read(&snapshot).unwrap(), before);
+    owner.request(
+        "set_payment_policy",
+        &format!(r#"{{"wallet_id":"{wallet_id}","request_key":"{}","expected_policy_revision":"1","policy":"approvalRequired"}}"#, "ec".repeat(32)),
+    );
+    assert_eq!(
+        owner.receive(&mut runtime),
+        br#"{"version":1,"id":"r","result":{"target_id":null,"resulting_revision":"2"}}"#
+    );
+    owner.request(method, &params);
+    assert_eq!(
+        wire::decode_reply(&owner.receive(&mut runtime))
+            .unwrap()
+            .into_setup_payment_policy(WALLET)
+            .unwrap(),
+        (crate::authority::Policy::ApprovalRequired, 2)
+    );
+}
+
+#[test]
 fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let scratch = Scratch::new();

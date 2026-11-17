@@ -1,6 +1,7 @@
 //! Guided local setup over the existing locked wallet and owner interfaces.
 
 use crate::{
+    authority::Policy,
     chain_store::ChainStore,
     contextual::Profile,
     local_client,
@@ -27,6 +28,7 @@ mod first_run;
 mod install;
 mod layout;
 mod lifecycle;
+mod mode;
 pub(crate) mod payment;
 mod recovery;
 mod status;
@@ -44,7 +46,8 @@ Usage:
   olivine setup serve [--directory ABS] --peer IP:PORT
   olivine setup status [--directory ABS] [--client NAME]
   olivine setup unlock [--directory ABS]
-  olivine setup connect [--directory ABS] [--client NAME] [--scope receive|payments]
+  olivine setup set-payment-mode --directory ABS --mode owner-approval|yolo --expected-policy-revision N --request-key HEX [--acknowledge-wallet-wide-spending yes]
+  olivine setup connect [--directory ABS] [--client NAME] [--scope receive|payments] [--payment-mode owner-approval|yolo]
   olivine setup mcp [--directory ABS] [--client NAME]
   olivine setup revoke [--directory ABS] [--client NAME]
   olivine setup stop [--directory ABS]
@@ -73,7 +76,11 @@ Prepare starts or inspects it and returns the next setup action as JSON.
 Authorize prompts privately in Terminal to create or unlock the selected wallet.
 Serve runs the authority locked in the foreground for explicit owner operation.
 Connect defaults to wallet reads and receive requests. The payments scope also permits
-preparation, submission requests and cancellation under the wallet's approval policy.
+preparation, submission requests and cancellation under the wallet's current payment mode.
+New payment grants expect Owner Approval unless you specify --payment-mode yolo.
+Use a dedicated wallet per Yolo agent. Enabling Yolo Mode requires acknowledgment:
+every payment grant on that wallet can spend its full eligible BCH, including later
+receipts, without per-payment approval. Run status for the current policy revision.
 Use payments to find retained approvals and liabilities, then payment to inspect the exact preview.
 The default client name is mcp. Revoke retires its grant while preserving wallet data.
 Stop and wait for the authority to exit before sealing. Sealing retires the source.
@@ -111,7 +118,8 @@ enum Action {
     Stop,
     RecoverEndpoints,
     Status(String),
-    Connect(String, Option<connection::Scope>),
+    Connect(String, Option<connection::Scope>, Option<Policy>),
+    SetPaymentMode(mode::Change),
     Revoke(String),
     Mcp(String),
     Payment([u8; 16]),
@@ -212,6 +220,35 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 .transpose()?,
         ),
         Some("unlock") => Action::Unlock,
+        Some("set-payment-mode") => {
+            if directory.is_none() {
+                return Err("Select the wallet explicitly with --directory ABS.");
+            }
+            let policy = mode::parse(options.remove(&OsString::from("--mode")).as_deref())?;
+            let acknowledgment =
+                options.remove(&OsString::from("--acknowledge-wallet-wide-spending"));
+            match (policy, acknowledgment.as_deref()) {
+                (Policy::Autonomous, Some(value)) if value == "yes" => {}
+                (Policy::Autonomous, _) => return Err(mode::ACKNOWLEDGMENT_REQUIRED),
+                (Policy::ApprovalRequired, None) => {}
+                _ => return Err(USAGE),
+            }
+            let expected_revision = mode::revision(
+                options
+                    .remove(&OsString::from("--expected-policy-revision"))
+                    .as_deref(),
+            )?;
+            let request_key = payment::request_key(
+                options
+                    .remove(&OsString::from("--request-key"))
+                    .ok_or(USAGE)?,
+            )?;
+            Action::SetPaymentMode(mode::Change {
+                policy,
+                expected_revision,
+                request_key,
+            })
+        }
         Some("stop") => Action::Stop,
         Some("recover-endpoints") => Action::RecoverEndpoints,
         Some("payments") => Action::Payments(
@@ -293,7 +330,14 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                         Some(value) if value == "payments" => Some(connection::Scope::Payments),
                         Some(_) => return Err("Choose receive or payments for the client scope."),
                     };
-                    Action::Connect(client, scope)
+                    let expected_mode = options
+                        .remove(&OsString::from("--payment-mode"))
+                        .map(|mode| mode::parse(Some(&mode)))
+                        .transpose()?;
+                    if expected_mode.is_some() && scope != Some(connection::Scope::Payments) {
+                        return Err("Use --payment-mode only with --scope payments.");
+                    }
+                    Action::Connect(client, scope, expected_mode)
                 }
                 "revoke" => Action::Revoke(client),
                 _ => Action::Mcp(client),
@@ -433,7 +477,10 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::Unlock => unlock(&layout),
         Action::Stop => stop(&layout),
         Action::RecoverEndpoints => recover_endpoints(&layout),
-        Action::Connect(name, scope) => connection::connect(&layout, &name, scope),
+        Action::Connect(name, scope, expected_mode) => {
+            connection::connect(&layout, &name, scope, expected_mode)
+        }
+        Action::SetPaymentMode(change) => mode::set(&layout, change),
         Action::Revoke(name) => connection::revoke(&layout, &name),
         Action::Mcp(name) => connection::serve_stdio(&layout, &name),
         Action::Payment(operation) => payment::show(&layout, operation),

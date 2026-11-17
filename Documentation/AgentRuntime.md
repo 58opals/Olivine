@@ -59,7 +59,7 @@ Use compressed secp256k1 public keys and BCH Schnorr signatures with the exact B
 
 The 1 satoshi/byte and 546-satoshi defaults follow BCHN v29.2.0's 1,000-satoshi/kB relay/dust policy and ordinary 34-byte P2PKH output accounting. No spending budget, recipient allowlist, lifetime ceiling or fee ceiling is added to the grant model. The actual inputs, recipient, amount, change, fee and signed transaction are immutable once bound for submission; a changed plan needs a new, provably unsubmitted operation and any newly required approval.
 
-Fresh wallets start with `approvalRequired`. The authority requires exact owner approval for the original submission intention before signing. Existing and recovered wallets retain their authenticated policy under the applicable format and recovery rules. If the owner selects `autonomous`, an active prepare/submit grant covers the full available BCH balance of its named account, including later deposits, until expiry or revocation.
+Fresh wallets start in Owner Approval (`approvalRequired`). The authority requires exact owner approval for the original submission intention before signing. Existing and recovered wallets retain or reduce their authenticated mode as required by the applicable format and recovery rules. The owner can explicitly select Yolo Mode (`autonomous`) for the whole wallet. Every active prepare/submit grant then covers the full eligible BCH balance of its named account, including later deposits, until expiry or revocation. Use a dedicated wallet per autonomous agent. [Guided payment modes](Install.md#enable-yolo-mode-for-a-dedicated-wallet)
 
 ## Chain, storage and recovery limits
 

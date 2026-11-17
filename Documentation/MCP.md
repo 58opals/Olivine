@@ -1,6 +1,6 @@
 # Use Olivine from an MCP client
 
-Olivine connects an MCP client to one dedicated Bitcoin Cash wallet. A separate authority process owns the wallet. The client uses a scoped integration credential. The separate owner CLI controls unlocking, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
+Olivine connects a compatible local stdio MCP client to one dedicated Bitcoin Cash wallet. A separate authority process owns the wallet. The client uses a scoped integration credential. The owner CLI controls unlocking, payment mode, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
 
 For a first connection on macOS, follow the [guided install and connection flow](Install.md#install-and-connect-to-a-local-host). It issues an account-scoped inspection and receive grant and returns the launch command and arguments. The bridge reads its credential under the same macOS account as the authority. [Check your connection and coverage](#inspect-status-and-coverage) · [Request a receive address](#request-a-receive-address)
 
@@ -131,9 +131,13 @@ On success, retain the operation ID and CashAddr from the result. To verify repl
 
 Proceed only with eligible confirmed BCH and a spend-ready view. Fresh wallets start with `approvalRequired`. For guided setup, enroll an explicit named client with `setup connect --scope payments` while that policy is active. It grants reads, receive requests, preparation, submission requests and cancellation. The owner controls payment decisions and the policy. [Guided enrollment](Install.md#connect-a-client-for-owner-approved-payments)
 
+If the owner explicitly enables [Yolo Mode](Install.md#enable-yolo-mode-for-a-dedicated-wallet) for a dedicated wallet and grants payment access, the same tools prepare and submit without an Olivine per-payment decision. The host can still require its own tool approvals. The mode governs the whole wallet, including existing payment grants. Use `list_accounts` to inspect the current policy (`approvalRequired` or `autonomous`); the integration cannot change it. In either mode, handoff is not confirmation. Use `get_operation` to follow the retained result.
+
 Call `prepare_payment` through the host. Supply `wallet_id`, `account_id`, a new saved `request_key`, the recipient CashAddr in `recipient`, and the amount in `amount_sat` as a decimal string of satoshis.
 
-Keep the preview and operation ID from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. Under `approvalRequired`, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
+Keep the preview and operation ID from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. In Yolo Mode a valid submission can proceed to signing and relay without a separate owner decision; track it with `get_operation`. Under Owner Approval, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
+
+### Decide a payment in Owner Approval
 
 In the owner Terminal, find the retained operation. The list includes pending approvals and admitted payments awaiting reconciliation. Set `OPERATION_ID` to the chosen ID and read its exact record from the authenticated authority. For a pending approval, verify the recipient, amount, fee and original expiry before making a decision.
 
