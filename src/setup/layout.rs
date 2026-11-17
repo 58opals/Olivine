@@ -3,7 +3,10 @@
 use super::Result;
 use crate::{
     contextual::{CONTEXT_HEADERS, Profile},
-    wallet_disk::{open_private_root, publish_private_new, read_private_fixed, verify_directory},
+    wallet_disk::{
+        ensure_private_executable, open_private_root, publish_private_new, read_private_fixed,
+        verify_directory,
+    },
 };
 use std::{
     ffi::OsStr,
@@ -174,6 +177,12 @@ impl PrivateDirectory {
     pub(super) fn publish(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         self.verify()?;
         publish_private_new(&self.path, name, bytes)?;
+        self.verify()
+    }
+
+    pub(super) fn ensure_executable(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.verify()?;
+        ensure_private_executable(&self.path, name, bytes)?;
         self.verify()
     }
 

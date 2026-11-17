@@ -77,6 +77,8 @@ pub(super) fn start(state: &Path) -> Process {
 #[cfg(target_os = "macos")]
 #[test]
 fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() {
+    use super::mcp::{Bridge, Value, call_tool, fixture, member, object, string};
+
     fn wait_stopped(state: &Path) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while state.join("wallet/owner.sock").exists() || state.join("wallet/agent.sock").exists() {
@@ -97,7 +99,7 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     }
 
     let parent = Temporary::new();
-    let state = parent.0.join("first run");
+    let state = parent.0.join("first '$(false)");
     let check = |action, fields: &[&str]| {
         let text = String::from_utf8(success(invoke(&state, action, &[], None))).unwrap();
         for field in fields {
@@ -127,6 +129,11 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     let refused = invoke(&state, "authorize", &[], Some(PASS));
     assert_eq!(refused.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&refused.stdout).contains(r#""code":"authorizationRefused""#));
+    assert!(!state.exists());
+    let refused = invoke(&state, "onboard", &[], Some(PASS));
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("in your macOS Terminal"));
+    assert!(refused.stdout.is_empty());
     assert!(!state.exists());
     success(invoke(
         &state,
@@ -177,7 +184,21 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     );
     let snapshot = fs::read(state.join("wallet/wallet.oliv")).unwrap();
     let binding = fs::read(state.join("clients/mcp/connection")).unwrap();
-    check("prepare", &[r#""status":"hostRegistrationRequired""#]);
+    let prepared = object(&success(invoke(&state, "prepare", &[], None)));
+    let host = member(&prepared, "host_launcher");
+    assert_eq!(member(host, "args"), &Value::Array(Vec::new()));
+    let launch = Path::new(string(host, "command"));
+    let client = state.canonicalize().unwrap().join("clients/mcp");
+    assert_eq!(launch.parent(), Some(client.as_path()));
+    let meta = fs::symlink_metadata(launch).unwrap();
+    assert!(meta.is_file());
+    assert_eq!(meta.mode() & 0o7777, 0o700);
+    assert_eq!(meta.uid(), fs::metadata(&state).unwrap().uid());
+    let script = fs::read(launch).unwrap();
+    let reused = object(&success(invoke(&state, "prepare", &[], None)));
+    assert_eq!(member(&reused, "host_launcher"), host);
+    assert_eq!(fs::metadata(launch).unwrap().ino(), meta.ino());
+    assert_eq!(fs::read(launch).unwrap(), script);
     assert_eq!(
         fs::read(state.join("wallet/wallet.oliv")).unwrap(),
         snapshot
@@ -186,6 +207,69 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
         fs::read(state.join("clients/mcp/connection")).unwrap(),
         binding
     );
+
+    let launch_with_other_home = || {
+        let mut cmd = Command::new(launch);
+        cmd.current_dir(&parent.0).env("HOME", &parent.0);
+        cmd
+    };
+    let mut command = launch_with_other_home();
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut bridge = Bridge::spawn(command);
+    bridge.initialize(member(&fixture(), "frames"));
+    let reply = call_tool(&mut bridge, "wallets", "list_wallets", "{}");
+    let response = member(member(&reply, "result"), "structuredContent");
+    let Value::Array(wallets) = member(member(response, "data"), "wallets") else {
+        panic!("expected authenticated wallets");
+    };
+    assert_eq!(wallets.len(), 1);
+    assert_eq!(
+        string(&wallets[0], "wallet_id"),
+        string(member(&prepared, "expected_identity"), "wallet_id")
+    );
+    bridge.close_input();
+    bridge.finish(0, b"");
+
+    // The selected connection does not follow another valid grant if its
+    // local records are replaced underneath the registered launcher.
+    success(invoke(&state, "connect", &["--client", "other"], None));
+    let clients = state.join("clients");
+    let records = ["enrollment", "connection", "credential"];
+    let original = records.map(|leaf| fs::read(clients.join("mcp").join(leaf)).unwrap());
+    for leaf in records {
+        fs::copy(
+            clients.join("other").join(leaf),
+            clients.join("mcp").join(leaf),
+        )
+        .unwrap();
+    }
+    let wrong_target = launch_with_other_home().output().unwrap();
+    assert_eq!(wrong_target.status.code(), Some(1));
+    assert!(wrong_target.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&wrong_target.stderr).contains("different wallet or client grant")
+    );
+    for (leaf, bytes) in records.into_iter().zip(original) {
+        fs::write(clients.join("mcp").join(leaf), bytes).unwrap();
+    }
+
+    // An edited launcher is refused without replacing it or the grant.
+    let mut edited = script.clone();
+    edited[0] = b'!';
+    fs::write(launch, &edited).unwrap();
+    let refused = invoke(&state, "prepare", &[], None);
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(string(&object(&refused.stdout), "code"), "prepareRefused");
+    assert_eq!(fs::read(launch).unwrap(), edited);
+    assert_eq!(
+        fs::read(state.join("clients/mcp/connection")).unwrap(),
+        binding
+    );
+    fs::write(launch, script).unwrap();
+
     check(
         "stop",
         &["Wait for setup status to report offline before restarting."],
@@ -574,6 +658,15 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
         }
         invoke(&state, "connect", &args, None)
     };
+    let artifact = |client| {
+        String::from_utf8(success(invoke(
+            &state,
+            "launcher",
+            &["--client", client],
+            None,
+        )))
+        .unwrap()
+    };
     let refuse = |output: Output, code, message| {
         assert_eq!(output.status.code(), Some(code));
         assert!(output.stdout.is_empty());
@@ -595,8 +688,20 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
         1,
         "This wallet is in Owner Approval mode.",
     );
-    let old_launcher = success(connect("legacy", None));
     let snapshot = || fs::read(state.join("wallet/wallet.oliv")).unwrap();
+    let without_grant = snapshot();
+    refuse(invoke(&state, "launcher", &[], None), 2, "--client NAME");
+    refuse(
+        invoke(&state, "launcher", &["--client", "absent"], None),
+        1,
+        "enroll this client first",
+    );
+    assert_eq!(snapshot(), without_grant);
+    assert!(!state.join("clients/absent").exists());
+    let old_launcher = success(connect("legacy", None));
+    let after_enrollment = snapshot();
+    let legacy_artifact = artifact("legacy");
+    assert_eq!(snapshot(), after_enrollment);
     let before_ack = snapshot();
     refuse(
         set_mode("yolo", "2", &yolo_key, false),
@@ -619,6 +724,7 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
         success(invoke(&state, "connect", &["--client", "legacy"], None)),
         old_launcher
     );
+    assert_eq!(artifact("legacy"), legacy_artifact);
     refuse(
         connect("yolo", None),
         1,
@@ -626,6 +732,10 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
     );
     assert_eq!(snapshot(), after_switch);
     let yolo_launcher = success(connect("yolo", Some("yolo")));
+    let after_enrollment = snapshot();
+    let yolo_artifact = artifact("yolo");
+    assert_ne!(yolo_artifact, legacy_artifact);
+    assert_eq!(snapshot(), after_enrollment);
 
     success(invoke(&state, "stop", &[], None));
     assert!(runtime.finish().status.success());
@@ -633,12 +743,14 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
     let locked = status("yolo");
     assert!(locked.starts_with("Wallet is locked."));
     assert!(!locked.contains("Payment mode: Yolo Mode"));
+    assert_eq!(artifact("yolo"), yolo_artifact);
+    assert!(status("yolo").starts_with("Wallet is locked."));
     success(invoke(&state, "unlock", &[], Some(PASS)));
     assert!(status("yolo").contains("Payment policy revision: 3."));
     assert_eq!(success(connect("yolo", Some("yolo"))), yolo_launcher);
 
     let reference = fixture();
-    let mut child = setup(&state, "mcp", &["--client", "yolo"]);
+    let mut child = Command::new(yolo_artifact.strip_suffix('\n').unwrap());
     child
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

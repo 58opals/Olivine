@@ -76,7 +76,10 @@ fn invalid() -> io::Error {
     )
 }
 fn private_file(meta: &fs::Metadata, owner: u32) -> io::Result<()> {
-    if !meta.is_file() || meta.uid() != owner || meta.permissions().mode() & 0o7777 != 0o600 {
+    private_file_mode(meta, owner, 0o600)
+}
+fn private_file_mode(meta: &fs::Metadata, owner: u32, mode: u32) -> io::Result<()> {
+    if !meta.is_file() || meta.uid() != owner || meta.permissions().mode() & 0o7777 != mode {
         return Err(invalid());
     }
     Ok(())
@@ -618,6 +621,56 @@ pub(crate) fn read_private_fixed<const N: usize>(path: &Path, name: &str) -> io:
 
 pub(crate) use credential_output::publish_private_new;
 
+/// Publish a complete owner-only executable without replacing an existing leaf.
+/// Reuse a leaf only after verifying its type, ownership, mode and exact bytes.
+pub(crate) fn ensure_private_executable(path: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    const MODE: u32 = 0o700;
+    credential_output::CredentialName::new(name.to_owned())?;
+    let (directory, owner) = open_private_root(path)?;
+    let destination = path.join(name);
+    match fs::symlink_metadata(&destination) {
+        Ok(named) => {
+            private_file_mode(&named, owner, MODE)?;
+            if named.len() != bytes.len() as u64 {
+                return Err(invalid());
+            }
+            let held = File::open(&destination)?;
+            let mut contents = vec![0; bytes.len()];
+            if !same_read(&named, &held.metadata()?) {
+                return Err(invalid());
+            }
+            read_at_zero(&held, &mut contents)?;
+            if contents != bytes
+                || !same_read(&named, &held.metadata()?)
+                || !same_read(&named, &fs::symlink_metadata(&destination)?)
+            {
+                return Err(invalid());
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut stage = Temporary::create_with_mode(path, false, MODE)?;
+            stage.write(bytes)?;
+            let held = stage.file.as_ref().ok_or_else(invalid)?;
+            let metadata = held.metadata()?;
+            private_file_mode(&metadata, owner, MODE)?;
+            if metadata.len() != bytes.len() as u64
+                || !same_node(&stage.identity, &metadata)
+                || !same_read(&metadata, &fs::symlink_metadata(&stage.path)?)
+            {
+                return Err(invalid());
+            }
+            verify_directory(path, owner, &directory)?;
+            fs::hard_link(&stage.path, &destination)?;
+            directory.sync_all()?;
+            if !same_read(&held.metadata()?, &fs::symlink_metadata(&destination)?) {
+                return Err(invalid());
+            }
+        }
+        Err(error) => return Err(error),
+    }
+    verify_directory(path, owner, &directory)
+}
+
 fn read_private_key_with<const N: usize>(
     path: &Path,
     name: &str,
@@ -669,12 +722,12 @@ struct Temporary {
 }
 impl Temporary {
     fn create(parent: &Path) -> io::Result<Self> {
-        Self::create_with_policy(parent, false)
+        Self::create_with_mode(parent, false, 0o600)
     }
     fn probe(parent: &Path) -> io::Result<Self> {
-        Self::create_with_policy(parent, true)
+        Self::create_with_mode(parent, true, 0o600)
     }
-    fn create_with_policy(parent: &Path, empty_only: bool) -> io::Result<Self> {
+    fn create_with_mode(parent: &Path, empty_only: bool, mode: u32) -> io::Result<Self> {
         let parent_identity = fs::symlink_metadata(parent)?;
         if !parent_identity.is_dir() || parent_identity.permissions().mode() & 0o7777 != 0o700 {
             return Err(invalid());
@@ -686,7 +739,7 @@ impl Temporary {
                 .read(true)
                 .write(true)
                 .create_new(true)
-                .mode(0o600)
+                .mode(mode)
                 .open(&path)
             {
                 Ok(file) => {
@@ -699,7 +752,7 @@ impl Temporary {
                         empty_only,
                         file: Some(file),
                     };
-                    private_file(&temporary.identity, temporary.identity.uid())?;
+                    private_file_mode(&temporary.identity, temporary.identity.uid(), mode)?;
                     if temporary.identity.uid() != temporary.parent_identity.uid()
                         || !same_node(&temporary.parent_identity, &fs::symlink_metadata(parent)?)
                     {

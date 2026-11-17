@@ -8,7 +8,7 @@ An MCP client can inspect a dedicated Bitcoin Cash wallet, request a receive add
 
 ## Install Olivine MCP on macOS
 
-Follow [Install from the repository URL](Documentation/Install.md#install-from-the-repository-url) to identify a compatible MCP artifact and its trusted release information. For a private candidate, obtain the exact archive from the provider and its SHA-256 through a trusted channel. The packaged executable verifies a managed installation and starts a locked authority without keeping a Terminal window open. The owner enters the wallet passphrase privately in Terminal. A local MCP host connects under the same macOS account and verifies access with authenticated wallet reads.
+Follow [Install from the repository URL](Documentation/Install.md#install-from-the-repository-url) to identify a compatible MCP artifact and its trusted release information. For a private candidate, obtain the exact archive from the provider and its SHA-256 through a trusted channel. [Run guided setup](Documentation/Install.md#install-and-connect-to-a-local-host) to create or unlock the wallet privately in Terminal and get the connection instructions for your local MCP host.
 
 Guided setup defaults to `~/Library/Application Support/Olivine/wallets/default`. Run `olivine setup paths` with your installed executable to inspect the locations. Use `~/Documents/Olivine/` for explicitly saved encrypted recovery copies and reports. Live wallet state stays in Application Support. Existing custom paths remain supported.
 

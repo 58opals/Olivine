@@ -151,15 +151,54 @@ fn owner_input_needed(
 }
 
 pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Result<()> {
+    prepare_with_output(directory, name, use_default, false)
+}
+
+pub(super) fn onboard(directory: PathBuf, name: &str, use_default: bool) -> Result<()> {
+    if !cfg!(target_os = "macos") || !io::stdin().is_terminal() {
+        return Err(
+            "Run setup onboard in your macOS Terminal. For automated setup, use setup prepare.",
+        );
+    }
+    let (state, _) = authorize_wallet(&directory, use_default)?;
+    if state != ProcessState::Unlocked {
+        return Err(
+            "The wallet is busy. Wait for the current action to finish, then run setup onboard again.",
+        );
+    }
+    prepare_with_output(directory, name, use_default, true)
+}
+
+fn prepare_with_output(
+    directory: PathBuf,
+    name: &str,
+    use_default: bool,
+    text: bool,
+) -> Result<()> {
+    const LOCKED: &str =
+        "The wallet locked during setup. Run setup onboard again in your Terminal.";
+    const BUSY: &str =
+        "The wallet is busy. Wait for the current action to finish, then run setup onboard again.";
+    const RECOVERY: &str =
+        "This wallet is restricted. Follow its owner recovery procedure before connecting a host.";
+    const CLOCK: &str =
+        "The authority cannot accept the clock. Inspect setup status before reconnecting.";
     let Some(layout) = open_layout(&directory)? else {
+        if text {
+            return Err(
+                "The selected wallet is no longer available. Check the wallet directory before continuing.",
+            );
+        }
         return owner_input_needed(&directory, use_default, false, "unconfigured");
     };
     let (_, authority_selection, network) =
         authority(lifecycle::ensure(&layout, OFFLINE)?, OFFLINE);
     let status = layout.status()?;
     match status.process_state {
+        ProcessState::Locked if text => return Err(LOCKED),
         ProcessState::Locked => return owner_input_needed(&directory, use_default, true, network),
         ProcessState::Unlocked => {}
+        _ if text => return Err(BUSY),
         _ => {
             return emit(object([
                 ("schema_version", Value::Number("1".into())),
@@ -175,28 +214,37 @@ pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Resu
     let owner = Owner::unlocked(&layout, status)?;
     let recovery = owner.recovery()?;
     if recovery.blocker().is_some() {
-        return blocked(
-            "recoveryRequired",
-            "inspectRecovery",
-            "This wallet is restricted. Follow its owner recovery procedure before connecting a host.",
-        );
+        return if text {
+            Err(RECOVERY)
+        } else {
+            blocked("recoveryRequired", "inspectRecovery", RECOVERY)
+        };
     }
     if !owner
         .call(Command::GetClockStatus)?
         .into_clock_accepted()
         .unwrap_or(false)
     {
-        return blocked(
-            "clockUnavailable",
-            "inspectClock",
-            "The authority cannot accept the clock. Inspect setup status before reconnecting.",
-        );
+        return if text {
+            Err(CLOCK)
+        } else {
+            blocked("clockUnavailable", "inspectClock", CLOCK)
+        };
     }
     let account = owner.account(recovery.account_id)?;
     // Obtain a launch path before enrollment and use the existing durable intent
     // for every retry under this client name.
     let launcher = connection::launcher(layout.root.path(), name)?;
     connection::ensure_grant(&layout, name, Some(connection::Scope::Receive), None)?;
+    let host_launcher = connection::host_launcher(&layout, name)?;
+    let host_command = host_launcher
+        .to_str()
+        .ok_or("Cannot represent the host launcher path.")?;
+    let wallet_id = crate::wallet_state::hex(&owner.wallet_id);
+    let account_id = crate::wallet_state::hex(&recovery.account_id);
+    if text {
+        return show_host_setup(host_command, &wallet_id, &account_id);
+    }
     emit(object([
         ("schema_version", Value::Number("1".into())),
         ("status", string("hostRegistrationRequired")),
@@ -235,18 +283,44 @@ pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Resu
         (
             "expected_identity",
             object([
-                (
-                    "wallet_id",
-                    string(crate::wallet_state::hex(&owner.wallet_id)),
-                ),
-                (
-                    "account_id",
-                    string(crate::wallet_state::hex(&recovery.account_id)),
-                ),
+                ("wallet_id", string(wallet_id)),
+                ("account_id", string(account_id)),
             ]),
         ),
         ("launcher", launcher),
+        (
+            "host_launcher",
+            object([
+                ("command", string(host_command)),
+                ("args", Value::Array(Vec::new())),
+            ]),
+        ),
     ]))
+}
+
+fn show_host_setup(command: &str, wallet_id: &str, account_id: &str) -> Result<()> {
+    // Do not render control characters as Terminal instructions. The same
+    // launcher is available as a structured argument via prepare.
+    if command.chars().any(char::is_control) {
+        return output(b"Wallet ready for reads and receive requests. This connection cannot make payments.\nRun setup prepare and use host_launcher to connect your host. The launcher path contains characters that cannot be displayed safely here.\n");
+    }
+    output(
+        format!(
+            "\
+Wallet ready for reads and receive requests. This connection cannot make payments.
+
+For a local STDIO host, use an unused name (for example, olivine).
+Command to launch: {command}
+Leave arguments, environment and working directory empty.
+Reuse a matching entry. If the name is taken by a different entry, choose a new name.
+
+Reconnect if your host still uses old settings. Check that your host can read:
+  Wallet:  {wallet_id}
+  Account: {account_id}
+"
+        )
+        .as_bytes(),
+    )
 }
 
 fn read_private_terminal(creating: bool) -> Result<UnlockMaterial> {
@@ -302,8 +376,8 @@ fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
     material.map_err(|_| PRIVATE_INPUT)
 }
 
-pub(super) fn authorize(directory: PathBuf, use_default: bool) -> Result<()> {
-    let layout = open_layout(&directory)?;
+fn authorize_wallet(directory: &Path, use_default: bool) -> Result<(ProcessState, &'static str)> {
+    let layout = open_layout(directory)?;
     let (state, mut network) = if let Some(layout) = &layout {
         let (state, _, network) = authority(lifecycle::ensure(layout, OFFLINE)?, OFFLINE);
         (state, network)
@@ -317,7 +391,7 @@ pub(super) fn authorize(directory: PathBuf, use_default: bool) -> Result<()> {
                 Some(layout) => layout,
                 None => {
                     let layout = create_layout(
-                        directory,
+                        directory.to_owned(),
                         Profile::Mainnet,
                         use_default,
                         material.as_bytes(),
@@ -330,6 +404,11 @@ pub(super) fn authorize(directory: PathBuf, use_default: bool) -> Result<()> {
         }
         state => state,
     };
+    Ok((state, network))
+}
+
+pub(super) fn authorize(directory: PathBuf, use_default: bool) -> Result<()> {
+    let (state, network) = authorize_wallet(&directory, use_default)?;
     emit(object([
         ("schema_version", Value::Number("1".into())),
         (

@@ -37,8 +37,9 @@ use layout::{Layout, MacLocations, PrivateDirectory, checkpoint_context, setup_p
 const HELP: &str = "Olivine guided setup
 Usage:
   olivine setup paths
-  olivine setup install --archive ABS --sha256 HEX [--destination ABS]
+  olivine setup install --archive ABS --sha256 HEX [--destination ABS] [--format text]
   olivine setup uninstall --archive ABS --sha256 HEX [--destination ABS]
+  olivine setup onboard [--directory ABS] [--client NAME]
   olivine setup prepare [--directory ABS] [--client NAME]
   olivine setup authorize [--directory ABS] [--expected-directory ABS]
   olivine setup start [--directory ABS] [--peer IP:PORT]
@@ -48,6 +49,7 @@ Usage:
   olivine setup unlock [--directory ABS]
   olivine setup set-payment-mode --directory ABS --mode owner-approval|yolo --expected-policy-revision N --request-key HEX [--acknowledge-wallet-wide-spending yes]
   olivine setup connect [--directory ABS] [--client NAME] [--scope receive|payments] [--payment-mode owner-approval|yolo]
+  olivine setup launcher [--directory ABS] --client NAME
   olivine setup mcp [--directory ABS] [--client NAME]
   olivine setup revoke [--directory ABS] [--client NAME]
   olivine setup stop [--directory ABS]
@@ -72,7 +74,9 @@ Other platforms require --directory. Keep live state on local storage, outside c
 Initialize a fresh private directory or select an existing setup of the same profile.
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
 Start runs a locked local authority without keeping a Terminal window open.
-Prepare starts or inspects it and returns the next setup action as JSON.
+Onboard creates or unlocks the wallet privately in macOS Terminal and shows how to
+connect a local MCP host for wallet reads and receive requests.
+Prepare returns the next setup action as JSON for automated use.
 Authorize prompts privately in Terminal to create or unlock the selected wallet.
 Serve runs the authority locked in the foreground for explicit owner operation.
 Connect defaults to wallet reads and receive requests. The payments scope also permits
@@ -83,6 +87,8 @@ every payment grant on that wallet can spend its full eligible BCH, including la
 receipts, without per-payment approval. Run status for the current policy revision.
 Use payments to find retained approvals and liabilities, then payment to inspect the exact preview.
 The default client name is mcp. Revoke retires its grant while preserving wallet data.
+Launcher prints the local STDIO command path for an enrolled client, with no arguments
+needed in the host. It does not unlock the wallet or change the grant or payment mode.
 Stop and wait for the authority to exit before sealing. Sealing retires the source.
 Seal uses protected restore input with the current vault phrase and a recovery phrase.
 Resume uses only the recovery phrase. Restore uses it and a new vault phrase.
@@ -97,8 +103,13 @@ type Result<T> = std::result::Result<T, &'static str>;
 enum Invocation {
     Help,
     Paths,
-    Install(bool, PathBuf, [u8; 32], Option<PathBuf>),
+    Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
+}
+
+enum InstallAction {
+    Install { text: bool },
+    Uninstall,
 }
 
 enum Action {
@@ -112,6 +123,7 @@ enum Action {
     AuthorityServe(SocketAddr),
     AuthorityProbe,
     Start(SocketAddr),
+    Onboard(String),
     Prepare(String),
     Authorize(Option<PathBuf>),
     Unlock,
@@ -119,9 +131,10 @@ enum Action {
     RecoverEndpoints,
     Status(String),
     Connect(String, Option<connection::Scope>, Option<Policy>),
+    Launcher(String),
     SetPaymentMode(mode::Change),
     Revoke(String),
-    Mcp(String),
+    Mcp(String, Option<[u8; 32]>),
     Payment([u8; 16]),
     Payments(Option<String>),
     DecidePayment(payment::Decision, [u8; 16], [u8; 32], [u8; 32]),
@@ -156,15 +169,20 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         let destination = options
             .remove(&OsString::from("--destination"))
             .map(PathBuf::from);
+        let operation = if action == "install" {
+            let text = match options.remove(&OsString::from("--format")).as_deref() {
+                None => false,
+                Some(format) if format == "text" => true,
+                Some(_) => return Err(USAGE),
+            };
+            InstallAction::Install { text }
+        } else {
+            InstallAction::Uninstall
+        };
         if !options.is_empty() {
             return Err(USAGE);
         }
-        return Ok(Invocation::Install(
-            action == "install",
-            archive,
-            digest,
-            destination,
-        ));
+        return Ok(Invocation::Install(operation, archive, digest, destination));
     }
     let directory = options.remove(&OsString::from("--directory"));
     let action = match action.to_str() {
@@ -314,15 +332,22 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Action::DecidePayment(decision, operation, digest, key)
             }
         }
-        Some(action @ ("status" | "connect" | "revoke" | "mcp" | "prepare")) => {
+        Some(
+            action @ ("status" | "connect" | "launcher" | "revoke" | "mcp" | "prepare" | "onboard"),
+        ) => {
             let client = match options.remove(&OsString::from("--client")) {
                 Some(value) => value.into_string().map_err(|_| USAGE)?,
+                None if action == "launcher" => {
+                    return Err("Choose the enrolled client with --client NAME.");
+                }
                 None => connection::default_client(),
             };
             CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
             match action {
                 "status" => Action::Status(client),
+                "onboard" => Action::Onboard(client),
                 "prepare" => Action::Prepare(client),
+                "launcher" => Action::Launcher(client),
                 "connect" => {
                     let scope = match options.remove(&OsString::from("--scope")).as_deref() {
                         None => None,
@@ -340,7 +365,16 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     Action::Connect(client, scope, expected_mode)
                 }
                 "revoke" => Action::Revoke(client),
-                _ => Action::Mcp(client),
+                _ => {
+                    let expected = options
+                        .remove(&OsString::from("--expected-connection"))
+                        .map(|value| {
+                            crate::wallet_state::unhex(value.to_str().ok_or(USAGE)?)
+                                .map_err(|_| USAGE)
+                        })
+                        .transpose()?;
+                    Action::Mcp(client, expected)
+                }
             }
         }
         _ => return Err(USAGE),
@@ -375,8 +409,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         }
     };
     let operation = match &invocation {
-        Invocation::Install(true, ..) => Some(("installRefused", "inspectInstallation")),
-        Invocation::Install(false, ..) => Some(("uninstallRefused", "inspectInstallation")),
+        Invocation::Install(InstallAction::Install { text: false }, ..) => {
+            Some(("installRefused", "inspectInstallation"))
+        }
+        Invocation::Install(InstallAction::Uninstall, ..) => {
+            Some(("uninstallRefused", "inspectInstallation"))
+        }
         Invocation::At(_, Action::Prepare(_)) => Some(("prepareRefused", "inspectSetup")),
         Invocation::At(_, Action::Authorize(_)) => Some(("authorizationRefused", "inspectSetup")),
         Invocation::At(_, Action::Start(_)) => Some(("startRefused", "inspectAuthority")),
@@ -431,10 +469,10 @@ fn execute(invocation: Invocation) -> Result<()> {
     let (directory, action) = match invocation {
         Invocation::Help => return output(HELP.as_bytes()),
         Invocation::Paths => return show_paths(),
-        Invocation::Install(true, archive, digest, destination) => {
-            return install::install(&archive, digest, destination.as_deref());
+        Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
+            return install::install(&archive, digest, destination.as_deref(), text);
         }
-        Invocation::Install(false, archive, digest, destination) => {
+        Invocation::Install(InstallAction::Uninstall, archive, digest, destination) => {
             return install::uninstall(&archive, digest, destination.as_deref());
         }
         Invocation::At(directory, action) => (directory, action),
@@ -450,6 +488,7 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::RestoreCheckpoint(profile, package, point) => {
             return checkpoint::restore(directory, profile, package, point);
         }
+        Action::Onboard(name) => return first_run::onboard(directory, &name, use_default),
         Action::Prepare(name) => return first_run::prepare(directory, &name, use_default),
         Action::Authorize(expected) => {
             if expected.as_ref().is_some_and(|path| path != &directory) {
@@ -466,6 +505,7 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::Init(_)
         | Action::Restore(..)
         | Action::RestoreCheckpoint(..)
+        | Action::Onboard(_)
         | Action::Prepare(_)
         | Action::Authorize(_) => {
             unreachable!("creator handled before opening the layout")
@@ -480,9 +520,10 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::Connect(name, scope, expected_mode) => {
             connection::connect(&layout, &name, scope, expected_mode)
         }
+        Action::Launcher(name) => connection::show_host_launcher(&layout, &name),
         Action::SetPaymentMode(change) => mode::set(&layout, change),
         Action::Revoke(name) => connection::revoke(&layout, &name),
-        Action::Mcp(name) => connection::serve_stdio(&layout, &name),
+        Action::Mcp(name, expected) => connection::serve_stdio(&layout, &name, expected),
         Action::Payment(operation) => payment::show(&layout, operation),
         Action::Payments(cursor) => payment::list(&layout, cursor),
         Action::DecidePayment(decision, operation, digest, key) => {

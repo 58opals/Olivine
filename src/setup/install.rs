@@ -2,6 +2,7 @@
 
 use super::{
     Result,
+    connection::shell_quote,
     layout::{MacLocations, PrivateDirectory},
     output,
 };
@@ -42,6 +43,7 @@ pub(super) fn install(
     archive: &Path,
     expected_sha256: [u8; 32],
     destination: Option<&Path>,
+    text: bool,
 ) -> Result<()> {
     let (parent, destination) = destination_path(destination, &expected_sha256)?;
     let package = Package::open(archive, &expected_sha256, &parent)?;
@@ -60,6 +62,14 @@ pub(super) fn install(
             "installed"
         }
     };
+    if text {
+        let executable = destination.join("olivine");
+        let executable = executable.to_str().ok_or(BAD_PATH)?;
+        if executable.chars().any(char::is_control) {
+            return output(b"Olivine is installed. The executable path cannot be displayed safely here. Repeat setup install without --format text to use the structured path.\n");
+        }
+        return output(format!("Olivine is installed. To set up your wallet, run in your Terminal:\n  {} setup onboard\n", shell_quote(executable)).as_bytes());
+    }
     report(
         status,
         &destination,
@@ -729,7 +739,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(result.success());
-        let error = install(&archive, digest, Some(&slot)).unwrap_err();
+        let error = install(&archive, digest, Some(&slot), false).unwrap_err();
         assert!(error.contains("Keep quarantine in place"));
         assert!(error.contains("Developer ID-signed and notarized macOS installer"));
         let attribute = Command::new("/usr/bin/xattr")
@@ -758,9 +768,9 @@ mod tests {
         let wallet = root.0.child("wallet.oliv");
         fs::write(&wallet, b"keep these bytes").unwrap();
 
-        install(&archive, digest, Some(&slot)).unwrap();
+        install(&archive, digest, Some(&slot), false).unwrap();
         let initial = fs::metadata(&slot).unwrap();
-        install(&archive, digest, Some(&slot)).unwrap();
+        install(&archive, digest, Some(&slot), false).unwrap();
         assert_eq!(fs::metadata(&slot).unwrap().ino(), initial.ino());
 
         let unrelated = slot.join("wallet.oliv");
@@ -778,7 +788,7 @@ mod tests {
         uninstall(&archive, digest, Some(&slot)).unwrap();
         assert!(!slot.exists());
         uninstall(&archive, digest, Some(&slot)).unwrap();
-        install(&archive, digest, Some(&slot)).unwrap();
+        install(&archive, digest, Some(&slot), false).unwrap();
         assert_eq!(fs::metadata(&slot).unwrap().ino(), initial.ino());
         assert_eq!(fs::read(wallet).unwrap(), b"keep these bytes");
     }
@@ -788,12 +798,15 @@ mod tests {
         let root = scratch();
         let slot = root.0.child("never-created");
         let (archive, digest) = fixture(&root.0, VERSION, None);
-        assert_eq!(install(&archive, [0; 32], Some(&slot)), Err(BAD_DIGEST));
+        assert_eq!(
+            install(&archive, [0; 32], Some(&slot), false),
+            Err(BAD_DIGEST)
+        );
         assert!(!slot.exists());
 
         let (incompatible, incompatible_digest) = fixture(&root.0, "999.0.0", None);
         assert_eq!(
-            install(&incompatible, incompatible_digest, Some(&slot)),
+            install(&incompatible, incompatible_digest, Some(&slot), false),
             Err(BAD_PACKAGE)
         );
         assert!(!slot.exists());
@@ -801,15 +814,18 @@ mod tests {
         let (malformed, malformed_digest) =
             fixture(&root.0, VERSION, Some("Documentation/../wallet.oliv"));
         assert_eq!(
-            install(&malformed, malformed_digest, Some(&slot)),
+            install(&malformed, malformed_digest, Some(&slot), false),
             Err(BAD_PACKAGE)
         );
         assert!(!slot.exists());
         assert!(!root.0.child("wallet.oliv").exists());
 
-        install(&archive, digest, Some(&slot)).unwrap();
+        install(&archive, digest, Some(&slot), false).unwrap();
         fs::write(slot.join("olivine"), b"corrupted binary").unwrap();
-        assert_eq!(install(&archive, digest, Some(&slot)), Err(BAD_DESTINATION));
+        assert_eq!(
+            install(&archive, digest, Some(&slot), false),
+            Err(BAD_DESTINATION)
+        );
         assert_eq!(
             uninstall(&archive, digest, Some(&slot)),
             Err(BAD_DESTINATION)

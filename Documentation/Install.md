@@ -12,16 +12,21 @@ The local archive workflow requires an original, readable archive without macOS 
 
 ## Install and connect to a local host
 
-The following steps use the verified local preview archive. An operator or local assistant can carry them out under the same macOS account as the owner and the local stdio MCP host.
+The following steps use the verified local preview archive. Keep the installation, owner Terminal and local MCP host under the same macOS account.
 
-1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use that verified executable to run `setup install --archive ABS --sha256 HEX` for the durable managed installation. Use the returned `executable` value for all later commands. Quote paths with spaces or pass an argument array. An existing compatible installation returns its original path.
-2. Run that executable with `setup prepare`. The default wallet location requires no path input. Use the existing explicit `--directory` only when the owner has selected a custom wallet. A fresh wallet uses Mainnet. The default start has no selected network endpoint and uses the local offline setting. Existing wallet policy and recovery restrictions carry forward.
-3. When the result is `ownerInputRequired`, launch the entire returned `owner_command` in the owner's interactive Terminal. The included expected-directory argument binds the handoff to the selected wallet. The owner enters the passphrase there with echo suppressed, and confirms a new phrase in the same session. Keep passphrases out of chat, shell arguments, environment and diagnostic output. After that Terminal command finishes, run `setup prepare` again. It starts or reuses one authority and prepares the same inspection and receive grant on repeated runs.
-4. When prepare returns `hostRegistrationRequired`, use its returned `launcher` command and argument array in the [chosen local MCP host](MCP.md#register-a-local-mcp-host). Apply the entry in the intended configuration scope. If the current connection retains the old configuration, open a fresh connection or chat as the host requires. Verify discovery, then compare the wallet and account IDs with prepare's `expected_identity` using `list_wallets` and `list_accounts`. Call `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable balances and blocked spending. For a disposable rehearsal only, [request and replay one receive address](MCP.md#request-a-receive-address) and keep the wallet permanently unfunded. A saved launch entry and tool list establish neither wallet authentication nor spending readiness.
+1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use that verified executable to run `setup install --archive ABS --sha256 HEX --format text`, replacing `ABS` with the quoted absolute archive path and `HEX` with the trusted digest. It prints your next command using the exact path of the managed executable. If you already have a trusted managed installation, use it to run `olivine setup onboard` directly.
+2. Run the printed `setup onboard` command in your own macOS Terminal. When prompted, privately enter your wallet passphrase and confirm it if you are creating a wallet. Input stays hidden. Use `--directory ABS` only if you chose a custom wallet location and `--client NAME` if you need a separately revocable receive connection. The default path needs no wallet location or client name.
+3. In a compatible local host, choose **STDIO**, choose an available name, and paste the printed launcher path as the command. Leave arguments, environment and working directory empty. [Register and verify the connection](MCP.md#register-a-local-mcp-host)
 
-`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. `setup authorize` uses macOS `/bin/zsh` for hidden Terminal line input. Olivine owns the prompt sequence, checks the exact confirmation bytes and handles wallet custody in Rust. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
+A fresh wallet starts on Mainnet with **Owner Approval** and no selected network peer. Onboarding preserves the wallet's current payment mode, prepares inspection and receive access, and reuses that grant on subsequent runs. [Payment access](#connect-a-client-for-owner-approved-payments) and [Yolo Mode](#enable-yolo-mode-for-a-dedicated-wallet) require separate owner actions. Keep passphrases and credentials out of host configuration, prompts and logs.
+
+`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. `setup onboard` and `setup authorize` use macOS `/bin/zsh` for hidden Terminal line input. Olivine owns the prompt sequence, checks the exact confirmation bytes and handles wallet custody in Rust. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
 
 ### Guided setup results
+
+For automation, `setup install --archive ABS --sha256 HEX` emits JSON by default. Use the returned `executable` value for later commands. An existing compatible installation returns its original path.
+
+An authorized local assistant can use `setup prepare` for the JSON workflow. When it returns `ownerInputRequired`, hand off the complete `owner_command` and its arguments to the owner to run in their interactive Terminal. The included expected directory binds the handoff to the selected wallet. After protected input succeeds, run `setup prepare` again. On `hostRegistrationRequired`, pass the returned `host_launcher.command` and `host_launcher.args` to the host. The argument array is empty. The existing `launcher` field remains available to callers that use its explicit command and arguments.
 
 The `setup prepare`, `setup authorize` and `setup start` commands return one JSON object with `schema_version: 1`. Read `status` and `next_action` before attempting another step. An operational refusal reports `status: "blocked"`, a stable `code`, a `next_action` and an owner-readable `message`. Invalid command syntax uses exit 2 and the usage diagnostic.
 
@@ -42,12 +47,12 @@ Machine results distinguish `wallet_state`, `authority_state`, `local_grant`, `s
 `setup start` starts a managed authority locked and can reuse an authenticated, compatible authority for the same wallet. There is no login service. Keep the same explicit `--directory` when one was selected. For commands that take `--client`, keep the same client name.
 
 1. Run `setup stop` for the selected wallet. Wait for `setup status` to report offline. For an explicit foreground `setup serve` authority, also wait for its command to exit. If startup refuses stale endpoints after an abrupt exit, confirm the authority has stopped before running `setup recover-endpoints`. If shutdown or endpoint ownership is uncertain, preserve the files and follow [stale endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery).
-2. Run `setup start` for a managed authority. If it used a selected numeric peer, pass the same `--peer IP:PORT`. For a guided receive client, run `setup prepare` and follow its private Terminal handoff if needed. To unlock without enrolling or reusing a receive grant, use `setup authorize` privately in Terminal for the same directory. For existing foreground operation, run the same `setup serve` command and unlock in the owner Terminal. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
+2. Run `setup start` for a managed authority. If it used a selected numeric peer, pass the same `--peer IP:PORT`. For a guided receive client, run `setup onboard` in your Terminal with the same wallet and client. To unlock without enrolling or reusing a receive grant, use `setup authorize` privately in Terminal for the same directory. For existing foreground operation, run the same `setup serve` command and unlock in the owner Terminal. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
 3. Keep a responding bridge. If its transport closed, reconnect or open a fresh host session with the verified launch entry. Check the expected wallet and account with authenticated reads before replaying the original request with the same method, key and arguments. [Host reconnect](MCP.md#reconnect-revoke-and-stop)
 
 ### Managed updates and removal
 
-Install a reviewed update side by side. Stop the old authority and wait for it to exit. If you use an explicitly selected peer, run `setup start --peer IP:PORT` with that peer on the new executable before preparing the same wallet. Otherwise, prepare starts offline. Check compatibility with the stored wallet, header format and selected chain rules. Use the new generated launch entry when the host configuration is updated within the intended scope. Authenticate and confirm the same wallet after reconnect. Keep the old installation until the replacement works.
+Install a reviewed update side by side. Stop the old authority and wait for it to exit. Check compatibility with the stored wallet, header format and selected chain rules. Start and unlock the same wallet with the new executable. If you use an explicitly selected peer, include that peer when you run `setup start`; otherwise the authority starts offline. From the new installation, use `setup launcher --client NAME` with the same wallet and existing client. Use `mcp` for the default client. Confirm that the old host entry is yours, replace its command with the new launcher path and clear any old arguments. Authenticate and confirm the same wallet after reconnect. Keep the old installation until the replacement works.
 
 After stopping the authority and removing or disabling the host entry that names an old install, use `setup uninstall --archive ABS --sha256 HEX` with the original verified archive and the same explicit destination if one was used. It validates the exact installation inventory and moves it to a retired sibling. Wallet state and recovery data remain in their separate locations. A changed install is preserved for inspection.
 
@@ -224,7 +229,13 @@ The default scope for a new client is `receive`, which permits inspection and re
 "$OLIVINE" setup connect --directory "$WALLET_DIR" --client payments --scope payments
 ```
 
-Use the printed command and arguments for that client. The wallet's current mode governs every payment grant on the wallet. Keep Owner Approval enabled if any payment client should remain approval-only. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
+After enrollment succeeds, print the launcher for that client.
+
+```zsh
+"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client payments
+```
+
+Paste the printed path into the host's [STDIO command field](MCP.md#register-a-local-mcp-host) and leave arguments and environment blank. The launcher uses the existing grant. The wallet's current mode governs every payment grant on the wallet. Keep Owner Approval enabled if any payment client should remain approval-only. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
 
 ### Enable Yolo Mode for a dedicated wallet
 
@@ -241,12 +252,20 @@ MODE_KEY=$("$OLIVINE" request-key)
 
 Recheck status for **Yolo Mode** and the committed revision. A receipt belongs to its original request; a replay can return it after the mode has changed again. If you lose the response, repeat the same wallet, mode, expected revision and key. If a new request is refused as stale, check the current status and use a fresh key only when making a new decision.
 
-Mode selection does not issue access on its own. Explicitly enroll the agent's named payment grant, then use the returned launcher in its MCP host. New or incomplete payment enrollment requires the matching mode; the flag checks the wallet mode during setup and does not assign a separate mode to that client.
+After verifying the mode, explicitly enroll the agent's named payment grant. The `--payment-mode yolo` flag checks the wallet's current mode as part of enrollment.
 
 ```zsh
 "$OLIVINE" setup connect --directory "$WALLET_DIR" --client agent --scope payments --payment-mode yolo
 "$OLIVINE" setup status --directory "$WALLET_DIR" --client agent
 ```
+
+After confirming the grant is active, print its launcher.
+
+```zsh
+"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client agent
+```
+
+Paste the printed path into the host's [STDIO command field](MCP.md#register-a-local-mcp-host) and leave arguments and environment blank. If the agent already has an active payment grant for this wallet, use `setup launcher` with that client's existing name.
 
 Use `setup revoke --directory "$WALLET_DIR" --client agent` to withdraw that client's grant. To return the whole wallet to **Owner Approval**, read the new revision into `REVISION` and save a fresh key for this change.
 
@@ -499,7 +518,7 @@ Wait for `setup status --directory "$WALLET_DIR"` to report offline before resta
 
 1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
 2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable to [restart the same wallet](#stop-restart-and-reconnect). Keep the existing `WALLET_DIR`, network, intended peer and client name. Check that it starts locked and unlock using its existing vault passphrase.
-3. In the owner Terminal, use `setup connect` with the existing wallet directory and client name to reprint the launcher. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
+3. In the owner Terminal, run `setup launcher --client NAME` from the new executable with the existing wallet directory. Use `mcp` for the default client. Replace the host entry's command with the printed launcher path and clear old arguments. The launcher uses the new executable with the existing wallet and grant.
 4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still uses its previous launch configuration, open a fresh session with the verified entry. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 
 An older executable can reopen the wallet only when it supports the stored wallet and header formats and the selected chain rules. Use a Faster Blocks-capable executable for a Chipnet wallet or header store that has advanced into the new interval. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. The Chipnet profile activates Faster Blocks at parent 11-header median time `1794744000` on each branch and refuses candidates whose parent's median reaches `1826280000`. Compare the network and boundary before synchronizing. [Supported intervals](ChainProfile.md#bounded-rule-interval)

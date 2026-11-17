@@ -3,12 +3,18 @@
 use super::{Owner, Result, output};
 use crate::{
     authority::Policy,
+    hash::{Sha256, sha256},
     json::Value,
     local_protocol::{Command, SetupGrant, SetupGrantStatus, mcp},
     runtime_client::{CredentialName, CredentialOutput, IntegrationCredentialFile},
     wallet::{Enrollment, ReadRequest, Revocation, Secret, fresh_client_nonce},
+    wallet_state::hex,
 };
-use std::{env, io::ErrorKind, path::Path};
+use std::{
+    env,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use super::layout::{Layout, PrivateDirectory};
 
@@ -195,11 +201,15 @@ fn make_launcher(directory: &Path, client_name: &str) -> Result<()> {
     super::first_run::emit(launcher(directory, client_name)?)
 }
 
-pub(super) fn launcher(directory: &Path, client_name: &str) -> Result<Value> {
-    let binary = env::current_exe()
+fn executable() -> Result<String> {
+    env::current_exe()
         .ok()
         .and_then(|path| path.into_os_string().into_string().ok())
-        .ok_or("Cannot determine the executable path for the client.")?;
+        .ok_or("Cannot determine the executable path for the client.")
+}
+
+pub(super) fn launcher(directory: &Path, client_name: &str) -> Result<Value> {
+    let binary = executable()?;
     let directory = directory
         .to_str()
         .ok_or("Cannot represent the setup path for the client.")?;
@@ -214,6 +224,64 @@ pub(super) fn launcher(directory: &Path, client_name: &str) -> Result<Value> {
         ("command".into(), Value::String(binary)),
         ("args".into(), Value::Array(args)),
     ]))
+}
+
+pub(super) fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn connection_pin(name: &str, intent: Intent, binding: Binding) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"olivine-setup-connection-v1\0");
+    hash.update(&intent.wallet_id);
+    hash.update(&intent.recovery_generation);
+    hash.update(&intent.account_id);
+    hash.update(&intent.scope.capabilities().to_le_bytes());
+    hash.update(&binding.id);
+    hash.update(&binding.generation.to_le_bytes());
+    hash.update(name.as_bytes());
+    hash.finalize()
+}
+
+pub(super) fn host_launcher(layout: &Layout, name: &str) -> Result<PathBuf> {
+    let client = enrolled_client(layout, name)?;
+    client.lock()?;
+    let (intent, binding) = connection_records(&client)?;
+    let executable = shell_quote(&executable()?);
+    let directory = shell_quote(
+        layout
+            .root
+            .path()
+            .to_str()
+            .ok_or("Cannot represent the setup path for the client.")?,
+    );
+    let client_name = shell_quote(name);
+    let pin = hex(&connection_pin(name, intent, binding));
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$#" -ne 0 ]; then
+    printf '%s\n' 'Olivine MCP launcher takes no arguments.' >&2
+    exit 2
+fi
+exec {executable} setup mcp --directory {directory} --client {client_name} --expected-connection {pin}
+"#
+    );
+    // An upgraded installation can live alongside the old launcher. A host
+    // already using that launcher keeps its original executable and target.
+    let leaf = format!("mcp-{}.sh", hex(&sha256(script.as_bytes())[..16]));
+    client.ensure_executable(&leaf, script.as_bytes()).map_err(|_| {
+        "Could not prepare the private MCP launcher. Keep the client files and inspect the launcher path and permissions."
+    })?;
+    Ok(client.child(&leaf))
+}
+
+pub(super) fn show_host_launcher(layout: &Layout, name: &str) -> Result<()> {
+    let launcher = host_launcher(layout, name)?;
+    let command = launcher
+        .to_str()
+        .filter(|path| !path.chars().any(char::is_control))
+        .ok_or("The launcher path cannot be displayed safely. Use the structured arguments from setup connect for this enrolled client.")?;
+    output(format!("{command}\n").as_bytes())
 }
 
 fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
@@ -442,13 +510,27 @@ pub(super) fn revoke(layout: &Layout, name: &str) -> Result<()> {
     output(b"Client revoked. Disconnect it from the host. Wallet data remains available to the owner.\n")
 }
 
-pub(super) fn serve_stdio(layout: &Layout, name: &str) -> Result<()> {
-    let client = layout
+fn enrolled_client(layout: &Layout, name: &str) -> Result<PrivateDirectory> {
+    layout
         .client(name, false)?
-        .ok_or("Run setup connect to enroll this client first.")?;
-    let intent = Intent::read(&client)?.ok_or(BAD_RECORD)?;
-    let binding = Binding::read(&client, Some(&intent))?
+        .ok_or("Run setup connect to enroll this client first.")
+}
+
+fn connection_records(client: &PrivateDirectory) -> Result<(Intent, Binding)> {
+    let intent = Intent::read(client)?.ok_or(BAD_RECORD)?;
+    let binding = Binding::read(client, Some(&intent))?
         .ok_or("Repeat setup connect to resolve this client's enrollment.")?;
+    Ok((intent, binding))
+}
+
+pub(super) fn serve_stdio(layout: &Layout, name: &str, expected: Option<[u8; 32]>) -> Result<()> {
+    let client = enrolled_client(layout, name)?;
+    let (intent, binding) = connection_records(&client)?;
+    if expected.is_some_and(|pin| pin != connection_pin(name, intent, binding)) {
+        return Err(
+            "This MCP launcher targets a different wallet or client grant. Prepare a new launcher for the intended connection.",
+        );
+    }
     let key_name = CredentialName::new(KEY.into()).map_err(|_| BAD_RECORD)?;
     let credential = IntegrationCredentialFile::new(
         client.path().to_owned(),
