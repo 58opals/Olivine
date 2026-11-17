@@ -4,9 +4,13 @@
 
 A local MCP wallet runtime built in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
-An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. Start with the [macOS install and setup guide](Documentation/Install.md) and see the [product contract](Documentation/Product.md) for the supported scope and release requirements.
+An MCP client can inspect one dedicated Bitcoin Cash wallet, request a receive address and prepare a payment. Fresh wallets require owner approval before a payment can proceed to signing and relay. The authenticated owner CLI shows wallet status and finds payments awaiting approval or reconciliation. It also controls unlock, grants, approval, revocation and recovery. See the [product contract](Documentation/Product.md) for the supported scope and release requirements.
 
-With an exact macOS archive and its separately supplied digest, follow [Install and connect to a local host](Documentation/Install.md#install-and-connect-to-a-local-host). The packaged executable verifies a managed installation and starts a locked authority without keeping a Terminal window open. On macOS, guided setup defaults to `~/Library/Application Support/Olivine/wallets/default`. Run `olivine setup paths` to inspect the locations. Use `~/Documents/Olivine/` for explicitly saved encrypted recovery copies and reports; live wallet state stays in Application Support. Existing custom paths remain supported.
+## Install Olivine MCP on macOS
+
+Follow [Install from the repository URL](Documentation/Install.md#install-from-the-repository-url) to identify a compatible MCP artifact and its trusted release information. For a private candidate, obtain the exact archive from the provider and its SHA-256 through a trusted channel. The packaged executable verifies a managed installation and starts a locked authority without keeping a Terminal window open. The owner enters the wallet passphrase privately in Terminal. A local MCP host connects under the same macOS account and verifies access with authenticated wallet reads.
+
+Guided setup defaults to `~/Library/Application Support/Olivine/wallets/default`. Run `olivine setup paths` with your installed executable to inspect the locations. Use `~/Documents/Olivine/` for explicitly saved encrypted recovery copies and reports. Live wallet state stays in Application Support. Existing custom paths remain supported.
 
 ## Build from source
 

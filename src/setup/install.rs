@@ -32,8 +32,8 @@ const BAD_ARCHIVE: &str = "The local Olivine archive is unreadable or unsupporte
 const BAD_DIGEST: &str = "The local archive does not match its trusted SHA-256.";
 const BAD_PACKAGE: &str =
     "The archive does not contain a valid package for this Olivine macOS version.";
-const QUARANTINED: &str =
-    "macOS quarantined the archive. Use the supported distribution path for this artifact.";
+const QUARANTINE_UNREADABLE: &str = "Could not read the archive's macOS quarantine metadata. Check that the original archive is readable on local APFS before retrying.";
+const QUARANTINED: &str = "macOS marked this archive as a download. Keep quarantine in place. Ask the publisher for its supported Developer ID-signed and notarized macOS installer.";
 const BAD_DESTINATION: &str = "The installation directory is occupied or changed. Keep its files and select another destination.";
 const STAGING_ERROR: &str = "Could not prepare or publish the local installation.";
 const NO_DESTINATION: &str = "No verified installation occupies the selected destination.";
@@ -345,9 +345,9 @@ fn reject_quarantine(path: &Path) -> Result<()> {
         .env_clear()
         .stdin(Stdio::null())
         .output()
-        .map_err(|_| BAD_ARCHIVE)?;
+        .map_err(|_| QUARANTINE_UNREADABLE)?;
     if !attributes.status.success() {
-        return Err(BAD_ARCHIVE);
+        return Err(QUARANTINE_UNREADABLE);
     }
     if attributes
         .stdout
@@ -722,15 +722,32 @@ mod tests {
         let root = scratch();
         let (archive, digest) = fixture(&root.0, VERSION, None);
         let slot = root.0.child("never-created");
+        let quarantine = "0081;00000000;Olivine Test;";
         let result = Command::new("/usr/bin/xattr")
-            .args(["-w", "com.apple.quarantine", "0081;00000000;Olivine Test;"])
+            .args(["-w", "com.apple.quarantine", quarantine])
             .arg(&archive)
             .status()
             .unwrap();
         assert!(result.success());
+        let error = install(&archive, digest, Some(&slot)).unwrap_err();
+        assert!(error.contains("Keep quarantine in place"));
+        assert!(error.contains("Developer ID-signed and notarized macOS installer"));
+        let attribute = Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(&archive)
+            .output()
+            .unwrap();
+        assert!(attribute.status.success());
+        assert_eq!(attribute.stdout, format!("{quarantine}\n").as_bytes());
         assert_eq!(sha256(&fs::read(&archive).unwrap()), digest);
-        assert_eq!(install(&archive, digest, Some(&slot)), Err(QUARANTINED));
         assert!(!slot.exists());
+    }
+
+    #[test]
+    fn reports_quarantine_inspection_failure_separately() {
+        let root = scratch();
+        let error = reject_quarantine(&root.0.child("missing archive.tar")).unwrap_err();
+        assert!(error.contains("Could not read the archive's macOS quarantine metadata"));
     }
 
     #[test]

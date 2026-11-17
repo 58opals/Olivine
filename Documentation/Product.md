@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built entirely in safe Rust, with zero third-party dependencies and owner-controlled payment approval.
 
-Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. One local authority owns the wallet, its keys, encrypted state and payment operations. On macOS, guided setup starts it on demand. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. The package is the `0.1.0-rc.5` prerelease. [Install and set up Olivine](Install.md)
+Olivine serves operators who want an AI integration to use a dedicated Bitcoin Cash wallet. One local authority owns the wallet, its keys, encrypted state and payment operations. On macOS, guided setup starts it on demand. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. [Install from the repository URL](Install.md#install-from-the-repository-url)
 
 ## Payment workflow
 
@@ -18,7 +18,7 @@ Fresh wallets start with `approvalRequired`. Existing wallets retain their store
 | --- | --- | --- |
 | MCP and owner control | Twelve scoped tools over MCP 2025-11-25 stdio. Authenticated owner CLI for status, running authority version, unlock, grants, policy, payment discovery, approval and revocation. | Disposable executable and loopback checks exercise initialization, discovery, calls, authentication, disconnect and retained outcomes. |
 | Payments | One plain BCH P2PKH recipient per operation. Exact approval, internal signing, durable request keys and bounded relay. Reconciliation preserves unresolved liabilities and distinguishes confirmed accounting from handoff. | Ordinary executable checks use actual OS time and historical chain fixtures to verify spend refusal. Owning tests use explicit test-only accepted time for positive approval and relay semantics. |
-| macOS runtime | Native Apple silicon with local APFS is the first operating profile. One foreground writer, owner-private files and explicit locked restart and endpoint recovery. | Local native runs exercise restart, exclusive ownership and recovery. Process-crash checks cover the tested failure cuts. |
+| macOS runtime | Native Apple silicon with local APFS is the first operating profile. A managed or explicitly started foreground authority holds the exclusive writer. Both use owner-private files, locked startup and explicit endpoint recovery. | Local native runs exercise restart, exclusive ownership and recovery. Process-crash checks cover the tested failure cuts. |
 | Encrypted recovery | A final checkpoint retires the original wallet and preserves its retained address and authority history, payment liabilities and contextual headers. The restored wallet starts locked and restricted until the owner confirms exclusive succession. The legacy encrypted package restores known address ranges but leaves authority history incomplete. | The [macOS recovery walkthrough](Install.md#recover-a-wallet-from-a-final-checkpoint) covers owner cutover. Controlled-time fixture relay and live deployment have separate evidence requirements. |
 | Historical watch service | Separate framed pipe protocol for checkpoint-inclusive balance, history and UTXOs. Durable version 2 can page complete historical views. | Local loopback tests cover acquisition, interrupted fork recovery, durable reopen and 1,025-row history reconstruction. It exposes historical accounting outside the MCP catalogue and confers no spend readiness. |
 
@@ -42,9 +42,10 @@ The wallet snapshot payload is bounded to 64 MiB. The contextual graph retains a
 ## Acceptance before 1.0
 
 - Verify the exact candidate with locked offline builds and tests, dependency inspection, owning approval and replay checks, and matched native macOS runtime measurements.
+- Qualify public acquisition of the exact macOS release with publisher authentication and Gatekeeper enabled. Rehearse installation and setup with an owner following the shipped instructions unaided. [Installation and distribution](Install.md#install-from-the-repository-url)
 - Qualify the exact supported macOS deployment for entropy, custody, lifecycle and storage, including actual sleep and wake. Review cryptography, secret handling and supported-target side channels independently. A Linux or spare-Mac run requires evidence for its own selected host.
 - Qualify an independent MCP host for negotiation, tool discovery, authentication, owner controls and reconnect, using its actual installation and configuration.
 - Check the supported chain interval before bounded public read-only and non-value network qualification. Establish independent peer acceptance and confirmed accounting before evaluating real-value use.
 - Review those results and make a separate version and publication decision.
 
-Independent-host deployment, external security and public-network qualification remain deferred. Use the [runtime acceptance contract](AgentRuntime.md#acceptance-before-a-spend-capable-release) for the detailed gates.
+Public download, unaided owner setup, independent host, external security and public-network qualification remain deferred. Use the [runtime acceptance contract](AgentRuntime.md#acceptance-before-a-spend-capable-release) for the detailed gates.

@@ -1,17 +1,23 @@
 # Install and set up Olivine on macOS
 
-Use a native Apple silicon Mac with local APFS storage. The uncompressed macOS USTAR archive (`.tar`) contains the standalone `olivine` executable, documentation, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. Obtain the archive’s SHA-256 separately through a trusted release channel. The bundled manifest checks extracted files. The separately obtained digest establishes which archive to extract. No source checkout, development tools or separately installed language runtime are required.
+Use a native Apple silicon Mac with macOS 27.2 and local APFS storage. The standalone executable uses tools shipped with macOS. End users need no source checkout, development tools, package manager or separately installed language runtime. [Platform and build profile](AgentRuntime.md#platform-and-build-profile)
+
+## Install from the repository URL
+
+Start at the [Olivine repository](https://github.com/58opals/Olivine) and check its [releases](https://github.com/58opals/Olivine/releases) for a reviewed macOS arm64 MCP release. Its release information must identify the exact runtime version, artifact filename, supported macOS version and architecture, expected publisher signing identity, SHA-256 and install instructions. If those inputs are missing, report which artifact or verification input is unavailable before installing or changing wallet or host state. The repository URL cannot supply a private preview.
+
+For a private rehearsal, obtain the exact local `.tar` archive from the preview provider and get its filename, runtime version, platform, build identity and expected archive SHA-256 through a trusted channel. The uncompressed USTAR archive contains `olivine`, the shipped docs, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. The expected digest identifies the archive bytes and the bundled manifest checks the extracted files. Publisher trust comes from the trusted handoff. A checksum by itself does not authenticate a publisher.
+
+The local archive workflow requires an original, readable archive without macOS download quarantine. If macOS marked the archive as a download, keep quarantine in place and request the publisher's supported Developer ID-signed and notarized installer. Public installation from a download requires that distribution artifact, its verification instructions and successful testing of the actual download and Gatekeeper path. The local preview archive is for private rehearsal.
 
 ## Install and connect to a local host
 
-For guided installation, use an exact macOS arm64 archive and its independently supplied SHA-256. Identify the runtime version and platform in the release information before running an executable. A source repository URL alone supplies no archive identity. If no reviewed MCP artifact is available for that URL, report the acquisition gap and preserve existing wallet and host state. Private preview artifacts are for local evaluation. If macOS blocks the executable, stop and keep its security protections enabled.
-
-An operator or local assistant can carry out the following steps. Use the same macOS account for the owner and the host.
+The following steps use the verified local preview archive. An operator or local assistant can carry them out under the same macOS account as the owner and the local stdio MCP host.
 
 1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use that verified executable to run `setup install --archive ABS --sha256 HEX` for the durable managed installation. Use the returned `executable` value for all later commands. Quote paths with spaces or pass an argument array. An existing compatible installation returns its original path.
 2. Run that executable with `setup prepare`. The default wallet location requires no path input. Use the existing explicit `--directory` only when the owner has selected a custom wallet. A fresh wallet uses Mainnet. The default start has no selected network endpoint and uses the local offline setting. Existing wallet policy and recovery restrictions carry forward.
 3. When the result is `ownerInputRequired`, launch the entire returned `owner_command` in the owner's interactive Terminal. The included expected-directory argument binds the handoff to the selected wallet. The owner enters the passphrase there with echo suppressed, and confirms a new phrase in the same session. Keep passphrases out of chat, shell arguments, environment and diagnostic output. After that Terminal command finishes, run `setup prepare` again. It starts or reuses one authority and prepares the same inspection and receive grant on repeated runs.
-4. When prepare returns `hostRegistrationRequired`, use its returned `launcher` command and argument array in the [chosen local MCP host](MCP.md#register-a-local-mcp-host). Check the exact host and configuration scope. Apply any requested host permission, reload or session change only within that scope. Verify discovery, then compare the wallet and account IDs with prepare's `expected_identity` using `list_wallets` and `list_accounts`. Then call `get_sync_status`. A tool list can appear while the wallet is locked or unavailable. A fresh offline wallet has incomplete coverage, unavailable balances and blocked spending.
+4. When prepare returns `hostRegistrationRequired`, use its returned `launcher` command and argument array in the [chosen local MCP host](MCP.md#register-a-local-mcp-host). Apply the entry in the intended configuration scope. If the current connection retains the old configuration, open a fresh connection or chat as the host requires. Verify discovery, then compare the wallet and account IDs with prepare's `expected_identity` using `list_wallets` and `list_accounts`. Call `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable balances and blocked spending. For a disposable rehearsal only, [request and replay one receive address](MCP.md#request-a-receive-address) and keep the wallet permanently unfunded. A saved launch entry and tool list establish neither wallet authentication nor spending readiness.
 
 `setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. `setup authorize` uses macOS `/bin/zsh` for hidden Terminal line input. Olivine owns the prompt sequence, checks the exact confirmation bytes and handles wallet custody in Rust. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
 
@@ -31,9 +37,13 @@ The `setup prepare`, `setup authorize` and `setup start` commands return one JSO
 
 Machine results distinguish `wallet_state`, `authority_state`, `local_grant`, `sync_coverage`, `spend_ready` and the host checks when the observations are available. A fresh default authority starts with `network_configuration: "unconfigured"`. A compatible reused authority can report `"unknown"` for its configured endpoint. The authenticated sync tools report the current coverage and spending blocker. Keep that distinction when reporting status.
 
-### Stop and restart a managed authority
+### Stop, restart and reconnect
 
-`setup start` starts the authority locked with no terminal input and can reuse an authenticated, compatible authority for the same wallet. There is no login service. `setup stop` requests orderly shutdown. Wait until `setup status` reports offline before another start. Run `setup prepare` to resume and open the owner Terminal only if it asks for input. If the clock guard refuses after wake, check the clock and use the same stop, start and private authorization sequence. A responding host bridge can survive an authority restart. A host that closed its stdio transport may need to reconnect or open a fresh session. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
+`setup start` starts a managed authority locked and can reuse an authenticated, compatible authority for the same wallet. There is no login service. Keep the same explicit `--directory` when one was selected. For commands that take `--client`, keep the same client name.
+
+1. Run `setup stop` for the selected wallet. Wait for `setup status` to report offline. For an explicit foreground `setup serve` authority, also wait for its command to exit. If startup refuses stale endpoints after an abrupt exit, confirm the authority has stopped before running `setup recover-endpoints`. If shutdown or endpoint ownership is uncertain, preserve the files and follow [stale endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery).
+2. Run `setup start` for a managed authority. If it used a selected numeric peer, pass the same `--peer IP:PORT`. For a guided receive client, run `setup prepare` and follow its private Terminal handoff if needed. To unlock without enrolling or reusing a receive grant, use `setup authorize` privately in Terminal for the same directory. For existing foreground operation, run the same `setup serve` command and unlock in the owner Terminal. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
+3. Keep a responding bridge. If its transport closed, reconnect or open a fresh host session with the verified launch entry. Check the expected wallet and account with authenticated reads before replaying the original request with the same method, key and arguments. [Host reconnect](MCP.md#reconnect-revoke-and-stop)
 
 ### Managed updates and removal
 
@@ -84,7 +94,7 @@ Use short wallet paths because macOS limits local socket path length. If the def
 
 ## Owner walkthrough
 
-For this manual rehearsal, [prepare the parent directories](#choose-where-files-live) and use a local private archive, two Terminals, a chosen local stdio MCP host under the same macOS account, and a separate owner-controlled location for a verified checkpoint copy. Pick fresh, distinct paths for the installation, wallet, and restore. Keep this disposable wallet and its addresses permanently unfunded. The walkthrough uses Mainnet with the offline peer setting `127.0.0.1:0`. Keep passphrases, seeds, credential files, and recovered artifacts out of host prompts, screenshots, logs, and reports.
+This foreground rehearsal uses two Terminals. For everyday setup, follow [the managed installation](#install-and-connect-to-a-local-host). For the rehearsal, [prepare the parent directories](#choose-where-files-live) and use a local private archive, a local stdio MCP host under the same macOS account, and a separate owner-controlled location for a verified checkpoint copy. Pick fresh, distinct paths for the installation, wallet, and restore. Keep this disposable wallet and its addresses permanently unfunded. The walkthrough uses Mainnet with the offline peer setting `127.0.0.1:0`. Keep passphrases, seeds, credential files, and recovered artifacts out of host prompts, screenshots, logs, and reports.
 
 1. [Verify and install the archive](#install-alongside-your-data). Match its SHA-256 against the separately supplied digest. Compare the installed `BUILD-INFO.txt` archive revision and executable SHA-256 with the supplied record, then check the executable's `--version`. A documentation revision can preserve the same runtime version. If macOS blocks launch, keep system protections enabled and stop.
 2. [Create the dedicated wallet and connect the host](#set-up-a-dedicated-wallet). Check that the authority starts locked before entering the passphrase in the owner Terminal. After unlock, expect an accepted clock and an active receive grant. In the host, call [the discovery and coverage methods](MCP.md#inspect-status-and-coverage). Expect the new wallet and account, incomplete coverage, unavailable balances and blocked spending.
@@ -97,7 +107,7 @@ For this manual rehearsal, [prepare the parent directories](#choose-where-files-
 
 ## Install alongside your data
 
-Keep executable installs separate from wallets. Set `ARCHIVE` to the absolute archive path and replace `EXPECTED_ARCHIVE_SHA256` with the 64 lowercase hexadecimal digits supplied through your trusted channel. Choose an unused `INSTALL_DIR` for this archive, even when its version string matches a previous build. Keep paths with spaces quoted.
+Keep the original archive in an owner-controlled local directory and executable installs separate from wallets. In macOS Terminal's zsh, set `ARCHIVE` to the absolute path and replace `EXPECTED_ARCHIVE_SHA256` with the 64 lowercase hexadecimal digits supplied through your trusted channel. Choose an unused `INSTALL_DIR` for this archive, even when its version string matches a previous build. Keep paths with spaces quoted.
 
 ```zsh
 ARCHIVE='/absolute/path/to/olivine-macos-arm64.tar'
@@ -111,9 +121,12 @@ olivine_install() {
     builtin print -u2 'Set absolute archive and installation paths and the trusted SHA-256.'
     return 1
   fi
-  attributes=$(/usr/bin/xattr "$ARCHIVE") || return 1
+  if ! attributes=$(/usr/bin/xattr "$ARCHIVE"); then
+    builtin print -u2 "Could not read the archive's macOS quarantine metadata. Check that the original archive is readable on local APFS before retrying."
+    return 1
+  fi
   if [[ $'\n'"$attributes"$'\n' == *$'\ncom.apple.quarantine\n'* ]]; then
-    builtin print -u2 'macOS quarantined the archive. Use the supported distribution path for this artifact.'
+    builtin print -u2 'macOS marked this archive as a download. Keep quarantine in place. Ask the publisher for its supported Developer ID-signed and notarized macOS installer.'
     return 1
   fi
   archive_hash=$(/usr/bin/shasum -a 256 < "$ARCHIVE") || return 1
@@ -131,14 +144,12 @@ olivine_install() {
   OLIVINE="$INSTALL_DIR/olivine"
 }
 
-if olivine_install; then
-  builtin print -r -- "Verified executable $OLIVINE"
-fi
+olivine_install && builtin print -r -- "Verified executable $OLIVINE"
 ```
 
 Continue after the `Verified executable` message. Check `BUILD-INFO.txt` against the version, platform and build details supplied with the archive. `--version` identifies the executable at the path you just ran. Keep the archive and file digests to identify the exact bytes. If the digest differs, obtain the intended archive. If extraction or file verification fails after the directory is created, preserve the failed install for inspection and use a new directory for another verified attempt.
 
-This local prerelease can run after ordinary local extraction. The archive and file hashes establish byte identity. Signature integrity and local launch do not establish Gatekeeper acceptance for a download. If macOS blocks launch, preserve the files and ask the provider for a Developer ID-signed and notarized build for this platform.
+If macOS blocks launch, preserve the files and ask the publisher for the supported Developer ID-signed and notarized installer for this platform. Local launch verifies this rehearsal path only.
 
 ## Set up a dedicated wallet
 
@@ -223,7 +234,7 @@ Run status from the owner Terminal. Omit `--client` to inspect the default `mcp`
 "$OLIVINE" setup status --directory "$WALLET_DIR" --client payments
 ```
 
-Status reports the process state and the version reported by the authenticated foreground authority, including while locked. If the authority is offline or the version read is unavailable or unsupported, status reports the version as unknown. If the version differs from the executable you intended to run, check the foreground authority Terminal, stop the authority normally, wait for it to exit and start it with the intended compatible executable.
+Status reports the process state and runtime version from the authenticated authority, including while locked. If the authority is offline or the version read is unavailable or unsupported, status reports the version as unknown. For a version mismatch, follow the [stop and restart steps](#stop-restart-and-reconnect) with the intended compatible executable. Different archives can share a runtime version, so stop the old authority before switching builds even when their versions match.
 
 Unlock first to see the checked wallet and client details. Status shows the selected and scanned tips, last peer observation in Unix UTC seconds, spending readiness, any blocker, the current payment policy and the selected client’s recorded permissions. Historical coverage can remain readable after its observation ages out. Verify the host connection separately with `list_wallets`.
 
@@ -300,10 +311,9 @@ Run `setup status` in the owner Terminal. When unlocked, it shows whether the au
 
 If the authority reports a rejected clock sample, check macOS Date & Time and wait for the system clock to be correct and stable. Run status again. If the authority still cannot accept time, follow these steps.
 
-1. Keep any outstanding request’s original method, request key and arguments. Stop the authority with `setup stop --directory "$WALLET_DIR"` from the owner Terminal and wait for the foreground command to exit.
-2. In the authority Terminal, run the same `setup serve` command as before with the same executable, wallet directory and intended peer. The authority starts locked. For the unfunded offline exercise, keep `127.0.0.1:0`.
-3. Unlock with the existing vault passphrase in the owner Terminal and run `setup status` again. A healthy clock observation leaves synchronization and other spending checks in force. When connected to a supported peer, request fresh synchronization if status says chain evidence is unavailable.
-4. Follow any recovery or client instructions in status. Once time is accepted and the client is usable, verify host access with `list_wallets`. After the read succeeds, look up or replay the outstanding request with its original method, key and arguments. An expired grant stays expired. A provably unsubmitted payment can close on restart, while admitted payment liabilities stay held.
+1. Keep any outstanding request’s original method, request key and arguments. Follow [stop and restart](#stop-restart-and-reconnect) for the same executable, wallet directory and intended peer.
+2. Unlock with the existing vault passphrase in the owner Terminal and run `setup status` again. A healthy clock observation leaves synchronization and other spending checks in force. When connected to a supported peer, request fresh synchronization if status says chain evidence is unavailable.
+3. Follow any recovery or client instructions in status. Once time is accepted and the client is usable, verify host access with `list_wallets`. After the read succeeds, look up or replay the outstanding request with its original method, key and arguments. An expired grant stays expired. A provably unsubmitted payment can close on restart, while admitted payment liabilities stay held.
 
 If the clock remains unavailable, keep the wallet state and wait for a valid observation. The authority still requires UTC at or above the retained effect time. Use endpoint recovery only when starting after an abrupt exit leaves stale endpoints. If the host bridge exited, use the host’s connection controls to launch and initialize its replacement. [Stale endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery) · [Host reconnect](MCP.md#reconnect-revoke-and-stop)
 
@@ -351,7 +361,7 @@ olivine_restore_input() {
 
 ## Recover a wallet from a final checkpoint
 
-Use a final checkpoint when you are ready to retire the original wallet. It preserves the complete retained address and authority history, payment liabilities and contextual headers. Plan an interruption and close your integration bridges. Stop the authority, then wait for its foreground Terminal command to exit before sealing. If an abrupt exit left stale endpoints, use the endpoint recovery procedure before sealing.
+Use a final checkpoint when you are ready to retire the original wallet. It preserves the complete retained address and authority history, payment liabilities and contextual headers. Plan an interruption and close your integration bridges. Stop the authority using the steps below. If an abrupt exit left stale endpoints, use the [endpoint recovery procedure](Runtime.md#explicit-stale-endpoint-recovery) before sealing.
 
 Create a private directory outside the wallet setup. The example uses Documents for the explicitly saved encrypted artifact; choose another owner-controlled location if you do not want it included in Documents synchronization. Choose an absent output filename. Use a separate recovery passphrase of 16–1024 bytes and keep it apart from the encrypted checkpoint. The [two-phrase helper](#read-two-passphrases-in-terminal) accepts prompt labels and keeps typed input out of arguments, environment variables and terminal output.
 
@@ -363,7 +373,7 @@ CHECKPOINT="$CHECKPOINT_DIR/wallet-final.oliv"
 "$OLIVINE" setup stop --directory "$WALLET_DIR"
 ```
 
-Wait for the foreground authority to exit, then seal.
+Wait for `setup status --directory "$WALLET_DIR"` to report offline. For foreground operation, also wait for `setup serve` to exit. Then seal.
 
 ```zsh
 olivine_restore_input "Current vault passphrase" "Checkpoint recovery passphrase" |
@@ -386,18 +396,18 @@ olivine_passphrase "Checkpoint recovery passphrase" |
   "$OLIVINE" setup resume-sealed-recovery --directory "$WALLET_DIR" --output "$CHECKPOINT"
 ```
 
-For restore, use the authority Terminal. Define the two-phrase helper there. Set `CHECKPOINT` to the absolute path of the released artifact or verified copy, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
+Use the owner Terminal for restore and define the two-phrase helper there. Set `CHECKPOINT` to the absolute path of the released artifact or verified copy, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
 
 ```zsh
 RESTORED_DIR="$HOME/Library/Application Support/Olivine/wallets/restored"
 if (setopt pipefail; olivine_restore_input "Checkpoint recovery passphrase" "New wallet passphrase" |
     "$OLIVINE" setup restore-checkpoint --directory "$RESTORED_DIR" --profile mainnet \
       --package "$CHECKPOINT" --point "$RECOVERY_POINT"); then
-  "$OLIVINE" setup serve --directory "$RESTORED_DIR" --peer 127.0.0.1:0
+  "$OLIVINE" setup start --directory "$RESTORED_DIR"
 fi
 ```
 
-The example serves on loopback port zero for local inspection. In the owner Terminal, set the same `OLIVINE`, `RESTORED_DIR` and `RECOVERY_POINT` values. Run status while locked, then unlock with the new vault phrase. Expect `Recovery: pending activation.` and check the recovery point and retained liability count.
+The example starts offline for local inspection. In the owner Terminal, run status while locked, then unlock with the new vault phrase. Expect `Recovery: pending activation.` and check the recovery point and retained liability count.
 
 ```zsh
 "$OLIVINE" setup status --directory "$RESTORED_DIR"
@@ -439,7 +449,7 @@ olivine_restore_input |
 
 The restored wallet starts locked and restricted. It preserves the original keys, wallet identity, known address ranges and payment policy. It gets a new recovery generation and owner bootstrap. The package lacks grants, retained requests, payment liabilities and accounting history. Restoration creates no fresh proof. Preserve the original wallet for its payment and authorization history.
 
-For a local inspection, start the restored authority with `setup serve --directory "$RESTORED_DIR" --peer 127.0.0.1:0`, unlock with the new wallet passphrase in a second Terminal, and run `setup status`. The restricted copy remains unavailable for client enrollment and spending. If a restore is interrupted, keep the package and any files at the destination. The restore command requires an absent destination. [Recovery limits](Wallet.md#supported-state-and-recovery-limits)
+For a local inspection, start the restored authority with `setup start --directory "$RESTORED_DIR"`. Unlock with the new wallet passphrase in the owner Terminal using the hidden-input helper and `setup unlock --directory "$RESTORED_DIR"`. Run `setup status`. The restricted copy remains unavailable for client enrollment and spending. If a restore is interrupted, keep the package and any files at the destination. The restore command requires an absent destination. [Recovery limits](Wallet.md#supported-state-and-recovery-limits)
 
 ## Disconnect, update and remove
 
@@ -451,12 +461,12 @@ Disable the client entry in the MCP host and close its bridge. If you want to wi
 "$OLIVINE" setup stop --directory "$WALLET_DIR"
 ```
 
-Wait for the authority Terminal’s foreground command to exit and return to a prompt. If startup refuses stale endpoints after an abrupt exit, run `setup recover-endpoints --directory "$WALLET_DIR"` with the authority stopped. A restart begins locked.
+Wait for `setup status --directory "$WALLET_DIR"` to report offline before restarting. For foreground operation also wait for `setup serve` to exit. [Stop and recover endpoints](#stop-restart-and-reconnect)
 
 ### Update the executable
 
 1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
-2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable path in the authority and owner Terminals. Keep the existing `WALLET_DIR`, network, intended peer and client name. Start the same wallet with `setup serve`. Check that it starts locked and unlock using its existing vault passphrase.
+2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable to [restart the same wallet](#stop-restart-and-reconnect). Keep the existing `WALLET_DIR`, network, intended peer and client name. Check that it starts locked and unlock using its existing vault passphrase.
 3. In the owner Terminal, run the same `setup connect` command used for the existing client, including its name when relevant. Replace the host entry with the returned command and arguments. Its command uses the new executable, and its arguments keep the existing wallet and client.
 4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still uses its previous launch configuration, open a fresh session with the verified entry. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 

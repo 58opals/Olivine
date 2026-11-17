@@ -140,7 +140,7 @@ pub(super) fn restore(
     let layout = layout.ok_or(PARTIAL)?;
     PrivateDirectory::create(layout.root.child("clients")).map_err(|_| PARTIAL)?;
     layout.finish_initialization()?;
-    output(b"Restored a locked, restricted wallet. Start setup serve and unlock with the new vault phrase. Inspect recovery status before activation.\n")
+    output(b"Restored a locked, restricted wallet. Run setup start on macOS, or setup serve for foreground operation. Unlock with the new vault phrase and inspect recovery status before activation.\n")
 }
 
 pub(super) fn activate(layout: &Layout, point: [u8; 32]) -> Result<()> {

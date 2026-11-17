@@ -186,7 +186,10 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
         fs::read(state.join("clients/mcp/connection")).unwrap(),
         binding
     );
-    success(invoke(&state, "stop", &[], None));
+    check(
+        "stop",
+        &["Wait for setup status to report offline before restarting."],
+    );
     wait_stopped(&state);
     check(
         "prepare",
@@ -395,12 +398,13 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     ));
     let offline = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(offline.contains("Wallet authority is offline"));
+    assert!(offline.contains("Next: Run setup start on macOS"));
     assert!(!offline.contains("Wallet ID:"));
     let stopped = invoke(&state, "connect", &[], None);
     assert_eq!(stopped.status.code(), Some(1));
     assert!(stopped.stdout.is_empty());
     let stopped = String::from_utf8(stopped.stderr).unwrap();
-    assert!(stopped.contains("Wallet authority is offline. Run setup serve"));
+    assert!(stopped.contains("Wallet authority is offline. Run setup start on macOS"));
     assert!(!stopped.contains("recover-endpoints"));
     let runtime = start(&state);
     let locked = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();

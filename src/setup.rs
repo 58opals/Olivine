@@ -82,8 +82,8 @@ Resume uses only the recovery phrase. Restore uses it and a new vault phrase.
 Activate only after confirming all other writers are fenced and none advanced past the point.
 ";
 const USAGE: &str = "Invalid setup arguments. Use olivine setup --help.";
-const AUTHORITY_UNAVAILABLE: &str = "Owner authority is unavailable. Check the foreground process. After an abrupt exit, use setup recover-endpoints before starting again.";
-const AUTHORITY_OFFLINE: &str = "Wallet authority is offline. Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.";
+const AUTHORITY_UNAVAILABLE: &str = "Owner authority is unavailable. Check setup status for the selected wallet. If startup refuses stale endpoints, confirm the authority stopped before running setup recover-endpoints.";
+const AUTHORITY_OFFLINE: &str = "Wallet authority is offline. Run setup start on macOS, or setup serve for foreground operation. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.";
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -494,7 +494,7 @@ fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result
         |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
     )?;
     create_layout(directory, profile, use_default, material.as_bytes())?;
-    output(b"Created a locked wallet and its checkpoint store. Run setup serve to start the authority.\n")
+    output(b"Created a locked wallet and its checkpoint store. Run setup start on macOS, or setup serve for foreground operation.\n")
 }
 
 fn create_layout(
@@ -523,7 +523,7 @@ fn recover_endpoints(layout: &Layout) -> Result<()> {
     let wallet = layout.wallet();
     if Wallet::recover_local_endpoints(&wallet, layout.profile).is_err() {
         return Err(if layout.endpoints_absent() {
-            "No socket names were found. Try ordinary setup serve. If startup fails, keep the setup files and inspect the owner recovery procedure."
+            "No socket names were found. Retry startup using the previous mode and peer. If startup fails, keep the setup files and inspect the owner recovery procedure."
         } else {
             "Could not recover recorded endpoints. Check that the authority has stopped. Preserve ambiguous endpoint files and use the owner recovery procedure."
         });
@@ -620,7 +620,7 @@ impl<'a> Owner<'a> {
                 Err("Wallet is locked. Run setup unlock from the owner Terminal.")
             }
             _ => Err(
-                "The wallet is changing state. Wait for the foreground action to finish and run setup status.",
+                "The wallet is changing state. Run setup status and wait for the transition to finish.",
             ),
         }
     }
@@ -669,7 +669,7 @@ fn unlock(layout: &Layout) -> Result<()> {
         ProcessState::Unlocked => return output(b"Wallet is already unlocked.\n"),
         _ => {
             return Err(
-                "The wallet is changing state. Wait for the foreground action to finish and run setup status.",
+                "The wallet is changing state. Run setup status and wait for the transition to finish.",
             );
         }
     }
@@ -704,16 +704,16 @@ fn stop(layout: &Layout) -> Result<()> {
         ProcessState::Locked => OwnerContext::Locked,
         _ => Owner::unlocked(layout, status)?.context(),
     };
+    const UNCONFIRMED: &str =
+        "Could not confirm shutdown. Run setup status for the selected wallet before restarting.";
     let status = layout
         .request(context, Command::Shutdown)?
         .into_owner_status()
-        .map_err(
-            |_| "Could not confirm shutdown. Check the foreground process before restarting.",
-        )?;
+        .map_err(|_| UNCONFIRMED)?;
     if status.process_state != ProcessState::Stopping {
-        return Err("Could not confirm shutdown. Check the foreground process before restarting.");
+        return Err(UNCONFIRMED);
     }
-    output(b"Shutdown acknowledged. Wait for the foreground process to exit before restarting.\n")
+    output(b"Shutdown acknowledged. Wait for setup status to report offline before restarting. For foreground operation, also wait for setup serve to exit.\n")
 }
 
 #[cfg(test)]

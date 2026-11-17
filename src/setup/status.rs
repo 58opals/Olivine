@@ -14,7 +14,7 @@ pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
     let status = match layout.status() {
         Ok(status) => status,
         Err(AUTHORITY_OFFLINE) => {
-            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nAuthority version: unknown.\nNext: Run setup serve with the intended numeric peer, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
+            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nAuthority version: unknown.\nNext: Run setup start on macOS, or setup serve for foreground operation. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
         }
         Err(error) => return Err(error),
     };
@@ -27,7 +27,7 @@ pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
             output(text.as_bytes())
         }
         ProcessState::Unlocking => output(b"Wallet is unlocking and reconciling.\nAuthority version: unknown.\nNext: Wait for setup status to show unlocked.\n"),
-        ProcessState::Locking | ProcessState::Stopping => output(b"Wallet authority is stopping or locking.\nAuthority version: unknown.\nNext: Wait for the foreground operation to finish.\n"),
+        ProcessState::Locking | ProcessState::Stopping => output(b"Wallet authority is stopping or locking.\nAuthority version: unknown.\nNext: Run setup status again after the transition.\n"),
         ProcessState::Unlocked => unlocked(layout, client, &Owner::unlocked(layout, status)?),
     }
 }
@@ -132,8 +132,8 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
     }
     let next = if clock == Some(false) {
         concat!(
-            "Check macOS Date & Time and run setup status again. If the authority still cannot accept time, run setup stop and wait for it to exit. ",
-            "Run setup serve with the same directory and intended peer. Confirm locked status and unlock with the existing passphrase. ",
+            "Check macOS Date & Time and run setup status again. If the authority still cannot accept time, run setup stop and wait for setup status to report offline. ",
+            "Restart in the previous mode with the same directory and intended peer. Use setup start for managed operation or setup serve for foreground operation. Confirm locked status and unlock with the existing passphrase. ",
             "Run setup status again to confirm time and follow its client or recovery guidance. ",
             "Keep a responding bridge. Replay the original method, request key and arguments only after list_wallets verifies access."
         )

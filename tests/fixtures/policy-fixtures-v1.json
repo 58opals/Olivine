@@ -434,8 +434,8 @@
     },
     {
       "path": "Documentation/Runtime.md",
-      "bytes": 89362,
-      "sha256": "9d5a7383caa3170da883a9c510d67b2f372df49e0527ebaba751cce7941017a9"
+      "bytes": 89352,
+      "sha256": "d1862467b9f20d232d40d3b99699fdd2d578bde60828bee6e981e90f56610cf6"
     },
     {
       "path": "Documentation/AgentRuntime.md",
@@ -444,8 +444,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 16148,
-      "sha256": "eeca6f13dcb711e0c03080d21bf3e7f8543e741cbb82b309cc13c549a296fd5d"
+      "bytes": 16409,
+      "sha256": "b5b238aae8c2570cb526f3b8add7f29b08240c2b6f97d7be71d84415122cab95"
     },
     {
       "path": "tests/fixtures/README.md",
@@ -1384,23 +1384,23 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 47065,
-      "sha256": "2b1583360e0bba4f31c7c8e626acb7ab07ceaa5c3465de16ce3782fb9ae65c82"
+      "bytes": 49175,
+      "sha256": "19a6669b9c7d28560f464f918931c00959d138a2e1315aa2ef4a7f8e3a9d4a53"
     },
     {
       "path": "Documentation/MCP.md",
-      "bytes": 21043,
-      "sha256": "9e6132c2fd3b76a8051cfbe5d951ee1d9e92a3c903e131f33f9af34808495672"
+      "bytes": 22014,
+      "sha256": "33e33b2e7947a92946250784948fedb81594dc602e908e0ca238e57b7a443a19"
     },
     {
       "path": "Documentation/Product.md",
-      "bytes": 8206,
-      "sha256": "51f3b0fa7829b9b9a1245cb1b7186c01c8389a977c8eb84a299bb6838d5bafd7"
+      "bytes": 8566,
+      "sha256": "2060275c6b5dc33fc309a8e64daaedc787b2b4e39a08fd2b4e836b6c2a90d2e0"
     },
     {
       "path": "src/setup.rs",
-      "bytes": 31625,
-      "sha256": "b9ae898316719edbdd7d6339f2bd845ba1e15d05eeda9b7fec5fb6ee432b3f57"
+      "bytes": 31798,
+      "sha256": "3f8262730f3d0eda3520428381c6ec7817dd5e418a31c525027cf8221c891ecb"
     },
     {
       "path": "src/setup/layout.rs",
@@ -1414,8 +1414,8 @@
     },
     {
       "path": "tests/runtime_cli/setup.rs",
-      "bytes": 19676,
-      "sha256": "0bc8b9407add99643c37b6f81362595b9648a88aa7ae9ea93dc1acbcf277b5ce"
+      "bytes": 19809,
+      "sha256": "b6e0d4d4b2df85badd3fe65884db063ffb198603073707f0043b6d512a13a5dd"
     },
     {
       "path": "src/local_client/recovery_package.rs",
@@ -1434,8 +1434,8 @@
     },
     {
       "path": "src/setup/recovery.rs",
-      "bytes": 3972,
-      "sha256": "0a259e6c50c784744ddc60dcfee6de415fea3d619c558952cc88d98e37f09b71"
+      "bytes": 4017,
+      "sha256": "55ba78c0f62a1401e78ef6893d50243a12e86e5d5d28b6bd71ffa278faf21c49"
     },
     {
       "path": "tests/runtime_cli/setup_recovery.rs",

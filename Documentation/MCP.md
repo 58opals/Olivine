@@ -6,11 +6,11 @@ For a first connection on macOS, follow the [guided install and connection flow]
 
 ## Register a local MCP host
 
-Choose the intended configuration scope before changing it. Reuse an existing server entry only when it is enabled and its complete stdio command and arguments match the prepared launcher. Check for unexpected environment, working directory or tool restrictions. A different or disabled entry requires a configuration decision.
+Choose a host that can launch a local stdio process under the same macOS account as the authority. Identify the intended configuration scope before changing it. Reuse an existing server entry only when it is enabled and its complete stdio command and arguments match the prepared launcher. Check for unexpected environment, working directory or tool restrictions. A different or disabled entry requires a configuration decision.
 
-When registration is authorized and the server name is available, set the returned `launcher.command` and pass every element of `launcher.args` as a separate argument. Preserve unrelated entries. The bridge reads its credential directly. Use the host's reload or reconnect control for the intended session. Some hosts can require a fresh session to replace a closed transport.
+When registration is authorized and the server name is available, set the returned `launcher.command` and pass every element of `launcher.args` as a separate argument. Preserve unrelated entries. The bridge reads its credential directly. Keep the credential, owner bootstrap and passphrase out of host configuration. Use the host's reload or reconnect control for the intended session. If that connection still uses the previous entry or reports a closed transport, open a fresh session with the verified entry enabled.
 
-Verify the live tool connection. Compare the authenticated wallet and account from `list_wallets` and `list_accounts` with prepare’s `expected_identity`. Then call `get_sync_status`.
+Verify discovery on the intended connection. When the host exposes `initialize`, compare `serverInfo.version` with `--version` from the verified executable. Call `list_wallets`, then call `list_accounts` with the returned wallet ID. Require successful responses and match both IDs to prepare’s `expected_identity`. Call `get_sync_status` with those IDs. A fresh offline wallet has incomplete scan coverage and blocked spending. [Check coverage and balances](#inspect-status-and-coverage)
 
 ## Understand connection and wallet state
 
@@ -19,21 +19,21 @@ Verify the live tool connection. Compare the authenticated wallet and account fr
 | The client can list tools | The catalogue may be cached. Call `list_wallets` and require a successful authenticated response before relying on wallet access. |
 | The host reports `Transport closed` | Use the host's connection controls to replace the bridge, then check `list_wallets`. Preserve any outstanding request for exact replay. |
 | The bridge reports an older version after you updated the host entry | Stop the existing bridge session in the host. Start a new bridge with the verified launch command and check its initialize response. [Identify the responding bridge](#identify-the-responding-bridge) |
-| Owner status is locked or unlocking | Unlock in the owner terminal or wait for reconciliation to finish. Then retry the read. Guided wallets use `setup status` and `setup unlock`. |
+| Owner status is locked or unlocking | For a guided receive client, use the private Terminal handoff from `setup prepare`. To unlock without enrolling a receive client, use `setup authorize` privately in Terminal. If unlocking is in progress, recheck `setup status` after reconciliation. Then retry the read. |
 | A call fails after the Mac wakes | Check owner `setup status`. If the authority cannot accept the clock, use the orderly restart procedure. [Clock and wake recovery](Install.md#restart-if-clock-is-unavailable-after-wake) |
 | A synchronization operation is `queued` or `running` | Retain its operation ID and poll `get_operation`. Use `get_sync_status` to check selected and scanned tips, coverage and blockers. A scoped inspection and receive grant leaves synchronization to the owner. |
 | `view.spend_ready` is true | Check the grant and account policy before preparing a payment. Treat a null amount as unavailable and historical accounting as of its reported observation. |
 | `pendingApproval` with `approvalNeeded` | Retain the operation ID. The owner can also find it with `setup payments`, then inspect the exact preview in the owner Terminal before deciding. |
 | Olivine returns structured `unavailable` | The response reached the client through the bridge. Ask the owner to check authority and grant status. A stopped or locked authority, missing credential, or revoked integration can give the same response. |
 | The owner reports a revoked grant | Disconnect the client. If the owner intends to restore access, enroll a new named client and replace the launch configuration. |
-| Startup reports stale endpoints | Stop the authority if it is running, then use the supported endpoint recovery command and restart locked. [Endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery) |
+| Startup reports stale endpoints | Confirm the authority has stopped, then use the supported endpoint recovery command and restart locked. [Endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery) |
 | A request reports `recoveryRequired` | Ask the owner to inspect the wallet and preserve the original state and payment records. [Final checkpoint recovery](Install.md#recover-a-wallet-from-a-final-checkpoint) · [Restricted package recovery](Install.md#export-and-restore-a-restricted-recovery-package) |
 
 ## Identify the responding bridge
 
 On a new connection, the bridge reports its own version in the `initialize` response’s `serverInfo.version`. Read this from the session you want to check if your host exposes it. A host can retain the old bridge after its launch configuration changes. When the response is unavailable, treat the running bridge version as unknown.
 
-Compare the responding bridge version with `--version` from the intended executable. If they differ, end the old host connection, launch and initialize a new bridge with the verified command and argument array, and check its initialize response. If the host retains its previous launch configuration for the session, save and enable the verified entry and open a fresh session. To identify the foreground authority, run owner `setup status` separately. Verify access with `list_wallets` before replaying an outstanding request. [Updating a guided installation](Install.md#update-the-executable)
+Compare the responding bridge version with `--version` from the intended executable. Different builds can report the same runtime version. After an update, end the old host connection, launch and initialize a new bridge with the verified command and argument array, and check its initialize response. If the host retains its previous launch configuration for the session, save and enable the verified entry and open a fresh session. Run owner `setup status` to check the serving authority's version separately. Verify access with `list_wallets` before replaying an outstanding request. [Managed updates](Install.md#managed-updates-and-removal)
 
 ## Choose and retain request keys
 
@@ -47,7 +47,7 @@ Save the method and all arguments, including the generated `request_key`, before
 
 If the reply is lost or its outcome is uncertain, reuse the original method, key and payload. If the operation ID is known, read it with `get_operation`. Otherwise, the originating integration can use `get_operation` with the wallet ID, original `effect_kind` and original `request_key`. Keep any returned operation ID. Use a new key only for a new intention.
 
-## Advanced setup for a directly managed authority
+## Advanced foreground setup
 
 Use these instructions if you manage the wallet layout, contextual headers and credential delivery directly. A guided installation already created the layout and can continue with the status examples. [Inspect status and coverage](#inspect-status-and-coverage)
 
@@ -162,7 +162,7 @@ Approval authorizes this payment's bounded ordinary relay under current conditio
 
 ## Reconnect, revoke and stop
 
-When a stdio bridge exits, its host must launch a new process and initialize a new session. A host can show cached tools during a transport failure. Use the host's connection controls to replace the exited bridge, then verify with `list_wallets`. A structured Olivine refusal shows that the bridge responded. Ask the owner to run `setup status` for the selected client and check the authority and grant before replaying. [Owner startup and recovery](Runtime.md#explicit-stale-endpoint-recovery)
+When a stdio bridge exits, its host must launch a new process and initialize a new session. A host can show cached tools during a transport failure. Use the host's connection controls to replace the exited bridge, then verify with `list_wallets`. A structured Olivine refusal shows that the bridge responded. Ask the owner to run `setup status` for the selected client and check the authority and grant before replaying. [Stop, restart and reconnect](Install.md#stop-restart-and-reconnect)
 
 After sleep, a still-running authority may refuse client authentication because it cannot accept the clock. The bridge can return `unavailable` in that case. Use owner status and follow the orderly restart guide if needed. Keep the existing bridge if it still responds and its version is the one you intend to use. A live bridge can authenticate new calls after the authority restarts and unlocks, subject to the grant and current checks. Verify with `list_wallets`. [Clock and wake recovery](Install.md#restart-if-clock-is-unavailable-after-wake)
 
@@ -175,7 +175,7 @@ olivine_owner --method revoke_integration \
   --params "{\"wallet_id\":\"$WALLET_ID\",\"integration_id\":\"$INTEGRATION_ID\",\"request_key\":\"$REVOKE_KEY\"}"
 ```
 
-End the client bridge by closing its input. Run `setup stop --directory "$WALLET_DIR"` for a guided layout or owner shutdown for an advanced layout, then wait for the foreground process to exit.
+End the client bridge by closing its input or disabling its connection in the host. For a guided wallet, run `setup stop --directory "$WALLET_DIR"` and wait for `setup status` to report offline. If you launched `setup serve` explicitly, wait for its Terminal to return to the prompt as well. For an advanced `runtime serve` layout, request owner shutdown and wait for the foreground process to exit. [Stop, restart and reconnect](Install.md#stop-restart-and-reconnect)
 
 ```sh
 olivine_owner --method shutdown
