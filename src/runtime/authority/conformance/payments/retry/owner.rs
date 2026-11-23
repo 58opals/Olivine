@@ -413,14 +413,8 @@ fn origin_only_rotation_preserves_owner_ready_and_revocation_preserves_zero_or_p
                 payment(&before).attempts,
                 "origin-only loss cannot invent a retirement End"
             );
-            for _ in 0..1000 {
-                a.pump_relay_with(Some(&revoke_at), &mut f.entropy).unwrap();
-                if a.relay.is_none() {
-                    break;
-                }
-            }
+            let actual = relay::finish_relay(a, &revoke_at, &mut f.entropy, &mut remote, &actual);
             assert!(a.relay.is_none());
-            remote.read_to_end(&mut actual).unwrap();
             assert_eq!(actual, expected_frame(profile));
             let ended = saved(a);
             assert_eq!(payment(&ended).attempts.len(), 2);

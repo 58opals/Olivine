@@ -1,9 +1,9 @@
 //! One runtime-owned public preparation or admitted transaction descriptor.
-//! Preparation threads receive peer facts only. Every transaction write and
-//! durable phase/result transition remains on this foreground authority.
+//! The foreground authority owns the guard, handoff and durable transitions.
 use super::*;
 use crate::{
     authority::{PublicErrorCode, TransportOutcome},
+    https::Post,
     peer::{
         self, AcquireError,
         relay::{Sender, Step},
@@ -37,6 +37,9 @@ pub(super) enum RelaySlot {
     Retiring {
         worker: JoinHandle<std::result::Result<peer::Connection, AcquireError>>,
     },
+    RetiringHttps {
+        post: Post,
+    },
 }
 
 impl Authority {
@@ -47,22 +50,30 @@ impl Authority {
             Some(RelaySlot::Preparing { worker, .. } | RelaySlot::Retiring { worker }) => {
                 Some(RelaySlot::Retiring { worker })
             }
-            Some(RelaySlot::Ready { sender, .. } | RelaySlot::Sending { sender, .. }) => {
-                sender.disarm();
-                None
-            }
+            Some(RelaySlot::Ready { sender, .. } | RelaySlot::Sending { sender, .. }) => sender
+                .disarm_retaining()
+                .1
+                .map(|post| RelaySlot::RetiringHttps { post }),
+            slot @ Some(RelaySlot::RetiringHttps { .. }) => slot,
             None => None,
         };
     }
 
     pub(super) fn drain_retiring_relay(&mut self) -> Result<bool> {
+        if let Some(RelaySlot::RetiringHttps { post }) = &mut self.relay {
+            let drained = post.poll().is_some();
+            if drained {
+                self.relay = None;
+            }
+            return Ok(drained);
+        }
         if !matches!(&self.relay, Some(RelaySlot::Retiring { worker }) if worker.is_finished()) {
             return Ok(false);
         }
         let Some(RelaySlot::Retiring { worker }) = self.relay.take() else {
             unreachable!()
         };
-        // This result has no current intention and may never create a sender.
+        // A retired handshake or post-write ping cannot create another sender.
         if worker.join().is_err() {
             self.fail(Error);
             return Err(Error);
@@ -82,11 +93,13 @@ impl Authority {
             RelaySlot::Preparing { worker, .. } | RelaySlot::Retiring { worker } => {
                 self.relay = Some(RelaySlot::Retiring { worker })
             }
+            slot @ RelaySlot::RetiringHttps { .. } => self.relay = Some(slot),
             RelaySlot::Ready { sender, .. } => {
                 sender.disarm();
             }
             RelaySlot::Sending { ticket, sender } => {
-                let outcome = sender.disarm();
+                let (outcome, post) = sender.disarm_retaining();
+                self.relay = post.map(|post| RelaySlot::RetiringHttps { post });
                 self.end_relay(&ticket, outcome, sample, entropy)?;
             }
         }
@@ -127,7 +140,7 @@ impl Authority {
                     .is_ok(),
                 _ => false,
             },
-            Some(RelaySlot::Retiring { .. }) | None => true,
+            Some(RelaySlot::Retiring { .. } | RelaySlot::RetiringHttps { .. }) | None => true,
         };
         if !valid {
             self.stop_relay_with(sample, entropy)?;
@@ -297,6 +310,9 @@ impl Authority {
     }
 
     fn start_relay(&mut self, candidate: RelayCandidate, sample: Option<&Sample>) -> Result<()> {
+        if self.receive_only() {
+            return Ok(());
+        }
         let context = match self.wallet.capture_runtime_context() {
             Ok(context) => context,
             Err(error) => {
@@ -304,6 +320,28 @@ impl Authority {
                 return Ok(());
             }
         };
+        if let Some((_, Some(endpoint))) = &self.https {
+            let frame = match self.wallet.runtime_relay_frame(&candidate) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    self.relay_preparation_failed(&candidate, code(&error), sample)?;
+                    return Ok(());
+                }
+            };
+            match frame.into_https_relay(endpoint.clone()) {
+                Ok(sender) => {
+                    self.relay = Some(RelaySlot::Ready {
+                        candidate,
+                        context,
+                        sender,
+                    });
+                }
+                Err(error) => {
+                    self.relay_preparation_failed(&candidate, preparation_code(&error), sample)?
+                }
+            }
+            return Ok(());
+        }
         let peer = self.peer;
         let profile = self.profile();
         // No candidate, wallet/session, frame or signing material enters
@@ -519,7 +557,9 @@ impl Authority {
         sample: Option<&Sample>,
         entropy: &mut dyn Entropy,
     ) -> Result<bool> {
-        let Some(RelaySlot::Sending { ticket, mut sender }) = self.relay.take() else {
+        let slot = self.relay.take();
+        let Some(RelaySlot::Sending { ticket, mut sender }) = slot else {
+            self.relay = slot;
             return Ok(false);
         };
         let allowed = match (self.headers.as_ref(), sample) {
@@ -536,7 +576,8 @@ impl Authority {
             _ => false,
         };
         if !allowed {
-            let outcome = sender.disarm();
+            let (outcome, post) = sender.disarm_retaining();
+            self.relay = post.map(|post| RelaySlot::RetiringHttps { post });
             self.end_relay(&ticket, outcome, sample, entropy)
                 .map_err(|_| Error)?;
             return Ok(true);
@@ -569,12 +610,20 @@ impl Authority {
                 }
                 Ok(true)
             }
-            Step::Ended(outcome) => {
+            Step::Ended(outcome, connection) => {
                 drop(sender);
                 self.sources().map_err(|_| Error)?;
                 let sample = self.sample();
                 self.end_relay(&ticket, outcome, sample.as_ref(), entropy)
                     .map_err(|_| Error)?;
+                // Only the public socket crosses this boundary. The transaction
+                // and all permission to write its bytes stay on the authority.
+                if let Some(connection) = connection
+                    && let Ok(worker) = thread::Builder::new()
+                        .spawn(move || connection.finish_transaction_delivery())
+                {
+                    self.relay = Some(RelaySlot::Retiring { worker });
+                }
                 Ok(true)
             }
         }

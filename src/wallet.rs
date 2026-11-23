@@ -42,6 +42,7 @@ mod auth;
 mod checkpoint;
 mod checkpoint_artifact;
 mod discovery;
+mod incoming;
 pub use discovery::{DiscoveryBlockObservation, DiscoveryOutputObservation};
 #[cfg(test)]
 mod authority_conformance;
@@ -274,6 +275,9 @@ struct Unlocked {
     live_preparation: Option<([u8; 16], Sample)>,
     relay_wait: Option<payments::RelayWait>,
     watch_cache: Option<WatchCache>,
+    receive_peer_status: crate::peer::observe::Status,
+    receive_observation_gap: bool,
+    receive_confirmed_source: Option<incoming::ConfirmedSourceStatus>,
 }
 
 /// Public scripts only. The containing unlocked owner supplies seed identity;
@@ -281,6 +285,7 @@ struct Unlocked {
 struct WatchCache {
     receive_watch_next: u32,
     change_watch_next: u32,
+    last_change_child: Option<u32>,
     watches: Vec<Watch>,
 }
 
@@ -291,13 +296,12 @@ impl WatchCache {
     }
 
     fn change_covered(&self, state: &State) -> bool {
-        // Construction orders receive then change, each by valid child index.
-        // Thus the last valid change child establishes a remaining candidate
+        // The last valid change child establishes a remaining candidate
         // without doing BIP32 work after the final accepted clock sample.
         self.matches(state)
-            && self.watches.last().is_some_and(|watch| {
-                watch.chain == DerivationChain::Change && watch.child_index >= state.change_next
-            })
+            && self
+                .last_change_child
+                .is_some_and(|child| child >= state.change_next)
     }
 }
 /// The normalized receive intention; authentication context comes from the
@@ -878,7 +882,7 @@ fn preserves_policy_history(old: &State, candidate: &State) -> bool {
                 && !previous.contains_key(&binding.namespace())
                 && matches!(
                     authority::parse_payload(binding.effect_tag, &binding.canonical_payload),
-                    Ok(authority::Payload::Policy { expected_policy_revision, policy })
+                    Ok(authority::Payload::Policy { expected_policy_revision, policy, .. })
                         if expected_policy_revision == old.policy_revision
                             && policy == candidate.default_policy
                 )
@@ -1261,6 +1265,9 @@ impl Wallet {
             live_preparation: None,
             relay_wait: None,
             watch_cache: None,
+            receive_peer_status: crate::peer::observe::Status::Unconfigured,
+            receive_observation_gap: false,
+            receive_confirmed_source: None,
         });
         // Reopened preparations have no compatible process-local lifetime.
         // Reconcile before any SDK session or runtime command may use them.
@@ -1458,10 +1465,18 @@ impl Wallet {
             .as_ref()
             .is_none_or(|cache| !cache.matches(state))
         {
-            let watches = watch_scripts(state)?;
+            let mut watches = watch_scripts(state)?;
+            // Derivation orders receive then change by child index. Capture
+            // the last valid change child before indexing by script.
+            let last_change_child = watches
+                .last()
+                .filter(|watch| watch.chain == DerivationChain::Change)
+                .map(|watch| watch.child_index);
+            watches.sort_unstable_by_key(|watch| watch.script);
             self.unlocked.as_mut().ok_or(Error::Locked)?.watch_cache = Some(WatchCache {
                 receive_watch_next: state.receive_watch_end(),
                 change_watch_next: state.change_watch_end(),
+                last_change_child,
                 watches,
             });
         }
@@ -1503,6 +1518,18 @@ impl Wallet {
         if !self.has_reconciliation_history()? {
             return Err(Error::StaleState);
         }
+        self.begin_existing_watch_sync(chain, sample)
+    }
+
+    pub(crate) fn begin_receive_sync(&mut self, chain: &Chain, sample: &Sample) -> Result<()> {
+        if self.authority()?.state.scan.scan_tip.is_none() {
+            self.begin_sync(chain, sample)
+        } else {
+            self.begin_existing_watch_sync(chain, sample)
+        }
+    }
+
+    fn begin_existing_watch_sync(&mut self, chain: &Chain, sample: &Sample) -> Result<()> {
         let state = self.sync_candidate(chain, sample)?;
         self.ensure_watch_cache(&state)?;
         self.commit_scan(state, &mut OsEntropy, ordinary_publish)
@@ -2579,7 +2606,7 @@ impl Wallet {
             && state.receive_watch_next == unlocked.state.receive_watch_next
             && state.change_watch_next == unlocked.state.change_watch_next
             && state.change_watch_end() == unlocked.state.change_watch_end()
-            && state.scan == unlocked.state.scan
+            && state.scan.same_accounting(&unlocked.state.scan)
             && state.observation == unlocked.state.observation
             && state.availability == unlocked.state.availability;
         let proof = unchanged_chain.then(|| unlocked.proof.clone()).flatten();

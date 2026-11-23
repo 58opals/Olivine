@@ -17,7 +17,7 @@ pub use token::{NftCapability, TokenData};
 
 const HARD_BLOCK_BYTES: usize = 2_000_000_000;
 const MIN_TRANSACTION_BYTES: usize = 65;
-const MAX_TRANSACTION_BYTES: usize = 1_000_000;
+pub(crate) const MAX_TRANSACTION_BYTES: usize = 1_000_000;
 
 /// Trusted local resource budgets, independent of consensus or ABLA limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +115,17 @@ pub struct ParsedTransaction<'a> {
 }
 
 impl<'a> ParsedTransaction<'a> {
+    pub(crate) fn parse(bytes: &'a [u8], mut max_records: usize) -> Result<Self, Error> {
+        if !(MIN_TRANSACTION_BYTES..=MAX_TRANSACTION_BYTES).contains(&bytes.len()) {
+            return Err(Error::TransactionSize);
+        }
+        let transaction = decode_transaction(bytes, &mut max_records, false)?;
+        if transaction.raw.len() != bytes.len() {
+            return Err(Error::TrailingData);
+        }
+        Ok(transaction)
+    }
+
     pub const fn txid(&self) -> [u8; 32] {
         self.txid
     }

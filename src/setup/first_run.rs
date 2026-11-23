@@ -4,7 +4,7 @@ use super::{Layout, Owner, Result, connection, create_layout, lifecycle, output,
 use crate::{
     contextual::Profile,
     json::{self, Limits, Value},
-    local_client::read_unlock_bytes,
+    local_client::read_terminal_passphrase,
     local_protocol::{Command, ProcessState, UnlockMaterial},
 };
 use std::{
@@ -155,9 +155,9 @@ pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Resu
 }
 
 pub(super) fn onboard(directory: PathBuf, name: &str, use_default: bool) -> Result<()> {
-    if !cfg!(target_os = "macos") || !io::stdin().is_terminal() {
+    if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
         return Err(
-            "Run setup onboard in your macOS Terminal. For automated setup, use setup prepare.",
+            "Run setup onboard in an interactive terminal on macOS or Linux. For automated setup, use setup prepare.",
         );
     }
     let (state, _) = authorize_wallet(&directory, use_default)?;
@@ -235,7 +235,13 @@ fn prepare_with_output(
     // Obtain a launch path before enrollment and use the existing durable intent
     // for every retry under this client name.
     let launcher = connection::launcher(layout.root.path(), name)?;
-    connection::ensure_grant(&layout, name, Some(connection::Scope::Receive), None)?;
+    connection::ensure_grant(
+        &owner,
+        recovery.account_id,
+        name,
+        Some(connection::Scope::Receive),
+        None,
+    )?;
     let host_launcher = connection::host_launcher(&layout, name)?;
     let host_command = host_launcher
         .to_str()
@@ -324,7 +330,7 @@ Reconnect if your host still uses old settings. Check that your host can read:
 }
 
 fn read_private_terminal(creating: bool) -> Result<UnlockMaterial> {
-    if !cfg!(target_os = "macos") || !io::stdin().is_terminal() {
+    if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
         return Err(PRIVATE_INPUT);
     }
     let prompt = if creating {
@@ -343,11 +349,29 @@ fn read_private_terminal(creating: bool) -> Result<UnlockMaterial> {
 }
 
 fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
-    // Safe Rust has no terminal echo controls. The platform read builtin
-    // suppresses echo before drawing the prompt and returns one line via pipe.
-    // A nonzero INT trap lets zsh unwind the read and restore echo on Ctrl-C.
-    let mut prompt_process = Process::new("/bin/zsh")
-        .args([
+    // Disable echo before displaying the prompt. Each helper returns one
+    // newline-terminated line through the private pipe, including any spaces.
+    let (shell, flags, script) = if cfg!(target_os = "linux") {
+        (
+            "/bin/sh",
+            "-c",
+            r#"
+            mode=$(/usr/bin/stty -g) || exit 1
+            trap '/usr/bin/stty "$mode" || exit 1' 0
+            trap 'exit 1' HUP INT QUIT TERM
+            # Draw the prompt in the reader so an immediate interrupt reaches it.
+            (
+                trap - HUP INT QUIT TERM
+                /usr/bin/stty icanon -echo -echonl || exit 1
+                printf '%s' "$1" >&2 || exit 1
+                exec /usr/bin/head -n 1
+            ) || exit 1
+            printf '\n' >&2
+        "#,
+        )
+    } else {
+        (
+            "/bin/zsh",
             "-dfc",
             r#"
             [[ -n $TTY ]] || exit 1
@@ -356,11 +380,12 @@ fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
             result=$?
             builtin print -u2
             (( result == 0 )) || exit 1
-            builtin print -rn -- "$phrase"
+            builtin print -r -- "$phrase"
         "#,
-            "olivine-owner-input",
-            prompt,
-        ])
+        )
+    };
+    let mut prompt_process = Process::new(shell)
+        .args([flags, script, "olivine-owner-input", prompt])
         .env_clear()
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
@@ -369,7 +394,8 @@ fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
         .map_err(|_| PRIVATE_INPUT)?;
     // Taking the pipe here closes it before wait even when the bounded reader
     // rejects oversized input.
-    let material = read_unlock_bytes(&mut prompt_process.stdout.take().expect("requested pipe"));
+    let material =
+        read_terminal_passphrase(&mut prompt_process.stdout.take().expect("requested pipe"));
     if !prompt_process.wait().is_ok_and(|status| status.success()) {
         return Err(PRIVATE_INPUT);
     }

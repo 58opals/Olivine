@@ -18,7 +18,7 @@ use crate::{
         payments::{liability_ids, reserved_outpoint, reserved_sat, spending_gate_clear},
     },
 };
-use std::{io::Read, net::TcpStream};
+use std::net::TcpStream;
 
 const CHIPNET: Profile = Profile::Chipnet;
 // The last fixture timestamp is within the age limit of all three selected tips.
@@ -255,17 +255,7 @@ fn transmit(
     a.clock = Some(clock(a, admitted_at.utc()).0);
     assert!(a.sample().is_none());
     let write_at = time.next(a);
-    for _ in 0..1_000 {
-        ok(a.sources());
-        a.pump_relay_with(Some(&write_at), entropy).unwrap();
-        if a.relay.is_none() {
-            break;
-        }
-    }
-    assert!(a.relay.is_none());
-    let mut transmitted = Vec::new();
-    remote.read_to_end(&mut transmitted).unwrap();
-    transmitted
+    relay::finish_relay(a, &write_at, entropy, &mut remote, &[])
 }
 
 #[test]

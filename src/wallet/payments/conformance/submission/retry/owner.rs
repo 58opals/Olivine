@@ -24,6 +24,82 @@ fn normalized(request: OwnerRelayRequest) -> NormalizedEffect {
         .unwrap()
         .unwrap()
 }
+
+#[test]
+fn owner_can_obtain_the_exact_relay_command_context_for_a_retained_payment() {
+    use crate::local_protocol::{CorrelationId, request_from_params};
+    let mut f = held(Profile::Chipnet, 1);
+    let wallet_id = submit(f.profile).wallet_id;
+    let read = ReadRequest::GetPaymentRelayContext {
+        wallet_id,
+        operation_id: OP,
+    };
+    let owner = owner(&mut f.wallet);
+    let result = f
+        .wallet
+        .read(ReadSession::Owner(&owner), Some(&f.store), None, &read)
+        .unwrap()
+        .into_data();
+    let mut displayed = crate::hash::sha256(&bytes(text(&result, "transaction_digest")));
+    displayed.reverse();
+    assert_eq!(bytes(text(&result, "txid")), displayed);
+    let attempt = field(&result, "last_attempt");
+    assert_eq!(text(attempt, "number"), "1");
+    assert_eq!(text(attempt, "kind"), "ordinary");
+    assert_eq!(text(attempt, "phase"), "ended");
+    assert_eq!(text(attempt, "transport_outcome"), "localWriteComplete");
+    let expected = result_row(f.profile, "ownerA");
+    let Value::Object(mut params) = result else {
+        panic!("missing owner relay context")
+    };
+    params.retain(|(key, _)| !matches!(key.as_str(), "txid" | "network" | "last_attempt"));
+    params.push((
+        "request_key".into(),
+        field(&expected, "request_key").clone(),
+    ));
+    let request = request_from_params(
+        CorrelationId::new("relay").unwrap(),
+        "authorize_payment_relay",
+        &json::encode(&Value::Object(params), Limits::WIRE).unwrap(),
+        f.profile,
+    )
+    .unwrap();
+    let effect = request.command.normalized().unwrap().unwrap();
+    assert_eq!(
+        effect.payload(),
+        bytes(text(&expected, "canonical_payload_hex"))
+    );
+
+    // The originating payment client can inspect its own operation but cannot
+    // obtain the extra owner command context, even with its payment grant.
+    let now = f.sample(0);
+    let integration = agent(&mut f.wallet, &f.store, &now);
+    let session = ReadSession::Integration(&integration);
+    let context = f
+        .wallet
+        .read_barrier_with(
+            session,
+            Some(&f.store),
+            Some(&now),
+            &mut FixedEntropy::new(),
+            ordinary_publish,
+        )
+        .unwrap();
+    let own_operation = ReadRequest::GetOperation {
+        wallet_id,
+        selector: OperationSelector::ById(OP),
+    };
+    assert!(
+        f.wallet
+            .project_read(session, Some(&f.store), &context, &own_operation)
+            .is_ok()
+    );
+    assert!(matches!(
+        f.wallet
+            .project_read(session, Some(&f.store), &context, &read),
+        Err(Error::AuthorityUnavailable)
+    ));
+}
 fn result_row(profile: Profile, suffix: &str) -> Value {
     let values = data("owner-relay-results-v1.json");
     let id = format!("{}/{suffix}", name(profile));

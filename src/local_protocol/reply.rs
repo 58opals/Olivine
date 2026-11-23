@@ -194,6 +194,7 @@ pub(crate) struct SetupPayment {
     pub(crate) preview: Option<SetupPaymentPreview>,
     pub(crate) blocker: Option<BlockerCode>,
     pub(crate) liability_held: bool,
+    pub(crate) txid: Option<[u8; 32]>,
 }
 
 pub(crate) struct SetupPaymentPreview {
@@ -203,6 +204,7 @@ pub(crate) struct SetupPaymentPreview {
     pub(crate) recipient: String,
     pub(crate) amount_sat: u64,
     pub(crate) fee_sat: u64,
+    pub(crate) change_sat: Option<u64>,
     pub(crate) expires_at_utc: u64,
 }
 
@@ -395,6 +397,7 @@ impl Reply {
         let Value::Bool(liability_held) = operation.take("liability_held")? else {
             return Err(CodecError::InvalidArguments);
         };
+        let txid = optional_setup(operation.take("txid")?, fixed_hex)?;
         let preview = match (
             operation.take("preview")?,
             operation.take("preview_digest")?,
@@ -428,6 +431,13 @@ impl Reply {
                     recipient,
                     amount_sat: positive(preview.take("amount_sat")?)?,
                     fee_sat: positive(preview.take("fee_sat")?)?,
+                    change_sat: optional_setup(preview.take("change")?, |change| {
+                        let mut fields = Obj::new(change)?;
+                        let amount = positive(fields.take("amount_sat")?)?;
+                        let _ = fixed_hex::<25>(fields.take("script_hex")?)?;
+                        fields.finish()?;
+                        Ok(amount)
+                    })?,
                     expires_at_utc: positive(preview.take("expires_at_utc")?)?,
                 })
             }
@@ -440,6 +450,7 @@ impl Reply {
             preview,
             blocker,
             liability_held,
+            txid,
         })
     }
     pub(crate) fn into_setup_account(

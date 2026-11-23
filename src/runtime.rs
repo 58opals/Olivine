@@ -82,13 +82,33 @@ impl fmt::Debug for Runtime {
 impl Runtime {
     /// Acquires the existing writer and binds absent, checked endpoint names.
     pub fn open(config: Config) -> Result<Self> {
-        let (authority, endpoints) = Authority::open(config)?;
-        Ok(Self {
+        Ok(Self::with_authority(Authority::open(config)?))
+    }
+
+    pub(crate) fn open_receive_directory(config: Config, directory: PathBuf) -> Result<Self> {
+        Ok(Self::with_authority(Authority::open_with_directory(
+            config,
+            Some(directory),
+        )?))
+    }
+
+    pub(crate) fn open_https(
+        config: Config,
+        source: crate::chain_https::ChainSource,
+        broadcast: Option<crate::https::Endpoint>,
+    ) -> Result<Self> {
+        Ok(Self::with_authority(Authority::open_https(
+            config, source, broadcast,
+        )?))
+    }
+
+    fn with_authority((authority, endpoints): (Authority, LocalEndpoints)) -> Self {
+        Self {
             authority,
             endpoints,
             connections: std::array::from_fn(|_| None),
             next_ordinary: 0,
-        })
+        }
     }
 
     /// Runs in the foreground until an authenticated shutdown or fatal failure.
@@ -146,11 +166,6 @@ impl Runtime {
         let mut progress = false;
         let mut safety_dispatched = false;
         if self.authority.phase() != ProcessState::Stopping {
-            // Each listener gets at most one accept, independently of whether
-            // the other endpoint has exhausted its own reserved capacity.
-            progress |= self.accept(AuthRole::Owner)?;
-            progress |= self.accept(AuthRole::Integration)?;
-
             // Input may queue a command, but never dispatches it. This gathers
             // owner safety work before selecting an ordinary queued command.
             for index in 0..CONNECTIONS {
@@ -159,6 +174,11 @@ impl Runtime {
                 }
                 self.remove_closed(index);
             }
+
+            // Reclaim disconnected slots before each listener accepts one
+            // replacement. Owner and integration capacity stay independent.
+            progress |= self.accept(AuthRole::Owner)?;
+            progress |= self.accept(AuthRole::Integration)?;
 
             let safety = self.connections[..OWNER_CONNECTIONS]
                 .iter()

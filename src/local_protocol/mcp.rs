@@ -5,8 +5,10 @@ use std::io::{self, BufRead};
 
 mod bridge;
 mod catalogue;
+mod resources;
 
 pub use bridge::{run_stdio, run_stdio_with_credential_file};
+pub use resources::Resource;
 
 pub const VERSION: &str = "2025-11-25";
 const LOCAL_ID: &str = "mcp";
@@ -119,6 +121,9 @@ pub enum Event {
         id: RequestId,
         request: Request,
     },
+    ReadResource(RequestId, Resource),
+    Subscribe(RequestId, Resource),
+    Unsubscribe(RequestId, Resource),
     /// The bridge may stop a matching wait. This is not a wallet cancellation.
     Cancel(RequestId),
 }
@@ -218,7 +223,10 @@ impl Session {
                     ("protocolVersion", string(VERSION)),
                     (
                         "capabilities",
-                        object([("tools", object([("listChanged", Value::Bool(false))]))]),
+                        object([
+                            ("tools", object([("listChanged", Value::Bool(false))])),
+                            ("resources", object([("subscribe", Value::Bool(true))])),
+                        ]),
                     ),
                     (
                         "serverInfo",
@@ -230,12 +238,37 @@ impl Session {
                     ("instructions", string(INSTRUCTIONS)),
                 ])
             }
-            "tools/list" | "tools/call" if self.phase != Phase::Ready => {
+            "tools/list"
+            | "tools/call"
+            | "resources/list"
+            | "resources/templates/list"
+            | "resources/read"
+            | "resources/subscribe"
+            | "resources/unsubscribe"
+                if self.phase != Phase::Ready =>
+            {
                 return Err(Error::NotInitialized);
             }
             "tools/list" => {
                 no_params(params)?;
                 catalogue::list()
+            }
+            "resources/list" => {
+                no_params(params)?;
+                object([("resources", Value::Array(vec![]))])
+            }
+            "resources/templates/list" => {
+                no_params(params)?;
+                resources::templates()
+            }
+            "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
+                let resource = Resource::parse(params)?;
+                let id = id.clone();
+                return Ok(match method {
+                    "resources/read" => Event::ReadResource(id, resource),
+                    "resources/subscribe" => Event::Subscribe(id, resource),
+                    _ => Event::Unsubscribe(id, resource),
+                });
             }
             "tools/call" => {
                 let mut params = param_object(params)?;
@@ -318,6 +351,7 @@ enum Error {
     Internal,
     NotInitialized,
     AlreadyInitialized,
+    ResourceUnavailable,
 }
 
 impl From<CodecError> for Error {
@@ -334,6 +368,7 @@ impl Error {
             Self::UnknownMethod => (-32601, "Method not found"),
             Self::InvalidParams => (-32602, "Invalid params"),
             Self::Internal => (-32603, "Internal error"),
+            Self::ResourceUnavailable => (-32002, "Resource unavailable"),
             Self::NotInitialized | Self::AlreadyInitialized => (-32000, "Invalid lifecycle state"),
         };
         let mut fields = vec![
@@ -343,6 +378,7 @@ impl Error {
         if let Some(code) = match self {
             Self::NotInitialized => Some("notInitialized"),
             Self::AlreadyInitialized => Some("alreadyInitialized"),
+            Self::ResourceUnavailable => Some("unavailable"),
             _ => None,
         } {
             fields.push(("data", object([("code", string(code))])));

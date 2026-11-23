@@ -25,6 +25,84 @@ fn rrequest(command: Command) -> Request {
 }
 
 #[test]
+fn mainnet_https_refuses_payment_grants_and_existing_client_effects() {
+    use crate::local_protocol::{PaymentPolicy, PolicyRequest};
+    let profile = Profile::Mainnet;
+    let (scratch, store) = pc::directory(profile, true);
+    let source = crate::chain_https::ChainSource::new(
+        "https://tip.example/info/",
+        "https://headers.example/headers/",
+        "https://bodies.example/block/{hash}/block.bin",
+    )
+    .unwrap();
+    let dir = scratch.0.join("w");
+    let mut runtime = unlock_existing(
+        Runtime::open_https(
+            Config {
+                profile,
+                state_dir: dir.clone(),
+                peer: "127.0.0.1:0".parse().unwrap(),
+                headers: Some(store),
+            },
+            source,
+            None,
+        )
+        .unwrap(),
+    );
+    let a = &mut runtime.authority;
+    let utc = a.wallet.effect_floor().unwrap();
+    let (mut clock, instant) = clock(a, utc);
+    let now = sample(&mut clock, a, utc, instant, 0);
+    let owner = owner_session(a, Some(&now));
+    let actor = agent_session(a, &now);
+    let info = a.wallet.info().unwrap();
+    let before = saved(a);
+    let snapshot = fs::read(dir.join("wallet.oliv")).unwrap();
+    let mut entropy = pc::FixedEntropy::new();
+    for (session, command) in [
+        (
+            &owner,
+            Command::EnrollIntegration(wallet::Enrollment {
+                wallet_id: info.wallet_id,
+                account_id: info.account_id,
+                profile,
+                request_key: [0xd0; 32],
+                capabilities: 63,
+                expires_at: None,
+            }),
+        ),
+        (
+            &owner,
+            Command::SetPaymentPolicy(PolicyRequest {
+                wallet_id: info.wallet_id,
+                request_key: [0xd1; 32],
+                expected_policy_revision: before.policy_revision,
+                policy: PaymentPolicy::ApprovalRequired,
+            }),
+        ),
+        (
+            &actor,
+            Command::PreparePayment(pc::request(profile, "change")),
+        ),
+        (
+            &actor,
+            Command::SubmitPayment(OperationRequest {
+                wallet_id: info.wallet_id,
+                operation_id: pc::OP,
+                request_key: [0xd2; 32],
+            }),
+        ),
+    ] {
+        let (reply, recipe) =
+            ok(a.dispatch_with(session, rrequest(command), Some(&now), &mut entropy));
+        assert_eq!(error(&reply), RefusalCode::Unavailable);
+        assert!(!recipe.defers_signing());
+    }
+    assert!(a.relay.is_none());
+    assert_eq!(fs::read(dir.join("wallet.oliv")).unwrap(), snapshot);
+}
+
+#[test]
 fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
     let previews = json::parse(
         include_bytes!("../../../../tests/fixtures/payment-previews-v1.json"),

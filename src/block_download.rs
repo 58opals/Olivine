@@ -51,6 +51,21 @@ pub struct BlockPayload {
 }
 
 impl BlockPayload {
+    pub(crate) fn from_bytes(
+        bytes: Vec<u8>,
+        expected_header: &[u8; 80],
+    ) -> Result<Self, AcquireError> {
+        if bytes.get(..80) != Some(expected_header.as_slice()) {
+            return Err(AcquireError::Protocol(
+                "block differs from requested header",
+            ));
+        }
+        Ok(Self {
+            bytes,
+            header: *expected_header,
+        })
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }

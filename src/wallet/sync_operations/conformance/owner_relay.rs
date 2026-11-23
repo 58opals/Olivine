@@ -173,7 +173,7 @@ impl Trace {
             .as_ref()
             .expect("owning selector selected run")
             .purpose;
-        assert!(purpose.is_passive());
+        assert!(matches!(purpose, RunPurpose::Passive { .. }));
         let (run, progress) = producer::finished_run_for_operation(
             &mut self.wallet,
             &mut self.store,

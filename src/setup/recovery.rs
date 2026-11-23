@@ -86,5 +86,5 @@ pub(super) fn restore(directory: PathBuf, profile: Profile, package: PathBuf) ->
     ChainStore::create(&layout.headers(), profile, &context).map_err(|_| PARTIAL)?;
     layout.finish_initialization()?;
 
-    output(b"Restored a locked, restricted wallet into the new setup. Run setup start on macOS, or setup serve for foreground operation. Unlock with the new passphrase and inspect recovery status. Preserve the original wallet for payment and authorization history.\n")
+    output(b"Restored a locked, restricted wallet into the new setup. Run setup start or use setup serve in the foreground. Unlock with the new passphrase and inspect recovery status. Preserve the original wallet for payment and authorization history.\n")
 }

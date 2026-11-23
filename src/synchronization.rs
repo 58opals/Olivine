@@ -4,9 +4,23 @@
 use std::{
     fmt,
     net::SocketAddr,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+#[derive(Clone)]
+pub(crate) enum Source {
+    Peer(SocketAddr),
+    Directory(PathBuf),
+    Https(crate::chain_https::ChainSource),
+}
+
+impl Source {
+    pub(crate) fn receive_only(&self, profile: contextual::Profile) -> bool {
+        matches!(self, Self::Directory(_))
+            || matches!(self, Self::Https(_)) && profile == contextual::Profile::Mainnet
+    }
+}
 
 use crate::{
     block, block_download, chain,
@@ -162,6 +176,7 @@ impl From<block::Error> for Error {
 }
 
 mod engine;
+mod receive_directory;
 #[cfg(test)]
 pub(crate) use engine::conformance;
 pub use engine::{Completion, Step, SyncRun, Work};

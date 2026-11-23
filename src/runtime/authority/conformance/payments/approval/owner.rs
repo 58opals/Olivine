@@ -108,8 +108,10 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
         let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
         let context = a.wallet.capture_runtime_context().unwrap();
         let (address, server) = handshake_peer(profile);
+        // Admission and approval reduction both persist before continuation.
+        // Use the production relay budget so those writes can run under the full suite.
         let connection =
-            peer::Connection::open(address, profile, Duration::from_secs(3), 2 * 1024 * 1024)
+            peer::Connection::open(address, profile, Duration::from_secs(30), 2 * 1024 * 1024)
                 .unwrap();
         let original_deadline = connection.deadline();
         let mut remote = server.join().unwrap();
@@ -200,12 +202,7 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
             _ => unreachable!("owner sender was checked immediately above"),
         };
         let remaining_at_pump = original_deadline.checked_duration_since(Instant::now());
-        for _ in 0..1000 {
-            a.pump_relay_with(Some(&reduce_at), &mut f.entropy).unwrap();
-            if a.relay.is_none() {
-                break;
-            }
-        }
+        let actual = relay::finish_relay(a, &reduce_at, &mut f.entropy, &mut remote, &prefix);
         let deadline_expired_at_pump_return = Instant::now() >= original_deadline;
         assert!(a.relay.is_none());
         let ended = saved(a);
@@ -232,8 +229,6 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
             payment(&reduced_state).approval.as_ref().unwrap().status,
             ApprovalStatus::Active
         );
-        let mut actual = prefix.to_vec();
-        remote.read_to_end(&mut actual).unwrap();
         let expected = catalog("relay-tx-frames-v1.json");
         let expected = row(&expected, &format!("{}-change", pc::name(profile)));
         assert_eq!(

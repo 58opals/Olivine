@@ -141,7 +141,7 @@ mod tests {
                     Err(Error::Authentication)
                 );
             }
-            for schema in [0u32, 7] {
+            for schema in [0u32, 8] {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
                 assert!(Header::parse(&changed, profile, kind).is_err());
             }
@@ -273,7 +273,7 @@ impl Header {
             || self.recovery_generation == [0; 16]
             || !matches!(
                 (self.kind, self.plaintext_schema),
-                (Kind::Snapshot, 1..=6)
+                (Kind::Snapshot, 1..=7)
                     | (Kind::Recovery, 1..=4)
                     | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
             )

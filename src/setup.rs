@@ -29,10 +29,16 @@ mod install;
 mod layout;
 mod lifecycle;
 mod mode;
+mod owner_browser;
+#[cfg(test)]
+pub(crate) use owner_browser::test_serve_payment;
 pub(crate) mod payment;
+mod receipts;
 mod recovery;
 mod status;
 use layout::{Layout, MacLocations, PrivateDirectory, checkpoint_context, setup_path};
+
+const MANAGED_SETUP_AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
 const HELP: &str = "Olivine guided setup
 Usage:
@@ -45,6 +51,8 @@ Usage:
   olivine setup start [--directory ABS] [--peer IP:PORT]
   olivine setup init [--directory ABS] --profile mainnet|chipnet
   olivine setup serve [--directory ABS] --peer IP:PORT
+  olivine setup serve [--directory ABS] --receive-directory ABS
+  olivine setup serve [--directory ABS] --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--https-broadcast URL]
   olivine setup status [--directory ABS] [--client NAME]
   olivine setup unlock [--directory ABS]
   olivine setup set-payment-mode --directory ABS --mode owner-approval|yolo --expected-policy-revision N --request-key HEX [--acknowledge-wallet-wide-spending yes]
@@ -54,8 +62,12 @@ Usage:
   olivine setup revoke [--directory ABS] [--client NAME]
   olivine setup stop [--directory ABS]
   olivine setup recover-endpoints [--directory ABS]
+  olivine setup receipts [--directory ABS] [--follow] [--receive-operation-id ID]
   olivine setup payments [--directory ABS] [--cursor CURSOR]
   olivine setup payment [--directory ABS] --operation-id ID
+  olivine setup owner-review [--directory ABS] --operation-id ID
+  olivine setup owner-review [--directory ABS] --grant-client NAME
+  olivine setup owner-review [--directory ABS] --revoke-client NAME
   olivine setup approve-payment [--directory ABS] --operation-id ID --preview-digest HEX --request-key HEX
   olivine setup reject-payment [--directory ABS] --operation-id ID --preview-digest HEX --request-key HEX
   olivine setup export-recovery [--directory ABS] --filename NAME
@@ -70,15 +82,18 @@ Use setup paths to display locations without creating files. Use --directory for
 wallet or an existing custom layout; restore always requires an explicit fresh destination.
 Init creates only the private live-state parents it needs. Documents/Olivine is for explicitly
 saved encrypted checkpoints, exports and reports; it is never the default live wallet.
-Other platforms require --directory. Keep live state on local storage, outside cloud sync.
+On Linux, specify --directory under an existing local parent. Keep live state outside cloud sync.
 Initialize a fresh private directory or select an existing setup of the same profile.
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
 Start runs a locked local authority without keeping a Terminal window open.
-Onboard creates or unlocks the wallet privately in macOS Terminal and shows how to
+Onboard creates or unlocks the wallet privately in a macOS or Linux terminal and shows how to
 connect a local MCP host for wallet reads and receive requests.
 Prepare returns the next setup action as JSON for automated use.
 Authorize prompts privately in Terminal to create or unlock the selected wallet.
 Serve runs the authority locked in the foreground for explicit owner operation.
+Receive directory serves verified confirmed Chipnet receipts with no spending.
+The HTTPS options select Chipnet tip, header lookup, raw block and relay services explicitly.
+In the raw block URL template put {hash} in the path for a display-order block hash.
 Connect defaults to wallet reads and receive requests. The payments scope also permits
 preparation, submission requests and cancellation under the wallet's current payment mode.
 New payment grants expect Owner Approval unless you specify --payment-mode yolo.
@@ -86,6 +101,8 @@ Use a dedicated wallet per Yolo agent. Enabling Yolo Mode requires acknowledgmen
 every payment grant on that wallet can spend its full eligible BCH, including later
 receipts, without per-payment approval. Run status for the current policy revision.
 Use payments to find retained approvals and liabilities, then payment to inspect the exact preview.
+Owner-review opens a short-lived local browser page for a payment decision, spending grant,
+or revocation. A trusted local launcher can request the private URL with --print-url yes.
 The default client name is mcp. Revoke retires its grant while preserving wallet data.
 Launcher prints the local STDIO command path for an enrolled client, with no arguments
 needed in the host. It does not unlock the wallet or change the grant or payment mode.
@@ -96,7 +113,7 @@ Activate only after confirming all other writers are fenced and none advanced pa
 ";
 const USAGE: &str = "Invalid setup arguments. Use olivine setup --help.";
 const AUTHORITY_UNAVAILABLE: &str = "Owner authority is unavailable. Check setup status for the selected wallet. If startup refuses stale endpoints, confirm the authority stopped before running setup recover-endpoints.";
-const AUTHORITY_OFFLINE: &str = "Wallet authority is offline. Run setup start on macOS, or setup serve for foreground operation. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.";
+const AUTHORITY_OFFLINE: &str = "Wallet authority is offline. Run setup start or use setup serve in the foreground. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.";
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -120,6 +137,11 @@ enum Action {
     ResumeCheckpoint(PathBuf),
     ActivateCheckpoint([u8; 32]),
     Serve(SocketAddr),
+    ServeDirectory(PathBuf),
+    ServeHttps(
+        crate::chain_https::ChainSource,
+        Option<crate::https::Endpoint>,
+    ),
     AuthorityServe(SocketAddr),
     AuthorityProbe,
     Start(SocketAddr),
@@ -137,6 +159,11 @@ enum Action {
     Mcp(String, Option<[u8; 32]>),
     Payment([u8; 16]),
     Payments(Option<String>),
+    OwnerReview(owner_browser::Action, bool),
+    Receipts {
+        follow: bool,
+        receive_operation_id: Option<[u8; 16]>,
+    },
     DecidePayment(payment::Decision, [u8; 16], [u8; 32], [u8; 32]),
     ExportRecovery(String),
 }
@@ -149,7 +176,15 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         return Ok(Invocation::Help);
     }
     let mut options = BTreeMap::new();
+    let mut follow = false;
     while let Some(flag) = args.next() {
+        if action == "receipts" && flag == "--follow" {
+            if follow {
+                return Err(USAGE);
+            }
+            follow = true;
+            continue;
+        }
         let value = args.next().ok_or(USAGE)?;
         if options.insert(flag, value).is_some() {
             return Err(USAGE);
@@ -210,6 +245,41 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             } else {
                 Action::Init(profile)
             }
+        }
+        Some("serve") if options.contains_key(&OsString::from("--receive-directory")) => {
+            let path = PathBuf::from(
+                options
+                    .remove(&OsString::from("--receive-directory"))
+                    .ok_or(USAGE)?,
+            );
+            if !path.is_absolute() {
+                return Err("Choose an absolute directory for confirmed Chipnet blocks.");
+            }
+            Action::ServeDirectory(path)
+        }
+        Some("serve") if options.contains_key(&OsString::from("--https-tip")) => {
+            let mut take_url = |flag: &str| -> Result<String> {
+                options
+                    .remove(&OsString::from(flag))
+                    .and_then(|value| value.into_string().ok())
+                    .ok_or(USAGE)
+            };
+            let tip = take_url("--https-tip")?;
+            let headers = take_url("--https-headers")?;
+            let block = take_url("--https-block")?;
+            let source = crate::chain_https::ChainSource::new(&tip, &headers, &block).map_err(
+                |_| "Choose valid HTTPS routes for the BCH tip, headers and raw blocks.",
+            )?;
+            let broadcast = options
+                .remove(&OsString::from("--https-broadcast"))
+                .map(|value| {
+                    value
+                        .to_str()
+                        .and_then(|url| crate::https::Endpoint::parse(url).ok())
+                        .ok_or("Choose a valid HTTPS route for Chipnet broadcast.")
+                })
+                .transpose()?;
+            Action::ServeHttps(source, broadcast)
         }
         Some(action @ ("serve" | "start" | "__authority-serve")) => {
             let peer: SocketAddr = match options.remove(&OsString::from("--peer")) {
@@ -275,6 +345,43 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 .map(payment::cursor)
                 .transpose()?,
         ),
+        Some("owner-review") => {
+            let review = if let Some(id) = options.remove(&OsString::from("--operation-id")) {
+                owner_browser::Action::Payment(payment::operation_id(id)?)
+            } else {
+                let (name, revoke) =
+                    if let Some(name) = options.remove(&OsString::from("--grant-client")) {
+                        (name, false)
+                    } else {
+                        (
+                            options
+                                .remove(&OsString::from("--revoke-client"))
+                                .ok_or(USAGE)?,
+                            true,
+                        )
+                    };
+                let name = name.into_string().map_err(|_| USAGE)?;
+                CredentialName::new(name.clone()).map_err(|_| USAGE)?;
+                if revoke {
+                    owner_browser::Action::Revoke(name)
+                } else {
+                    owner_browser::Action::Grant(name)
+                }
+            };
+            let print_url = match options.remove(&OsString::from("--print-url")).as_deref() {
+                None => false,
+                Some(value) if value == "yes" => true,
+                _ => return Err(USAGE),
+            };
+            Action::OwnerReview(review, print_url)
+        }
+        Some("receipts") => Action::Receipts {
+            follow,
+            receive_operation_id: options
+                .remove(&OsString::from("--receive-operation-id"))
+                .map(receipts::receive_operation_id)
+                .transpose()?,
+        },
         Some(action @ ("seal-recovery" | "resume-sealed-recovery")) => {
             let path = checkpoint::absolute_file(options.remove(&OsString::from("--output")))?;
             if action == "seal-recovery" {
@@ -510,7 +617,31 @@ fn execute(invocation: Invocation) -> Result<()> {
         | Action::Authorize(_) => {
             unreachable!("creator handled before opening the layout")
         }
-        Action::Serve(peer) => serve(&layout, peer),
+        Action::Serve(peer) => serve(open_authority(&layout, peer)?),
+        Action::ServeDirectory(path) => {
+            if layout.profile != Profile::Chipnet || !path.is_dir() {
+                return Err("Use an existing receive directory with a Chipnet wallet.");
+            }
+            let config = authority_config(&layout, first_run::OFFLINE)?;
+            let runtime = Runtime::open_receive_directory(config, path)
+                .map_err(|_| checkpoint::startup_error(&layout))?;
+            serve(runtime)
+        }
+        Action::ServeHttps(source, broadcast) => {
+            match (layout.profile, broadcast.is_some()) {
+                (Profile::Mainnet, true) => {
+                    return Err("Mainnet HTTPS is receive-only. Omit --https-broadcast.");
+                }
+                (Profile::Chipnet, false) => {
+                    return Err("Chipnet HTTPS requires --https-broadcast.");
+                }
+                _ => {}
+            }
+            let config = authority_config(&layout, first_run::OFFLINE)?;
+            let runtime = Runtime::open_https(config, source, broadcast)
+                .map_err(|_| checkpoint::startup_error(&layout))?;
+            serve(runtime)
+        }
         Action::AuthorityServe(peer) => lifecycle::serve(&layout, peer),
         Action::AuthorityProbe => lifecycle::probe(&layout),
         Action::Start(peer) => first_run::start(&layout, peer),
@@ -526,6 +657,11 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::Mcp(name, expected) => connection::serve_stdio(&layout, &name, expected),
         Action::Payment(operation) => payment::show(&layout, operation),
         Action::Payments(cursor) => payment::list(&layout, cursor),
+        Action::OwnerReview(action, print_url) => owner_browser::open(&layout, action, print_url),
+        Action::Receipts {
+            follow,
+            receive_operation_id,
+        } => receipts::show(&layout, follow, receive_operation_id),
         Action::DecidePayment(decision, operation, digest, key) => {
             payment::decide(&layout, decision, operation, digest, key)
         }
@@ -582,7 +718,7 @@ fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result
         |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
     )?;
     create_layout(directory, profile, use_default, material.as_bytes())?;
-    output(b"Created a locked wallet and its checkpoint store. Run setup start on macOS, or setup serve for foreground operation.\n")
+    output(b"Created a locked wallet and its checkpoint store. Run setup start or use setup serve in the foreground.\n")
 }
 
 fn create_layout(
@@ -621,23 +757,25 @@ fn recover_endpoints(layout: &Layout) -> Result<()> {
     )
 }
 
-fn open_authority(layout: &Layout, peer: SocketAddr) -> Result<Runtime> {
+fn authority_config(layout: &Layout, peer: SocketAddr) -> Result<Config> {
     layout.check_existing()?;
     let context = checkpoint_context(layout.profile)?;
     let headers = ChainStore::open(&layout.headers(), layout.profile, &context).map_err(|_| {
         "Cannot open the contextual header store. Check for an existing authority or use the owner recovery procedure. Keep the store files."
     })?;
-    Runtime::open(Config {
+    Ok(Config {
         profile: layout.profile,
         state_dir: layout.wallet(),
         peer,
         headers: Some(headers),
     })
-    .map_err(|_| checkpoint::startup_error(layout))
 }
 
-fn serve(layout: &Layout, peer: SocketAddr) -> Result<()> {
-    let runtime = open_authority(layout, peer)?;
+fn open_authority(layout: &Layout, peer: SocketAddr) -> Result<Runtime> {
+    Runtime::open(authority_config(layout, peer)?).map_err(|_| checkpoint::startup_error(layout))
+}
+
+fn serve(runtime: Runtime) -> Result<()> {
     let _ = writeln!(
         io::stderr().lock(),
         "Olivine authority started locked. Use setup unlock in the owner Terminal."

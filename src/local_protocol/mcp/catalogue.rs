@@ -9,6 +9,8 @@ enum Field {
     OperationId,
     RequestKey,
     Cursor,
+    ReceiptCursor,
+    ReceiveOperationId,
     Recipient,
     AmountSat,
     Effect,
@@ -19,6 +21,7 @@ enum InputSchema {
     Required(&'static [Field]),
     Page,
     OperationLookup,
+    Receipts,
 }
 use InputSchema::{OperationLookup, Page, Required};
 
@@ -27,7 +30,7 @@ const ACCOUNT_EFFECT: &[Field] = &[WalletId, AccountId, RequestKey];
 const OPERATION_EFFECT: &[Field] = &[WalletId, OperationId, RequestKey];
 const NEW_REQUEST_KEY: &str = "For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.";
 
-const TOOLS: [(&str, &str, InputSchema); 12] = [
+const TOOLS: [(&str, &str, InputSchema); 13] = [
     (
         "list_wallets",
         "Check the connection with an authenticated wallet read. Use the returned wallet ID with list_accounts.",
@@ -52,6 +55,11 @@ const TOOLS: [(&str, &str, InputSchema); 12] = [
         "list_utxos",
         "Read a page of unspent outputs and their eligibility. Continue with the returned cursor while current. Check get_sync_status for spending readiness.",
         Page,
+    ),
+    (
+        "list_incoming_payments",
+        "Read incoming outputs and receiver monitoring status. Optionally filter by your receive request operation ID. Follow next_cursor to finish paging, then save change_position and pass it as cursor to poll. On staleCursor start a fresh snapshot. Deduplicate by transaction ID, output index and revision.",
+        InputSchema::Receipts,
     ),
     (
         "get_sync_status",
@@ -119,6 +127,9 @@ impl InputSchema {
         match self {
             Self::Required(fields) => closed_schema(fields, &[]),
             Self::Page => closed_schema(ACCOUNT, &[Cursor]),
+            Self::Receipts => {
+                closed_schema(ACCOUNT, &[Field::ReceiveOperationId, Field::ReceiptCursor])
+            }
             Self::OperationLookup => object([
                 ("type", string("object")),
                 (
@@ -155,7 +166,8 @@ impl Field {
             AccountId => "account_id",
             OperationId => "operation_id",
             RequestKey => "request_key",
-            Cursor => "cursor",
+            Cursor | Self::ReceiptCursor => "cursor",
+            Self::ReceiveOperationId => "receive_operation_id",
             Recipient => "recipient",
             AmountSat => "amount_sat",
             Effect => "effect_kind",
@@ -164,9 +176,10 @@ impl Field {
 
     fn schema(&self) -> Value {
         match self {
-            WalletId | AccountId | OperationId => hex_schema(32),
+            WalletId | AccountId | OperationId | Self::ReceiveOperationId => hex_schema(32),
             RequestKey => hex_schema(64),
             Cursor => hex_schema(90),
+            Self::ReceiptCursor => hex_schema(82),
             Recipient => object([
                 ("type", string("string")),
                 ("minLength", number(1)),

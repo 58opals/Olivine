@@ -1,6 +1,6 @@
-# Install and set up Olivine on macOS
+# Install and set up Olivine
 
-Use a native Apple silicon Mac with macOS 27.2 and local APFS storage. The standalone executable uses tools shipped with macOS. End users need no source checkout, development tools, package manager or separately installed language runtime. [Platform and build profile](AgentRuntime.md#platform-and-build-profile)
+For macOS, use a native Apple silicon Mac with macOS 27.2 and local APFS storage. The standalone executable uses tools shipped with macOS. End users need no source checkout, development tools, package manager or separately installed language runtime. For Ubuntu x86-64, follow the [verified Linux executable procedure](#install-a-verified-linux-executable). [Platform and build profile](AgentRuntime.md#platform-and-build-profile)
 
 ## Install from the repository URL
 
@@ -9,6 +9,41 @@ Start at the [Olivine repository](https://github.com/58opals/Olivine) and check 
 For a private rehearsal, obtain the exact local `.tar` archive from the preview provider and get its filename, runtime version, platform, build identity and expected archive SHA-256 through a trusted channel. The uncompressed USTAR archive contains `olivine`, the shipped docs, `FILE-SHA256SUMS` and `BUILD-INFO.txt`. The expected digest identifies the archive bytes and the bundled manifest checks the extracted files. Publisher trust comes from the trusted handoff. A checksum by itself does not authenticate a publisher.
 
 The local archive workflow requires an original, readable archive without macOS download quarantine. If macOS marked the archive as a download, keep quarantine in place and request the publisher's supported Developer ID-signed and notarized installer. Public installation from a download requires that distribution artifact, its verification instructions and successful testing of the actual download and Gatekeeper path. The local preview archive is for private rehearsal.
+
+## Install a verified Linux executable
+
+On x86-64 Ubuntu 24.04 LTS, use a compatible archive and verification information supplied by a publisher you trust. This procedure expects a gzip archive containing only the `olivine` executable. Obtain the expected version and the two SHA-256 digests through a trusted channel. Set `ARCHIVE` to the archive’s absolute path, `ARCHIVE_SHA256` to the archive digest and `EXECUTABLE_SHA256` to the executable digest. Run the commands under the same Linux account that will own the wallet and run the local MCP host.
+
+```sh
+(
+    set -eu
+    umask 077
+    install_dir=$(mktemp -d "$HOME/.olivine-install.XXXXXXXX")
+    staged="$install_dir/olivine.tar.gz"
+    cp -- "$ARCHIVE" "$staged"
+    archive_hash=$(sha256sum < "$staged")
+    test "${archive_hash%% *}" = "$ARCHIVE_SHA256" || {
+        printf '%s\n' 'Archive checksum mismatch.' >&2
+        exit 1
+    }
+    test "$(tar -tzf "$staged")" = olivine || {
+        printf '%s\n' 'Unexpected archive contents.' >&2
+        exit 1
+    }
+    executable="$install_dir/olivine"
+    tar -xOzf "$staged" olivine > "$executable"
+    executable_hash=$(sha256sum < "$executable")
+    test "${executable_hash%% *}" = "$EXECUTABLE_SHA256" || {
+        printf '%s\n' 'Executable checksum mismatch.' >&2
+        exit 1
+    }
+    chmod 700 -- "$executable"
+    "$executable" --version >&2
+    printf '%s\n' "$executable"
+)
+```
+
+Compare the displayed version with the expected version. Use the printed absolute executable path in the [Linux setup steps](../README.md#try-the-linux-development-build). Keep that path available for the local MCP launcher. Use an explicit, separate wallet directory.
 
 ## Install and connect to a local host
 

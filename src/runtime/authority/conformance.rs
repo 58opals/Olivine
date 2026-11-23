@@ -729,7 +729,12 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
 fn quiet_background_checks_same_inode_changes_when_due() {
     for unlocked_phase in [false, true] {
         let scratch = Scratch::new();
-        let mut runtime = fixture_runtime(&scratch, Profile::Mainnet, true);
+        let mut runtime = crate::runtime::conformance::fixture_runtime_for_peer(
+            &scratch,
+            Profile::Mainnet,
+            true,
+            "127.0.0.1:0".parse().unwrap(),
+        );
         if unlocked_phase {
             runtime = unlock_existing(runtime);
         }
@@ -860,7 +865,12 @@ fn allocation_frontiers_wire_requires_unlocked_owner_and_matching_wallet() {
 fn payment_policy_read_is_scoped_to_the_unlocked_owner_and_reports_the_committed_revision() {
     let profile = Profile::Mainnet;
     let scratch = Scratch::new();
-    let mut runtime = fixture_runtime(&scratch, profile, true);
+    let mut runtime = crate::runtime::conformance::fixture_runtime_for_peer(
+        &scratch,
+        profile,
+        true,
+        "127.0.0.1:0".parse().unwrap(),
+    );
     let wallet_id = crate::wallet_state::hex(&WALLET);
     let params = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
     let method = "get_payment_policy";

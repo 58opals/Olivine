@@ -1,16 +1,25 @@
-//! One concrete, nonblocking, descriptor-owned transaction cursor. Framing and
+//! One owned transaction delivery. The wire frame or HTTPS request and its
 //! identity are fixed before durable admission; the runtime owns every guard.
 use super::{AcquireError, Connection, wire};
-use crate::{authority::TransportOutcome, contextual::Profile, hash::sha256};
+use crate::{
+    authority::TransportOutcome,
+    contextual::Profile,
+    hash::{sha256, sha256d},
+    https::{self, Endpoint, Post, Response},
+    json::{self, Limits, Value},
+    wallet_state::hex,
+};
 use std::{
     fmt,
     io::{self, Write},
-    net::TcpStream,
-    time::Instant,
+    net::Shutdown,
+    time::{Duration, Instant},
 };
 
 const HEADER_BYTES: usize = 24;
 const MAX_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
+const HTTPS_RESPONSE_BYTES: usize = 16 * 1024;
+const HTTPS_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Immutable evidence of the exact body fixed by the concrete peer encoder.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,6 +71,31 @@ impl TxFrame {
     pub(crate) fn identity(&self) -> FrameIdentity {
         self.identity
     }
+
+    /// Prepare the exact retained body without opening a connection or
+    /// handing any bytes to a helper. The opaque frame keeps the common
+    /// admission identity for both transports.
+    pub(crate) fn into_https_relay(self, endpoint: Endpoint) -> Result<Sender, AcquireError> {
+        if self.identity.profile != Profile::Chipnet {
+            return Err(AcquireError::Protocol(
+                "HTTPS transaction relay requires Chipnet",
+            ));
+        }
+        let signed = &self.bytes[HEADER_BYTES..];
+        let mut txid = sha256d(signed);
+        txid.reverse();
+        let request = HttpsRequest {
+            endpoint,
+            json: format!(r#"{{"transaction":"{}"}}"#, hex(signed)).into_bytes(),
+            expected_txid: hex(&txid),
+        };
+        Ok(Sender {
+            state: State::HttpsReady(request),
+            frame: self,
+            offset: 0,
+            deadline: Instant::now() + HTTPS_DEADLINE,
+        })
+    }
 }
 impl Drop for TxFrame {
     fn drop(&mut self) {
@@ -75,9 +109,40 @@ impl fmt::Debug for TxFrame {
 }
 
 enum State {
-    Writing(TcpStream),
+    Writing(Connection),
+    HttpsReady(HttpsRequest),
+    HttpsPosting { post: Post, expected_txid: String },
     Ended(TransportOutcome),
 }
+
+struct HttpsRequest {
+    endpoint: Endpoint,
+    json: Vec<u8>,
+    expected_txid: String,
+}
+
+impl Drop for HttpsRequest {
+    fn drop(&mut self) {
+        self.json.fill(0);
+    }
+}
+
+fn https_accepted(response: Response, expected_txid: &str) -> bool {
+    if response.status != 200 {
+        return false;
+    }
+    let Ok(Value::Object(fields)) = json::parse(&response.body, Limits::WIRE) else {
+        return false;
+    };
+    fields.len() == 2
+        && fields
+            .iter()
+            .any(|(key, value)| key == "success" && *value == Value::Bool(true))
+        && fields.iter().any(|(key, value)| {
+            key == "txid" && matches!(value, Value::String(txid) if txid == expected_txid)
+        })
+}
+
 pub(crate) struct Sender {
     state: State,
     frame: TxFrame,
@@ -87,7 +152,7 @@ pub(crate) struct Sender {
 pub(crate) enum Step {
     Waiting,
     Progress,
-    Ended(TransportOutcome),
+    Ended(TransportOutcome, Option<Connection>),
 }
 impl fmt::Debug for Sender {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -107,12 +172,38 @@ impl Connection {
             .set_nonblocking(true)
             .map_err(AcquireError::Network)?;
         super::check_deadline(self.deadline)?;
+        let deadline = self.deadline;
         Ok(Sender {
-            state: State::Writing(self.stream),
+            state: State::Writing(self),
             frame,
             offset: 0,
-            deadline: self.deadline,
+            deadline,
         })
+    }
+
+    /// A node can discard queued messages on disconnect. A matching pong on
+    /// this same connection lets it process the preceding tx before we close.
+    /// It supplies no evidence of mempool acceptance or block inclusion.
+    pub(crate) fn finish_transaction_delivery(mut self) -> Result<Self, AcquireError> {
+        self.stream
+            .set_nonblocking(false)
+            .map_err(AcquireError::Network)?;
+        let nonce = super::handshake_nonce()?.to_le_bytes();
+        self.send("ping", &nonce)?;
+        loop {
+            let header = self.read_frame()?;
+            let payload = self.read_control(&header)?;
+            match header.command() {
+                "pong" if payload == nonce => {
+                    self.stream
+                        .shutdown(Shutdown::Write)
+                        .map_err(AcquireError::Network)?;
+                    return Ok(self);
+                }
+                "ping" => self.pong(&payload)?,
+                _ => {}
+            }
+        }
     }
 }
 
@@ -120,7 +211,7 @@ impl Sender {
     /// A prepared descriptor may wait behind output. Its original deadline
     /// must still be usable before an attempt is durably admitted.
     pub(crate) fn check_prepared(&self) -> Result<(), AcquireError> {
-        if self.offset != 0 || !matches!(self.state, State::Writing(_)) {
+        if self.offset != 0 || !matches!(self.state, State::Writing(_) | State::HttpsReady(_)) {
             return Err(AcquireError::Protocol("transaction cursor is not prepared"));
         }
         super::check_deadline(self.deadline)
@@ -139,22 +230,83 @@ impl Sender {
         }
     }
     fn finish(&mut self, outcome: TransportOutcome) -> Step {
-        // Replacing Writing closes the descriptor; no shutdown/drain write.
-        self.state = State::Ended(outcome);
-        Step::Ended(outcome)
-    }
-    pub(crate) fn disarm(mut self) -> TransportOutcome {
-        let outcome = match self.state {
-            State::Ended(outcome) => outcome,
-            State::Writing(_) => self.stopped_outcome(),
+        let previous = std::mem::replace(&mut self.state, State::Ended(outcome));
+        let connection = match previous {
+            State::Writing(connection) if outcome == TransportOutcome::LocalWriteComplete => {
+                Some(connection)
+            }
+            _ => None,
         };
-        self.finish(outcome);
-        outcome
+        Step::Ended(outcome, connection)
     }
-    /// Exactly one actual write. The owner must finish its pure authority/time
-    /// guard immediately before this call and publish first progress before
-    /// another call. No encoding, hashing, reconnect or descriptor clone occurs.
+    pub(crate) fn disarm(self) -> TransportOutcome {
+        self.disarm_retaining().0
+    }
+
+    pub(crate) fn disarm_retaining(self) -> (TransportOutcome, Option<Post>) {
+        let outcome = match &self.state {
+            State::Ended(outcome) => *outcome,
+            _ => self.stopped_outcome(),
+        };
+        let post = match self.state {
+            State::HttpsPosting { mut post, .. } => {
+                post.stop();
+                Some(post)
+            }
+            _ => None,
+        };
+        (outcome, post)
+    }
+
+    /// Exactly one wire write or one HTTPS invocation/response poll. The owner
+    /// finishes its authority/time guard immediately before this call and
+    /// publishes first progress before another call. There is no retry here.
     pub(crate) fn write_once(&mut self) -> Step {
+        if let State::HttpsPosting {
+            post,
+            expected_txid,
+        } = &mut self.state
+        {
+            let Some(response) = post.poll() else {
+                return Step::Waiting;
+            };
+            let outcome = if response.is_ok_and(|response| https_accepted(response, expected_txid))
+            {
+                TransportOutcome::LocalWriteComplete
+            } else {
+                TransportOutcome::TransportError
+            };
+            return self.finish(outcome);
+        }
+        if matches!(self.state, State::HttpsReady(_)) {
+            let Some(remaining) = self.deadline.checked_duration_since(Instant::now()) else {
+                return self.finish(TransportOutcome::NoHandoffProven);
+            };
+            let State::HttpsReady(mut request) = std::mem::replace(
+                &mut self.state,
+                State::Ended(TransportOutcome::TransportError),
+            ) else {
+                unreachable!()
+            };
+            // A helper that starts may take the whole payload at once. Keep
+            // this sticky even if launching or collecting its response fails.
+            self.offset = self.frame.bytes.len();
+            return match https::post(
+                &request.endpoint,
+                std::mem::take(&mut request.json),
+                HTTPS_RESPONSE_BYTES,
+                remaining,
+            ) {
+                Ok(post) => {
+                    self.state = State::HttpsPosting {
+                        post,
+                        expected_txid: std::mem::take(&mut request.expected_txid),
+                    };
+                    Step::Progress
+                }
+                Err(_) => Step::Ended(TransportOutcome::TransportError, None),
+            };
+        }
         self.write_at_most(usize::MAX)
     }
     /// Exercise the same owned syscall/result path with a guaranteed remaining
@@ -166,16 +318,16 @@ impl Sender {
     }
     fn write_at_most(&mut self, maximum: usize) -> Step {
         if let State::Ended(outcome) = self.state {
-            return Step::Ended(outcome);
+            return Step::Ended(outcome, None);
         }
         if Instant::now() >= self.deadline {
             return self.finish(self.stopped_outcome());
         }
-        let State::Writing(stream) = &mut self.state else {
+        let State::Writing(connection) = &mut self.state else {
             unreachable!()
         };
         let end = self.offset + maximum.min(self.frame.bytes.len() - self.offset);
-        let result = stream.write(&self.frame.bytes[self.offset..end]);
+        let result = connection.stream.write(&self.frame.bytes[self.offset..end]);
         self.record_result(result)
     }
     fn record_result(&mut self, result: io::Result<usize>) -> Step {
@@ -208,3 +360,67 @@ impl Sender {
 
 #[cfg(test)]
 mod conformance;
+
+#[cfg(test)]
+mod https_tests {
+    use super::*;
+
+    const TXID: &str = "f2cd878d53337b2028eedd4e10489e188697a35e95f4a074f2cab4cabd0a4eeb";
+
+    #[test]
+    fn https_preparation_preserves_the_raw_body_and_exact_admission_identity() {
+        let raw = [0x00, 0x12, 0xff];
+        let endpoint = Endpoint::parse("https://relay.example/broadcast").unwrap();
+        let frame = TxFrame::new(Profile::Chipnet, &raw).unwrap();
+        let identity = frame.identity();
+        let mut sender = frame.into_https_relay(endpoint.clone()).unwrap();
+        let State::HttpsReady(request) = &sender.state else {
+            panic!("prepared HTTPS transaction")
+        };
+        assert_eq!(request.json, br#"{"transaction":"0012ff"}"#);
+        assert_eq!(request.expected_txid, TXID);
+        assert!(sender.identity() == identity);
+        assert!(!sender.has_emitted());
+        sender.deadline = Instant::now() - Duration::from_secs(1);
+        assert!(matches!(
+            sender.write_once(),
+            Step::Ended(TransportOutcome::NoHandoffProven, None)
+        ));
+        assert!(matches!(
+            TxFrame::new(Profile::Mainnet, &raw)
+                .unwrap()
+                .into_https_relay(endpoint),
+            Err(AcquireError::Protocol(_))
+        ));
+    }
+
+    #[test]
+    fn https_receipt_requires_status_success_and_the_exact_lowercase_txid() {
+        let accepted = format!(r#"{{"success":true,"txid":"{TXID}"}}"#);
+        let verify = |status, body: &str| {
+            https_accepted(
+                Response {
+                    status,
+                    body: body.as_bytes().to_vec(),
+                },
+                TXID,
+            )
+        };
+        assert!(verify(200, &accepted));
+        for status in [201, 204, 302, 400, 503] {
+            assert!(!verify(status, &accepted));
+        }
+        for body in [
+            "{}".into(),
+            format!(r#"{{"success":false,"txid":"{TXID}"}}"#),
+            format!(r#"{{"success":"true","txid":"{TXID}"}}"#),
+            format!(r#"{{"success":true,"txid":"{}"}}"#, TXID.to_uppercase()),
+            format!(r#"{{"success":true,"txid":"{}"}}"#, "0".repeat(64)),
+            format!(r#"{{"success":true,"txid":"{TXID}","txid":"{TXID}"}}"#),
+            format!(r#"{{"success":true,"txid":"{TXID}","unknown":null}}"#),
+            format!("{accepted} trailing"),
+        ] {
+            assert!(!verify(200, &body));
+        }
+    }
+}

@@ -157,6 +157,18 @@ pub(crate) struct RuntimeContext {
     profile: Profile,
 }
 
+impl RuntimeContext {
+    pub(super) fn subscription_scope(&self, principal: [u8; 16], generation: u64) -> [u8; 32] {
+        let mut digest = crate::hash::Sha256::new();
+        digest.update(b"olivine/incoming-receipts/subscription/v1\0");
+        digest.update(&self.epoch);
+        digest.update(&self.context.to_be_bytes());
+        digest.update(&principal);
+        digest.update(&generation.to_be_bytes());
+        digest.finalize()
+    }
+}
+
 pub(super) struct Authentication {
     epoch: Option<[u8; 32]>,
     context: Option<u64>,

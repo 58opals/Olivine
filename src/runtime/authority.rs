@@ -10,7 +10,7 @@ use crate::{
         SafeError,
     },
     runtime_clock::{ClockMonitor, Sample},
-    synchronization::{Completion, SyncLimits},
+    synchronization::{Completion, Source, SyncLimits},
     wallet::{
         self, AuthAttempt, AuthRole, CredentialIssue, EffectKind, Entropy, IntegrationHello,
         IntegrationSession, LocalEndpoints, OperationSelector, OsEntropy, OwnerSession,
@@ -131,6 +131,11 @@ pub(super) struct Authority {
     headers: Option<ChainStore>,
     clock: Option<ClockMonitor>,
     peer: SocketAddr,
+    receive_directory: Option<PathBuf>,
+    https: Option<(
+        crate::chain_https::ChainSource,
+        Option<crate::https::Endpoint>,
+    )>,
     spool: PathBuf,
     controller: Option<RetainedSynchronizer>,
     worker: Option<Acquisition>,
@@ -147,6 +152,52 @@ enum Acquisition {
 
 impl Authority {
     pub(super) fn open(config: Config) -> Result<(Self, LocalEndpoints)> {
+        Self::open_with_directory(config, None)
+    }
+
+    pub(super) fn open_with_directory(
+        config: Config,
+        receive_directory: Option<PathBuf>,
+    ) -> Result<(Self, LocalEndpoints)> {
+        Self::open_with_transport(config, receive_directory, None)
+    }
+
+    pub(super) fn open_https(
+        config: Config,
+        source: crate::chain_https::ChainSource,
+        broadcast: Option<crate::https::Endpoint>,
+    ) -> Result<(Self, LocalEndpoints)> {
+        Self::open_with_transport(config, None, Some((source, broadcast)))
+    }
+
+    fn open_with_transport(
+        config: Config,
+        receive_directory: Option<PathBuf>,
+        https: Option<(
+            crate::chain_https::ChainSource,
+            Option<crate::https::Endpoint>,
+        )>,
+    ) -> Result<(Self, LocalEndpoints)> {
+        if (receive_directory.is_some() || https.is_some())
+            && (config.headers.is_none()
+                || config.peer.port() != 0
+                || !config.peer.ip().is_loopback())
+        {
+            return Err(Error);
+        }
+        if let Some(directory) = &receive_directory
+            && (https.is_some()
+                || config.profile != Profile::Chipnet
+                || !directory.is_absolute()
+                || !directory.is_dir())
+        {
+            return Err(Error);
+        }
+        if let Some((_, broadcast)) = &https
+            && broadcast.is_some() != (config.profile == Profile::Chipnet)
+        {
+            return Err(Error);
+        }
         let wallet = Wallet::open(&config.state_dir, config.profile).map_err(|_| Error)?;
         let owner_commitment = wallet.runtime_owner_commitment().map_err(|_| Error)?;
         if let Some(headers) = &config.headers {
@@ -163,6 +214,8 @@ impl Authority {
                 headers: config.headers,
                 clock: None,
                 peer: config.peer,
+                receive_directory,
+                https,
                 spool: config.state_dir,
                 controller: None,
                 worker: None,
@@ -445,6 +498,16 @@ impl Authority {
         sample: Option<&Sample>,
         entropy: &mut dyn Entropy,
     ) -> BoundaryResult<(Frame, ReplyRecipe)> {
+        if self.receive_only() && !receive_only_command(&request.command) {
+            self.check_session_with(session, sample, entropy)?;
+            return self.make_reply(
+                session,
+                request.id,
+                refused(RefusalCode::Unavailable, None),
+                sample,
+                entropy,
+            );
+        }
         if let Command::ExportRecovery { filename, material } = &request.command {
             self.sources()?;
             let outcome = if self.phase == ProcessState::Unlocked {
@@ -1262,9 +1325,14 @@ impl Authority {
             self.sdk(outcome)?;
         }
         let _ = self.sample();
-        match RetainedSynchronizer::open(
+        let source = match (&self.receive_directory, &self.https) {
+            (Some(directory), _) => Source::Directory(directory.clone()),
+            (_, Some((source, _))) => Source::Https(source.clone()),
+            _ => Source::Peer(self.peer),
+        };
+        match RetainedSynchronizer::open_source(
             &mut self.wallet,
-            self.peer,
+            source,
             self.spool.clone(),
             SyncLimits::default(),
         ) {
@@ -1281,9 +1349,17 @@ impl Authority {
         }
     }
 
+    fn receive_only(&self) -> bool {
+        self.receive_directory.is_some()
+            || self
+                .https
+                .as_ref()
+                .is_some_and(|(_, broadcast)| broadcast.is_none())
+    }
+
     fn idle_without_work(&self) -> bool {
         self.drained()
-            && self.wallet.runtime_payment_idle()
+            && (self.receive_only() || self.wallet.runtime_payment_idle())
             && self
                 .controller
                 .as_ref()
@@ -1301,6 +1377,8 @@ impl Authority {
     /// Never waits for acquisition or joins an unfinished worker. Stopping and
     /// failed authorities drain public results without source checks or apply.
     pub(super) fn background_step(&mut self, signing_allowed: bool) -> Result<bool> {
+        let payments_allowed = !self.receive_only();
+        let signing_allowed = signing_allowed && payments_allowed;
         let mut progress = self.drain_retiring_relay()?;
         progress |= self.drain_orphaned_discovery()?;
         if matches!(&self.worker, Some(Acquisition::Synchronize(worker)) if worker.is_finished()) {
@@ -1352,6 +1430,17 @@ impl Authority {
         }
         if self.phase == ProcessState::Stopping {
             return Ok(progress);
+        }
+        if self.phase == ProcessState::Unlocked
+            && let (Some(controller), Some(headers)) = (&mut self.controller, &self.headers)
+        {
+            match controller.poll_receiving(&mut self.wallet, headers, self.owner_commitment) {
+                Ok(observed) => progress |= observed,
+                Err(_) => {
+                    self.fail(Error);
+                    return Err(Error);
+                }
+            }
         }
         // Defer the idle check only on a turn that can finish without an
         // authority effect. Requests and active work keep their own guards.
@@ -1464,7 +1553,9 @@ impl Authority {
         if signing_allowed {
             progress |= self.sign_ready()?;
         }
-        progress |= self.relay_step(signing_allowed)?;
+        if payments_allowed {
+            progress |= self.relay_step(signing_allowed)?;
+        }
         self.sources().map_err(|_| Error)?;
         Ok(progress)
     }
@@ -1501,6 +1592,23 @@ impl Authority {
         };
         self.sources().map_err(|_| Error)?;
         Ok(outcome.is_ok())
+    }
+}
+
+fn receive_only_command(command: &Command) -> bool {
+    const READ_RECEIVE: u32 = 1 | 4;
+    match command {
+        Command::Read(_)
+        | Command::Receive(_)
+        | Command::GetOwnerStatus
+        | Command::GetRuntimeVersion
+        | Command::GetClockStatus
+        | Command::Unlock(_)
+        | Command::Lock
+        | Command::Shutdown
+        | Command::RevokeIntegration(_) => true,
+        Command::EnrollIntegration(grant) => grant.capabilities & !READ_RECEIVE == 0,
+        _ => false,
     }
 }
 

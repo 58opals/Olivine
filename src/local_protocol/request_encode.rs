@@ -59,10 +59,34 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             | ReadRequest::GetRecoveryStatus { wallet_id }
             | ReadRequest::GetAllocationFrontiers { wallet_id }
             | ReadRequest::GetPaymentPolicy { wallet_id } => wallet_fields(wallet_id),
+            ReadRequest::GetPaymentRelayContext {
+                wallet_id,
+                operation_id,
+            } => {
+                vec![
+                    ("wallet_id", hex(wallet_id)),
+                    ("operation_id", hex(operation_id)),
+                ]
+            }
             ReadRequest::ListPayments { wallet_id, cursor } => {
                 let mut fields = wallet_fields(wallet_id);
                 if let Some(cursor) = cursor {
                     fields.push(("cursor", string(cursor)));
+                }
+                fields
+            }
+            ReadRequest::ListIncomingPayments {
+                wallet_id,
+                account_id,
+                receive_operation_id,
+                cursor,
+            } => {
+                let mut fields = account_fields(wallet_id, account_id);
+                if let Some(id) = receive_operation_id {
+                    fields.push(("receive_operation_id", hex(id)));
+                }
+                if let Some(cursor) = cursor {
+                    fields.push(("cursor", hex(cursor)));
                 }
                 fields
             }
@@ -212,6 +236,18 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                         PaymentPolicy::Autonomous => "autonomous",
                         PaymentPolicy::ApprovalRequired => "approvalRequired",
                     }),
+                ),
+            ]);
+            f
+        }
+        Command::EnableClientSpending(r) => {
+            let mut f = intention(&r.wallet_id, &r.request_key);
+            f.extend([
+                ("expected_policy_revision", uint(r.expected_policy_revision)),
+                ("integration_id", hex(&r.integration_id)),
+                (
+                    "expected_credential_generation",
+                    uint(r.expected_credential_generation),
                 ),
             ]);
             f

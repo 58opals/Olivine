@@ -74,6 +74,14 @@ pub(super) fn write(path: &Path, data: &[u8]) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 pub(super) fn fixture_runtime(s: &Scratch, profile: Profile, with_headers: bool) -> Runtime {
+    fixture_runtime_for_peer(s, profile, with_headers, s.1.local_addr().unwrap())
+}
+pub(super) fn fixture_runtime_for_peer(
+    s: &Scratch,
+    profile: Profile,
+    with_headers: bool,
+    peer: std::net::SocketAddr,
+) -> Runtime {
     let root = s.path("w");
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     let raw = if profile == Profile::Mainnet {
@@ -117,7 +125,7 @@ pub(super) fn fixture_runtime(s: &Scratch, profile: Profile, with_headers: bool)
     Runtime::open(Config {
         profile,
         state_dir: root,
-        peer: s.1.local_addr().unwrap(),
+        peer,
         headers,
     })
     .unwrap()
@@ -319,6 +327,33 @@ pub(super) fn unlock(runtime: &mut Runtime, s: &Scratch, profile: Profile) {
     );
     assert_eq!(p.receive(runtime), expected_status(profile, "unlocked"));
     p.expect_closed(runtime);
+}
+
+#[test]
+fn an_owner_disconnected_after_status_does_not_block_the_next_owner() {
+    let s = Scratch::new();
+    let profile = Profile::Chipnet;
+    let mut runtime = fixture_runtime(&s, profile, true);
+    let mut live_owner = authenticated(&mut runtime, &s, AuthRole::Owner, false);
+    let mut status_owner = authenticated(&mut runtime, &s, AuthRole::Owner, false);
+    status_owner.request("get_owner_status", "{}");
+    assert_eq!(
+        status_owner.receive(&mut runtime),
+        expected_status(profile, "locked")
+    );
+    drop(status_owner);
+
+    let mut next_owner = authenticated(&mut runtime, &s, AuthRole::Owner, false);
+    next_owner.request("get_owner_status", "{}");
+    assert_eq!(
+        next_owner.receive(&mut runtime),
+        expected_status(profile, "locked")
+    );
+    live_owner.request("get_owner_status", "{}");
+    assert_eq!(
+        live_owner.receive(&mut runtime),
+        expected_status(profile, "locked")
+    );
 }
 
 #[test]

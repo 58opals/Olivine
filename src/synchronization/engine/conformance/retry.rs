@@ -229,6 +229,7 @@ fn completion_requires_actual_start_terminal_success_and_preserves_original_samp
         for purpose in [
             RunPurpose::Requested(None),
             RunPurpose::Passive { resume: None },
+            RunPurpose::Receive,
         ] {
             let scratch = Scratch::new();
             let network = if profile == Profile::Mainnet {
@@ -279,6 +280,14 @@ fn completion_requires_actual_start_terminal_success_and_preserves_original_samp
                 progress.view.availability,
                 crate::wallet::ChainAvailability::Current
             );
+            if purpose == RunPurpose::Receive {
+                assert!(run.relay_target.is_none());
+                assert!(
+                    run.take_reconciliation().is_none(),
+                    "receive-only completion cannot authorize retry work"
+                );
+                continue;
+            }
             let (actual_start, point, original) = run.take_reconciliation().unwrap().into_parts();
             assert_eq!(
                 actual_start.elapsed_since(&started),

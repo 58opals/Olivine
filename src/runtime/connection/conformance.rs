@@ -1,4 +1,4 @@
-//! Real socket backpressure and held public acquisition. These causal witnesses
+//! Real socket framing and held public acquisition. These causal witnesses
 //! supplement, rather than impersonate, the private exact time/issuer kernels.
 use super::*;
 use crate::{
@@ -59,7 +59,7 @@ fn owner_frame_byte_progress_keeps_the_foreground_runnable() {
 }
 
 #[test]
-fn actual_partial_output_stalls_while_owner_revoke_wins_and_no_suffix_is_written() {
+fn owner_revoke_wins_over_a_queued_request_and_closes_partial_output() {
     // Distinct pre-execution realization of the frozen safety-priority row:
     // queue the agent first through the actual parser, then the owner, without
     // dispatching either. The scheduler must choose revoke over allocation.
@@ -140,45 +140,33 @@ fn actual_partial_output_stalls_while_owner_revoke_wins_and_no_suffix_is_written
     let mut owner = authenticated(&mut rt, &s, AuthRole::Owner, true);
     let (w, a) = scope();
     let params = format!("{{\"wallet_id\":\"{w}\",\"account_id\":\"{a}\"}}");
-    let until = Instant::now() + Duration::from_secs(20);
-    let mut responses = 0;
-    let stalled = 'outer: loop {
-        assert!(
-            responses < 256,
-            "owned socket never reached measurable pressure"
-        );
-        agent.request("list_utxos", &params);
-        responses += 1;
-        let mut same = 0;
-        let mut previous = None;
-        loop {
-            rt.step().unwrap();
-            assert!(Instant::now() < until, "backpressure construction deadline");
-            let c = rt.connections[2]
-                .as_ref()
-                .expect("agent remains live while authorized");
-            if matches!(c.phase, Phase::Application(_)) {
-                break;
-            }
-            if let Phase::Writing { frame: None, .. } = c.phase {
-                let position = c.stream.write_progress().expect("actual pending frame");
-                if previous == Some(position) {
-                    same += 1;
-                } else {
-                    same = 0;
-                    previous = Some(position);
-                }
-                if position > 0 && same >= 3 {
-                    break 'outer position;
-                }
-            }
-        }
+    agent.request("list_utxos", &params);
+    let until = Instant::now() + Duration::from_secs(3);
+    let connection = rt.connections[2].as_mut().unwrap();
+    while !connection.has_command() {
+        connection.poll_input(&mut rt.authority).unwrap();
+        assert!(Instant::now() < until, "owned read did not queue");
+    }
+    assert!(!connection.dispatch(&mut rt.authority).unwrap());
+    let Phase::Writing {
+        frame: Some(frame), ..
+    } = &connection.phase
+    else {
+        panic!("authorized read did not prepare a reply");
     };
-    // Actual production used-byte position stayed unchanged through repeated
-    // attempted writes; a non-reading peer alone is not the evidence.
-    assert!(stalled > 0);
-    let c = rt.connections[2].as_ref().unwrap();
-    assert_eq!(c.stream.write_progress(), Some(stalled));
+    assert!(
+        std::str::from_utf8(frame.as_bytes())
+            .unwrap()
+            .contains("\"utxos\"")
+    );
+    let expected_prefix = u32::try_from(frame.as_bytes().len()).unwrap().to_be_bytes();
+    // A single production write emits the frame prefix over the Unix socket.
+    // Queue revocation before the runtime's next write attempt can send the body.
+    assert!(connection.poll_output(&mut rt.authority).unwrap());
+    assert_eq!(
+        connection.stream.write_progress(),
+        Some(expected_prefix.len())
+    );
     owner.request(
         "revoke_integration",
         &format!(
@@ -187,31 +175,24 @@ fn actual_partial_output_stalls_while_owner_revoke_wins_and_no_suffix_is_written
             "11".repeat(16)
         ),
     );
+    let until = Instant::now() + Duration::from_secs(3);
+    let connection = rt.connections[0].as_mut().unwrap();
+    while !connection.has_command() {
+        connection.poll_input(&mut rt.authority).unwrap();
+        assert!(Instant::now() < until, "owner revocation did not queue");
+    }
+    assert!(connection.is_safety());
     let acknowledged = owner.receive(&mut rt);
     assert_eq!(acknowledged,format!("{{\"version\":1,\"id\":\"r\",\"result\":{{\"target_id\":\"{}\",\"resulting_revision\":\"2\"}}}}","11".repeat(16)).as_bytes());
     assert!(
         rt.connections[2].is_none(),
-        "revoked blocked output must be dropped immediately"
+        "revoked partial output must be dropped immediately"
     );
     agent.socket.set_nonblocking(false).unwrap();
     let mut received = Vec::new();
     agent.socket.read_to_end(&mut received).unwrap();
-    let mut offset = 0;
-    while received.len() - offset >= 4 {
-        let size = u32::from_be_bytes(received[offset..offset + 4].try_into().unwrap()) as usize;
-        if received.len() - offset < 4 + size {
-            break;
-        }
-        assert!(
-            std::str::from_utf8(&received[offset + 4..offset + 4 + size])
-                .unwrap()
-                .contains("\"utxos\"")
-        );
-        offset += 4 + size;
-    }
     assert_eq!(
-        received.len() - offset,
-        stalled,
+        received, expected_prefix,
         "no bytes or replacement error suffix after measured partial frame"
     );
     owner.request("shutdown", "{}");
@@ -310,10 +291,7 @@ fn send_message(peer: &mut TcpStream, command: &str, body: &[u8]) {
     peer.write_all(&header).unwrap();
     peer.write_all(body).unwrap();
 }
-fn held_headers(rt: &mut runtime::Runtime, s: &Scratch) -> TcpStream {
-    held_request(rt, s, "getheaders")
-}
-fn held_request(rt: &mut runtime::Runtime, s: &Scratch, expected: &str) -> TcpStream {
+fn peer_handshake(rt: &mut runtime::Runtime, s: &Scratch) -> (TcpStream, bool) {
     let until = Instant::now() + Duration::from_secs(5);
     let mut peer = loop {
         rt.step().unwrap();
@@ -332,7 +310,8 @@ fn held_request(rt: &mut runtime::Runtime, s: &Scratch, expected: &str) -> TcpSt
         );
         thread::sleep(Duration::from_millis(1));
     };
-    assert_eq!(read_message(&mut peer).0, "version");
+    let (command, client) = read_message(&mut peer);
+    assert_eq!(command, "version");
     let mut version = 70016i32.to_le_bytes().to_vec();
     version.extend(1u64.to_le_bytes());
     version.extend(1794000000i64.to_le_bytes());
@@ -343,26 +322,38 @@ fn held_request(rt: &mut runtime::Runtime, s: &Scratch, expected: &str) -> TcpSt
     version.push(0);
     send_message(&mut peer, "version", &version);
     send_message(&mut peer, "verack", &[]);
-    loop {
-        let (command, body) = read_message(&mut peer);
-        if command == expected {
-            if expected == "getheaders" {
-                assert_eq!(&body[..4], &70016i32.to_le_bytes());
-                assert_eq!(&body[body.len() - 32..], &[0; 32]);
-            } else {
-                assert_eq!(expected, "getdata");
-                assert_eq!(body.len(), 37);
-                assert_eq!(&body[..5], &[1, 2, 0, 0, 0]);
-            }
-            break;
-        }
-        assert_eq!(command, "verack");
-    }
-    assert!(!rt.authority.drained());
+    assert_eq!(read_message(&mut peer), ("verack".into(), Vec::new()));
+    (peer, client[100] == 1)
+}
+fn held_headers(rt: &mut runtime::Runtime, s: &Scratch) -> TcpStream {
+    let (mut peer, observes_transactions) = peer_handshake(rt, s);
+    assert!(!observes_transactions);
+    check_held_headers(rt, &mut peer);
     peer
 }
 
-fn held_next_request(rt: &mut runtime::Runtime, peer: &mut TcpStream, expected: &str) {
+fn held_initial_headers(rt: &mut runtime::Runtime, s: &Scratch) -> (TcpStream, TcpStream) {
+    let (first, first_observes) = peer_handshake(rt, s);
+    let (second, second_observes) = peer_handshake(rt, s);
+    assert_ne!(first_observes, second_observes);
+    let (mut scan, observer) = if first_observes {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    check_held_headers(rt, &mut scan);
+    (scan, observer)
+}
+
+fn check_held_headers(rt: &runtime::Runtime, peer: &mut TcpStream) {
+    let (command, body) = read_message(peer);
+    assert_eq!(command, "getheaders");
+    assert_eq!(&body[..4], &70016i32.to_le_bytes());
+    assert_eq!(&body[body.len() - 32..], &[0; 32]);
+    assert!(!rt.authority.drained());
+}
+
+fn held_block_request(rt: &mut runtime::Runtime, peer: &mut TcpStream, expected_hash: [u8; 32]) {
     // Continue the actual admitted stream rather than waiting for another
     // handshake. Peeking preserves partial framing while the owner pumps work.
     peer.set_nonblocking(true).unwrap();
@@ -384,10 +375,10 @@ fn held_next_request(rt: &mut runtime::Runtime, peer: &mut TcpStream, expected: 
     }
     peer.set_nonblocking(false).unwrap();
     let (command, body) = read_message(peer);
-    assert_eq!(command, expected);
-    assert_eq!(expected, "getdata");
+    assert_eq!(command, "getdata");
     assert_eq!(body.len(), 37);
     assert_eq!(&body[..5], &[1, 2, 0, 0, 0]);
+    assert_eq!(body[5..], expected_hash);
     assert!(!rt.authority.drained());
 }
 fn release_valid_known_headers(peer: &mut TcpStream) {
@@ -415,6 +406,11 @@ fn lost_receive_reply_and_held_work_lock_unlock_stopping_keep_truthful_ownership
     let s = Scratch::new();
     let mut rt = fixture_runtime(&s, profile, true);
     unlock(&mut rt, &s, profile);
+    // Leave the configured observer connected and finish the automatic first
+    // attempt before asserting the distinct, explicit synchronize command.
+    let (initial_scan, _observer) = held_initial_headers(&mut rt, &s);
+    drop(initial_scan);
+    drain(&mut rt);
     let (w, a) = scope();
     let mut agent = authenticated(&mut rt, &s, AuthRole::Integration, true);
     let receive = format!(

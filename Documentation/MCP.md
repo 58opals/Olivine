@@ -2,11 +2,11 @@
 
 Olivine connects a compatible local stdio MCP client to one dedicated Bitcoin Cash wallet. A separate authority process owns the wallet. The client uses a scoped integration credential. The owner CLI controls unlocking, payment mode, exact-payment approval, revocation and shutdown. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md)
 
-For a first connection on macOS, follow the [guided install and connection flow](Install.md#install-and-connect-to-a-local-host). Onboarding prepares inspection and receive access and prints how to connect your host. [Check your connection and coverage](#inspect-status-and-coverage) · [Request a receive address](#request-a-receive-address)
+For a first connection, use guided setup on macOS or the Linux source build. Onboarding prepares inspection and receive access and prints how to connect your host. [macOS installation](Install.md#install-and-connect-to-a-local-host) · [Linux development setup](../README.md#try-the-linux-development-build) · [Check your connection and coverage](#inspect-status-and-coverage) · [Request a receive address](#request-a-receive-address)
 
 ## Register a local MCP host
 
-Choose a host that can launch a local stdio process under the same macOS account as the authority. Apply the connection in the intended host configuration scope. For a new receive connection, use the path from `setup onboard`. For an existing receive or payment grant, run `setup launcher --client NAME` for the same wallet to print its absolute launcher path. The command prepares only the launcher. It uses the existing grant and leaves enrollment, unlock and wallet mode to the separate owner commands. Keep the generated launcher in place. A side-by-side update uses a new path. [Managed updates](Install.md#managed-updates-and-removal)
+Choose a host that can launch a local stdio process on the same computer and under the same OS account as the authority. Apply the connection in the intended host configuration scope. For a new receive connection, use the path from `setup onboard`. For an existing receive or payment grant, run `setup launcher --client NAME` for the same wallet to print its absolute launcher path. On Linux, also supply the wallet's `--directory`. The command prepares only the launcher. It uses the existing grant and leaves enrollment, unlock and wallet mode to the separate owner commands. Keep the generated launcher in place. A side-by-side update uses a new path. [Managed updates](Install.md#managed-updates-and-removal)
 
 Add a server with an available name and **STDIO** transport. Paste the full printed path into **Command to launch** without quotes. Leave arguments, environment variables, environment passthrough and working directory blank. Reuse an enabled entry only if it points to the exact launcher, with no extra arguments, overrides or unexpected tool restrictions. If the name is taken by a different entry, leave it in place and choose another name. Saving an entry may not change a running connection; use the host's reconnect or restart controls if needed.
 
@@ -109,7 +109,7 @@ For a direct stdio client, send one LF-terminated JSON object at a time. Wait fo
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 ```
 
-The bridge advertises twelve tools. Each admitted tool call uses a fresh authenticated exchange with the authority. Discovery verifies the protocol and catalogue. A successful call verifies that the configured integration can perform that request under current authority. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
+The bridge advertises thirteen tools. Each admitted tool call uses a fresh authenticated exchange with the authority. Discovery verifies the protocol and catalogue. A successful call verifies that the configured integration can perform that request under current authority. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
 
 ## Inspect status and coverage
 
@@ -138,6 +138,8 @@ If the owner explicitly enables [Yolo Mode](Install.md#enable-yolo-mode-for-a-de
 Call `prepare_payment` through the host. Supply `wallet_id`, `account_id`, a new saved `request_key`, the recipient CashAddr in `recipient`, and the amount in `amount_sat` as a decimal string of satoshis.
 
 Keep the preview and operation ID from the prepare response. Call `submit_payment` with the wallet ID, that operation ID and a new submit request key. In Yolo Mode a valid submission can proceed to signing and relay without a separate owner decision; track it with `get_operation`. Under Owner Approval, successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
+
+To present the decision without owner terminal commands, a trusted local launcher opens the [owner browser review](Payments.md#review-in-a-local-browser) on the wallet computer. A client that needs a replacement for an expired preview must first reconcile the original operation. Present every new preview separately for owner review.
 
 ### Decide a payment in Owner Approval
 
@@ -199,6 +201,36 @@ Use JSON-RPC only if you are driving the bridge directly. Initialize the session
 ```
 
 A successful response has `structuredContent.ok` set to true and the result in `structuredContent.data`. Check `view.scan_complete`, `view.spend_ready` and `view.blocker` in the synchronization result. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
+
+## Follow incoming payments
+
+An unlocked authority with a configured peer monitors incoming BCH while clients are disconnected. Create a receive request and keep its operation ID. The normal `read` and `receive` grant is sufficient. The owner can see the same payment from a terminal on macOS or Linux.
+
+```sh
+olivine setup receipts --directory "$WALLET_DIR" --follow --receive-operation-id "$OPERATION_ID"
+```
+
+Omit `--receive-operation-id` to view all incoming outputs, or omit `--follow` for a one-time snapshot. Ctrl-C closes the viewer. The view reports verified and scanned heights, the last successful peer check, and known observation gaps. An offline peer can leave recent unconfirmed payments unseen. Verified blocks can supply the first evidence of a deposit.
+
+In [Chipnet receive-directory mode](Synchronization.md#confirmed-blocks-from-a-local-directory), both views show the same verified receipts with confirmed-only coverage. MCP adds `monitor.source: "directory"`. For that source, `monitor.peer` carries the directory availability and `last_checked_utc` reports the last completed directory check in the current unlock session.
+
+The HTTPS sources for [Mainnet](Synchronization.md#mainnet-over-https) and [Chipnet](Synchronization.md#chipnet-over-https) report `monitor.source: "https"`, source availability in `monitor.peer`, and the last successful live check in `last_checked_utc`. The same terminal follower and read-only MCP receipt tool report confirmed receipts. Unconfirmed observation has a gap in these modes.
+
+Call `list_incoming_payments` with `wallet_id` and `account_id`. An optional `receive_operation_id` restricts the result to a request created under your grant. Unfiltered account reads include outputs received for other requests while withholding their private operation IDs. Each payment row includes `txid`, `output_index`, `amount_sat`, `revision`, `evidence`, `confirmations`, `token_bearing`, `receive_operation_id`, `block` and `competing_txid`. Amounts, indices, confirmation counts, revisions and block heights are decimal strings. Transaction and block hashes use conventional display order.
+
+`unconfirmed` means Olivine received and matched a complete transaction. `confirmed` includes the verified block height and hash. `confirmationRemoved` means a reorganization removed the payment's confirmation. `conflicted` identifies evidence of a competing spend in a verified block. A `walletTransfer` change retires an earlier observation when verified input ownership identifies a wallet transfer. Unconfirmed observations contribute no spendable balance. Token-bearing output values are flagged and follow the established spend restrictions.
+
+Start a snapshot with no `cursor`. Pass `next_cursor` as `cursor` while it is present. After the last page, save `change_position` and pass it as `cursor` on the next poll. Keep the original wallet, account and filter with the cursor. Process each page before saving its next position. The feed supplies the latest retained revision of each changed output. If the bridge returns `staleCursor`, repeat the snapshot. `feed_revision` is the account feed's current numeric revision. `change_position` is the opaque resume token. Use `get_sync_status` to check tip advancement for thresholds above one confirmation, then read a fresh receipt snapshot to recheck the count. A receipt revision changes when its evidence changes.
+
+For optional notifications, discover `olivine://incoming-payments/{wallet_id}/{account_id}` through `resources/templates/list`. Use the instantiated URI with `resources/subscribe`. The bridge can send `notifications/resources/updated` with that URI and no receipt fields. Use it as a signal to poll the same tool. `resources/read` provides the account's first receipt page. Close the subscription with `resources/unsubscribe`. Lock, restart, expiry, revocation and loss of authenticated access end the subscription. Subscribe again after restoring eligible access. The page's opaque `subscription_scope` is used by the bridge to check whether its subscription still belongs to the current authorization. Save the polling position independently of notifications. [MCP resource subscriptions](https://modelcontextprotocol.io/specification/2025-11-25/server/resources#subscriptions)
+
+The [example receipt consumer](../examples/incoming_payment_client.py) records one fulfillment intent for each confirmed output and commits the next polling position in the same local SQLite transaction. Give it a request operation ID and a private database path. Replays and duplicate notifications can trigger repeat reads while the output key keeps fulfillment idempotent.
+
+```sh
+python3 examples/incoming_payment_client.py --directory "$WALLET_DIR" \
+  --wallet-id "$WALLET_ID" --account-id "$ACCOUNT_ID" \
+  --receive-operation-id "$OPERATION_ID" --database "$PRIVATE_DB"
+```
 
 ## Reproduce the local checks
 

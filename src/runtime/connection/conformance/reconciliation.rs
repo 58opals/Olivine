@@ -41,7 +41,7 @@ fn saved(s: &Scratch) -> State {
 fn passive_runtime(s: &Scratch) -> runtime::Runtime {
     let root = s.path("w");
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
-    let header = Header {
+    let mut header = Header {
         profile: Profile::Mainnet,
         wallet_id: std::array::from_fn(|i| 0x10 + i as u8),
         recovery_generation: std::array::from_fn(|i| 0x30 + i as u8),
@@ -55,10 +55,15 @@ fn passive_runtime(s: &Scratch) -> runtime::Runtime {
         "../../../../tests/fixtures/relay-admission-mainnet-ended-local-write-plaintext-v1.json"
     );
     let plain = plain.strip_suffix(b"\n").unwrap_or(plain);
-    State::decode(plain, &header).expect("sealed admitted history");
+    let mut state = State::decode(plain, &header).expect("sealed admitted history");
+    // The isolated historical-accounting premise is already covered. Receipt
+    // migration exercises its own full block replay in the scanner tests.
+    state.scan.receipts = Some(crate::wallet_scan::ReceiptBook::default());
+    header.plaintext_schema = state.snapshot_schema();
+    let plain = state.encode().unwrap();
     let mut envelope = header.encode(plain.len()).unwrap().to_vec();
     envelope.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, plain)
+        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, &plain)
             .unwrap(),
     );
     write(&root.join("wallet.oliv"), &envelope);
@@ -99,7 +104,7 @@ fn automatic_passive_worker_keeps_owner_controls_available_and_late_results_drai
             .map(|operation| operation.operation_id)
             .collect();
         unlock(&mut rt, &scratch, Profile::Mainnet);
-        let mut peer = held_headers(&mut rt, &scratch);
+        let (mut peer, _observer) = held_initial_headers(&mut rt, &scratch);
         assert_eq!(
             saved(&scratch)
                 .authority
@@ -157,7 +162,7 @@ fn revoking_payment_origin_while_passive_work_is_held_does_not_make_it_a_caller_
     let scratch = Scratch::new();
     let mut rt = passive_runtime(&scratch);
     unlock(&mut rt, &scratch, Profile::Mainnet);
-    let mut peer = held_headers(&mut rt, &scratch);
+    let (mut peer, _observer) = held_initial_headers(&mut rt, &scratch);
     let mut owner = authenticated(&mut rt, &scratch, AuthRole::Owner, true);
     let (wallet, _) = scope();
     owner.request(
@@ -183,8 +188,16 @@ fn revoking_payment_origin_while_passive_work_is_held_does_not_make_it_a_caller_
     );
     // A genuine terminal response lets this grant-independent run continue to
     // its historical-body request. No old caller grant is reconstructed.
+    let earliest = saved(&scratch)
+        .scan
+        .transaction_history
+        .iter()
+        .map(|row| row.chain_point)
+        .min()
+        .unwrap();
     send_message(&mut peer, "headers", &[0]);
-    held_next_request(&mut rt, &mut peer, "getdata");
+    held_block_request(&mut rt, &mut peer, earliest.hash);
+    assert!(saved(&scratch).scan.complete());
     owner.request("lock", "{}");
     assert_eq!(
         owner.receive(&mut rt),

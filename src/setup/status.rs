@@ -15,7 +15,7 @@ pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
     let status = match layout.status() {
         Ok(status) => status,
         Err(AUTHORITY_OFFLINE) => {
-            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nAuthority version: unknown.\nNext: Run setup start on macOS, or setup serve for foreground operation. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
+            return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nAuthority version: unknown.\nNext: Run setup start or use setup serve in the foreground. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
         }
         Err(error) => return Err(error),
     };
@@ -158,7 +158,7 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
     }
     let next = if clock == Some(false) {
         concat!(
-            "Check macOS Date & Time and run setup status again. If the authority still cannot accept time, run setup stop and wait for setup status to report offline. ",
+            "Check the system date and time and run setup status again. If the authority still cannot accept time, run setup stop and wait for setup status to report offline. ",
             "Restart in the previous mode with the same directory and intended peer. Use setup start for managed operation or setup serve for foreground operation. Confirm locked status and unlock with the existing passphrase. ",
             "Run setup status again to confirm time and follow its client or recovery guidance. ",
             "Keep a responding bridge. Replay the original method, request key and arguments only after list_wallets verifies access."

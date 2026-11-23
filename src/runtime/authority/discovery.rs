@@ -106,6 +106,9 @@ impl Authority {
             .checked_add(TIMEOUT)
             .ok_or(BoundaryError::Unavailable)?;
         self.sources()?;
+        if self.receive_only() {
+            return refuse(&id, RefusalCode::Unavailable, None);
+        }
         let (Session::Owner(owner), ProcessState::Unlocked, Some(store)) =
             (session, self.phase, self.headers.as_ref())
         else {
@@ -132,10 +135,14 @@ impl Authority {
         }
 
         let peer = self.peer;
+        let https = self.https.as_ref().map(|(source, _)| source.clone());
         let profile = store.chain().profile();
         let spool = self.spool.clone();
         let job = thread::Builder::new().spawn(move || {
             let timeout = deadline.saturating_duration_since(Instant::now());
+            if let Some(source) = https {
+                return source.block(&header, timeout);
+            }
             block_download::acquire(
                 peer,
                 profile,

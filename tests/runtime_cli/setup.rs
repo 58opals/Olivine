@@ -74,7 +74,66 @@ pub(super) fn start(state: &Path) -> Process {
     runtime
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
+    let parent = Temporary::new();
+    let state = parent.0.join("mainnet");
+    let mut source = vec![
+        "--https-tip",
+        "https://tip.example.test/status",
+        "--https-headers",
+        "https://headers.example.test/headers",
+        "--https-block",
+        "https://blocks.example.test/{hash}/raw",
+        "--https-broadcast",
+        "https://relay.example.test/transaction",
+    ];
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "mainnet"],
+        Some(PASS),
+    ));
+    let refused = invoke(&state, "serve", &source, None);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Omit --https-broadcast"));
+    assert!(refused.stdout.is_empty());
+    assert!(!state.join("wallet/owner.sock").exists());
+    assert!(!state.join("wallet/agent.sock").exists());
+
+    source.truncate(6);
+    source.extend(["--peer", "127.0.0.1:0"]);
+    let mixed = invoke(&state, "serve", &source, None);
+    assert!(!mixed.status.success());
+    assert!(String::from_utf8_lossy(&mixed.stderr).contains("Invalid setup arguments"));
+    assert!(mixed.stdout.is_empty());
+    assert!(!state.join("wallet/owner.sock").exists());
+    assert!(!state.join("wallet/agent.sock").exists());
+
+    source.truncate(6);
+    let runtime = Process::spawn(setup(&state, "serve", &source));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fs::symlink_metadata(state.join("wallet/agent.sock"))
+        .is_ok_and(|meta| meta.file_type().is_socket())
+    {
+        assert!(
+            Instant::now() < deadline,
+            "Mainnet HTTPS authority did not start"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    success(invoke(&state, "stop", &[], None));
+    assert_output(
+        runtime.finish(),
+        0,
+        b"",
+        b"Olivine authority started locked. Use setup unlock in the owner Terminal.\n",
+        "receive-only Mainnet HTTPS authority",
+    );
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() {
     use super::mcp::{Bridge, Value, call_tool, fixture, member, object, string};
@@ -132,7 +191,7 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     assert!(!state.exists());
     let refused = invoke(&state, "onboard", &[], Some(PASS));
     assert_eq!(refused.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("in your macOS Terminal"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("in an interactive terminal"));
     assert!(refused.stdout.is_empty());
     assert!(!state.exists());
     success(invoke(
@@ -482,13 +541,13 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     ));
     let offline = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(offline.contains("Wallet authority is offline"));
-    assert!(offline.contains("Next: Run setup start on macOS"));
+    assert!(offline.contains("Next: Run setup start"));
     assert!(!offline.contains("Wallet ID:"));
     let stopped = invoke(&state, "connect", &[], None);
     assert_eq!(stopped.status.code(), Some(1));
     assert!(stopped.stdout.is_empty());
     let stopped = String::from_utf8(stopped.stderr).unwrap();
-    assert!(stopped.contains("Wallet authority is offline. Run setup start on macOS"));
+    assert!(stopped.contains("Wallet authority is offline. Run setup start"));
     assert!(!stopped.contains("recover-endpoints"));
     let runtime = start(&state);
     let locked = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
@@ -794,6 +853,172 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
     bridge.close_input();
     bridge.finish(0, b"");
     success(invoke(&state, "revoke", &["--client", "legacy"], None));
+    success(invoke(&state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
+}
+
+#[test]
+fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
+    use super::mcp::{Bridge, Value, call_tool, fixture, member, string};
+    use std::{
+        io::{BufRead, BufReader},
+        net::{SocketAddr, TcpStream},
+        sync::mpsc,
+    };
+
+    let parent = Temporary::new();
+    let state = parent.0.join("owner review");
+    let client = "checkout";
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "mainnet"],
+        Some(PASS),
+    ));
+    let runtime = start(&state);
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    success(invoke(&state, "connect", &[], None));
+    let snapshot = || fs::read(state.join("wallet/wallet.oliv")).unwrap();
+    let start_review = |selection: &str| {
+        let mut child = setup(
+            &state,
+            "owner-review",
+            &[selection, client, "--print-url", "yes"],
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = collect(child.stderr.take().unwrap());
+        let (send, receive) = mpsc::sync_channel(1);
+        let stdout = thread::spawn(move || {
+            let mut line = String::new();
+            let result = BufReader::new(stdout).take(256).read_line(&mut line);
+            let _ = send.send(result.map(|_| line));
+            Vec::new()
+        });
+        let child = Process {
+            child,
+            stdout: Some(stdout),
+            stderr: Some(stderr),
+            exited: false,
+        };
+        let url = receive
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap()
+            .unwrap();
+        let (host, path) = url
+            .trim_end()
+            .strip_prefix("http://")
+            .and_then(|value| value.split_once('/'))
+            .expect("local review URL");
+        let address: SocketAddr = host.parse().unwrap();
+        assert!(address.ip().is_loopback());
+        (child, address, format!("/{path}"))
+    };
+    let exchange = |address, request: String| {
+        let timeout = Duration::from_secs(15);
+        let mut stream = TcpStream::connect_timeout(&address, timeout).unwrap();
+        stream.set_read_timeout(Some(timeout)).unwrap();
+        stream.set_write_timeout(Some(timeout)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.take(32_768).read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        response
+    };
+    let view = |address, path| {
+        exchange(
+            address,
+            format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nSec-Fetch-Site: none\r\n\r\n"),
+        )
+    };
+    let form = |address, path, review: &str| {
+        let token = review
+            .split_once("name=\"decision\" value=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(token, _)| token)
+            .expect("owner form decision");
+        let body = format!("decision={token}");
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\n\
+             Sec-Fetch-Site: same-origin\r\nContent-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+
+    let before = snapshot();
+    let (grant, address, path) = start_review("--grant-client");
+    let review = view(address, path.as_str());
+    assert!(review.contains("Grant spending") && review.contains(client));
+    assert_eq!(snapshot(), before);
+    let decision = form(address, path.as_str(), &review);
+    let result = exchange(address, decision.clone());
+    assert!(result.contains("Wallet spending granted"));
+    let granted = snapshot();
+    assert_ne!(granted, before);
+    assert!(exchange(address, decision).contains("Wallet spending granted"));
+    assert_eq!(snapshot(), granted);
+    drop(grant);
+
+    let launcher = String::from_utf8(success(invoke(
+        &state,
+        "launcher",
+        &["--client", client],
+        None,
+    )))
+    .unwrap();
+    let mut child = Command::new(launcher.trim_end());
+    child
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut bridge = Bridge::spawn(child);
+    bridge.initialize(member(&fixture(), "frames"));
+    let tool = |bridge: &mut Bridge, method, params| {
+        let reply = call_tool(bridge, "browser-grant", method, params);
+        member(member(&reply, "result"), "structuredContent").clone()
+    };
+    let wallet = olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Mainnet)
+        .unwrap()
+        .into_owner_status()
+        .unwrap();
+    let wallet_id = super::initialize::hex(&wallet.wallet_id.unwrap());
+    let account_query = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
+    let accounts = tool(&mut bridge, "list_accounts", account_query.as_str());
+    let Value::Array(accounts) = member(member(&accounts, "data"), "accounts") else {
+        panic!("expected the selected account");
+    };
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(string(&accounts[0], "policy"), "autonomous");
+    let account_id = string(&accounts[0], "account_id");
+    let recipient = "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a";
+    let params = format!(
+        r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}","recipient":"{recipient}","amount_sat":"546"}}"#,
+        "a2".repeat(32)
+    );
+    let quote = tool(&mut bridge, "prepare_payment", params.as_str());
+    assert_eq!(string(member(&quote, "error"), "code"), "staleState");
+
+    let (revocation, address, path) = start_review("--revoke-client");
+    let before = snapshot();
+    let review = view(address, path.as_str());
+    assert!(review.contains("Revoke client") && review.contains(client));
+    assert_eq!(snapshot(), before);
+    let result = exchange(address, form(address, path.as_str(), &review));
+    assert!(result.contains("Client revoked"));
+    drop(revocation);
+    let revoked = tool(&mut bridge, "list_wallets", "{}");
+    assert_eq!(string(member(&revoked, "error"), "code"), "unavailable");
+    bridge.close_input();
+    bridge.finish(0, b"");
+    let status = success(invoke(&state, "status", &[], None));
+    let status = String::from_utf8(status).unwrap();
+    assert!(status.contains("Client mcp: active recorded grant"));
+    assert!(status.contains("Payment policy revision: 3."));
     success(invoke(&state, "stop", &[], None));
     assert!(runtime.finish().status.success());
 }

@@ -852,6 +852,7 @@ pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
                         Payload::Policy {
                             expected_policy_revision,
                             policy,
+                            client,
                         },
                     ) => {
                         let revision = resulting_revision.ok_or(())?;
@@ -861,6 +862,17 @@ pub(super) fn validate(state: &State, schema: u32) -> Result<()> {
                             || Policy::at_revision(revision) != Some(policy)
                         {
                             return Err(());
+                        }
+                        if let Some((integration_id, generation)) = client {
+                            let integration = integrations.get(&integration_id).ok_or(())?;
+                            let grant = grants.get(&integration_id).ok_or(())?;
+                            if revision == expected_policy_revision
+                                || integration.credential_generation < generation
+                                || grant.policy_revision_at_issue > expected_policy_revision
+                                || grant.capabilities & (8 | 16) != (8 | 16)
+                            {
+                                return Err(());
+                            }
                         }
                         if revision != expected_policy_revision
                             && (expected_policy_revision.checked_add(1) != Some(revision)

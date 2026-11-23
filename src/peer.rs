@@ -13,6 +13,7 @@ use std::{
 
 use crate::contextual::Profile;
 
+pub(crate) mod observe;
 pub(crate) mod relay;
 pub(crate) mod wire;
 
@@ -72,6 +73,24 @@ impl Connection {
         timeout: Duration,
         max_received_bytes: u64,
     ) -> Result<Self, AcquireError> {
+        Self::open_with(
+            peer,
+            profile,
+            timeout,
+            max_received_bytes,
+            false,
+            |_| Ok(()),
+        )
+    }
+
+    fn open_with(
+        peer: SocketAddr,
+        profile: Profile,
+        timeout: Duration,
+        max_received_bytes: u64,
+        transaction_relay: bool,
+        connected: impl FnOnce(&TcpStream) -> Result<(), AcquireError>,
+    ) -> Result<Self, AcquireError> {
         let deadline = operation_deadline(timeout)?;
         check_deadline(deadline)?;
         let nonce = handshake_nonce()?;
@@ -85,6 +104,7 @@ impl Connection {
         let stream =
             TcpStream::connect_timeout(&peer, remaining(deadline).map_err(AcquireError::Network)?)
                 .map_err(AcquireError::Network)?;
+        connected(&stream)?;
         let mut connection = Self {
             stream,
             peer,
@@ -92,7 +112,7 @@ impl Connection {
             deadline,
             remaining_received: max_received_bytes,
         };
-        connection.handshake(nonce, timestamp)?;
+        connection.handshake(nonce, timestamp, transaction_relay)?;
         Ok(connection)
     }
 
@@ -152,8 +172,15 @@ impl Connection {
         self.send("pong", payload)
     }
 
-    fn handshake(&mut self, nonce: u64, timestamp: i64) -> Result<(), AcquireError> {
-        self.send("version", &wire::encode_version(nonce, timestamp))?;
+    fn handshake(
+        &mut self,
+        nonce: u64,
+        timestamp: i64,
+        transaction_relay: bool,
+    ) -> Result<(), AcquireError> {
+        let mut version = wire::encode_version(nonce, timestamp);
+        *version.last_mut().expect("version includes relay flag") = u8::from(transaction_relay);
+        self.send("version", &version)?;
         let mut version_received = false;
         loop {
             let frame = self.read_frame()?;

@@ -2,7 +2,7 @@
 
 The [foreground wallet runtime](Runtime.md) and scoped owner and integration CLI are implemented in safe Rust. The runtime holds one wallet writer and uses [contextual header acquisition](HeaderDownload.md), [complete-block integrity checks](Blocks.md), [durable scanning](Scanning.md) and [checked synchronization](Synchronization.md) for the profile below. The executable also provides legacy headers download and separate offline contextual replay.
 
-The owner can initialize a new locked wallet, inspect the running authority, unlock it, manage integration credentials and grants, control payment policy and recover recorded stale endpoints. The [MCP walkthrough](MCP.md) uses the same twelve scoped reads and effects as the integration CLI. The [payment contract](Payments.md) covers durable preparation, exact owner approval or rejection, internal signing, bounded ordinary relay and confirmed or conflicted accounting. Fresh wallet snapshots persist the approval-required policy. Package recovery creates a restricted wallet with incomplete authority history. See the [wallet format](WalletFormat.md) and [macOS foreground walkthrough](Runtime.md#run-the-wallet-on-macos).
+The owner can initialize a new locked wallet, inspect the running authority, unlock it, manage integration credentials and grants, control payment policy and recover recorded stale endpoints. The [MCP walkthrough](MCP.md) uses the same thirteen scoped reads and effects as the integration CLI. The [payment contract](Payments.md) covers durable preparation, exact owner approval or rejection, internal signing, bounded ordinary relay and confirmed or conflicted accounting. Fresh wallet snapshots persist the approval-required policy. Package recovery creates a restricted wallet with incomplete authority history. See the [wallet format](WalletFormat.md) and [macOS foreground walkthrough](Runtime.md#run-the-wallet-on-macos).
 
 Independent-host acceptance and live deployment qualification remain separate from the implemented runtime and local fixture evidence.
 
@@ -16,15 +16,15 @@ One persistent authority owns keys, authoritative state, synchronization, author
 
 ## Platform and build profile
 
-On native macOS, guided setup verifies a managed installation and starts a locked local authority on demand. It uses the same exclusive writer and runtime loop as `setup serve`. A host must separately verify authenticated wallet access, synchronization and spend readiness. [Guided macOS setup](Install.md#install-and-connect-to-a-local-host)
+The macOS installer verifies the managed executable. Guided setup can start a locked local authority from that installation or from a Linux source build with an explicit wallet directory. Both use the same exclusive writer and runtime loop as `setup serve`. A host must separately verify authenticated wallet access, synchronization and spend readiness. [Guided macOS setup](Install.md#install-and-connect-to-a-local-host) · [Linux source build](../README.md#try-the-linux-development-build)
 
 | Item | Version 1 contract |
 | --- | --- |
 | Rust | Rust/Cargo 1.99.1, edition 2024; locked offline resolution. Changing the selected compiler requires affected vector/build review. |
 | Primary macOS operating profile | `aarch64-apple-darwin`, macOS 27.2, native Apple silicon with local APFS storage. Foreground operation, exclusive writer, abrupt termination/recovery and sleep/wake are runtime requirements. No Apple app/helper, entitlement, Keychain, Secure Enclave or Developer Program prerequisite is introduced. |
-| Deferred Linux qualification | `x86_64-unknown-linux-gnu`, Ubuntu 24.04 LTS, local ext4 storage. Kernel random-device readiness, filesystem durability and lifecycle require separate evidence on that exact host. |
+| Linux development target | `x86_64-unknown-linux-gnu`, Ubuntu 24.04 LTS, local ext4 storage. The source build supports guided onboarding, on-demand start and local stdio MCP. Native qualification of kernel random-device readiness, filesystem durability and lifecycle is pending on that target. |
 | Filesystem boundary | One operator-owned local directory, private permissions, exclusive stable companion lock and one active writer. Network, cloud-synchronized, removable and copy-on-write snapshot-restore deployments are not qualified by this profile. APFS use does not imply support for restoring old APFS snapshots. |
-| Startup | On-demand macOS guided start or explicit foreground start. Startup is locked until successful owner authentication, unlock and state reconciliation. |
+| Startup | Guided start on macOS or Linux, or explicit foreground start. Startup is locked until successful owner authentication, unlock and state reconciliation. |
 | Entropy | Read exactly the required bytes from `/dev/random` on Linux, and `/dev/urandom` on macOS, using supported OS semantics. Retry interrupted reads; an error, unexpected EOF or failed prerequisite prevents the dependent effect. No timestamp/PID fallback. |
 
 These are selected qualification targets, not interchangeable deployment receipts. The [runtime recovery contract](Runtime.md#explicit-stale-endpoint-recovery) and native disposable process tests cover their declared lifecycle cases; full platform acceptance additionally requires actual sleep/wake, entropy, storage and independent interface/network evidence. Process-crash tests do not establish arbitrary power-loss durability. An absent target cannot be replaced by a different platform's successful tests.

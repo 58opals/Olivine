@@ -4,11 +4,14 @@
 use std::{cmp::Ordering, fmt};
 
 use crate::{
-    block::Block,
+    block::{Block, ParsedTransaction},
     chain::Chain,
     contextual::{self, Profile},
     transaction::{AssetKind, MAX_MONEY, Outpoint},
 };
+
+mod receipts;
+pub(crate) use receipts::{IncomingReceipt, ReceiptBook, ReceiptEvidence};
 
 pub(crate) const MAX_WATCHES: usize = 65_536;
 pub(crate) const MAX_RETAINED_RECORDS: usize = 65_536;
@@ -130,6 +133,7 @@ pub(crate) struct ScanState {
     pub(crate) utxos: Vec<Utxo>,
     pub(crate) transaction_history: Vec<TransactionRecord>,
     pub(crate) undo: Vec<Undo>,
+    pub(crate) receipts: Option<ReceiptBook>,
 }
 
 /// Transient index for a sequence of applications on one admitted path.
@@ -245,6 +249,7 @@ impl ScanState {
             utxos: Vec::new(),
             transaction_history: Vec::new(),
             undo: Vec::new(),
+            receipts: None,
         }
     }
 
@@ -253,10 +258,23 @@ impl ScanState {
         self.utxos.clear();
         self.transaction_history.clear();
         self.undo.clear();
+        if let Some(receipts) = &mut self.receipts {
+            receipts.rebuilding = true;
+            receipts.replay_pending = false;
+        }
     }
 
     pub(crate) fn complete(&self) -> bool {
         self.scan_tip == Some(self.selected_tip)
+    }
+
+    pub(crate) fn same_accounting(&self, other: &Self) -> bool {
+        self.selected_tip == other.selected_tip
+            && self.chipnet_activation_height == other.chipnet_activation_height
+            && self.scan_tip == other.scan_tip
+            && self.utxos == other.utxos
+            && self.transaction_history == other.transaction_history
+            && self.undo == other.undo
     }
 
     pub(crate) fn matches_selected_chain(&self, chain: &Chain) -> bool {
@@ -385,6 +403,13 @@ impl ScanState {
             observations.extend(self.undo_last()?);
         }
         self.selected_tip = *path.last().ok_or(Error::MissingHeader)?;
+        let complete = self.complete();
+        if let Some(receipts) = &mut self.receipts {
+            receipts.reconcile(path)?;
+            if complete && !receipts.replay_pending {
+                receipts.rebuilding = false;
+            }
+        }
         Ok(observations)
     }
 
@@ -531,6 +556,18 @@ impl ScanState {
         let mut created_outpoints = Vec::new();
         reserve(&mut created_outpoints, changes.created.len())?;
         created_outpoints.extend(changes.created.iter().map(|coin| coin.outpoint));
+        if let Some(receipts) = &mut self.receipts {
+            receipts.apply_block(
+                point,
+                block.transactions(),
+                &changes.spends,
+                &changes.wallet_transfers,
+                changes.deposits,
+            )?;
+            if point == self.selected_tip && !receipts.replay_pending {
+                receipts.rebuilding = false;
+            }
+        }
         if !changes.spent_utxos.is_empty() {
             self.utxos.retain(|coin| {
                 changes
@@ -581,6 +618,9 @@ impl ScanState {
                 || activation > self.selected_tip.height
         }) {
             return Err(Error::InvalidState);
+        }
+        if let Some(receipts) = &self.receipts {
+            receipts.validate(self, first)?;
         }
         if self.scan_tip.is_none() {
             return if self.utxos.is_empty()
@@ -740,6 +780,9 @@ struct Changes {
     spent_utxos: Vec<Utxo>,
     history: Vec<TransactionRecord>,
     total: u64,
+    deposits: Vec<receipts::Deposit>,
+    wallet_transfers: Vec<[u8; 32]>,
+    spends: Vec<(Outpoint, usize)>,
 }
 
 struct Creation<'a> {
@@ -759,6 +802,7 @@ struct Effect {
     output_total: u64,
     unknown_input: bool,
     relevant: bool,
+    owned_input: bool,
 }
 
 fn account(
@@ -863,6 +907,7 @@ fn account(
             if creation.watch.is_some() {
                 effect.outgoing = amount_add(effect.outgoing, creation.amount)?;
                 effect.relevant = true;
+                effect.owned_input = true;
             }
         } else if let Ok(index) = state
             .utxos
@@ -872,24 +917,48 @@ fn account(
             effect.input_total = amount_add(effect.input_total, coin.amount_sat)?;
             effect.outgoing = amount_add(effect.outgoing, coin.amount_sat)?;
             effect.relevant = true;
+            effect.owned_input = true;
             spent_utxos.push(clone_utxo(coin)?);
         } else {
             effect.unknown_input = true;
         }
     }
     let mut created = Vec::new();
+    let mut deposits = Vec::new();
     reserve(
         &mut created,
         creations.iter().filter(|row| row.watch.is_some()).count(),
     )?;
     for row in creations {
-        if let Some(watch) = row.watch
-            && spends
-                .binary_search_by_key(&row.outpoint, |spent| spent.0)
-                .is_err()
-        {
+        if let Some(watch) = row.watch {
             if row.script.len() > MAX_OWNED_SCRIPT_BYTES {
                 return Err(Error::InvalidState);
+            }
+            let asset_kind = if row.script.first() == Some(&0xef) {
+                AssetKind::TokenBearing
+            } else {
+                AssetKind::PlainBch
+            };
+            if state.receipts.is_some() && !effects[row.tx].owned_input {
+                if deposits.len() == MAX_RETAINED_RECORDS {
+                    return Err(Error::ResourceUnavailable);
+                }
+                deposits
+                    .try_reserve(1)
+                    .map_err(|_| Error::ResourceUnavailable)?;
+                deposits.push(receipts::Deposit {
+                    outpoint: row.outpoint,
+                    amount_sat: row.amount,
+                    asset_kind,
+                    chain: watch.chain,
+                    child_index: watch.child_index,
+                });
+            }
+            if spends
+                .binary_search_by_key(&row.outpoint, |spent| spent.0)
+                .is_ok()
+            {
+                continue;
             }
             let mut script = Vec::new();
             reserve(&mut script, row.script.len())?;
@@ -897,11 +966,7 @@ fn account(
             created.push(Utxo {
                 outpoint: row.outpoint,
                 amount_sat: row.amount,
-                asset_kind: if row.script.first() == Some(&0xef) {
-                    AssetKind::TokenBearing
-                } else {
-                    AssetKind::PlainBch
-                },
+                asset_kind,
                 script,
                 chain: watch.chain,
                 child_index: watch.child_index,
@@ -911,11 +976,18 @@ fn account(
         }
     }
     let mut history = Vec::new();
+    let mut wallet_transfers = Vec::new();
     reserve(
         &mut history,
         effects.iter().filter(|row| row.relevant).count(),
     )?;
     for (tx, effect) in block.transactions().iter().zip(effects) {
+        if state.receipts.is_some() && effect.owned_input {
+            wallet_transfers
+                .try_reserve(1)
+                .map_err(|_| Error::ResourceUnavailable)?;
+            wallet_transfers.push(tx.txid());
+        }
         let fee = if tx.is_coinbase() || effect.unknown_input {
             None
         } else {
@@ -937,6 +1009,7 @@ fn account(
         }
     }
     history.sort_unstable_by(history_order);
+    wallet_transfers.sort_unstable();
     let total = match index {
         Some(index) => {
             let after_spend = spent_utxos.iter().try_fold(index.satoshis, |total, row| {
@@ -962,6 +1035,9 @@ fn account(
         spent_utxos,
         history,
         total,
+        deposits,
+        wallet_transfers,
+        spends,
     })
 }
 

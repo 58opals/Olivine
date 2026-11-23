@@ -198,6 +198,13 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
         | ReadRequest::GetRecoveryStatus { wallet_id }
         | ReadRequest::GetAllocationFrontiers { wallet_id }
         | ReadRequest::GetPaymentPolicy { wallet_id } => wallet_id,
+        ReadRequest::GetPaymentRelayContext {
+            wallet_id,
+            operation_id,
+        } => {
+            assert_eq!(operation_id.as_slice(), id("operation_id"));
+            wallet_id
+        }
         ReadRequest::ListPayments { wallet_id, cursor } => {
             if let Some(cursor) = cursor {
                 assert_eq!(cursor, text_field(params, "cursor"));
@@ -239,6 +246,32 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
                     s
                 });
             assert_eq!(cursor.as_ref(), expected);
+            wallet_id
+        }
+        ReadRequest::ListIncomingPayments {
+            wallet_id,
+            account_id,
+            receive_operation_id,
+            cursor,
+        } => {
+            assert_eq!(account_id.as_slice(), id("account_id"));
+            let mut params = Obj::new(params.clone()).unwrap();
+            assert_eq!(
+                params
+                    .optional("receive_operation_id")
+                    .map(identifier)
+                    .transpose()
+                    .unwrap(),
+                *receive_operation_id
+            );
+            assert_eq!(
+                params
+                    .optional("cursor")
+                    .map(fixed_hex)
+                    .transpose()
+                    .unwrap(),
+                *cursor
+            );
             wallet_id
         }
         ReadRequest::GetOperation {

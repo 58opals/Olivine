@@ -137,9 +137,9 @@ impl Intent {
 }
 
 #[derive(Clone, Copy)]
-struct Binding {
-    id: [u8; 16],
-    generation: u64,
+pub(super) struct Binding {
+    pub(super) id: [u8; 16],
+    pub(super) generation: u64,
 }
 impl Binding {
     fn read(client: &PrivateDirectory, intent: Option<&Intent>) -> Result<Option<Self>> {
@@ -305,16 +305,6 @@ pub(super) fn connect(
     scope: Option<Scope>,
     expected_mode: Option<Policy>,
 ) -> Result<()> {
-    ensure_grant(layout, name, scope, expected_mode)?;
-    make_launcher(layout.root.path(), name)
-}
-
-pub(super) fn ensure_grant(
-    layout: &Layout,
-    name: &str,
-    scope: Option<Scope>,
-    expected_mode: Option<Policy>,
-) -> Result<()> {
     let owner = Owner::unlocked(layout, layout.status()?)?;
     let recovery = owner.recovery()?;
     if recovery.blocker().is_some() {
@@ -322,7 +312,18 @@ pub(super) fn ensure_grant(
             "Wallet recovery is required. Use the owner recovery procedure before connecting a client.",
         );
     }
-    let account_id = recovery.account_id;
+    ensure_grant(&owner, recovery.account_id, name, scope, expected_mode)?;
+    make_launcher(layout.root.path(), name)
+}
+
+pub(super) fn ensure_grant(
+    owner: &Owner<'_>,
+    account_id: [u8; 16],
+    name: &str,
+    scope: Option<Scope>,
+    expected_mode: Option<Policy>,
+) -> Result<Binding> {
+    let layout = owner.layout;
     let client = layout.client(name, true)?.ok_or(BAD_RECORD)?;
     client.lock()?;
     let key_present = client.present(KEY).map_err(|_| KEY_UNUSABLE)?;
@@ -339,7 +340,7 @@ pub(super) fn ensure_grant(
     }
     if selected == Scope::Payments && (binding.is_none() || expected_mode.is_some()) {
         require_payment_mode(
-            &owner,
+            owner,
             account_id,
             expected_mode.unwrap_or(Policy::ApprovalRequired),
         )?;
@@ -347,22 +348,22 @@ pub(super) fn ensure_grant(
     let intent = match intent {
         Some(intent) => intent,
         None if !key_present && binding.is_none() => {
-            let intent = Intent::new(&owner, account_id, selected)?;
+            let intent = Intent::new(owner, account_id, selected)?;
             intent.publish(&client)?;
             intent
         }
         None => return Err(BAD_RECORD),
     };
-    intent.check_owner(&owner)?;
+    intent.check_owner(owner)?;
     if intent.account_id != account_id {
         return Err(
             "This client is bound to a different account. Keep its files and inspect the setup.",
         );
     }
     if let Some(binding) = binding {
-        require_active(binding, &owner)?;
+        require_active(binding, owner)?;
         check_key(&client)?;
-        return Ok(());
+        return Ok(binding);
     }
 
     let output = if key_present {
@@ -399,9 +400,9 @@ pub(super) fn ensure_grant(
             .write(key.as_bytes())
             .map_err(|_| "Could not save the protected credential. Run setup status before trying again.")?;
     }
-    require_active(binding, &owner)?;
+    require_active(binding, owner)?;
     check_key(&client)?;
-    Ok(())
+    Ok(binding)
 }
 
 fn require_payment_mode(owner: &Owner<'_>, account_id: [u8; 16], expected: Policy) -> Result<()> {
@@ -484,7 +485,13 @@ pub(super) fn status(
 
 pub(super) fn revoke(layout: &Layout, name: &str) -> Result<()> {
     let owner = Owner::unlocked(layout, layout.status()?)?;
-    let client = layout
+    revoke_named(&owner, name)?;
+    output(b"Client revoked. Disconnect it from the host. Wallet data remains available to the owner.\n")
+}
+
+pub(super) fn revoke_named(owner: &Owner<'_>, name: &str) -> Result<()> {
+    let client = owner
+        .layout
         .client(name, false)?
         .ok_or("No setup was found for this client.")?;
     client.lock()?;
@@ -492,8 +499,8 @@ pub(super) fn revoke(layout: &Layout, name: &str) -> Result<()> {
     let binding = Binding::read(&client, intent.as_ref())?
         .ok_or("This enrollment has no connection record yet. Repeat setup connect with the same client to resolve it.")?;
     let intent = intent.ok_or(BAD_RECORD)?;
-    intent.check_owner(&owner)?;
-    if binding.status(&owner)? != SetupGrantStatus::Revoked {
+    intent.check_owner(owner)?;
+    if binding.status(owner)? != SetupGrantStatus::Revoked {
         // Durable effect tags namespace these keys. The enrollment intent
         // also supplies the fixed key for repeatable revocation of this client.
         let reply = owner.call(Command::RevokeIntegration(Revocation {
@@ -507,7 +514,7 @@ pub(super) fn revoke(layout: &Layout, name: &str) -> Result<()> {
             return Err("The revocation reply did not match this client. Inspect its grant with setup status.");
         }
     }
-    output(b"Client revoked. Disconnect it from the host. Wallet data remains available to the owner.\n")
+    Ok(())
 }
 
 fn enrolled_client(layout: &Layout, name: &str) -> Result<PrivateDirectory> {

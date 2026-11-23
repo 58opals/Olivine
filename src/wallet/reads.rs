@@ -17,6 +17,8 @@ use crate::{
 
 const PAGE_SIZE: usize = 40;
 
+mod incoming;
+
 #[derive(Clone, Copy, Debug)]
 pub enum ReadSession<'a> {
     Owner(&'a OwnerSession),
@@ -103,6 +105,12 @@ pub enum ReadRequest {
         account_id: [u8; 16],
         cursor: Option<String>,
     },
+    ListIncomingPayments {
+        wallet_id: [u8; 16],
+        account_id: [u8; 16],
+        receive_operation_id: Option<[u8; 16]>,
+        cursor: Option<[u8; 41]>,
+    },
     GetSyncStatus {
         wallet_id: [u8; 16],
         account_id: [u8; 16],
@@ -114,6 +122,10 @@ pub enum ReadRequest {
     ListPayments {
         wallet_id: [u8; 16],
         cursor: Option<String>,
+    },
+    GetPaymentRelayContext {
+        wallet_id: [u8; 16],
+        operation_id: [u8; 16],
     },
     ListIntegrations {
         wallet_id: [u8; 16],
@@ -387,6 +399,14 @@ impl Wallet {
                 check_scope(state, wallet_id, None)?;
                 super::payment_attention::payments_json(state, cursor.as_deref())?
             }
+            ReadRequest::GetPaymentRelayContext {
+                wallet_id,
+                operation_id,
+            } => {
+                owner_only(session)?;
+                check_scope(state, wallet_id, None)?;
+                payment_relay_context(state, operation_id)?
+            }
             ReadRequest::ListIntegrations { wallet_id } => {
                 owner_only(session)?;
                 check_scope(state, wallet_id, None)?;
@@ -460,6 +480,23 @@ impl Wallet {
                     } => {
                         check_scope(state, wallet_id, Some(account_id))?;
                         utxos_json(state, &evaluation, cursor.as_deref())?
+                    }
+                    ReadRequest::ListIncomingPayments {
+                        wallet_id,
+                        account_id,
+                        receive_operation_id,
+                        cursor,
+                    } => {
+                        check_scope(state, wallet_id, Some(account_id))?;
+                        incoming::payments(
+                            self,
+                            state,
+                            store.chain(),
+                            session,
+                            &context.runtime,
+                            *receive_operation_id,
+                            *cursor,
+                        )?
                     }
                     ReadRequest::GetSyncStatus {
                         wallet_id,
@@ -609,6 +646,7 @@ impl Wallet {
                 | ReadRequest::GetAllocationFrontiers { .. }
                 | ReadRequest::GetPaymentPolicy { .. }
                 | ReadRequest::ListPayments { .. }
+                | ReadRequest::GetPaymentRelayContext { .. }
         ) {
             return Ok(());
         }
@@ -820,6 +858,54 @@ fn ready_blocker(
         (None, _) => Ok(Some(BlockerCode::Error(PublicErrorCode::StaleState))),
     }
 }
+fn displayed_txid(mut txid: [u8; 32]) -> Value {
+    txid.reverse();
+    hex(&txid)
+}
+
+fn payment_relay_context(state: &State, operation_id: &[u8; 16]) -> Result<Value> {
+    let operation = state
+        .authority
+        .operations
+        .iter()
+        .find(|operation| operation.operation_id == *operation_id)
+        .ok_or(Error::AuthorityUnavailable)?;
+    let OperationDetail::Payment(payment) = &operation.detail else {
+        return Err(Error::AuthorityUnavailable);
+    };
+    if !payment.liability_held() {
+        return Err(Error::AuthorityUnavailable);
+    }
+    let signed = payment.signed.as_ref().ok_or(Error::InvalidState)?;
+    let attempt = payment.attempts.last().ok_or(Error::InvalidState)?;
+    Ok(object([
+        ("wallet_id", hex(&state.wallet_id)),
+        ("operation_id", hex(operation_id)),
+        ("network", network(state.profile)),
+        ("txid", displayed_txid(signed.txid)),
+        ("transaction_digest", hex(&signed.digest)),
+        (
+            "last_attempt",
+            object([
+                ("attempt_id", hex(&attempt.attempt_id)),
+                ("number", uint(attempt.number.into())),
+                ("kind", string(attempt.kind.as_str())),
+                ("phase", string(attempt.phase.as_str())),
+                (
+                    "transport_outcome",
+                    string(attempt.transport_outcome.as_str()),
+                ),
+            ]),
+        ),
+        ("expected_policy_revision", uint(state.policy_revision)),
+        ("expected_recovery_generation", hex(&state.generation)),
+        (
+            "expected_account_restriction_revision",
+            uint(state.restriction_revision),
+        ),
+    ]))
+}
+
 fn payment_json(
     state: &State,
     operation: &Operation,
@@ -868,11 +954,10 @@ fn payment_json(
         ),
         (
             "txid",
-            detail.signed.as_ref().map_or(Value::Null, |signed| {
-                let mut displayed = signed.txid;
-                displayed.reverse();
-                hex(&displayed)
-            }),
+            detail
+                .signed
+                .as_ref()
+                .map_or(Value::Null, |signed| displayed_txid(signed.txid)),
         ),
         (
             "ordinary_admissions",

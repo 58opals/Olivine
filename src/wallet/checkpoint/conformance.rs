@@ -181,3 +181,78 @@ fn interrupted_terminal_replacement_releases_only_from_the_bound_canonical_slot(
     assert_eq!(fs::read(wallet.join("wallet.oliv")).unwrap(), stage);
     assert!(Wallet::open(&wallet, PROFILE).is_err());
 }
+
+#[test]
+fn restore_reopens_receipt_history_with_same_positions_and_account() {
+    let context = include_str!("../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+        .lines()
+        .map(|line| bytes(line).try_into().unwrap())
+        .collect::<Vec<_>>();
+    let profile = Profile::Chipnet;
+    let chain = Chain::new(profile, &context).unwrap();
+    let envelope = include_str!("../../../tests/fixtures/custody-envelope-v1.tsv")
+        .lines()
+        .find(|line| line.starts_with("chipnet-snapshot\t"))
+        .and_then(|line| line.split('\t').nth(11))
+        .unwrap();
+    let mut source = Header::parse(&bytes(envelope), profile, Kind::Snapshot).unwrap();
+    source.sequence = 9;
+    source.plaintext_schema = 2;
+    let plaintext = include_bytes!("../../../tests/fixtures/authority-chipnet-plaintext-v1.json")
+        .strip_suffix(b"\n")
+        .unwrap();
+    let mut original = State::decode(plaintext, &source).unwrap();
+    assert!(original.scan.enable_receipts());
+    let allocation = original
+        .allocations
+        .iter()
+        .find(|row| row.index == 0)
+        .unwrap();
+    let watch = Watch {
+        chain: allocation.chain,
+        child_index: allocation.index,
+        script: allocation.script,
+    };
+
+    let mut wire = vec![2, 0, 0, 0, 1];
+    wire.extend_from_slice(&[0x44; 32]);
+    wire.extend_from_slice(&[0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 1]);
+    wire.extend_from_slice(&546_u64.to_le_bytes());
+    wire.push(25);
+    wire.extend_from_slice(&watch.script);
+    wire.extend_from_slice(&[0; 4]);
+    let transaction = crate::block::ParsedTransaction::parse(&wire, 64).unwrap();
+    assert!(
+        original
+            .scan
+            .observe_receipts(&transaction, &[watch])
+            .unwrap()
+    );
+    original.scan.receipts.as_mut().unwrap().note_gap().unwrap();
+
+    source.plaintext_schema = 7;
+    let snapshot = original.encode().unwrap();
+    let reopened = State::decode(&snapshot, &source).unwrap();
+    assert_eq!(reopened.scan.receipts, original.scan.receipts);
+
+    let headers = b"validated header context";
+    let source_digest = [0x11; 32];
+    let point = artifact::point(&source, source_digest, &snapshot, headers).unwrap();
+    let restored = prepare_restore(
+        artifact::Payload {
+            source: &source,
+            source_digest,
+            point,
+            snapshot: &snapshot,
+            headers,
+        },
+        &chain,
+        &[0x22; 32],
+        [0x33; 16],
+    )
+    .unwrap();
+    assert!(restored.restricted);
+    assert_eq!(restored.account, original.account);
+    assert_eq!(restored.scan.receipts, original.scan.receipts);
+    assert!(restored.authority.grants.iter().all(|grant| grant.revoked));
+}

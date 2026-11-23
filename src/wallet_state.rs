@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod authority;
 mod payment;
+mod receipts;
 
 #[cfg(test)]
 pub(crate) mod approval_conformance;
@@ -274,6 +275,14 @@ impl State {
     }
 
     pub(crate) fn snapshot_schema(&self) -> u32 {
+        if self.scan.receipts.is_some() {
+            7
+        } else {
+            self.base_snapshot_schema()
+        }
+    }
+
+    fn base_snapshot_schema(&self) -> u32 {
         if self.restore.is_some() {
             6
         } else if self.authority.approval_at_creation {
@@ -365,7 +374,7 @@ impl State {
                 }),
             ),
         ];
-        if self.receive_watch_next.is_some() || self.snapshot_schema() >= 5 {
+        if self.receive_watch_next.is_some() || self.base_snapshot_schema() >= 5 {
             wallet.insert(
                 5,
                 (
@@ -529,6 +538,15 @@ impl State {
                 restore.encode(self.authority.approval_at_creation),
             ));
         }
+        if let Some(receipts) = &self.scan.receipts {
+            let Value::Object(fields) = &mut root else {
+                unreachable!("snapshot root is an object");
+            };
+            fields.push((
+                "incoming_receipts".into(),
+                receipts::encode(receipts, self.base_snapshot_schema()),
+            ));
+        }
         let mut bytes = json::encode(&root, Limits::SNAPSHOT).map_err(|_| ())?;
         let payments =
             self.authority
@@ -633,13 +651,19 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=6) {
+        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=7) {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
         if root.take("schema_version")? != Value::Number(header.plaintext_schema.to_string()) {
             return Err(());
         }
+        let (base_schema, receipt_history) = if header.plaintext_schema == 7 {
+            let (base, book) = receipts::decode(root.take("incoming_receipts")?)?;
+            (base, Some(book))
+        } else {
+            (header.plaintext_schema, None)
+        };
         let mut w = Object::new(root.take("wallet")?)?;
         let account = w.id("account_id")?;
         if account == [0; 16] {
@@ -649,7 +673,7 @@ impl State {
         w.exact("derivation_profile", string("bip44-v1"))?;
         w.exact("birthday", point(header.profile))?;
         let receive_next = w.u32("receive_next")?;
-        let receive_watch_next = match header.plaintext_schema {
+        let receive_watch_next = match base_schema {
             4 => Some(w.u32("receive_watch_next")?),
             5 | 6 => match w.take("receive_watch_next")? {
                 Value::Null => None,
@@ -658,7 +682,7 @@ impl State {
             _ => None,
         };
         let change_next = w.u32("change_next")?;
-        let change_watch_next = match header.plaintext_schema {
+        let change_watch_next = match base_schema {
             3 => Some(w.u32("change_watch_next")?),
             4..=6 => match w.take("change_watch_next")? {
                 Value::Null => None,
@@ -678,8 +702,7 @@ impl State {
         let default_policy = Policy::try_from(w.text("default_policy")?.as_str())?;
         let policy_revision = w.u64("policy_revision")?;
         if Policy::at_revision(policy_revision) != Some(default_policy)
-            || (header.plaintext_schema == 1
-                && (default_policy != Policy::Autonomous || policy_revision != 1))
+            || (base_schema == 1 && (default_policy != Policy::Autonomous || policy_revision != 1))
         {
             return Err(());
         }
@@ -717,7 +740,7 @@ impl State {
             observation,
             availability,
             reservations,
-        } = if header.plaintext_schema == 1 {
+        } = if base_schema == 1 {
             root.exact(
                 "chain_view",
                 obj([
@@ -738,7 +761,7 @@ impl State {
                 reservations: Vec::new(),
             }
         } else {
-            decode_scan(&mut root, header.profile)?
+            decode_scan(&mut root, header.profile, receipt_history)?
         };
         wallet_freshness::validate_stored(
             header.profile,
@@ -753,14 +776,13 @@ impl State {
         owner.exact("generation", uint(1u64))?;
         let owner_commitment = owner.id("key_commitment")?;
         owner.finish()?;
-        let (restore, approval_at_creation) = if header.plaintext_schema == 6 {
+        let (restore, approval_at_creation) = if base_schema == 6 {
             let (restore, approval_at_creation) = RestoreContext::decode(root.take("restore")?)?;
             (Some(restore), approval_at_creation)
         } else {
-            (None, header.plaintext_schema == 5)
+            (None, base_schema == 5)
         };
-        let authority =
-            authority::decode(&mut root, header.plaintext_schema, approval_at_creation)?;
+        let authority = authority::decode(&mut root, base_schema, approval_at_creation)?;
         let branch =
             bip32::account(&seed, header.profile == Profile::Chipnet, false).map_err(|_| ())?;
         let change =
@@ -771,9 +793,7 @@ impl State {
         for v in root.array("address_allocations")? {
             let mut a = Object::new(v)?;
             let id = a.id("allocation_id")?;
-            if header.plaintext_schema >= 2
-                && previous_allocation.is_some_and(|previous| previous >= id)
-            {
+            if base_schema >= 2 && previous_allocation.is_some_and(|previous| previous >= id) {
                 return Err(());
             }
             previous_allocation = Some(id);
@@ -783,7 +803,7 @@ impl State {
             a.exact("account_id", hx(&account))?;
             let chain = match a.text("chain")?.as_str() {
                 "receive" => DerivationChain::Receive,
-                "change" if header.plaintext_schema >= 2 => DerivationChain::Change,
+                "change" if base_schema >= 2 => DerivationChain::Change,
                 _ => return Err(()),
             };
             let index = a.u32("child_index")?;
@@ -867,7 +887,10 @@ impl State {
             observation,
             availability,
         };
-        authority::validate(&state, header.plaintext_schema)?;
+        if header.plaintext_schema == 7 && state.base_snapshot_schema() != base_schema {
+            return Err(());
+        }
+        authority::validate(&state, base_schema)?;
         payment::validate(&state)?;
         if liabilities != crate::wallet::payments::liability_ids(&state)
             || unsubmitted != crate::wallet::payments::active_id(&state)
@@ -961,7 +984,11 @@ struct DecodedScan {
     reservations: Vec<(Outpoint, Option<[u8; 16]>)>,
 }
 
-fn decode_scan(root: &mut Object, profile: Profile) -> Result<DecodedScan> {
+fn decode_scan(
+    root: &mut Object,
+    profile: Profile,
+    receipts: Option<crate::wallet_scan::ReceiptBook>,
+) -> Result<DecodedScan> {
     let mut view = Object::new(root.take("chain_view")?)?;
     let selected_tip = decode_point(view.take("selected_tip")?)?;
     let scan_tip = match view.take("wallet_scan_tip")? {
@@ -1082,6 +1109,7 @@ fn decode_scan(root: &mut Object, profile: Profile) -> Result<DecodedScan> {
         utxos,
         transaction_history,
         undo,
+        receipts,
     };
     if complete != scan.complete() {
         return Err(());
@@ -1102,6 +1130,17 @@ fn validate_scan_paths(
     receive_next: u32,
     change_next: u32,
 ) -> Result<()> {
+    if scan.receipts.as_ref().is_some_and(|book| {
+        book.rows.values().any(|row| {
+            row.child_index
+                >= match row.chain {
+                    DerivationChain::Receive => receive_next,
+                    DerivationChain::Change => change_next,
+                }
+        })
+    }) {
+        return Err(());
+    }
     let mut scripts = BTreeMap::new();
     for row in scan
         .utxos

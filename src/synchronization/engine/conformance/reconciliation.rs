@@ -576,7 +576,7 @@ fn actual_work_acquires_authentic_body_then_private_current_kernel_matches_condi
     let work = Work {
         marker: Arc::new(()),
         number: 0,
-        peer: address,
+        source: Source::Peer(address),
         request: Request::Block {
             profile: Profile::Mainnet,
             header,

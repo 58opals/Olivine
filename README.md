@@ -6,6 +6,8 @@ A local MCP wallet runtime built in safe Rust, with zero third-party dependencie
 
 An MCP client can inspect a dedicated Bitcoin Cash wallet, request a receive address and, with payment access, prepare and submit a payment. Fresh wallets use **Owner Approval**. The authenticated owner can explicitly choose **Yolo Mode** for a dedicated wallet and let its payment client spend the full eligible balance, including later receipts, without per-payment approval from Olivine. See the [product contract](Documentation/Product.md) and [owner setup](Documentation/Install.md#enable-yolo-mode-for-a-dedicated-wallet).
 
+With a configured peer, an unlocked wallet monitors incoming BCH. Follow a receive request in Terminal with `olivine setup receipts --follow` or through the MCP `list_incoming_payments` tool. Both views report the observed output, confirmation and peer status. [Follow incoming payments](Documentation/MCP.md#follow-incoming-payments)
+
 ## Install Olivine MCP on macOS
 
 Follow [Install from the repository URL](Documentation/Install.md#install-from-the-repository-url) to identify a compatible MCP artifact and its trusted release information. For a private candidate, obtain the exact archive from the provider and its SHA-256 through a trusted channel. [Run guided setup](Documentation/Install.md#install-and-connect-to-a-local-host) to create or unlock the wallet privately in Terminal and get the connection instructions for your local MCP host.
@@ -24,9 +26,35 @@ cargo build --locked --offline
 
 Native Apple silicon with local APFS is the first operating profile. The [manual owner walkthrough](Documentation/Install.md#owner-walkthrough) exercises the wallet lifecycle and final-checkpoint recovery. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
+## Try the Linux development build
+
+The Linux target is x86-64 Ubuntu 24.04 LTS with a local ext4 filesystem. Build from the source checkout with Rust and Cargo 1.99.1, or use the path printed after [installing a verified Linux executable](Documentation/Install.md#install-a-verified-linux-executable). Keep the executable at the same path while the MCP launcher uses it. Independent-host qualification is pending. [Platform requirements](Documentation/AgentRuntime.md#platform-and-build-profile)
+
+```sh
+cargo build --release --locked --offline
+OLIVINE="$PWD/target/release/olivine"
+```
+
+With a verified archive installation, set `OLIVINE` to the printed path. Then run the guided setup.
+
+```sh
+wallet_dir="$HOME/olivine-trial"
+"$OLIVINE" setup onboard --directory "$wallet_dir"
+```
+
+Start in your own interactive terminal with a fresh directory under an existing local parent. Enter and confirm the wallet passphrase at the hidden prompts. Guided setup starts the local authority and prints a launcher for wallet reads and receive requests. A fresh trial wallet starts offline with Owner Approval.
+
+In an MCP host that can start processes under the same Linux account, select **STDIO** and use the printed launcher path as the command. Leave the arguments and environment fields empty. Ask the agent to list wallets and accounts and compare both IDs with the onboarding output. Run the following command to stop the trial wallet. [MCP connection checks](Documentation/MCP.md#register-a-local-mcp-host)
+
+```sh
+"$OLIVINE" setup stop --directory "$wallet_dir"
+```
+
+To run an existing trial wallet in the foreground, use `"$OLIVINE" setup serve --directory "$wallet_dir" --peer 127.0.0.1:0` after stopping it. In a second terminal, run the onboarding command with the same directory to unlock the wallet and reuse the launcher. The zero port keeps this trial offline.
+
 ## Implementation principles
 
-Olivine implements its wallet, protocol, storage and package logic in safe Rust with **no third-party dependencies**, including normal, build, development and target-specific dependencies. The macOS setup CLI uses two system tools for operations the Rust standard library does not expose. `/usr/bin/xattr` reads the archive’s quarantine metadata and `/bin/zsh` reads one hidden Terminal line at a time. Olivine validates the passphrase and confirmation in Rust. The implementation excludes unsafe Rust, vendored substitutes, C/C++ libraries and FFI wrappers. The shipped executable needs no user-installed runtime or package manager. [macOS tools and installation](Documentation/Install.md#install-and-connect-to-a-local-host)
+Olivine implements its wallet, protocol, storage and package logic in safe Rust with **no third-party dependencies**, including normal, build, development and target-specific dependencies. On macOS, `/usr/bin/xattr` reads archive quarantine metadata and `/bin/zsh` reads hidden terminal input. On Ubuntu, guided setup uses `/bin/sh`, `/usr/bin/stty` and `/usr/bin/head` to disable echo, read one line through a private pipe and restore terminal settings. Olivine validates the passphrase and confirmation in Rust. The implementation excludes unsafe Rust, vendored substitutes, C/C++ libraries and FFI wrappers. The packaged macOS executable needs no user-installed runtime or package manager. [macOS tools and installation](Documentation/Install.md#install-and-connect-to-a-local-host)
 
 Published specifications, independent test vectors and reference implementations may guide compatibility and verification without becoming code dependencies. Olivine implements [cryptographic primitives](Documentation/Primitives.md), including BCH Schnorr/secp256k1, HD derivation, CashAddr and encrypted custody foundations. The library also provides [library credential/authentication/receive authority](Documentation/Authority.md), [authorized reads/retained synchronization](Documentation/ReadsAndSync.md), canonical stored authority records and [durable unsubmitted preparation/submission intent/cancellation and internal signing](Documentation/Payments.md), bounded contextual headers/work/branch storage, an [owner wallet core](Documentation/Wallet.md), [offline transaction/digest/fee/change planning](Documentation/Transactions.md), [complete-block body/token/CTOR/Merkle integrity](Documentation/Blocks.md), [bounded one-block acquisition](Documentation/BlockDownload.md), [durable offline scan/history/undo](Documentation/Scanning.md), [contextual header acquisition](Documentation/HeaderDownload.md) and [durable synchronization/freshness](Documentation/Synchronization.md).
 

@@ -81,6 +81,9 @@ mod chain_store;
 #[path = "runtime_cli/setup.rs"]
 mod setup;
 
+#[path = "runtime_cli/receive_directory.rs"]
+mod receive_directory;
+
 #[path = "runtime_cli/checkpoint_recovery.rs"]
 mod checkpoint_recovery;
 #[path = "runtime_cli/setup_recovery.rs"]
@@ -218,6 +221,10 @@ impl Fixture {
     }
 
     fn serve_args(&self) -> Vec<OsString> {
+        self.serve_args_for_peer("127.0.0.1:0")
+    }
+
+    fn serve_args_for_peer(&self, peer: &str) -> Vec<OsString> {
         vec![
             "runtime".into(),
             "serve".into(),
@@ -226,7 +233,7 @@ impl Fixture {
             "--state-dir".into(),
             self.directory.clone().into_os_string(),
             "--peer".into(),
-            self.peer.local_addr().unwrap().to_string().into(),
+            peer.into(),
             "--chain-store".into(),
             self.directory.join("headers.dat").into_os_string(),
             "--context".into(),
@@ -247,7 +254,15 @@ impl Fixture {
     }
 
     fn start(&self) -> Process {
-        let mut process = Process::spawn(command(&self.serve_args()));
+        self.start_with_args(self.serve_args())
+    }
+
+    fn start_connected(&self) -> Process {
+        self.start_with_args(self.serve_args_for_peer(&self.peer.local_addr().unwrap().to_string()))
+    }
+
+    fn start_with_args(&self, args: Vec<OsString>) -> Process {
+        let mut process = Process::spawn(command(&args));
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             assert!(

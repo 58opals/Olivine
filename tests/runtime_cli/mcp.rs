@@ -486,6 +486,11 @@ fn initialize_reply(frames: &Value) -> Vec<u8> {
         r#""version":"0.1.0""#,
         r#""version":"0.1.0-rc.5""#,
     );
+    let current = replace_once(
+        &current,
+        r#""capabilities":{"tools":{"listChanged":false}}"#,
+        r#""capabilities":{"tools":{"listChanged":false},"resources":{"subscribe":true}}"#,
+    );
     [
         current.as_bytes(),
         b",\"instructions\":",
@@ -502,7 +507,7 @@ fn assert_catalogue(frame: &[u8], frames: &Value) {
     let Value::Array(descriptors) = &mut expected else {
         panic!("expected frozen tool catalogue")
     };
-    assert_eq!(descriptors.len(), 12);
+    assert_eq!(descriptors.len(), 13);
     for descriptor in descriptors {
         let Value::Object(fields) = descriptor else {
             panic!("expected tool descriptor")
@@ -1441,4 +1446,211 @@ fn retained_payment_is_projected_without_fresh_planning_signing_or_relay() {
     bridge.finish(0, b"");
     lock(&runtime);
     stop_locked(&runtime, server);
+}
+
+#[test]
+fn receipt_views_authorize_request_filters_and_resume_on_new_bridges() {
+    use super::setup::{invoke, setup, start, success};
+
+    let root = Temporary::new();
+    let state = root.0.join("receipt-test");
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "chipnet"],
+        Some(PASS),
+    ));
+    let runtime = start(&state);
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    for name in ["receiver", "reader"] {
+        success(invoke(&state, "connect", &["--client", name], None));
+    }
+    let reference = fixture();
+    let frames = member(&reference, "frames");
+    let open = |name| {
+        let mut command = setup(&state, "mcp", &["--client", name]);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut bridge = Bridge::spawn(command);
+        bridge.initialize(frames);
+        bridge
+    };
+    let data = |reply: Value| member(member(&reply, "result"), "structuredContent").clone();
+    let mut receiver = open("receiver");
+    let wallets = data(call_tool(&mut receiver, "wallets", "list_wallets", "{}"));
+    let wallet = string(
+        &array(member(member(&wallets, "data"), "wallets"))[0],
+        "wallet_id",
+    );
+    let accounts = data(call_tool(
+        &mut receiver,
+        "accounts",
+        "list_accounts",
+        &format!(r#"{{"wallet_id":"{wallet}"}}"#),
+    ));
+    let account = string(
+        &array(member(member(&accounts, "data"), "accounts"))[0],
+        "account_id",
+    );
+    let receive = data(call_tool(
+        &mut receiver,
+        "receive",
+        "create_receive_request",
+        &format!(
+            r#"{{"wallet_id":"{wallet}","account_id":"{account}","request_key":"{}"}}"#,
+            "bc".repeat(32)
+        ),
+    ));
+    let operation = string(
+        member(member(&receive, "data"), "operation"),
+        "operation_id",
+    );
+    let scope = format!(r#""wallet_id":"{wallet}","account_id":"{account}""#);
+    let filter = format!(r#"{scope},"receive_operation_id":"{operation}""#);
+    let initial = data(call_tool(
+        &mut receiver,
+        "initial",
+        "list_incoming_payments",
+        &format!("{{{filter}}}"),
+    ));
+    let page = member(&initial, "data");
+    assert!(array(member(page, "payments")).is_empty());
+    assert_eq!(string(member(page, "monitor"), "peer"), "unconfigured");
+    let cursor = string(page, "change_position");
+    assert_eq!(cursor.len(), 82);
+
+    let view = success(invoke(
+        &state,
+        "receipts",
+        &["--receive-operation-id", operation],
+        None,
+    ));
+    let view = String::from_utf8(view).unwrap();
+    assert!(view.contains(&format!("Receive request {operation}\n")));
+    assert!(view.contains("Peer unconfigured."));
+    assert!(view.contains("Waiting for payment."));
+
+    let uri = format!("olivine://incoming-payments/{wallet}/{account}");
+    let resource_request = |bridge: &mut Bridge, id: i32, action: &str| {
+        bridge.send(&format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"resources/{action}","params":{{"uri":"{uri}"}}}}"#
+        ));
+        bridge.send("\n");
+        let reply = object(&bridge.line());
+        assert_eq!(integer(&reply, "id"), id);
+        reply
+    };
+    let read = resource_request(&mut receiver, 2, "read");
+    let contents = &array(member(member(&read, "result"), "contents"))[0];
+    assert_eq!(string(contents, "uri"), uri);
+    let unfiltered = object(string(contents, "text").as_bytes());
+    assert_eq!(member(&unfiltered, "payments"), member(page, "payments"));
+    assert_eq!(member(&unfiltered, "monitor"), member(page, "monitor"));
+    let subscribed = resource_request(&mut receiver, 3, "subscribe");
+    assert_eq!(member(&subscribed, "result"), &Value::Object(vec![]));
+
+    let mut reader = open("reader");
+    let denied = data(call_tool(
+        &mut reader,
+        "private-request",
+        "list_incoming_payments",
+        &format!("{{{filter}}}"),
+    ));
+    assert_eq!(string(member(&denied, "error"), "code"), "unavailable");
+    let wrong_grant = data(call_tool(
+        &mut reader,
+        "private-cursor",
+        "list_incoming_payments",
+        &format!(
+            r#"{{{scope},"cursor":"{}"}}"#,
+            string(&unfiltered, "change_position")
+        ),
+    ));
+    assert_eq!(string(member(&wrong_grant, "error"), "code"), "staleCursor");
+    let reader_page = data(call_tool(
+        &mut reader,
+        "reader-snapshot",
+        "list_incoming_payments",
+        &format!("{{{scope}}}"),
+    ));
+    let reader_page = member(&reader_page, "data");
+
+    receiver.close_input();
+    receiver.finish(0, b"");
+    let mut receiver = open("receiver");
+    let resumed = data(call_tool(
+        &mut receiver,
+        "resume",
+        "list_incoming_payments",
+        &format!(r#"{{{filter},"cursor":"{cursor}"}}"#),
+    ));
+    assert_eq!(member(&resumed, "data"), page);
+    resource_request(&mut receiver, 4, "subscribe");
+
+    success(invoke(&state, "revoke", &["--client", "receiver"], None));
+    let unavailable = resource_request(&mut receiver, 5, "read");
+    assert_eq!(integer(member(&unavailable, "error"), "code"), -32002);
+    let revoked = data(call_tool(
+        &mut receiver,
+        "revoked",
+        "list_incoming_payments",
+        &format!("{{{scope}}}"),
+    ));
+    assert_eq!(string(member(&revoked, "error"), "code"), "unavailable");
+
+    let status = olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Chipnet)
+        .unwrap()
+        .into_owner_status()
+        .unwrap();
+    olivine::runtime_client::owner_request(
+        &state.join("wallet"),
+        Profile::Chipnet,
+        olivine::runtime_client::OwnerContext::Unlocked {
+            wallet_id: status.wallet_id.unwrap(),
+            recovery_generation: status.recovery_generation.unwrap(),
+        },
+        wire::Request {
+            id: wire::CorrelationId::new("lock").unwrap(),
+            command: wire::Command::Lock,
+        },
+    )
+    .unwrap()
+    .into_owner_status()
+    .unwrap();
+    let unavailable = resource_request(&mut reader, 6, "subscribe");
+    assert_eq!(integer(member(&unavailable, "error"), "code"), -32002);
+    let locked = invoke(&state, "receipts", &["--follow"], None);
+    assert_eq!(locked.status.code(), Some(1));
+    assert!(locked.stdout.is_empty());
+    success(invoke(&state, "unlock", &[], Some(PASS)));
+    let reopened = data(call_tool(
+        &mut reader,
+        "unlock-resume",
+        "list_incoming_payments",
+        &format!(
+            r#"{{{scope},"cursor":"{}"}}"#,
+            string(reader_page, "change_position")
+        ),
+    ));
+    let reopened = member(&reopened, "data");
+    assert_eq!(
+        member(reopened, "payments"),
+        member(reader_page, "payments")
+    );
+    assert_eq!(
+        member(reopened, "change_position"),
+        member(reader_page, "change_position")
+    );
+    assert_ne!(
+        member(reopened, "subscription_scope"),
+        member(reader_page, "subscription_scope")
+    );
+    receiver.close_input();
+    receiver.finish(0, b"");
+    reader.close_input();
+    reader.finish(0, b"");
+    success(invoke(&state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
 }

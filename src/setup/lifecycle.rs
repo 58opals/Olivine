@@ -41,8 +41,10 @@ pub(super) enum Selection {
 }
 
 pub(super) fn ensure(layout: &Layout, peer: SocketAddr) -> Result<Selection> {
-    if !cfg!(target_os = "macos") {
-        return Err("Background setup is available on macOS.");
+    if !super::MANAGED_SETUP_AVAILABLE {
+        return Err(
+            "Background setup requires macOS or Linux. Use setup serve for foreground operation.",
+        );
     }
     layout.check_existing()?;
     if !layout.endpoints_absent() {

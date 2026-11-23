@@ -64,11 +64,54 @@ flowchart LR
     G -->|remaining budget| P
 ```
 
-Requested and explicit passive purposes use this same engine and cursor. An unbound direct trusted-owner call remains requested and retains explicit watch-refill behavior; passive work preserves the exact stored scope under snapshot schemas 2–5.
+Requested, passive reconciliation and receive monitoring use this same engine and cursor. A configured, unlocked wallet with known address discovery catches up without a connected client. Block announcements and reconnects wake the scanner, with an idle check every 30 seconds. The receive purpose supplies no outgoing retry evidence. An unbound direct trusted-owner call remains requested and retains explicit watch-refill behavior. [Incoming receipt status](MCP.md#follow-incoming-payments)
 
 Spend readiness additionally requires intact authority history, enabled/unrestricted state, no supported spending gate and positive mature plain-BCH eligible value. A snapshot with an explicit change watch bound also requires a valid next change child inside the scanned watch range before any new preparation, even when the plan may need no change. The established scope may remain current with scan_complete=true while missing preparation coverage gives spend_ready=false/scanIncomplete; [Payments](Payments.md) owns admission, exhausted-window and replay semantics. Token-bearing and immature value remain visible but excluded. This projection conveys no grant, signature or relay authority; the payment engine must recheck its complete authorization and liability contract. A persistent authority owns synchronization; CLI clients and adapters must not open the wallet store themselves.
 
 A successfully finished run may supply the authority with one private factual completion: its accepted start and original terminal selected-tip Sample. The retained controller exposes it only after requested/passive bookkeeping succeeds, then clears obsolete facts on next/accept/error. This does not change public progress fields or create permission by itself. The payment owner checks that the run began after its matching retry wait became due, the same original peer evidence remains Current, complete accounting and exact inputs agree, and current authority permits that specific ordinary retry. The actor consumes the fact after its existing safety barrier and retains no alternate synchronization or permit ledger. [Payments](Payments.md#ordinary-same-byte-retries) owns the fixed delay, one-use opportunity and remaining guards.
+
+## Confirmed blocks from a local directory
+
+For a foreground Chipnet authority, the owner can supply public chain data from an existing local directory.
+
+```sh
+olivine setup serve --directory "$WALLET_DIR" --receive-directory "$BLOCK_DIRECTORY"
+```
+
+Put complete raw block bodies directly in the directory, named by their 64 lowercase hexadecimal block hashes in display order, with a `.bin` extension. Include the checkpoint body at height 325627 and all selected descendants needed for the wallet’s inclusive scan. Publish the bodies first, then atomically replace `headers.bin` with concatenated 80-byte raw headers in order from the first descendant of the checkpoint through the candidate tip. An empty `headers.bin` announces the checkpoint alone. Retain the bodies needed to resume after interruption or a branch change. Olivine reads the directory and uses the normal bounded contextual validation, accumulated-work selection, block integrity checks, scan and receipt publication.
+
+This mode starts locked and checks the directory while unlocked. It reports the last completed directory check and the verified and scanned tips. The check describes the supplied data’s coverage. The authority allows reads and receive requests, enrolls only read and receive grants, and keeps spending readiness, signing and outgoing relay disabled. The directory supplies confirmed blocks only. [Read receipts in the terminal and over MCP](MCP.md#follow-incoming-payments)
+
+## Chipnet over HTTPS
+
+An owner can explicitly select HTTPS endpoints for a foreground Chipnet authority. The four URLs are fixed for that process. The tip and header URLs must have distinct hosts. The raw block URL takes a lowercase display-order hash in the path.
+
+```sh
+olivine setup serve --directory "$WALLET_DIR" \
+  --https-tip https://chipnet.watchtower.cash/api/blockchain/info/ \
+  --https-headers https://chipnet.imaginary.cash/api/block-headers-by-height/ \
+  --https-block 'https://blockexplorer.cash/chipnet/block/{hash}/block.bin' \
+  --https-broadcast https://chipnet.watchtower.cash/api/broadcast/
+```
+
+This mode uses the system `/usr/bin/curl` and its certificate and hostname verification. Requests use the selected HTTPS endpoint with bounded time and response size. Pick services that permit your intended request volume. The URLs above illustrate the supported schemas. [Chain tip](https://chipnet.watchtower.cash/api/blockchain/info/) · [Header lookup](https://chipnet.imaginary.cash/api/block-headers-by-height/325627,325628) · [Broadcast contract](https://github.com/paytaca/watchtower-cash-js#broadcast-transaction)
+
+The tip response identifies a synchronized Chipnet node with equal block and header heights and an exact best-block hash. The header service must corroborate that exact hash at its height and return the requested header records. Olivine requires a link to a local locator, validates the headers contextually, selects by accumulated work, and validates and scans each complete raw block. A second successful live check after catch-up must match the verified and scanned tip before the normal short-lived spending evidence can become current. Service disagreement or incomplete coverage leaves spending unavailable. The automatic receipt monitor covers confirmed blocks. Keys, scripts and address matching stay local. The owner still chooses the wallet policy and grants. [Authorization and relay](Payments.md)
+
+## Mainnet over HTTPS
+
+For an existing Mainnet wallet layout, choose public HTTPS sources for the tip, headers and complete raw blocks. The tip and header hosts must be distinct.
+
+```sh
+olivine setup serve --directory "$WALLET_DIR" \
+  --https-tip https://watchtower.cash/api/blockchain/info/ \
+  --https-headers https://api.blockchain.info/haskoin-store/bch/block/heights \
+  --https-block 'https://blockexplorer.cash/mainnet/block/{hash}/block.bin'
+```
+
+The tip response must identify a synchronized `main` node. The header URL takes a comma-separated `heights` query and `notx=true`. For each height, the response must contain exactly one selected record with `mainchain: true` and the fields needed to reconstruct its 80-byte header. Olivine verifies the reported hashes, binds the two tip sources, and uses its normal Mainnet checkpoint, header validation, block verification and wallet scan. The initial scan needs every required full block from the wallet checkpoint. Use services whose archive coverage and request limits fit that scan. HTTPS uses the host's `/usr/bin/curl` and certificate trust. [Tip response](https://watchtower.cash/api/blockchain/info/) · [Header response contract](https://github.com/haskoin/haskoin-store/blob/master/swagger.yaml)
+
+Mainnet HTTPS is receive-only. It admits read and receive grants, withholds spending readiness and rejects `--https-broadcast` at startup. The terminal follower and MCP publish confirmed receipts from verified blocks. Wallet keys and address matching stay local. [Receipt monitoring](MCP.md#follow-incoming-payments)
 
 ## Verification boundary
 

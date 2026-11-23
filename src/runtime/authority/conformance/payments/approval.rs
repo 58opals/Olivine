@@ -655,12 +655,7 @@ fn required_retry_uses_current_generation_or_policy_and_auto_captures_none_witho
         a.admit_relay_with(Some(&now), &mut f.entropy).unwrap();
         no_bytes(&mut remote);
         let admitted_snapshot = fs::read(a.spool.join("wallet.oliv")).unwrap();
-        for _ in 0..1000 {
-            a.pump_relay_with(Some(&now), &mut f.entropy).unwrap();
-            if a.relay.is_none() {
-                break;
-            }
-        }
+        let bytes = relay::finish_relay(a, &now, &mut f.entropy, &mut remote, &[]);
         assert!(a.relay.is_none());
         let ended = saved(a);
         // Decode the exact pre-pump read after the original bounded handoff.
@@ -700,8 +695,6 @@ fn required_retry_uses_current_generation_or_policy_and_auto_captures_none_witho
             payment(&ended).attempts[2].transport_outcome,
             TransportOutcome::LocalWriteComplete
         );
-        let mut bytes = Vec::new();
-        remote.read_to_end(&mut bytes).unwrap();
         let wire = catalog("retry-wire-v1.json");
         let literal = row(&wire, &format!("{}-change", pc::name(profile)));
         assert_eq!(&bytes[..24], pc::bytes(text(literal, "header_hex")));

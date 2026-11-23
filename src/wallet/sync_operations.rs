@@ -1,9 +1,12 @@
 //! Durable synchronization identity with externally executed, keyless work.
+use super::incoming::ConfirmedSource;
 use super::*;
 use crate::{
     authority::{BlockerCode, PublicErrorCode, SyncState},
+    block::ParsedTransaction,
+    peer::observe,
     runtime_clock::ClockMonitor,
-    synchronization::{self, Completion, RunPurpose, Step, SyncLimits, SyncRun, Work},
+    synchronization::{self, Completion, RunPurpose, Source, Step, SyncLimits, SyncRun, Work},
 };
 use std::{
     net::SocketAddr,
@@ -46,10 +49,27 @@ struct Active {
     run: Option<SyncRun>,
 }
 
-/// No connection, credential, wallet/store borrow, or reconstructed network call
-/// is retained here. One instance is explicitly attached after ordinary unlock.
+const IDLE_SYNC_INTERVAL: Duration = Duration::from_secs(30);
+const DIRECTORY_SYNC_INTERVAL: Duration = Duration::from_secs(1);
+
+fn confirmed_source(source: &Source) -> Option<ConfirmedSource> {
+    match source {
+        Source::Directory(_) => Some(ConfirmedSource::Directory),
+        Source::Https(_) => Some(ConfirmedSource::Https),
+        Source::Peer(_) => None,
+    }
+}
+
+struct ReceiveMonitor {
+    peer: observe::Monitor,
+    due: Instant,
+    announced: bool,
+}
+
+/// Coordinates public acquisition without credentials or wallet/store borrows.
+/// The optional observer worker owns its peer connection while unlocked.
 pub struct RetainedSynchronizer {
-    peer: SocketAddr,
+    source: Source,
     spool: PathBuf,
     limits: SyncLimits,
     context: RuntimeContext,
@@ -59,6 +79,8 @@ pub struct RetainedSynchronizer {
     evidence_cursor: Option<ChainPoint>,
     reconciliation: Option<synchronization::ReconciliationEvidence>,
     owner_relay_nudge: Option<[u8; 16]>,
+    receiving: Option<ReceiveMonitor>,
+    receive_start_due: Instant,
 }
 
 fn point(store: &ChainStore) -> ChainPoint {
@@ -88,6 +110,20 @@ fn blocker(error: &synchronization::Error) -> BlockerCode {
 }
 
 impl Wallet {
+    pub(crate) fn receive_peer_status(&self) -> observe::Status {
+        self.unlocked
+            .as_ref()
+            .map_or(observe::Status::Unconfigured, |unlocked| {
+                unlocked.receive_peer_status
+            })
+    }
+
+    pub(crate) fn receive_observation_gap(&self) -> bool {
+        self.unlocked
+            .as_ref()
+            .is_some_and(|unlocked| unlocked.receive_observation_gap)
+    }
+
     fn synchronization_view(&self, id: [u8; 16]) -> Result<SyncOperationView> {
         let state = &self.authority()?.state;
         let operation = state
@@ -445,11 +481,27 @@ impl RetainedSynchronizer {
         spool: PathBuf,
         limits: SyncLimits,
     ) -> SyncResult<Self> {
+        Self::open_source(wallet, Source::Peer(peer), spool, limits)
+    }
+
+    pub(crate) fn open_source(
+        wallet: &mut Wallet,
+        source: Source,
+        spool: PathBuf,
+        limits: SyncLimits,
+    ) -> SyncResult<Self> {
         if limits.max_blocks == 0 {
             return Err(synchronization::Error::InvalidLimits);
         }
         // Validate all old limits without any acquisition or wallet effects.
-        drop(SyncRun::new(peer, spool.clone(), limits)?);
+        drop(SyncRun::for_source(
+            source.clone(),
+            spool.clone(),
+            limits,
+            RunPurpose::Receive,
+            None,
+            None,
+        )?);
         wallet.authority()?;
         wallet.current_bytes()?;
         if wallet.sync_controller_lease.upgrade().is_some()
@@ -458,11 +510,14 @@ impl RetainedSynchronizer {
             return Err(Error::Busy.into());
         }
         wallet.reconcile_unfinished_sync()?;
+        if let Some(confirmed) = confirmed_source(&source) {
+            wallet.set_confirmed_source_status(confirmed, observe::Status::Connecting, None)?;
+        }
         let context = wallet.capture_runtime_context()?;
         let lease = Arc::new(());
         wallet.sync_controller_lease = Arc::downgrade(&lease);
         Ok(Self {
-            peer,
+            source,
             spool,
             limits,
             context,
@@ -472,7 +527,115 @@ impl RetainedSynchronizer {
             evidence_cursor: None,
             reconciliation: None,
             owner_relay_nudge: None,
+            receiving: None,
+            receive_start_due: Instant::now(),
         })
+    }
+
+    fn start_receiving(&mut self, wallet: &mut Wallet, endpoint: SocketAddr) -> SyncResult<()> {
+        wallet.validate_runtime_context(&self.context)?;
+        wallet.enable_incoming_receipts()?;
+        let peer = observe::Monitor::start(endpoint, wallet.profile).map_err(|error| {
+            synchronization::Error::from(crate::peer::AcquireError::Network(error))
+        })?;
+        wallet
+            .unlocked
+            .as_mut()
+            .ok_or(Error::Locked)?
+            .receive_peer_status = observe::Status::Connecting;
+        self.receiving = Some(ReceiveMonitor {
+            peer,
+            due: Instant::now(),
+            announced: false,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn poll_receiving(
+        &mut self,
+        wallet: &mut Wallet,
+        store: &ChainStore,
+        owner_commitment: [u8; 32],
+    ) -> SyncResult<bool> {
+        let Source::Peer(peer) = self.source else {
+            return Ok(false);
+        };
+        if self.receiving.is_none()
+            && peer.port() != 0
+            && Instant::now() >= self.receive_start_due
+            && wallet.authority()?.state.discovery_complete
+        {
+            self.verify_receive_sources(wallet, store, owner_commitment)?;
+            match self.start_receiving(wallet, peer) {
+                Ok(()) => {}
+                Err(synchronization::Error::Wallet(Error::ResourceUnavailable))
+                | Err(synchronization::Error::Acquire(crate::peer::AcquireError::Network(_))) => {
+                    let unlocked = wallet.unlocked.as_mut().ok_or(Error::Locked)?;
+                    unlocked.receive_peer_status = observe::Status::Offline;
+                    unlocked.receive_observation_gap = true;
+                    self.receive_start_due = Instant::now() + IDLE_SYNC_INTERVAL;
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(receiving) = &mut self.receiving else {
+            return Ok(false);
+        };
+        let poll = receiving.peer.poll();
+        receiving.announced |= poll.scan;
+        wallet
+            .unlocked
+            .as_mut()
+            .ok_or(Error::Locked)?
+            .receive_peer_status = poll.status;
+        if !poll.gap && poll.transaction.is_none() {
+            return Ok(false);
+        }
+        self.verify_receive_sources(wallet, store, owner_commitment)?;
+        match Self::apply_observation(wallet, poll) {
+            Ok(progress) => Ok(progress),
+            Err(Error::ResourceUnavailable) => {
+                wallet
+                    .unlocked
+                    .as_mut()
+                    .ok_or(Error::Locked)?
+                    .receive_observation_gap = true;
+                Ok(false)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn verify_receive_sources(
+        &self,
+        wallet: &Wallet,
+        store: &ChainStore,
+        owner_commitment: [u8; 32],
+    ) -> SyncResult<()> {
+        if wallet.runtime_owner_commitment()? != owner_commitment {
+            return Err(Error::ExternalChange.into());
+        }
+        wallet.validate_runtime_context(&self.context)?;
+        self.current(wallet, store)
+    }
+
+    fn apply_observation(wallet: &mut Wallet, poll: observe::Poll) -> Result<bool> {
+        if poll.gap {
+            wallet.mark_incoming_observation_gap()?;
+        }
+        if let Some(bytes) = poll.transaction {
+            match ParsedTransaction::parse(&bytes, 32_768) {
+                Ok(transaction) => {
+                    return Ok(wallet.observe_incoming_transaction(&transaction)? || poll.gap);
+                }
+                Err(_) => {
+                    wallet.mark_incoming_observation_gap()?;
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(poll.gap)
     }
 
     fn failed(
@@ -480,9 +643,11 @@ impl RetainedSynchronizer {
         wallet: &mut Wallet,
         error: synchronization::Error,
     ) -> synchronization::Error {
-        self.reconciliation = None;
-        self.owner_relay_nudge = None;
         let purpose = self.active.as_ref().map(|active| active.purpose);
+        self.reconciliation = None;
+        if purpose != Some(RunPurpose::Receive) {
+            self.owner_relay_nudge = None;
+        }
         self.remember_cursor();
         self.active = None;
         match purpose {
@@ -501,6 +666,13 @@ impl RetainedSynchronizer {
                 self.end_passive(wallet, resume, Instant::now())
             }
             _ => {}
+        }
+        self.finish_receive_check(false);
+        if let Some(confirmed) = confirmed_source(&self.source)
+            && let Err(publication) =
+                wallet.set_confirmed_source_status(confirmed, observe::Status::Offline, None)
+        {
+            return error.status_failure(publication);
         }
         error
     }
@@ -527,7 +699,7 @@ impl RetainedSynchronizer {
     }
 
     fn end_passive(&mut self, wallet: &Wallet, resume: Option<[u8; 16]>, ended: Instant) {
-        self.passive_due = ended + Duration::from_secs(30);
+        self.passive_due = ended + IDLE_SYNC_INTERVAL;
         self.active = resume
             .filter(|id| Self::running(wallet, *id))
             .map(|id| Active {
@@ -547,14 +719,24 @@ impl RetainedSynchronizer {
         self.active = self
             .due_purpose(wallet, now)?
             .map(|purpose| Active { purpose, run: None });
+        if self.active.is_some()
+            && let Some(receiving) = &mut self.receiving
+        {
+            receiving.announced = false;
+        }
         Ok(())
     }
 
     fn due_purpose(&self, wallet: &Wallet, now: Instant) -> SyncResult<Option<RunPurpose>> {
+        if self.source.receive_only(wallet.profile) {
+            return Ok((now >= self.receive_start_due
+                && wallet.authority()?.state.discovery_complete)
+                .then_some(RunPurpose::Receive));
+        }
         if self.passive_due(wallet, now)? {
             return Ok(Some(RunPurpose::Passive { resume: None }));
         }
-        Ok(wallet
+        let requested = wallet
             .authority()?
             .state
             .authority
@@ -569,7 +751,41 @@ impl RetainedSynchronizer {
                     }
                 )
                 .then_some(RunPurpose::Requested(Some(op.operation_id)))
-            }))
+            });
+        if requested.is_none()
+            && matches!(self.source, Source::Https(_))
+            && now >= self.receive_start_due
+            && wallet.authority()?.state.discovery_complete
+        {
+            return Ok(Some(RunPurpose::Receive));
+        }
+        Ok(requested.or_else(|| {
+            self.receiving
+                .as_ref()
+                .filter(|receiving| receiving.announced || now >= receiving.due)
+                .map(|_| RunPurpose::Receive)
+        }))
+    }
+
+    fn finish_receive_check(&mut self, continue_catch_up: bool) {
+        if let Some(confirmed) = confirmed_source(&self.source) {
+            self.receive_start_due = Instant::now()
+                + if continue_catch_up {
+                    Duration::ZERO
+                } else {
+                    match confirmed {
+                        ConfirmedSource::Directory => DIRECTORY_SYNC_INTERVAL,
+                        ConfirmedSource::Https => IDLE_SYNC_INTERVAL,
+                    }
+                };
+        } else if let Some(receiving) = &mut self.receiving {
+            receiving.due = Instant::now()
+                + if continue_catch_up {
+                    Duration::ZERO
+                } else {
+                    IDLE_SYNC_INTERVAL
+                };
+        }
     }
 
     /// In-memory scheduling hint for the foreground owner. The public
@@ -690,13 +906,20 @@ impl RetainedSynchronizer {
             if wallet.sync_work_lease.upgrade().is_some() {
                 return Ok(RetainedSyncStep::Waiting);
             }
-            let run = SyncRun::for_purpose(
-                self.peer,
+            if confirmed_source(&self.source).is_some() {
+                wallet.enable_incoming_receipts()?;
+            }
+            let run = SyncRun::for_source(
+                self.source.clone(),
                 self.spool.clone(),
                 self.limits,
                 purpose,
                 self.evidence_cursor,
-                self.owner_relay_nudge,
+                if purpose == RunPurpose::Receive {
+                    None
+                } else {
+                    self.owner_relay_nudge
+                },
             )?;
             self.active.as_mut().expect("active checked").run = Some(run);
         }
@@ -751,6 +974,20 @@ impl RetainedSynchronizer {
         after: &Sample,
     ) -> SyncResult<RetainedSyncStep> {
         self.reconciliation = None;
+        self.finish_receive_check(
+            (!progress.header_complete || !progress.view.scan_complete)
+                && (progress.admitted_headers > 0 || progress.scanned_blocks > 0),
+        );
+        if let Some(confirmed) = confirmed_source(&self.source) {
+            let checked = if self.source.receive_only(wallet.profile) {
+                (progress.header_complete && progress.view.scan_complete).then_some(after.utc())
+            } else if progress.view.availability == ChainAvailability::Current {
+                progress.view.observed_at_utc
+            } else {
+                None
+            };
+            wallet.set_confirmed_source_status(confirmed, observe::Status::Online, checked)?;
+        }
         match purpose {
             RunPurpose::Requested(Some(id)) => {
                 let step = self.finish_progress(id, progress, wallet, store, after)?;
@@ -772,6 +1009,10 @@ impl RetainedSynchronizer {
             RunPurpose::Passive { resume } => {
                 self.end_passive(wallet, resume, Instant::now());
                 self.reconciliation = reconciliation;
+                Ok(RetainedSyncStep::Idle)
+            }
+            RunPurpose::Receive => {
+                self.active = None;
                 Ok(RetainedSyncStep::Idle)
             }
             RunPurpose::Requested(None) => Err(synchronization::Error::InvalidWork),

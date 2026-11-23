@@ -9,6 +9,7 @@ use crate::{
 use std::{
     io::Read,
     net::{TcpListener, TcpStream},
+    path::Path,
     thread,
 };
 
@@ -200,6 +201,44 @@ pub(super) fn no_bytes(remote: &mut TcpStream) {
 pub(super) fn eof(remote: &mut TcpStream) {
     assert_eq!(remote.read(&mut [0u8; 1]).unwrap(), 0);
 }
+/// Capture the original transaction frame, including any prefix the caller
+/// already observed, then complete the public ping exchange on the same socket.
+pub(super) fn finish_relay(
+    authority: &mut Authority,
+    now: &Sample,
+    entropy: &mut dyn Entropy,
+    remote: &mut TcpStream,
+    prefix: &[u8],
+) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while matches!(authority.relay, Some(RelaySlot::Sending { .. })) {
+        assert!(Instant::now() < deadline);
+        ok(authority.sources());
+        authority.pump_relay_with(Some(now), entropy).unwrap();
+    }
+    assert!(matches!(authority.relay, Some(RelaySlot::Retiring { .. })));
+    assert!(prefix.len() <= 24);
+    let mut frame = prefix.to_vec();
+    frame.resize(24, 0);
+    remote.read_exact(&mut frame[prefix.len()..]).unwrap();
+    assert_eq!(&frame[4..16], b"tx\0\0\0\0\0\0\0\0\0\0");
+    let length = u32::from_le_bytes(frame[16..20].try_into().unwrap()) as usize;
+    assert!(length <= 2 * 1024 * 1024);
+    frame.resize(24 + length, 0);
+    remote.read_exact(&mut frame[24..]).unwrap();
+    let profile = authority.profile();
+    let ping = peer::wire::read_header(remote, profile, &mut 32).unwrap();
+    assert_eq!(ping.command(), "ping");
+    let nonce = peer::wire::read_control_payload(remote, &ping).unwrap();
+    assert_eq!(nonce.len(), 8);
+    peer::wire::write_message(remote, profile, "pong", &nonce).unwrap();
+    eof(remote);
+    while !authority.drain_retiring_relay().unwrap() {
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    frame
+}
 fn frame(profile: Profile) -> Vec<u8> {
     let data = json::parse(
         include_bytes!("../../../../../tests/fixtures/relay-tx-frames-v1.json"),
@@ -221,15 +260,14 @@ fn exact_loopback_frame_starts_only_after_durable_admission_and_never_rearms() {
         f.admit();
         let admitted_snapshot = fs::read(f.runtime.authority.spool.join("wallet.oliv")).unwrap();
         no_bytes(&mut remote);
-        for turn in 0..1_000 {
-            let now = f.at(6_000_000_000 + turn);
-            let a = &mut f.runtime.authority;
-            ok(a.sources());
-            a.pump_relay_with(Some(&now), &mut f.entropy).unwrap();
-            if a.relay.is_none() {
-                break;
-            }
-        }
+        let now = f.at(6_000_000_000);
+        let actual = finish_relay(
+            &mut f.runtime.authority,
+            &now,
+            &mut f.entropy,
+            &mut remote,
+            &[],
+        );
         assert!(f.runtime.authority.relay.is_none());
         let ended = f.payment();
         // Decode the exact pre-pump read after the original bounded handoff.
@@ -257,8 +295,6 @@ fn exact_loopback_frame_starts_only_after_durable_admission_and_never_rearms() {
             ended.attempts[0].transport_outcome,
             TransportOutcome::LocalWriteComplete
         );
-        let mut actual = Vec::new();
-        remote.read_to_end(&mut actual).unwrap();
         assert_eq!(actual, frame(profile));
         assert!(
             !f.runtime
@@ -267,6 +303,118 @@ fn exact_loopback_frame_starts_only_after_durable_admission_and_never_rearms() {
                 .unwrap()
         );
         assert_eq!(f.payment(), ended);
+    }
+}
+
+#[test]
+fn https_loopback_launch_and_retirement_preserve_the_admitted_liability() {
+    const LOOPBACK_ONLY: &str = "OLIVINE_HTTPS_RELAY_LOOPBACK_ONLY";
+    if std::env::var_os(LOOPBACK_ONLY).is_none() {
+        if !Path::new("/usr/bin/curl").is_file() {
+            eprintln!("Skipping HTTPS helper conformance: /usr/bin/curl is unavailable.");
+            return;
+        }
+        // The product preserves the managed host's proxy settings. Run this
+        // disposable witness without inherited proxies so it can only touch
+        // its own loopback listener.
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .env_clear()
+                .env(LOOPBACK_ONLY, "1")
+                .args([
+                    "--exact",
+                    "runtime::authority::conformance::payments::relay::https_loopback_launch_and_retirement_preserve_the_admitted_liability",
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = crate::https::Endpoint::parse(&format!(
+        "https://{}/broadcast",
+        listener.local_addr().unwrap()
+    ))
+    .unwrap();
+    for launch in [false, true] {
+        let mut f = Fixture::new(Profile::Chipnet);
+        let original = f.payment();
+        let now = f.at(5_000_000_000);
+        let a = &mut f.runtime.authority;
+        let candidate = a
+            .wallet
+            .runtime_relay_candidate(a.headers.as_ref().unwrap(), &now)
+            .unwrap()
+            .unwrap();
+        let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
+        a.relay = Some(RelaySlot::Ready {
+            candidate,
+            context: a.wallet.capture_runtime_context().unwrap(),
+            sender: frame.into_https_relay(endpoint.clone()).unwrap(),
+        });
+        f.admit();
+        let before_launch = f.payment();
+        assert_eq!(before_launch.attempts[0].phase, AttemptPhase::Admitted);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        let a = &mut f.runtime.authority;
+        let remote = if launch {
+            assert!(a.pump_relay_with(Some(&now), &mut f.entropy).unwrap());
+            let deadline = Instant::now() + Duration::from_secs(5);
+            Some(loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < deadline, "HTTPS helper did not connect");
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("loopback accept: {error}"),
+                }
+            })
+        } else {
+            None
+        };
+        if launch {
+            assert_eq!(f.payment().attempts[0].phase, AttemptPhase::HandedOff);
+        }
+        let a = &mut f.runtime.authority;
+        // The test listener never responds to the TLS handshake. At this
+        // point a started helper already owns the signed request.
+        ok(a.stop_relay_with(None, &mut f.entropy));
+        if launch {
+            assert!(matches!(a.relay, Some(RelaySlot::RetiringHttps { .. })));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !a.drain_retiring_relay().unwrap() {
+                assert!(Instant::now() < deadline, "HTTPS helper did not retire");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        drop(remote);
+        assert!(a.relay.is_none());
+        assert!(!a.pump_relay_with(Some(&now), &mut f.entropy).unwrap());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        let ended = f.payment();
+        assert_eq!(ended.state, PaymentState::Uncertain);
+        assert!(ended.liability_held());
+        assert_eq!(ended.attempts.len(), 1);
+        assert_eq!(ended.attempts[0].phase, AttemptPhase::Ended);
+        assert_eq!(
+            ended.attempts[0].transport_outcome,
+            if launch {
+                TransportOutcome::TransportError
+            } else {
+                TransportOutcome::NoHandoffProven
+            }
+        );
+        assert_eq!(ended.signed, original.signed);
     }
 }
 

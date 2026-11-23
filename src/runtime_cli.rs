@@ -137,6 +137,7 @@ fn read_method(method: &str) -> bool {
             | "get_balance"
             | "list_transactions"
             | "list_utxos"
+            | "list_incoming_payments"
             | "get_sync_status"
             | "get_operation"
     )
@@ -353,6 +354,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                 method.as_str(),
                 "list_integrations"
                     | "list_payments"
+                    | "get_payment_relay_context"
                     | "get_recovery_status"
                     | "get_allocation_frontiers"
                     | "get_payment_policy"

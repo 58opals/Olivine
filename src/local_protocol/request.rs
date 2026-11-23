@@ -115,6 +115,14 @@ pub struct PolicyRequest {
     pub policy: PaymentPolicy,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ClientSpendingRequest {
+    pub wallet_id: [u8; 16],
+    pub request_key: [u8; 32],
+    pub expected_policy_revision: u64,
+    pub integration_id: [u8; 16],
+    pub expected_credential_generation: u64,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub wallet_id: [u8; 16],
     pub request_key: [u8; 32],
@@ -173,6 +181,7 @@ pub enum Command {
     RotateIntegration(Rotation),
     RevokeIntegration(Revocation),
     SetPaymentPolicy(PolicyRequest),
+    EnableClientSpending(ClientSpendingRequest),
     ApprovePayment(ApprovalRequest),
     RejectPayment(ApprovalRequest),
     EnableWallet(EnableRequest),
@@ -189,6 +198,7 @@ macro_rules! redacted {
 redacted!(
     Command,
     PolicyRequest,
+    ClientSpendingRequest,
     ApprovalRequest,
     EnableRequest,
     OwnerRelayRequest
@@ -240,9 +250,11 @@ impl Command {
                 ReadRequest::GetBalance { .. } => "get_balance",
                 ReadRequest::ListTransactions { .. } => "list_transactions",
                 ReadRequest::ListUtxos { .. } => "list_utxos",
+                ReadRequest::ListIncomingPayments { .. } => "list_incoming_payments",
                 ReadRequest::GetSyncStatus { .. } => "get_sync_status",
                 ReadRequest::GetOperation { .. } => "get_operation",
                 ReadRequest::ListPayments { .. } => "list_payments",
+                ReadRequest::GetPaymentRelayContext { .. } => "get_payment_relay_context",
                 ReadRequest::ListIntegrations { .. } => "list_integrations",
                 ReadRequest::GetRecoveryStatus { .. } => "get_recovery_status",
                 ReadRequest::GetAllocationFrontiers { .. } => "get_allocation_frontiers",
@@ -265,6 +277,7 @@ impl Command {
             Self::RotateIntegration(_) => "rotate_integration",
             Self::RevokeIntegration(_) => "revoke_integration",
             Self::SetPaymentPolicy(_) => "set_payment_policy",
+            Self::EnableClientSpending(_) => "enable_client_spending",
             Self::ApprovePayment(_) => "approve_payment",
             Self::RejectPayment(_) => "reject_payment",
             Self::EnableWallet(_) => "enable_wallet",
@@ -339,6 +352,17 @@ impl Command {
                         PaymentPolicy::Autonomous => 0,
                         PaymentPolicy::ApprovalRequired => 1,
                     }],
+                ]),
+            ),
+            Self::EnableClientSpending(r) => (
+                r.wallet_id,
+                r.request_key,
+                EffectTag::SetPaymentPolicy,
+                join(&[
+                    &r.expected_policy_revision.to_le_bytes(),
+                    &[0],
+                    &r.integration_id,
+                    &r.expected_credential_generation.to_le_bytes(),
                 ]),
             ),
             Self::ApprovePayment(r) | Self::RejectPayment(r) => (
@@ -517,6 +541,22 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 }
             })
         }
+        "list_incoming_payments" => Command::Read(ReadRequest::ListIncomingPayments {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+            account_id: identifier(p.take("account_id")?)?,
+            receive_operation_id: p
+                .optional("receive_operation_id")
+                .map(identifier)
+                .transpose()?,
+            cursor: p
+                .optional("cursor")
+                .map(text)
+                .transpose()?
+                .map(|cursor| {
+                    wallet_state::unhex::<41>(&cursor).map_err(|_| CodecError::InvalidArguments)
+                })
+                .transpose()?,
+        }),
         "get_operation" => {
             let wallet_id = identifier(p.take("wallet_id")?)?;
             let selector = if let Some(id) = p.optional("operation_id") {
@@ -608,6 +648,10 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
         "list_integrations" => Command::Read(ReadRequest::ListIntegrations {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
+        "get_payment_relay_context" => Command::Read(ReadRequest::GetPaymentRelayContext {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+            operation_id: identifier(p.take("operation_id")?)?,
+        }),
         "list_payments" => {
             let wallet_id = identifier(p.take("wallet_id")?)?;
             let cursor = p.optional("cursor").map(text).transpose()?;
@@ -656,6 +700,13 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 "approvalRequired" => PaymentPolicy::ApprovalRequired,
                 _ => return Err(CodecError::InvalidArguments),
             },
+        }),
+        "enable_client_spending" => Command::EnableClientSpending(ClientSpendingRequest {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+            request_key: fixed_hex(p.take("request_key")?)?,
+            expected_policy_revision: positive(p.take("expected_policy_revision")?)?,
+            integration_id: identifier(p.take("integration_id")?)?,
+            expected_credential_generation: positive(p.take("expected_credential_generation")?)?,
         }),
         "approve_payment" | "reject_payment" => {
             let r = ApprovalRequest {

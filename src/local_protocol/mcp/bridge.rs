@@ -1,7 +1,11 @@
 //! Process-lifetime adapter. The runtime alone owns authority and durable state.
-use super::{Event as Message, Output, RequestId, Session, read_payload};
+use super::{
+    Error, Event as Message, Output, RequestId, Resource, Session, object, read_payload, resources,
+    result_output,
+};
 use crate::{
     contextual::Profile,
+    hash::sha256,
     local_client::{self, ClientError, IntegrationCredentials},
     local_protocol::{RefusalCode, Request},
     runtime_client::{
@@ -14,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        mpsc::{Receiver, SyncSender, sync_channel},
+        mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel},
     },
     thread,
     time::{Duration, Instant},
@@ -26,6 +30,8 @@ use gate::{End, Gate};
 const MAILBOX: usize = 8;
 const CALLS_PER_WINDOW: u8 = 16;
 const WINDOW: Duration = Duration::from_secs(1);
+const SUBSCRIPTION_INTERVAL: Duration = Duration::from_millis(500);
+const SUBSCRIPTION_DEADLINE: Duration = Duration::from_millis(750);
 
 type Exchange = Result<VerifiedIntegrationReply, BridgeExchangeError>;
 
@@ -38,18 +44,61 @@ enum Event {
 struct WriteJob {
     output: Output,
     for_call: bool,
+    subscription: SubscriptionChange,
+}
+
+enum SubscriptionChange {
+    None,
+    Set(Subscription),
+    Remove(Resource),
+}
+
+struct Subscription {
+    resource: Resource,
+    scope: [u8; 32],
+    fingerprint: [u8; 32],
+}
+
+enum ReplyKind {
+    Tool,
+    Resource(Resource),
+    Subscribe(Resource),
 }
 
 enum Flight {
-    Exchange(RequestId),
+    Exchange(RequestId, ReplyKind),
     Output(RequestId),
 }
 
 impl Flight {
     fn id(&self) -> &RequestId {
         match self {
-            Self::Exchange(id) | Self::Output(id) => id,
+            Self::Exchange(id, _) | Self::Output(id) => id,
         }
+    }
+}
+
+type Credential = dyn Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync;
+
+struct Bridge {
+    directory: PathBuf,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credential: Box<Credential>,
+}
+
+impl Bridge {
+    fn exchange(&self, request: Request, control: BridgeControl<'_>) -> Exchange {
+        runtime_client::bridge_integration_with(
+            &self.directory,
+            self.profile,
+            self.wallet_id,
+            self.recovery_generation,
+            || (self.credential)(&self.directory),
+            request,
+            control,
+        )
     }
 }
 
@@ -112,17 +161,25 @@ fn run_stdio_with(
     profile: Profile,
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
-    credential: impl Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + 'static,
+    credential: impl Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let gate = Arc::new(Gate::default());
+    let bridge = Arc::new(Bridge {
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        credential: Box::new(credential),
+    });
     let (events, ingress) = sync_channel(MAILBOX);
     let (outbox, output) = sync_channel(MAILBOX);
     let (jobs, requests) = sync_channel(1);
 
     drop(thread::Builder::new().spawn({
         let gate = Arc::clone(&gate);
+        let bridge = Arc::clone(&bridge);
         let events = events.clone();
-        move || write_output(&gate, &events, output)
+        move || write_output(&gate, &bridge, &events, output)
     })?);
     drop(thread::Builder::new().spawn({
         let gate = Arc::clone(&gate);
@@ -131,12 +188,7 @@ fn run_stdio_with(
             while let Ok(request) = requests.recv() {
                 let stopped = || gate.exchange_stopped();
                 let claim_application = || gate.claim_application();
-                let exchange = runtime_client::bridge_integration_with(
-                    &directory,
-                    profile,
-                    wallet_id,
-                    recovery_generation,
-                    || credential(&directory),
+                let exchange = bridge.exchange(
                     request,
                     BridgeControl {
                         stopped: &stopped,
@@ -193,26 +245,92 @@ fn read_input(gate: &Gate, events: &SyncSender<Event>) {
     }
 }
 
-fn write_output(gate: &Gate, events: &SyncSender<Event>, outbox: Receiver<WriteJob>) {
+fn write_output(
+    gate: &Gate,
+    bridge: &Bridge,
+    events: &SyncSender<Event>,
+    outbox: Receiver<WriteJob>,
+) {
     let mut stdout = io::stdout().lock();
-    while let Ok(job) = outbox.recv() {
-        if gate.claim_output(job.for_call)
-            && stdout
-                .write_all(job.output.as_bytes())
-                .and_then(|()| stdout.flush())
-                .is_err()
-        {
-            terminal(gate, events, End::Fault);
-            return;
+    let mut subscription: Option<Subscription> = None;
+    while gate.end().is_none() {
+        let job = if subscription.is_some() {
+            outbox.recv_timeout(SUBSCRIPTION_INTERVAL)
+        } else {
+            outbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        match job {
+            Ok(job) => {
+                if gate.claim_output(job.for_call) {
+                    if emit(&mut stdout, &job.output).is_err() {
+                        terminal(gate, events, End::Fault);
+                        return;
+                    }
+                    match job.subscription {
+                        SubscriptionChange::None => {}
+                        SubscriptionChange::Set(active) => subscription = Some(active),
+                        SubscriptionChange::Remove(resource) => {
+                            if subscription
+                                .as_ref()
+                                .is_some_and(|active| active.resource == resource)
+                            {
+                                subscription = None;
+                            }
+                        }
+                    }
+                }
+                if job.for_call {
+                    gate.finish_call();
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) if gate.call_finished() => {
+                if let Some(active) = &mut subscription {
+                    match active.check(gate, bridge) {
+                        Err(()) => subscription = None,
+                        Ok(Some(update))
+                            if gate.claim_output(false) && emit(&mut stdout, &update).is_err() =>
+                        {
+                            terminal(gate, events, End::Fault);
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
         }
-        if gate.end().is_some() {
-            return;
+    }
+}
+
+fn emit(stdout: &mut impl Write, output: &Output) -> io::Result<()> {
+    stdout.write_all(output.as_bytes())?;
+    stdout.flush()
+}
+
+impl Subscription {
+    // Run on the writer, after queued replies. A notification never waits in
+    // the outbox after its authorization or carries any receipt data.
+    fn check(&mut self, gate: &Gate, bridge: &Bridge) -> Result<Option<Output>, ()> {
+        let deadline = Instant::now() + SUBSCRIPTION_DEADLINE;
+        let stopped = || gate.end().is_some() || Instant::now() >= deadline;
+        let verified = bridge
+            .exchange(
+                self.resource.request(),
+                BridgeControl {
+                    stopped: &stopped,
+                    claim_application: &|| !stopped(),
+                },
+            )
+            .map_err(|_| ())?;
+        let data = verified.into_reply().into_data().map_err(|_| ())?;
+        if resources::subscription_scope(&data) != Ok(self.scope) {
+            return Err(());
         }
-        if job.for_call {
-            // Publish completion here rather than queue an acknowledgment
-            // behind a new request from a host that just read this reply.
-            gate.finish_call();
-        }
+        let fingerprint = sha256(resources::payload_text(&data).map_err(|_| ())?.as_bytes());
+        let changed = self.fingerprint != fingerprint;
+        self.fingerprint = fingerprint;
+        Ok(changed.then(|| self.resource.update()))
     }
 }
 
@@ -264,7 +382,18 @@ impl Controller {
         match message {
             Message::Ignore => Ok(()),
             Message::Reply(output) => self.write(output, false),
-            Message::Call { id, request } => self.call(id, request),
+            Message::Call { id, request } => self.call(id, ReplyKind::Tool, request),
+            Message::ReadResource(id, resource) => {
+                self.call(id, ReplyKind::Resource(resource), resource.request())
+            }
+            Message::Subscribe(id, resource) => {
+                self.call(id, ReplyKind::Subscribe(resource), resource.request())
+            }
+            Message::Unsubscribe(id, resource) => self.queue(WriteJob {
+                output: result_output(&id, object([])).map_err(|_| ())?,
+                for_call: false,
+                subscription: SubscriptionChange::Remove(resource),
+            }),
             Message::Cancel(id) => {
                 refresh_flight(&mut self.flight, &self.gate);
                 if self
@@ -279,42 +408,105 @@ impl Controller {
         }
     }
 
-    fn call(&mut self, id: RequestId, request: Request) -> Result<(), ()> {
+    fn call(&mut self, id: RequestId, kind: ReplyKind, request: Request) -> Result<(), ()> {
         refresh_flight(&mut self.flight, &self.gate);
         if self.flight.is_some() {
-            return self.write(id.tool_refusal(RefusalCode::Busy), false);
+            return self.write(kind.refusal(&id, RefusalCode::Busy), false);
         }
         if !self.rate.admit(Instant::now()) {
-            return self.write(id.tool_refusal(RefusalCode::Busy), false);
+            return self.write(kind.refusal(&id, RefusalCode::Busy), false);
         }
         if !self.gate.begin_call() {
             return Err(());
         }
-        self.flight = Some(Flight::Exchange(id));
+        self.flight = Some(Flight::Exchange(id, kind));
         self.jobs.try_send(request).map_err(|_| ())
     }
 
     fn complete(&mut self, reply: Exchange) -> Result<(), ()> {
-        let Some(Flight::Exchange(id)) = self.flight.take() else {
+        let Some(Flight::Exchange(id, kind)) = self.flight.take() else {
             return Err(());
         };
         if self.gate.cancelled() {
             self.gate.finish_call();
             return Ok(());
         }
-        let output = match reply {
-            Ok(reply) => id.complete_call(reply.into_reply()),
-            Err(BridgeExchangeError::Unavailable) => id.tool_refusal(RefusalCode::Unavailable),
-            Err(BridgeExchangeError::InvalidReply) => id.internal_error(),
-        };
+        let (output, subscription) = kind.complete(&id, reply);
         self.flight = Some(Flight::Output(id));
-        self.write(output, true)
+        self.queue(WriteJob {
+            output,
+            for_call: true,
+            subscription,
+        })
     }
 
     fn write(&self, output: Output, for_call: bool) -> Result<(), ()> {
-        self.outbox
-            .try_send(WriteJob { output, for_call })
-            .map_err(|_| ())
+        self.queue(WriteJob {
+            output,
+            for_call,
+            subscription: SubscriptionChange::None,
+        })
+    }
+
+    fn queue(&self, job: WriteJob) -> Result<(), ()> {
+        self.outbox.try_send(job).map_err(|_| ())
+    }
+}
+
+impl ReplyKind {
+    fn refusal(&self, id: &RequestId, code: RefusalCode) -> Output {
+        match self {
+            Self::Tool => id.tool_refusal(code),
+            _ => Error::ResourceUnavailable.output(Some(id)),
+        }
+    }
+
+    fn complete(self, id: &RequestId, reply: Exchange) -> (Output, SubscriptionChange) {
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(BridgeExchangeError::Unavailable) => {
+                return (
+                    self.refusal(id, RefusalCode::Unavailable),
+                    SubscriptionChange::None,
+                );
+            }
+            Err(BridgeExchangeError::InvalidReply) => {
+                return (id.internal_error(), SubscriptionChange::None);
+            }
+        };
+        let reply = reply.into_reply();
+        if matches!(self, Self::Tool) {
+            return (id.complete_call(reply), SubscriptionChange::None);
+        }
+        let Ok(data) = reply.into_data() else {
+            return (
+                Error::ResourceUnavailable.output(Some(id)),
+                SubscriptionChange::None,
+            );
+        };
+        match self {
+            Self::Tool => unreachable!("tool replies handled above"),
+            Self::Resource(resource) => (
+                resource
+                    .content(id, data)
+                    .unwrap_or_else(|_| id.internal_error()),
+                SubscriptionChange::None,
+            ),
+            Self::Subscribe(resource) => match (
+                resources::subscription_scope(&data),
+                resources::payload_text(&data),
+            ) {
+                (Ok(scope), Ok(content)) => (
+                    result_output(id, object([])).expect("bounded subscription acknowledgement"),
+                    SubscriptionChange::Set(Subscription {
+                        resource,
+                        scope,
+                        fingerprint: sha256(content.as_bytes()),
+                    }),
+                ),
+                _ => (id.internal_error(), SubscriptionChange::None),
+            },
+        }
     }
 }
 

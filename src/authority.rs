@@ -929,6 +929,7 @@ pub(crate) enum Payload {
     Policy {
         expected_policy_revision: u64,
         policy: Policy,
+        client: Option<(Id, u64)>,
     },
     Approval {
         operation_id: Id,
@@ -1028,14 +1029,26 @@ pub(crate) fn parse_payload(tag: EffectTag, payload: &[u8]) -> Result<Payload, E
         EffectTag::RevokeIntegration => Payload::Revoke {
             integration_id: input.id()?,
         },
-        EffectTag::SetPaymentPolicy => Payload::Policy {
-            expected_policy_revision: input.positive()?,
-            policy: match input.array::<1>()?[0] {
+        EffectTag::SetPaymentPolicy => {
+            let expected_policy_revision = input.positive()?;
+            let policy = match input.array::<1>()?[0] {
                 0 => Policy::Autonomous,
                 1 => Policy::ApprovalRequired,
                 _ => return Err(Error::Payload),
-            },
-        },
+            };
+            let client = if input.0.is_empty() {
+                None
+            } else if policy == Policy::Autonomous {
+                Some((input.id()?, input.positive()?))
+            } else {
+                return Err(Error::Payload);
+            };
+            Payload::Policy {
+                expected_policy_revision,
+                policy,
+                client,
+            }
+        }
         EffectTag::ApprovePayment | EffectTag::RejectPayment => Payload::Approval {
             operation_id: input.id()?,
             preview_digest: input.array()?,

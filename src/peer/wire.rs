@@ -201,22 +201,25 @@ pub(crate) fn matching_notfound(
     payload: &[u8],
     requested_hash: &[u8; 32],
 ) -> Result<bool, AcquireError> {
+    Ok(inventory(payload)?.any(|(kind, hash)| kind == 2 && hash == *requested_hash))
+}
+
+pub(crate) fn inventory(
+    payload: &[u8],
+) -> Result<impl Iterator<Item = (u32, [u8; 32])> + '_, AcquireError> {
     let mut cursor = Cursor::new(payload);
     let count = cursor.compact_size()?;
     if count > 50_000 {
-        return Err(AcquireError::Protocol(
-            "notfound inventory exceeds 50000 entries",
-        ));
+        return Err(AcquireError::Protocol("inventory exceeds 50000 entries"));
     }
     if cursor.rest.len() != count as usize * 36 {
-        return Err(AcquireError::Protocol("invalid notfound inventory length"));
+        return Err(AcquireError::Protocol("invalid inventory length"));
     }
-    let mut found = false;
-    for entry in cursor.rest.as_chunks::<36>().0 {
+    Ok(cursor.rest.as_chunks::<36>().0.iter().map(|entry| {
         let kind = u32::from_le_bytes(entry[..4].try_into().expect("fixed inventory type width"));
-        found |= kind == 2 && entry[4..] == *requested_hash;
-    }
-    Ok(found)
+        let hash = entry[4..].try_into().expect("fixed inventory hash width");
+        (kind, hash)
+    }))
 }
 
 /// Canonical bounded peer quantities share this cursor. Block transaction

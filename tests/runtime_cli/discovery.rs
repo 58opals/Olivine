@@ -442,7 +442,7 @@ fn selected_archives_are_inspected_by_pinned_foreground_cli_without_publication(
             peer: fixture.peer.try_clone().unwrap(),
         };
         let archive = Archive::new(archive_id, body);
-        let server = fixture.start();
+        let server = fixture.start_connected();
         let pins = unlock(&store, &phrase, &recovery);
         let before = retained_bytes(store.state);
 
@@ -515,7 +515,7 @@ fn selected_archives_are_inspected_by_pinned_foreground_cli_without_publication(
         );
 
         if profile == Profile::Chipnet {
-            let reopened = fixture.start();
+            let reopened = fixture.start_connected();
             control(
                 store.owner(None, "get_owner_status", None, None),
                 profile,

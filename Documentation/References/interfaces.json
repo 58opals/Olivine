@@ -600,6 +600,45 @@
       "result_contract": "ProtocolRecords.md#public-projections-and-results"
     },
     {
+      "name": "list_incoming_payments",
+      "description": "Read incoming outputs and receiver monitoring status. Optionally filter by your receive request operation ID. Follow next_cursor to finish paging, then save change_position and pass it as cursor to poll. On staleCursor start a fresh snapshot. Deduplicate by transaction ID, output index and revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "receive_operation_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{82}$",
+            "minLength": 82,
+            "maxLength": 82
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "MCP.md#follow-incoming-payments"
+    },
+    {
       "name": "get_sync_status",
       "description": "Check selected and scanned tips, coverage, spend readiness and the blocker. Poll any queued or running synchronization with get_operation.",
       "inputSchema": {
@@ -987,8 +1026,8 @@
     "submission_fixture_manifest": "../../tests/fixtures/submission-fixtures-v1.json",
     "relay_admission_fixture_manifest": "../../tests/fixtures/relay-admission-fixtures-v1.json",
     "confirmation_fixture_manifest": "../../tests/fixtures/confirmation-fixtures-v1.json",
-    "implemented_runtime_method_count": 30,
-    "recognized_runtime_method_schema_count": 30,
+    "implemented_runtime_method_count": 31,
+    "recognized_runtime_method_schema_count": 31,
     "reconciliation_fixture_manifest": "../../tests/fixtures/reconciliation-fixtures-v1.json",
     "retry_fixture_manifest": "../../tests/fixtures/retry-fixtures-v1.json",
     "retry_implementation_evidence_status": "The finite ordinary-retry source is implemented under bounded qualification. Static timing/graph/state/capacity answers and owned local execution evidence retain their separate proof limits; this inventory does not declare every scenario executed or complete platform/host/network/M6 acceptance.",
@@ -1000,13 +1039,14 @@
     "owner_relay_implementation_evidence_status": "Consumed owner extra relay has an owned Rust implementation and distinct owning conformance. Independent static reference acceptance covers 244 nodes, 26 bodies, 48 preimages, 254 mapped roles and the complete declared controls, with 15,091 assertions and 37 targeted verifier checks. The minimal 19-file Source collection preserves literal data and transitive qualification. Owning Rust/controller/socket/recovery/resource execution, final review and current-tree evidence are separate acceptance requirements; static reference acceptance does not qualify selected-platform/host/network/winning-fork or M6 behavior.",
     "enable_fixture_manifest": "../../tests/fixtures/enable-wallet-v1/manifest.json",
     "enable_implementation_evidence_status": "Both-profile independent static answers and actual synthetic Rust consumers cover ordinary complete-restricted input open/unlock, material0 no-op, replay/tombstones, real incomplete package recovery, actual live expiry and acquired owner admission/ticket with explicitly projected counters and real HandedOff/Ended checkpoints. Focused wallet checks pass 10/10; complete local suite passes 493 with 0 failed/ignored/filtered across 29 result groups; strict all-target Clippy/build/format and zero-dependency metadata pass. Static/synthetic local evidence does not establish a recognized-restore producer, actual winning-fork exercise, physical durability, independent MCP host, Linux/macOS deployment, authorized named-chipnet or full M6 qualification.",
-    "implemented_agent_cli_method_count": 12,
+    "implemented_agent_cli_method_count": 13,
     "agent_cli_methods": [
       "list_wallets",
       "list_accounts",
       "get_balance",
       "list_transactions",
       "list_utxos",
+      "list_incoming_payments",
       "get_sync_status",
       "get_operation",
       "create_receive_request",
@@ -1018,13 +1058,14 @@
     "agent_cli_effect_fixture_manifest": "../../tests/fixtures/runtime-cli-agent-effects-v1.json",
     "agent_cli_effect_argv_cases": "../../tests/fixtures/runtime-cli-agent-effects-v1.tsv",
     "agent_cli_effect_evidence_scope": "The immutable sixteen-row admission capture records six schemas failing at absent credentials and ten original usage refusals. Current owner admission intentionally qualifies exactly three same-argv receive/synchronize/cancel rows to unavailable1 in its protected-bootstrap/no-endpoint fixture; all sixteen rows remain executed and the other thirteen expectations are unchanged. The separate current qualification table preserves that history. Existing real-executable checked-endpoint/authentication/authority composition uses explicitly synthetic accepted time; it does not qualify Runtime::run scheduling, OS-clock/current-network behavior, natural partial writes, actual MCP host, winning-fork reconciliation or M6.",
-    "implemented_owner_cli_method_count": 28,
+    "implemented_owner_cli_method_count": 29,
     "owner_cli_methods": [
       "list_wallets",
       "list_accounts",
       "get_balance",
       "list_transactions",
       "list_utxos",
+      "list_incoming_payments",
       "get_sync_status",
       "get_operation",
       "list_integrations",
@@ -1058,13 +1099,14 @@
     "owner_cli_effect_argv_cases": "../../tests/fixtures/runtime-cli-owner-effects-v1.tsv",
     "owner_cli_current_qualification_cases": "../../tests/fixtures/runtime-cli-owner-current-qualifications-v1.tsv",
     "owner_cli_effect_evidence_scope": "Independent fixed references specify all nine non-secret effects on both profiles, exact public output and principal-zero bindings,37 role/schema/protected-input argv cases, three exact historical current qualifications and selected loss/replay/conflict plus receipt/End/reopen recipes. Receive and synchronize use separate fresh worlds; meaningful Enable uses authenticated complete restricted input, and fresh owner relay requires actual operation-scoped completion and matching real Ready with the original deadline. Static expected data and Source admission do not establish actual execution or selected platform/host/network/custody qualification. Frozen acquisition/source-code hashes remain provenance rather than future-current Source pins. The frozen R11 logical header62 excludes the actual startup availability-demotion publication: current runtime startup yields header63/material7, then real Start/Finish/owner consumption each publish once to header66/material8. The complete independent availability-only before-body projection and relative event deltas preserve old consumed plaintext/public answers/operands without a fixture repin.",
-    "ordinary_owner_cli_method_count": 26,
+    "ordinary_owner_cli_method_count": 27,
     "ordinary_owner_cli_methods": [
       "list_wallets",
       "list_accounts",
       "get_balance",
       "list_transactions",
       "list_utxos",
+      "list_incoming_payments",
       "get_sync_status",
       "get_operation",
       "list_integrations",

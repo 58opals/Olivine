@@ -4,6 +4,7 @@ use super::*;
 use crate::wallet::read_sync_conformance as fixtures;
 use std::fs;
 mod owner_relay;
+mod receive;
 mod reconciliation;
 mod retry;
 

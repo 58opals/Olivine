@@ -1350,6 +1350,9 @@ impl Wallet {
                     || rejected
                     || (admitted && state.default_policy == authority::Policy::ApprovalRequired)
             };
+        let digest = command
+            .binding_digest(&[0; 16])
+            .map_err(|_| Error::InvalidArguments)?;
         let mut candidate = state.clone();
         let result = if allowed {
             if approving {
@@ -1374,9 +1377,6 @@ impl Wallet {
                     return Err(Error::AuthorityUnavailable);
                 }
                 if !matches!(current, Ok(Some(_))) {
-                    let digest = command
-                        .binding_digest(&[0; 16])
-                        .map_err(|_| Error::InvalidArguments)?;
                     let detail = detail_mut(&mut candidate, operation_id)?;
                     detail.approval = Some(Box::new(Approval {
                         owner_request_binding_digest: digest,
@@ -1407,9 +1407,6 @@ impl Wallet {
                 code: PublicErrorCode::StaleState,
             }
         };
-        let digest = command
-            .binding_digest(&[0; 16])
-            .map_err(|_| Error::InvalidArguments)?;
         candidate.authority.request_bindings.push(RequestBinding {
             principal_id: [0; 16],
             effect_tag: tag,

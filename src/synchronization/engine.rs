@@ -6,7 +6,7 @@ use crate::{
     wallet::{RuntimeContext, payments::RelayRunTarget},
     wallet_scan::ChainPoint,
 };
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 pub enum Step {
     Acquire(Work),
@@ -35,7 +35,7 @@ enum Parsed<'a> {
 pub struct Work {
     marker: Arc<()>,
     number: u64,
-    peer: SocketAddr,
+    source: Source,
     request: Request,
     deadline: Instant,
     dispatch: Sample,
@@ -57,6 +57,34 @@ impl Work {
         let mut retained = None;
         let outcome = (|| {
             let timeout = request_timeout(self.deadline)?;
+            let peer = match self.source {
+                Source::Peer(peer) => peer,
+                Source::Directory(directory) => {
+                    let deadline = (Instant::now() + timeout).min(self.deadline);
+                    return match self.request {
+                        Request::Headers(request) => {
+                            receive_directory::headers(&directory, &request, deadline)
+                                .map(Acquired::Headers)
+                        }
+                        Request::Block {
+                            profile, header, ..
+                        } => receive_directory::block(&directory, profile, &header, deadline)
+                            .map(Acquired::Block),
+                    };
+                }
+                Source::Https(source) => {
+                    return match self.request {
+                        Request::Headers(request) => source
+                            .headers(&request, timeout)
+                            .map(Acquired::Headers)
+                            .map_err(Into::into),
+                        Request::Block { header, .. } => source
+                            .block(&header, timeout)
+                            .map(Acquired::Block)
+                            .map_err(Into::into),
+                    };
+                }
+            };
             let profile = match &self.request {
                 Request::Headers(request) => request.profile(),
                 Request::Block { profile, .. } => *profile,
@@ -68,10 +96,10 @@ impl Work {
                     .checked_add(timeout)
                     .ok_or(Error::InvalidLimits)?
                     .min(self.deadline);
-                connection.begin_request(self.peer, profile, deadline, budget)?;
+                connection.begin_request(peer, profile, deadline, budget)?;
                 connection
             } else {
-                let mut connection = Connection::open(self.peer, profile, timeout, budget)?;
+                let mut connection = Connection::open(peer, profile, timeout, budget)?;
                 // Initial handshake stays inside the original request deadline
                 // and receive allowance; it is never rearmed after admission.
                 connection.limit_deadline(self.deadline);
@@ -134,16 +162,14 @@ struct Flight {
 pub(crate) enum RunPurpose {
     Requested(Option<[u8; 16]>),
     Passive { resume: Option<[u8; 16]> },
+    Receive,
 }
 impl RunPurpose {
     pub(crate) fn operation(self) -> Option<[u8; 16]> {
         match self {
             Self::Requested(operation) => operation,
-            Self::Passive { .. } => None,
+            Self::Passive { .. } | Self::Receive => None,
         }
-    }
-    pub(crate) fn is_passive(self) -> bool {
-        matches!(self, Self::Passive { .. })
     }
 }
 
@@ -166,7 +192,7 @@ impl ReconciliationEvidence {
 }
 
 pub struct SyncRun {
-    peer: SocketAddr,
+    source: Source,
     spool: PathBuf,
     limits: SyncLimits,
     deadline: Instant,
@@ -182,6 +208,7 @@ pub struct SyncRun {
     body_requests: u32,
     started_at: Option<Sample>,
     terminal: Option<(ChainPoint, Sample)>,
+    https_terminal_rechecked: bool,
     reconciliation: Option<ReconciliationEvidence>,
     evidence_cursor: Option<ChainPoint>,
     evidence_attempts: usize,
@@ -205,6 +232,24 @@ impl SyncRun {
         evidence_cursor: Option<ChainPoint>,
         relay_operation: Option<[u8; 16]>,
     ) -> Result<Self, Error> {
+        Self::for_source(
+            Source::Peer(peer),
+            spool,
+            limits,
+            purpose,
+            evidence_cursor,
+            relay_operation,
+        )
+    }
+
+    pub(crate) fn for_source(
+        source: Source,
+        spool: PathBuf,
+        limits: SyncLimits,
+        purpose: RunPurpose,
+        evidence_cursor: Option<ChainPoint>,
+        relay_operation: Option<[u8; 16]>,
+    ) -> Result<Self, Error> {
         if !(1..=32).contains(&limits.max_header_batches)
             || limits.max_blocks > 1024
             || limits.timeout.is_zero()
@@ -215,7 +260,7 @@ impl SyncRun {
             .checked_add(limits.timeout)
             .ok_or(Error::InvalidLimits)?;
         Ok(Self {
-            peer,
+            source,
             spool,
             limits,
             deadline,
@@ -231,6 +276,7 @@ impl SyncRun {
             body_requests: 0,
             started_at: None,
             terminal: None,
+            https_terminal_rechecked: false,
             reconciliation: None,
             evidence_cursor,
             evidence_attempts: 0,
@@ -269,6 +315,14 @@ impl SyncRun {
         if matches!(self.phase, Phase::Done) {
             return Err(Error::InvalidWork);
         }
+        if matches!(self.phase, Phase::Start)
+            && self.source.receive_only(store.chain().profile())
+            && (self.purpose != RunPurpose::Receive
+                || self.evidence_cursor.is_some()
+                || self.relay_operation.is_some())
+        {
+            return Err(Error::InvalidWork);
+        }
         if self.context.is_none() {
             wallet.claim_sync_run(&self.marker)?;
             self.context = Some(wallet.capture_runtime_context()?);
@@ -301,6 +355,11 @@ impl SyncRun {
                     if wallet.info()?.profile != store.chain().profile() {
                         return Err(Error::ProfileMismatch);
                     }
+                    if matches!(self.source, Source::Directory(_))
+                        && store.chain().profile() != Profile::Chipnet
+                    {
+                        return Err(Error::ProfileMismatch);
+                    }
                     if !crate::wallet_freshness::supports_next(store.chain()) {
                         // The known selected path can remove old support even
                         // when no next-rule work or healthy clock is available.
@@ -328,7 +387,10 @@ impl SyncRun {
                 }
                 Phase::Blocks => {
                     if self.body_requests == self.limits.max_blocks {
-                        self.phase = Phase::Finish;
+                        self.phase = match self.source {
+                            Source::Https(_) => Phase::Evidence,
+                            _ => Phase::Finish,
+                        };
                         continue;
                     }
                     store.verify_current()?;
@@ -353,7 +415,19 @@ impl SyncRun {
                     store.verify_current()?;
                     self.invalidate_old_terminal(store);
                     let view = wallet.scan_view()?;
-                    if self.body_requests == self.limits.max_blocks
+                    if matches!(self.source, Source::Https(_))
+                        && self.terminal.is_some()
+                        && !self.https_terminal_rechecked
+                        && view.scan_complete
+                        && view.discovery_complete
+                    {
+                        // Refresh the live tip after the counted body scan,
+                        // even if the first observation is still young.
+                        self.phase = Phase::EvidenceProbe;
+                        continue;
+                    }
+                    if self.purpose == RunPurpose::Receive
+                        || self.body_requests == self.limits.max_blocks
                         || !view.scan_complete
                         || !view.discovery_complete
                         || !wallet.has_reconciliation_history()?
@@ -436,14 +510,20 @@ impl SyncRun {
         // The earlier operation selector is keyless. Actual target identity,
         // material and lifecycle are captured only at this accepted Start,
         // before reconciliation can change any of those facts.
-        self.relay_target = wallet.runtime_relay_run_target(self.relay_operation)?;
-        if self.purpose.is_passive() {
-            wallet.begin_passive_sync(store.chain(), now)?;
-        } else {
-            wallet.begin_sync(store.chain(), now)?;
+        if self.purpose != RunPurpose::Receive {
+            self.relay_target = wallet.runtime_relay_run_target(self.relay_operation)?;
         }
-        store.verify_current()?;
-        wallet.sync_reconcile(store.chain(), now)?;
+        if self.directory_scan_complete(store, wallet)? {
+            wallet.interrupt_sync(Availability::Unavailable)?;
+        } else {
+            match self.purpose {
+                RunPurpose::Passive { .. } => wallet.begin_passive_sync(store.chain(), now)?,
+                RunPurpose::Receive => wallet.begin_receive_sync(store.chain(), now)?,
+                RunPurpose::Requested(_) => wallet.begin_sync(store.chain(), now)?,
+            }
+            store.verify_current()?;
+            wallet.sync_reconcile(store.chain(), now)?;
+        }
         self.started_at = Some(now.clone());
         self.phase = Phase::Headers;
         Ok(())
@@ -478,7 +558,7 @@ impl SyncRun {
         Ok(Step::Acquire(Work {
             marker: self.marker.clone(),
             number,
-            peer: self.peer,
+            source: self.source.clone(),
             request,
             deadline: self.deadline,
             dispatch,
@@ -607,7 +687,9 @@ impl SyncRun {
                 let probe = matches!(expected, Expected::Probe { .. });
                 let update = store.admit_download_batch(headers, Clock::Healthy(now.utc()))?;
                 store.verify_current()?;
-                wallet.sync_reconcile(store.chain(), now)?;
+                if !self.directory_scan_complete(store, wallet)? {
+                    wallet.sync_reconcile(store.chain(), now)?;
+                }
                 if !crate::wallet_freshness::supports_next(store.chain()) {
                     return Err(Error::Unsupported);
                 }
@@ -615,6 +697,9 @@ impl SyncRun {
                 let selected = store.chain().selected_tip();
                 let tail = headers.last().map(|header| crate::hash::sha256d(header));
                 if cursor_after_response(cursor, selected.hash, tail)?.is_none() {
+                    if !probe {
+                        wallet.sync_begin_receipt_backfill(store.chain(), now)?;
+                    }
                     self.terminal = Some((
                         ChainPoint {
                             height: selected.height,
@@ -622,6 +707,7 @@ impl SyncRun {
                         },
                         receipt,
                     ));
+                    self.https_terminal_rechecked = probe;
                     self.evidence_probe_needed = false;
                     self.phase = if probe {
                         Phase::Evidence
@@ -630,6 +716,7 @@ impl SyncRun {
                     };
                 } else {
                     self.terminal = None;
+                    self.https_terminal_rechecked = false;
                     self.phase = Phase::Headers;
                 }
             }
@@ -653,7 +740,9 @@ impl SyncRun {
                 {
                     body.check_faster_chipnet_coinbase()?;
                 }
-                let (_, observed) = self.terminal.as_ref().ok_or(Error::StaleWork)?;
+                let (_, observed) = self
+                    .live_terminal(chain.profile())
+                    .ok_or(Error::StaleWork)?;
                 wallet.complete_sync_evidence(chain, &body, observed, now)?;
                 self.evidence_probe_needed = true;
                 self.phase = Phase::Evidence;
@@ -675,18 +764,21 @@ impl SyncRun {
         store.verify_current()?;
         self.invalidate_old_terminal(store);
         let view = wallet.scan_view()?;
-        if let Some((_, observed)) = self.terminal.as_ref()
-            && view.scan_complete
-            && view.discovery_complete
-        {
+        let profile = store.chain().profile();
+        let caught_up = self.terminal.is_some() && view.scan_complete && view.discovery_complete;
+        if let Some((_, observed)) = self.live_terminal(profile).filter(|_| caught_up) {
             wallet.complete_sync(store.chain(), observed, now)?;
+        } else if self.source.receive_only(profile) && caught_up {
+            // Receive-only coverage can publish receipts without spending proof.
+            wallet.interrupt_sync(Availability::Unavailable)?;
         } else {
             wallet.interrupt_sync(Availability::CatchingUp)?;
         }
         remaining(self.deadline)?;
         let view = wallet.sync_view_sampled(store, now)?;
         remaining(self.deadline)?;
-        if view.availability == crate::wallet::ChainAvailability::Current
+        if self.purpose != RunPurpose::Receive
+            && view.availability == crate::wallet::ChainAvailability::Current
             && view.scan_complete
             && view.discovery_complete
             && self
@@ -694,7 +786,7 @@ impl SyncRun {
                 .as_ref()
                 .is_none_or(|target| wallet.runtime_relay_run_target_current(target))
             && let (Some(started_at), Some((terminal_tip, original_terminal))) =
-                (self.started_at.as_ref(), self.terminal.as_ref())
+                (self.started_at.as_ref(), self.live_terminal(profile))
         {
             self.reconciliation = Some(ReconciliationEvidence {
                 started_at: started_at.clone(),
@@ -728,12 +820,38 @@ impl SyncRun {
     pub(crate) fn evidence_cursor(&self) -> Option<ChainPoint> {
         self.evidence_cursor
     }
+    fn directory_scan_complete(&self, store: &ChainStore, wallet: &Wallet) -> Result<bool, Error> {
+        if !matches!(self.source, Source::Directory(_)) {
+            return Ok(false);
+        }
+        let selected = store.chain().selected_tip();
+        let view = wallet.scan_view()?;
+        Ok(view.scan_complete
+            && view.scan_tip
+                == Some(ChainPoint {
+                    height: selected.height,
+                    hash: selected.hash,
+                }))
+    }
+
     fn invalidate_old_terminal(&mut self, store: &ChainStore) {
         let selected = store.chain().selected_tip();
         if self.terminal.as_ref().is_some_and(|(point, _)| {
             point.height != selected.height || point.hash != selected.hash
         }) {
             self.terminal = None;
+            self.https_terminal_rechecked = false;
+        }
+    }
+
+    fn live_terminal(&self, profile: Profile) -> Option<&(ChainPoint, Sample)> {
+        if self.source.receive_only(profile) {
+            return None;
+        }
+        match self.source {
+            Source::Peer(_) => self.terminal.as_ref(),
+            Source::Https(_) if self.https_terminal_rechecked => self.terminal.as_ref(),
+            _ => None,
         }
     }
     fn fail(&mut self, error: Error, wallet: &mut Wallet) -> Error {

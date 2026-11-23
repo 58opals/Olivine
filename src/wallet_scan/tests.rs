@@ -767,3 +767,269 @@ fn watch_budget_duplicate_scripts_and_profile_boundaries_are_refused_without_pru
     );
     assert!(wrong_profile.reconcile(&chain).is_err());
 }
+
+#[test]
+fn incoming_receipts_outlive_intrablock_spends_and_reconfirm_under_same_outpoints() {
+    let fixture = synthetic();
+    let watches = synthetic_watches(&fixture);
+    let steps = array(field(&fixture, "normal_steps"));
+    let first_raw = parse_step(&steps[0]);
+    let first = Block::parse(
+        &first_raw,
+        first_raw[..80].try_into().unwrap(),
+        Default::default(),
+    )
+    .unwrap();
+    let later_raw = parse_step(&steps[2]);
+    let later = Block::parse(
+        &later_raw,
+        later_raw[..80].try_into().unwrap(),
+        Default::default(),
+    )
+    .unwrap();
+    let deposit = &first.transactions()[1];
+    let self_transfer = &later.transactions()[1];
+    let mut state = checkpoint_state(&watches);
+    let checkpoint = state.selected_tip;
+    assert!(state.enable_receipts());
+    let mut premature = state.clone();
+    assert!(premature.observe_receipts(self_transfer, &watches).unwrap());
+    assert!(state.observe_receipts(deposit, &watches).unwrap());
+    let observed = state.clone();
+    assert!(!state.observe_receipts(deposit, &watches).unwrap());
+    assert!(!state.observe_receipts(self_transfer, &watches).unwrap());
+    assert_eq!(state, observed);
+    assert_eq!(state.totals().unwrap().confirmed_sat, 0);
+
+    // Combine the creation and self-transfer in one body. The transfer
+    // spends the second incoming output before it can enter the UTXO set.
+    let mut others = [deposit, self_transfer];
+    others.sort_by(|a, b| a.txid().iter().rev().cmp(b.txid().iter().rev()));
+    let transactions = [&first.transactions()[0], others[0], others[1]];
+    let mut header = *first.header();
+    let merkle = |left: [u8; 32], right: [u8; 32]| crate::hash::sha256d(&[left, right].concat());
+    let [a, b, c] = transactions.map(ParsedTransaction::txid);
+    header[36..68].copy_from_slice(&merkle(merkle(a, b), merkle(c, c)));
+    let mut raw = header.to_vec();
+    raw.push(3);
+    for tx in transactions {
+        raw.extend_from_slice(tx.raw_bytes());
+    }
+    let block = Block::parse(&raw, &header, Default::default()).unwrap();
+    let confirmed = ChainPoint {
+        height: checkpoint.height + 1,
+        hash: block.hash(),
+    };
+    state.reconcile_validated(&[checkpoint, confirmed]).unwrap();
+    state.apply_validated(confirmed, &block, &watches).unwrap();
+    state.validate_structural(Profile::Mainnet).unwrap();
+
+    let rows: Vec<_> = state
+        .receipts
+        .as_ref()
+        .unwrap()
+        .rows
+        .values()
+        .copied()
+        .collect();
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row.outpoint.index, row.amount_sat, row.asset_kind))
+            .collect::<Vec<_>>(),
+        [
+            (0, 5_000_000, AssetKind::PlainBch),
+            (1, 2_000_000, AssetKind::PlainBch),
+            (2, 800, AssetKind::TokenBearing),
+        ]
+    );
+    assert!(rows.iter().all(|row| row.outpoint.txid == deposit.txid()
+        && row.chain == DerivationChain::Change
+        && row.evidence == ReceiptEvidence::Confirmed(confirmed)));
+    assert!(
+        !state
+            .utxos
+            .iter()
+            .any(|coin| coin.outpoint == rows[1].outpoint)
+    );
+    let confirmed_position = state.receipts.as_ref().unwrap().position;
+    assert_eq!(
+        state.receipts.as_ref().unwrap().floor,
+        observed.receipts.as_ref().unwrap().position
+    );
+    state.apply_validated(confirmed, &block, &watches).unwrap();
+    assert_eq!(
+        state.receipts.as_ref().unwrap().position,
+        confirmed_position
+    );
+
+    state.reconcile_validated(&[checkpoint]).unwrap();
+    assert!(state.receipts.as_ref().unwrap().rows.values().all(|row| {
+        row.evidence == ReceiptEvidence::ConfirmationRemoved && row.revision > confirmed_position
+    }));
+    assert!(state.utxos.is_empty());
+    state.reconcile_validated(&[checkpoint, confirmed]).unwrap();
+    state.apply_validated(confirmed, &block, &watches).unwrap();
+    let book = state.receipts.as_ref().unwrap();
+    assert_eq!(book.rows.len(), rows.len());
+    for previous in rows {
+        let current = book.rows.get(&previous.outpoint).unwrap();
+        assert!(current.revision > previous.revision);
+        assert_eq!(current.amount_sat, previous.amount_sat);
+        assert_eq!(current.evidence, ReceiptEvidence::Confirmed(confirmed));
+    }
+
+    // A transfer observed before its owned input was known retains its
+    // verified ownership classification even if that block is detached.
+    premature
+        .reconcile_validated(&[checkpoint, confirmed])
+        .unwrap();
+    premature
+        .apply_validated(confirmed, &block, &watches)
+        .unwrap();
+    let misobserved = Outpoint {
+        txid: self_transfer.txid(),
+        index: 0,
+    };
+    let reclassified = premature.receipts.as_ref().unwrap().rows[&misobserved];
+    assert_eq!(
+        reclassified.evidence,
+        ReceiptEvidence::WalletTransfer { point: confirmed }
+    );
+    premature.reconcile_validated(&[checkpoint]).unwrap();
+    assert_eq!(
+        premature.receipts.as_ref().unwrap().rows[&misobserved],
+        reclassified
+    );
+    assert!(!premature.observe_receipts(self_transfer, &watches).unwrap());
+    premature.validate_structural(Profile::Mainnet).unwrap();
+}
+
+#[test]
+fn verified_competing_block_conflicts_an_observation_until_chain_undo() {
+    let fixture = synthetic();
+    let watches = synthetic_watches(&fixture);
+    let step = &array(field(&fixture, "normal_steps"))[0];
+    let raw = parse_step(step);
+    let block = Block::parse(&raw, raw[..80].try_into().unwrap(), Default::default()).unwrap();
+    let confirmed_tx = &block.transactions()[1];
+    let mut candidate = confirmed_tx.raw_bytes().to_vec();
+    candidate[0] = if candidate[0] == 1 { 2 } else { 1 };
+    let candidate = ParsedTransaction::parse(&candidate, 128).unwrap();
+    assert_ne!(candidate.txid(), confirmed_tx.txid());
+
+    let mut state = checkpoint_state(&watches);
+    let checkpoint = state.selected_tip;
+    state.enable_receipts();
+    assert!(state.observe_receipts(&candidate, &watches).unwrap());
+    state.receipts.as_mut().unwrap().note_gap().unwrap();
+    let outpoint = Outpoint {
+        txid: candidate.txid(),
+        index: 0,
+    };
+    assert_eq!(
+        state.receipts.as_ref().unwrap().rows[&outpoint].evidence,
+        ReceiptEvidence::Unconfirmed
+    );
+    let confirmed = point(step);
+    state.reconcile_validated(&[checkpoint, confirmed]).unwrap();
+    state.apply_validated(confirmed, &block, &watches).unwrap();
+    assert_eq!(
+        state.receipts.as_ref().unwrap().rows[&outpoint].evidence,
+        ReceiptEvidence::Conflicted {
+            point: confirmed,
+            transaction_id: confirmed_tx.txid(),
+            confirmation_removed: false
+        }
+    );
+    state.reconcile_validated(&[checkpoint]).unwrap();
+    assert_eq!(
+        state.receipts.as_ref().unwrap().rows[&outpoint].evidence,
+        ReceiptEvidence::Unconfirmed
+    );
+    let block_first = Outpoint {
+        txid: confirmed_tx.txid(),
+        index: 0,
+    };
+    assert_eq!(
+        state.receipts.as_ref().unwrap().rows[&block_first].evidence,
+        ReceiptEvidence::ConfirmationRemoved
+    );
+
+    let coinbase = &block.transactions()[0];
+    let mut header = *block.header();
+    header[36..68].copy_from_slice(&crate::hash::sha256d(
+        &[coinbase.txid(), candidate.txid()].concat(),
+    ));
+    let mut body = header.to_vec();
+    body.push(2);
+    body.extend_from_slice(coinbase.raw_bytes());
+    body.extend_from_slice(candidate.raw_bytes());
+    let alternate = Block::parse(&body, &header, Default::default()).unwrap();
+    let alternate_point = ChainPoint {
+        height: confirmed.height,
+        hash: alternate.hash(),
+    };
+    state
+        .reconcile_validated(&[checkpoint, alternate_point])
+        .unwrap();
+    state
+        .apply_validated(alternate_point, &alternate, &watches)
+        .unwrap();
+    assert_eq!(
+        state.receipts.as_ref().unwrap().rows[&block_first].evidence,
+        ReceiptEvidence::Conflicted {
+            point: alternate_point,
+            transaction_id: candidate.txid(),
+            confirmation_removed: true
+        }
+    );
+    state.reconcile_validated(&[checkpoint]).unwrap();
+    assert_eq!(
+        state.receipts.as_ref().unwrap().rows[&block_first].evidence,
+        ReceiptEvidence::ConfirmationRemoved
+    );
+    state.validate_structural(Profile::Mainnet).unwrap();
+}
+
+#[test]
+fn legacy_history_keeps_existing_accounting_until_replay_and_rebuilds_exact_outputs() {
+    let fixture = synthetic();
+    let watches = synthetic_watches(&fixture);
+    let steps = array(field(&fixture, "normal_steps"));
+    let mut legacy = checkpoint_state(&watches);
+    let checkpoint = legacy.selected_tip;
+    let path = [checkpoint, point(&steps[0]), point(&steps[1])];
+    legacy.reconcile_validated(&path).unwrap();
+    for step in &steps[..2] {
+        apply_step(&mut legacy, step, &watches);
+    }
+    assert!(legacy.receipts.is_none());
+
+    let mut migrated = legacy.clone();
+    assert!(migrated.enable_receipts());
+    assert!(migrated.same_accounting(&legacy));
+    assert!(migrated.receipts.as_ref().unwrap().rebuilding);
+    migrated.validate_structural(Profile::Mainnet).unwrap();
+    migrated.reset();
+    let mut replay = checkpoint_state(&watches);
+    replay.enable_receipts();
+    let raw = historical_bytes();
+    let block = Block::parse(&raw, raw[..80].try_into().unwrap(), Default::default()).unwrap();
+    migrated
+        .apply_validated(checkpoint, &block, &watches)
+        .unwrap();
+    replay.reconcile_validated(&path).unwrap();
+    for step in &steps[..2] {
+        apply_step(&mut migrated, step, &watches);
+        apply_step(&mut replay, step, &watches);
+    }
+    assert!(migrated.same_accounting(&legacy));
+    assert_eq!(migrated, replay);
+    let book = migrated.receipts.as_ref().unwrap();
+    assert!(!book.rebuilding);
+    assert_eq!(
+        book.rows.len(),
+        3,
+        "replay retains the already spent output"
+    );
+}

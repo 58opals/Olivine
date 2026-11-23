@@ -650,7 +650,10 @@ impl Wallet {
             (ReadSession::Owner(owner), Command::RevokeIntegration(command)) => self
                 .revoke_integration_with(owner, *command, sample, entropy, ordinary_publish)
                 .map(|_| EffectResult::Acknowledged),
-            (ReadSession::Owner(owner), Command::SetPaymentPolicy(_)) => self
+            (
+                ReadSession::Owner(owner),
+                Command::SetPaymentPolicy(_) | Command::EnableClientSpending(_),
+            ) => self
                 .policy_command_with(owner, &normalized, sample, entropy, ordinary_publish)
                 .map(|_| EffectResult::Acknowledged),
             (ReadSession::Owner(owner), Command::EnableWallet(_)) => self

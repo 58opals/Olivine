@@ -89,7 +89,7 @@ pub(super) fn list(layout: &Layout, cursor: Option<String>) -> Result<()> {
     output(text.as_bytes())
 }
 
-fn read_payment(
+pub(super) fn read_payment(
     profile: Profile,
     wallet_id: [u8; 16],
     operation_id: [u8; 16],
@@ -204,7 +204,7 @@ pub(crate) fn decide_with(
     Ok(decided)
 }
 
-fn state_label(state: PaymentState) -> &'static str {
+pub(super) fn state_label(state: PaymentState) -> &'static str {
     match state {
         PaymentState::Preparing => "Preparing a preview",
         PaymentState::Prepared => "Prepared and awaiting submission intent",

@@ -225,14 +225,13 @@ impl Fixture {
     }
 
     fn finish(&mut self, now: &Sample, remote: &mut TcpStream, number: usize) {
-        for _ in 0..1_000 {
-            let a = &mut self.runtime.authority;
-            ok(a.sources());
-            a.pump_relay_with(Some(now), &mut self.entropy).unwrap();
-            if a.relay.is_none() {
-                break;
-            }
-        }
+        let actual = relay::finish_relay(
+            &mut self.runtime.authority,
+            now,
+            &mut self.entropy,
+            remote,
+            &[],
+        );
         assert!(self.runtime.authority.relay.is_none());
         let ended = self.payment();
         assert_eq!(ended.state, PaymentState::Uncertain);
@@ -242,8 +241,6 @@ impl Fixture {
             ended.attempts[number - 1].transport_outcome,
             TransportOutcome::LocalWriteComplete
         );
-        let mut actual = Vec::new();
-        remote.read_to_end(&mut actual).unwrap();
         let wire = json::parse(
             include_bytes!("../../../../../tests/fixtures/retry-wire-v1.json"),
             Limits::SNAPSHOT,

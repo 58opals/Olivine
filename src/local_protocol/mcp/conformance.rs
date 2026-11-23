@@ -84,7 +84,7 @@ fn catalogue(references: &Value) -> Value {
     let Value::Array(mut catalogue) = member(references, "tool_catalogue").clone() else {
         panic!("expected independent catalogue")
     };
-    assert_eq!(catalogue.len(), 12);
+    assert_eq!(catalogue.len(), 13);
     for descriptor in &mut catalogue {
         let Value::Object(fields) = descriptor else {
             panic!("expected tool descriptor")
@@ -110,10 +110,20 @@ fn substitute(expected: &mut Value, catalogue: &Value, instructions: &Value) {
             }
         }
         Value::Object(fields) => {
-            // Add the current optional metadata to the retained initialize
-            // fixture without changing its version, capability or identity bytes.
+            // Extend the retained initialize fixture for the current profile.
             if fields.iter().any(|(key, _)| key == "serverInfo") {
                 fields.push(("instructions".into(), instructions.clone()));
+                let (_, Value::Object(capabilities)) = fields
+                    .iter_mut()
+                    .find(|(key, _)| key == "capabilities")
+                    .unwrap()
+                else {
+                    panic!("initialize capabilities")
+                };
+                capabilities.push((
+                    "resources".into(),
+                    Value::Object(vec![("subscribe".into(), Value::Bool(true))]),
+                ));
             }
             for (_, value) in fields {
                 substitute(value, catalogue, instructions);

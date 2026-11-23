@@ -679,6 +679,298 @@ fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
     }
 }
 
+#[test]
+fn browser_owner_review_requires_the_exact_live_view_and_records_one_approval() {
+    use crate::{authority::PaymentState, wallet_state::hex};
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::Child,
+        sync::mpsc,
+    };
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn setup(directory: &Path, args: &[&str]) -> ProcessCommand {
+        let binary = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("olivine");
+        let mut command = ProcessCommand::new(binary);
+        command
+            .arg("setup")
+            .args(args)
+            .arg("--directory")
+            .arg(directory)
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn with_phrase(directory: &Path, args: &[&str]) {
+        let mut child = setup(directory, args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(pc::PASS).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+
+    fn http(url: &str, post: Option<(&str, &str)>) -> String {
+        let (host, route) = url
+            .strip_prefix("http://")
+            .unwrap()
+            .split_once('/')
+            .unwrap();
+        assert!(host.starts_with("127.0.0.1:"));
+        let mut stream = TcpStream::connect(host).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        let request = match post {
+            Some((origin, body)) => format!(
+                "POST /{route} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n\
+                 Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len(),
+            ),
+            None => format!("GET /{route} HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+        };
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.take(65_537).read_to_string(&mut response).unwrap();
+        assert!(response.len() <= 65_536);
+        response
+    }
+
+    fn check_facts(page: &str, refs: &Value, profile: Profile) {
+        assert!(page.starts_with("HTTP/1.1 200 "));
+        let expected = selected(refs, profile, "approve_payment");
+        let reply = json::parse(
+            text(field(expected, "expected"), "stdout").as_bytes(),
+            Limits::WIRE,
+        )
+        .unwrap();
+        let preview = field(field(field(&reply, "data"), "operation"), "preview");
+        let amount = text(preview, "amount_sat").parse::<u64>().unwrap();
+        let fee = text(preview, "fee_sat").parse::<u64>().unwrap();
+        for (label, value) in [
+            ("Network", profile.name().to_owned()),
+            ("Recipient", text(preview, "recipient").to_owned()),
+            ("Amount", format!("{amount} sat")),
+            ("Miner fee", format!("{fee} sat")),
+            ("Total debit", format!("{} sat", amount + fee)),
+        ] {
+            assert!(page.contains(&format!("<dt>{label}</dt><dd>{value}</dd>")));
+        }
+    }
+
+    let refs = references();
+    let wrong = format!("decision={}", "0".repeat(64));
+    for (profile, expire_after_get) in [
+        (Profile::Mainnet, false),
+        (Profile::Chipnet, false),
+        (Profile::Chipnet, true),
+    ] {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+        let (mut driver, mut entropy) = pending(profile);
+        let original = saved(&driver.runtime.authority);
+        let detail = payment(&original);
+        let digest = detail.preview_digest.unwrap();
+        let expires = detail.preparation_expires_at_utc;
+        let snapshot = driver.runtime.authority.spool.join("wallet.oliv");
+        let before = fs::read(&snapshot).unwrap();
+        let clock = AtomicU64::new(driver.utc + driver.ns / 1_000_000_000);
+        let done = AtomicBool::new(false);
+        let (tx, rx) = mpsc::channel();
+        let owner = OwnerContext::Unlocked {
+            wallet_id: WALLET,
+            recovery_generation: RECOVERY,
+        };
+
+        // Keep the original pending preparation live on its accepted clock.
+        // The production loopback handler must ask this authority to decide.
+        let approval_requests = thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let mut approvals = 0;
+                crate::setup::test_serve_payment(
+                    profile,
+                    owner,
+                    pc::OP,
+                    || clock.load(Ordering::SeqCst),
+                    |command| {
+                        if let Command::ApprovePayment(request) = &command {
+                            assert_eq!(request.operation_id, pc::OP);
+                            assert_eq!(request.preview_digest, digest);
+                            approvals += 1;
+                        }
+                        let sample = driver.tick();
+                        let authority = &mut driver.runtime.authority;
+                        let session = owner_session(authority, Some(&sample));
+                        let (frame, _) = ok(authority.dispatch_with(
+                            &session,
+                            rrequest(command),
+                            Some(&sample),
+                            &mut entropy,
+                        ));
+                        Ok(wire::decode_reply(frame.as_bytes()).unwrap())
+                    },
+                    tx,
+                    || done.load(Ordering::SeqCst),
+                )
+                .unwrap();
+                approvals
+            });
+
+            let url = rx.recv_timeout(Duration::from_secs(8)).unwrap();
+            let origin = url.rsplit_once('/').unwrap().0;
+            let page = http(&url, None);
+            check_facts(&page, &refs, profile);
+            assert!(page.contains(">Approve payment</button>"));
+            assert_eq!(
+                fs::read(&snapshot).unwrap(),
+                before,
+                "GET records no decision"
+            );
+            let (_, field) = page.split_once("name=\"decision\" value=\"").unwrap();
+            let (token, _) = field.split_once('"').unwrap();
+            assert_eq!(token.len(), 64);
+            let exact = format!("decision={token}");
+            assert!(http(&url, Some(("http://foreign.test", &exact))).starts_with("HTTP/1.1 404 "));
+            assert!(http(&url, Some((origin, &wrong))).contains("Open the review page first"));
+            assert!(
+                http(&url, Some((origin, &format!("{exact}&amount_sat=1"))))
+                    .starts_with("HTTP/1.1 404 ")
+            );
+            assert_eq!(fs::read(&snapshot).unwrap(), before);
+            if expire_after_get {
+                clock.store(expires, Ordering::SeqCst);
+                assert!(http(&url, Some((origin, &exact))).contains("This preview has expired"));
+                assert_eq!(fs::read(&snapshot).unwrap(), before);
+            } else {
+                assert!(http(&url, Some((origin, &exact))).contains("Approval recorded"));
+                let approved = fs::read(&snapshot).unwrap();
+                assert!(http(&url, Some((origin, &exact))).contains("Approval recorded"));
+                assert_eq!(fs::read(&snapshot).unwrap(), approved);
+            }
+            done.store(true, Ordering::SeqCst);
+            assert!(http(&url, None).starts_with("HTTP/1.1 200 "));
+            server.join().unwrap()
+        });
+        assert_eq!(approval_requests, usize::from(!expire_after_get));
+        let retained = saved(&driver.runtime.authority);
+        let detail = payment(&retained);
+        assert!(detail.signed.is_none() && detail.attempts.is_empty());
+        if !expire_after_get {
+            assert_eq!(detail.state, PaymentState::Ready);
+            assert_eq!(detail.approval.as_ref().unwrap().preview_digest, digest);
+            assert_eq!(
+                retained.authority.request_bindings.len(),
+                original.authority.request_bindings.len() + 1
+            );
+        }
+    }
+
+    // The installed executable uses wall time. A reopened historical preview
+    // remains readable for review, but can no longer offer a confirmation.
+    let profile = Profile::Chipnet;
+    let (driver, _) = pending(profile);
+    let Driver {
+        runtime, scratch, ..
+    } = driver;
+    drop(runtime);
+    let directory = scratch.0.join("browser");
+    with_phrase(&directory, &["init", "--profile", profile.name()]);
+    let wallet = directory.join("wallet");
+    let snapshot = wallet.join("wallet.oliv");
+    fs::copy(scratch.0.join("w/wallet.oliv"), &snapshot).unwrap();
+    fs::copy(
+        scratch.0.join("w/owner.bootstrap"),
+        wallet.join("owner.bootstrap"),
+    )
+    .unwrap();
+    fs::copy(scratch.0.join("headers"), directory.join("headers.dat")).unwrap();
+
+    let mut authority = ChildGuard(
+        setup(&directory, &["serve", "--peer", "127.0.0.1:0"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !wallet.join("owner.sock").exists() {
+        assert!(
+            authority.0.try_wait().unwrap().is_none(),
+            "authority exited"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "authority did not open owner socket"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    with_phrase(&directory, &["unlock"]);
+
+    let operation_id = hex(&pc::OP);
+    let mut review = ChildGuard(
+        setup(
+            &directory,
+            &[
+                "owner-review",
+                "--operation-id",
+                &operation_id,
+                "--print-url",
+                "yes",
+            ],
+        )
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap(),
+    );
+    let stdout = review.0.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let read_url = thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line).unwrap();
+        let _ = tx.send(line);
+    });
+    let url = rx.recv_timeout(Duration::from_secs(8)).unwrap();
+    read_url.join().unwrap();
+    let url = url.trim_end();
+    let origin = url.rsplit_once('/').unwrap().0;
+    let before = fs::read(&snapshot).unwrap();
+    let page = http(url, None);
+    check_facts(&page, &refs, profile);
+    assert!(page.contains("This preview expired"));
+    assert!(!page.contains(">Approve payment</button>"));
+    assert!(http(url, Some((origin, &wrong))).contains("Open the review page first"));
+    assert_eq!(fs::read(&snapshot).unwrap(), before);
+    assert!(payment(&decode_saved(profile, &before)).approval.is_none());
+
+    drop(review);
+    assert!(
+        setup(&directory, &["stop"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(authority.0.wait().unwrap().success());
+}
+
 fn enable_blob(name: &str) -> Vec<u8> {
     let index = catalog("enable-wallet-v1/blobs.json");
     let entry = field(&index, name);

@@ -315,7 +315,7 @@ fn held_fifo_raw_bytes_eof_sentinel_and_nonfifo_refusal() {
             interrupted: text(row, "id") == "interrupted-short-read",
             eof: false,
         };
-        let result = read_unlock_bytes(&mut source);
+        let result = read_unlock_bytes::<1025>(&mut source, b"");
         assert_eq!(
             result.is_ok(),
             text(row, "expected") == "ok",
@@ -392,6 +392,19 @@ fn held_fifo_raw_bytes_eof_sentinel_and_nonfifo_refusal() {
             .success()
     );
     assert_eq!(position.stream_position().unwrap(), 0);
+}
+
+#[test]
+fn terminal_passphrase_requires_a_complete_line_and_preserves_its_bytes() {
+    let mut phrase = vec![b'x'; 1024];
+    phrase[..5].copy_from_slice(b" \0\\- ");
+    let mut line = phrase.clone();
+    line.push(b'\n');
+    let material = read_terminal_passphrase(&mut line.as_slice()).unwrap();
+    assert_eq!(material.as_bytes(), phrase);
+    assert!(read_terminal_passphrase(&mut phrase.as_slice()).is_err());
+    line.insert(0, b'x');
+    assert!(read_terminal_passphrase(&mut line.as_slice()).is_err());
 }
 
 #[test]

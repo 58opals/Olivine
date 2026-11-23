@@ -11,6 +11,8 @@ use std::{
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const PASS: &[u8] = b"olivine synthetic passphrase";
+mod directory;
+mod https;
 pub(crate) mod m4e;
 mod reconciliation;
 pub(crate) mod retry;

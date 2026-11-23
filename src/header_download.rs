@@ -11,6 +11,7 @@ use crate::{
         Connection, check_deadline,
         wire::{Cursor, VERSION},
     },
+    wallet_scan::ChainPoint,
 };
 
 pub use crate::peer::AcquireError;
@@ -58,6 +59,7 @@ pub(crate) fn acquire_from_tip(
 pub(crate) struct Request {
     profile: crate::contextual::Profile,
     locators: Vec<Hash>,
+    locator_points: Vec<ChainPoint>,
     payload: Vec<u8>,
 }
 
@@ -66,15 +68,37 @@ impl Request {
         self.profile
     }
 
+    pub(crate) fn locators(&self) -> &[Hash] {
+        &self.locators
+    }
+
+    pub(crate) fn locator_points(&self) -> &[ChainPoint] {
+        &self.locator_points
+    }
+
     pub(crate) fn prepare(chain: &Chain, tip: &Hash) -> Result<Self, AcquireError> {
         let path = chain.path_to(tip).ok_or(AcquireError::Protocol(
             "header locator tip is absent from the accepted graph",
         ))?;
         let locators = locator_hashes(&path)?;
+        let mut locator_points = Vec::new();
+        locator_points
+            .try_reserve_exact(locators.len())
+            .map_err(|_| AcquireError::ResourceLimit)?;
+        for hash in &locators {
+            let point = chain.tip(hash).ok_or(AcquireError::Protocol(
+                "locator is absent from the accepted graph",
+            ))?;
+            locator_points.push(ChainPoint {
+                height: point.height,
+                hash: *hash,
+            });
+        }
         let payload = encode_request(&locators)?;
         Ok(Self {
             profile: chain.profile(),
             locators,
+            locator_points,
             payload,
         })
     }

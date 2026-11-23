@@ -266,17 +266,24 @@ fn fifo_file(file: File) -> Result<File> {
 }
 
 fn read_unlock_file(file: File) -> Result<UnlockMaterial> {
-    read_unlock_bytes(&mut fifo_file(file)?)
+    read_unlock_bytes::<1025>(&mut fifo_file(file)?, b"")
 }
 
 fn read_recovery_file(file: File) -> Result<(UnlockMaterial, UnlockMaterial)> {
     read_recovery_bytes(&mut fifo_file(file)?)
 }
 
-pub(crate) fn read_unlock_bytes(reader: &mut impl Read) -> Result<UnlockMaterial> {
-    let mut bytes = Secret::<1025>::from_bytes([0; 1025]);
+pub(crate) fn read_terminal_passphrase(reader: &mut impl Read) -> Result<UnlockMaterial> {
+    read_unlock_bytes::<1026>(reader, b"\n")
+}
+
+fn read_unlock_bytes<const N: usize>(
+    reader: &mut impl Read,
+    terminator: &[u8],
+) -> Result<UnlockMaterial> {
+    let mut bytes = Secret::<N>::from_bytes([0; N]);
     let mut used = 0;
-    while used < 1025 {
+    while used < N {
         match reader.read(&mut bytes.as_mut_bytes()[used..]) {
             Ok(0) => break,
             Ok(count) => used += count,
@@ -284,7 +291,10 @@ pub(crate) fn read_unlock_bytes(reader: &mut impl Read) -> Result<UnlockMaterial
             Err(_) => return Err(ClientError),
         }
     }
-    UnlockMaterial::from_raw(bytes.as_bytes()[..used].to_vec()).map_err(|_| ClientError)
+    let phrase = bytes.as_bytes()[..used]
+        .strip_suffix(terminator)
+        .ok_or(ClientError)?;
+    UnlockMaterial::from_raw(phrase.to_vec()).map_err(|_| ClientError)
 }
 
 fn read_recovery_bytes(reader: &mut impl Read) -> Result<(UnlockMaterial, UnlockMaterial)> {

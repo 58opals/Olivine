@@ -497,6 +497,7 @@ impl Wallet {
         let authority::Payload::Policy {
             expected_policy_revision,
             policy,
+            client,
         } = authority::parse_payload(tag, command.payload())
             .map_err(|_| Error::InvalidArguments)?
         else {
@@ -509,7 +510,15 @@ impl Wallet {
         let accepted = sample
             .filter(|sample| sample.utc() >= state.last_effect)
             .map(Sample::utc);
-        let stale = expected_policy_revision != state.policy_revision;
+        let mut stale = expected_policy_revision != state.policy_revision;
+        if let Some((integration_id, generation)) = client.filter(|_| !stale) {
+            stale = if state.default_policy == authority::Policy::ApprovalRequired {
+                let now = Self::new_authority_time(state, sample)?;
+                !sole_payment_client(state, integration_id, generation, now)
+            } else {
+                true
+            };
+        }
         let mut candidate = state.clone();
         let result = if stale {
             BindingResult::Refused {
@@ -517,7 +526,7 @@ impl Wallet {
             }
         } else {
             if policy != state.default_policy {
-                if policy == authority::Policy::Autonomous {
+                if policy == authority::Policy::Autonomous && client.is_none() {
                     Self::new_authority_time(state, sample)?;
                 }
                 candidate.policy_revision = state
@@ -991,4 +1000,20 @@ impl Wallet {
         }
         self.maintain_preparation_with(Some(sample), entropy, publish)
     }
+}
+
+fn sole_payment_client(state: &State, integration_id: [u8; 16], generation: u64, now: u64) -> bool {
+    const PAYMENT: u32 = 8 | 16;
+    let Ok(selected) = auth::current_integration_grant(state, integration_id, generation, PAYMENT)
+    else {
+        return false;
+    };
+    selected.expires_at.is_none_or(|expiry| expiry > now)
+        && !state.authority.grants.iter().any(|grant| {
+            grant.integration_id != integration_id
+                && grant.capabilities & PAYMENT == PAYMENT
+                && !grant.revoked
+                && !grant.expired
+                && grant.expires_at.is_none_or(|expiry| expiry > now)
+        })
 }
