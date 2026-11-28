@@ -376,7 +376,7 @@ fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds
                     assert!(h.encode(1).is_ok());
                     *at(&mut v, "schema_version") = Value::Number("6".into());
                     assert!(decode(&v, &h).is_err());
-                    h.plaintext_schema = 8;
+                    h.plaintext_schema = 9;
                     assert!(h.encode(1).is_err());
                     h.kind = Kind::Recovery;
                     h.plaintext_schema = 3;

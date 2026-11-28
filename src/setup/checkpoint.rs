@@ -119,7 +119,7 @@ pub(super) fn restore(
     Wallet::restore_checkpoint(
         || {
             let root = PrivateDirectory::create(directory)?;
-            let created = Layout { root, profile };
+            let created = Layout::new(root, profile);
             let paths = (created.wallet(), created.headers());
             layout = Some(created);
             Ok(paths)

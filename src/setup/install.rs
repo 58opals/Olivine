@@ -1,4 +1,4 @@
-//! Install a pinned local macOS USTAR archive without starting its executable.
+//! Install a pinned local USTAR archive without starting its executable.
 
 use super::{
     Result,
@@ -12,16 +12,21 @@ use crate::{
     wallet::fresh_client_nonce,
     wallet_state::hex,
 };
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use std::process::{Command, Stdio};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, BufReader, Read, Seek, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const MACOS: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+const LINUX: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+const MACOS_TARGET: &str = "aarch64-apple-darwin";
+const LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
 const BUILD_INFO: &str = "BUILD-INFO.txt";
 const CHECKSUMS: &str = "FILE-SHA256SUMS";
 const INSTALL_ID: &str = "olivine-archive-sha256";
@@ -31,9 +36,14 @@ const INFO_LIMIT: u64 = 16 * 1024;
 const BAD_PATH: &str = "Use an absolute Unicode path without parent traversal.";
 const BAD_ARCHIVE: &str = "The local Olivine archive is unreadable or unsupported.";
 const BAD_DIGEST: &str = "The local archive does not match its trusted SHA-256.";
-const BAD_PACKAGE: &str =
-    "The archive does not contain a valid package for this Olivine macOS version.";
+const BAD_PACKAGE: &str = if MACOS {
+    "The archive does not contain a valid package for this Olivine macOS version."
+} else {
+    "The archive does not contain a valid package for this Olivine Linux version."
+};
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const QUARANTINE_UNREADABLE: &str = "Could not read the archive's macOS quarantine metadata. Check that the original archive is readable on local APFS before retrying.";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const QUARANTINED: &str = "macOS marked this archive as a download. Keep quarantine in place. Ask the publisher for its supported Developer ID-signed and notarized macOS installer.";
 const BAD_DESTINATION: &str = "The installation directory is occupied or changed. Keep its files and select another destination.";
 const STAGING_ERROR: &str = "Could not prepare or publish the local installation.";
@@ -67,6 +77,15 @@ pub(super) fn install(
         let executable = executable.to_str().ok_or(BAD_PATH)?;
         if executable.chars().any(char::is_control) {
             return output(b"Olivine is installed. The executable path cannot be displayed safely here. Repeat setup install without --format text to use the structured path.\n");
+        }
+        if LINUX {
+            return output(
+                format!(
+                    "Olivine is installed. Executable: {}\n",
+                    shell_quote(executable)
+                )
+                .as_bytes(),
+            );
         }
         return output(format!("Olivine is installed. To set up your wallet, run in your Terminal:\n  {} setup onboard\n", shell_quote(executable)).as_bytes());
     }
@@ -180,10 +199,10 @@ fn destination_path(
     destination: Option<&Path>,
     digest: &[u8; 32],
 ) -> Result<(PrivateDirectory, PathBuf)> {
-    if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        return Err("Managed installations require Apple silicon macOS.");
+    if !MACOS && !LINUX {
+        return Err("Managed installations require Apple silicon macOS or x86-64 Linux.");
     }
-    let (parent, name) = if let Some(path) = destination {
+    let (mut parent, name) = if let Some(path) = destination {
         absolute(path)?;
         let name = path.file_name().ok_or(BAD_PATH)?.to_owned();
         let parent = path.parent().ok_or(BAD_PATH)?;
@@ -193,7 +212,7 @@ fn destination_path(
             PrivateDirectory::open(parent).map_err(|_| BAD_DESTINATION)?,
             name,
         )
-    } else {
+    } else if MACOS {
         let locations = MacLocations::current()?;
         let support = locations.support;
         let platform =
@@ -206,6 +225,8 @@ fn destination_path(
                 .map_err(|_| BAD_DESTINATION)?,
             format!("{VERSION}-{}", hex(digest)).into(),
         )
+    } else {
+        return Err("Select an installation directory on Linux with --destination ABS.");
     };
     parent
         .lock()
@@ -268,8 +289,11 @@ impl Package {
         if &digest != expected {
             return Err(BAD_DIGEST);
         }
-        check_archive_identity(archive, &source)?;
-        reject_quarantine(archive)?;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            check_archive_identity(archive, &source)?;
+            reject_quarantine(archive)?;
+        }
         check_archive_identity(archive, &source)?;
         staged.rewind().map_err(|_| STAGING_ERROR)?;
         let tree = stage.0.child("install");
@@ -331,6 +355,7 @@ fn open_archive(path: &Path) -> Result<File> {
     if !same_file(&named, &file.metadata().map_err(|_| BAD_ARCHIVE)?) {
         return Err(BAD_ARCHIVE);
     }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     reject_quarantine(path)?;
     Ok(file)
 }
@@ -348,6 +373,7 @@ fn check_archive_identity(path: &Path, held: &File) -> Result<()> {
     Ok(())
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn reject_quarantine(path: &Path) -> Result<()> {
     // Rust's standard library does not expose macOS extended attributes.
     let attributes = Command::new("/usr/bin/xattr")
@@ -572,20 +598,52 @@ fn verify_package(tree: &Path, members: &BTreeMap<String, Member>) -> Result<()>
     let build = small_text(&tree.join(BUILD_INFO))?;
     let version = format!("Runtime version: {VERSION}");
     let executable = format!("Executable SHA-256: {}", hex(&binary.digest));
+    let target = format!(
+        "Target: {}",
+        if MACOS { MACOS_TARGET } else { LINUX_TARGET }
+    );
     if !build.lines().any(|line| line == version)
         || !build.lines().any(|line| line == executable)
         || !build.lines().any(|line| {
-            line.strip_prefix("Target: aarch64-apple-darwin")
-                .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['.', ' ']))
+            line.strip_prefix(&target).is_some_and(|suffix| {
+                suffix.is_empty() || (MACOS && suffix.starts_with(['.', ' ']))
+            })
         })
     {
         return Err(BAD_PACKAGE);
     }
+    let mut executable = File::open(tree.join("olivine")).map_err(|_| BAD_PACKAGE)?;
+    if LINUX {
+        let mut elf = [0; 64];
+        executable.read_exact(&mut elf).map_err(|_| BAD_PACKAGE)?;
+        return verify_linux_elf(&elf, binary.len);
+    }
     let mut mach = [0; 16];
-    File::open(tree.join("olivine"))
-        .and_then(|mut file| file.read_exact(&mut mach))
-        .map_err(|_| BAD_PACKAGE)?;
+    executable.read_exact(&mut mach).map_err(|_| BAD_PACKAGE)?;
     if mach[..8] != [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 0x01] || mach[12..] != [2, 0, 0, 0] {
+        return Err(BAD_PACKAGE);
+    }
+    Ok(())
+}
+
+fn verify_linux_elf(header: &[u8; 64], len: u64) -> Result<()> {
+    // ELF64, little endian, current version, System V or GNU OS ABI version 0.
+    // A GNU Linux executable may be fixed-address (ET_EXEC) or position-independent (ET_DYN).
+    let program_offset = u64::from_le_bytes(header[32..40].try_into().unwrap());
+    let program_count = u16::from_le_bytes([header[56], header[57]]);
+    if !header.starts_with(b"\x7fELF\x02\x01\x01")
+        || !matches!(header[7], 0 | 3)
+        || header[8] != 0
+        || !matches!(header[16..18], [2 | 3, 0])
+        || header[18..24] != [62, 0, 1, 0, 0, 0]
+        || header[24..32] == [0; 8]
+        || header[52..56] != [64, 0, 56, 0]
+        || program_offset < 64
+        || matches!(program_count, 0 | u16::MAX)
+        || !program_offset
+            .checked_add(u64::from(program_count) * 56)
+            .is_some_and(|end| end <= len)
+    {
         return Err(BAD_PACKAGE);
     }
     Ok(())

@@ -395,16 +395,60 @@ fn held_fifo_raw_bytes_eof_sentinel_and_nonfifo_refusal() {
 }
 
 #[test]
-fn terminal_passphrase_requires_a_complete_line_and_preserves_its_bytes() {
+fn canonical_terminal_passphrase_requires_one_complete_bounded_record() {
     let mut phrase = vec![b'x'; 1024];
-    phrase[..5].copy_from_slice(b" \0\\- ");
+    phrase[..5].copy_from_slice(b" \0\\\xff ");
     let mut line = phrase.clone();
     line.push(b'\n');
-    let material = read_terminal_passphrase(&mut line.as_slice()).unwrap();
+    let material = read_terminal_passphrase(&mut line.as_slice(), true).unwrap();
     assert_eq!(material.as_bytes(), phrase);
-    assert!(read_terminal_passphrase(&mut phrase.as_slice()).is_err());
+    assert!(read_terminal_passphrase(&mut phrase.as_slice(), true).is_err());
     line.insert(0, b'x');
-    assert!(read_terminal_passphrase(&mut line.as_slice()).is_err());
+    assert!(read_terminal_passphrase(&mut line.as_slice(), true).is_err());
+
+    let mut oversized = vec![b'x'; 4095];
+    oversized.push(b'\n');
+    let mut record = oversized.as_slice();
+    assert!(read_terminal_passphrase(&mut record, true).is_err());
+    assert!(
+        record.is_empty(),
+        "the oversized canonical record was consumed"
+    );
+}
+
+#[test]
+fn noncanonical_terminal_passphrase_preserves_bytes_and_a_pasted_confirmation() {
+    let mut phrase = vec![b'x'; 1024];
+    phrase[..5].copy_from_slice(b" \0\\\xff ");
+    let paste = [phrase.as_slice(), b"\n", &phrase, b"\n"].concat();
+    let mut queued = paste.as_slice();
+    for _ in 0..2 {
+        let material = read_terminal_passphrase(&mut queued, false).unwrap();
+        assert_eq!(material.as_bytes(), phrase);
+    }
+    assert!(queued.is_empty());
+}
+
+#[test]
+fn noncanonical_terminal_edits_and_cancels_without_accepting_overruns() {
+    let edits = [
+        b"discard\x15 terminal".as_slice(),
+        "😀".as_bytes(),
+        b"\x7f\xff\x7fX\x08 secret\n",
+    ]
+    .concat();
+    let material = read_terminal_passphrase(&mut edits.as_slice(), false).unwrap();
+    assert_eq!(material.as_bytes(), b" terminal secret");
+    assert!(read_terminal_passphrase(&mut b" terminal secret\x04".as_slice(), false).is_err());
+    assert!(read_terminal_passphrase(&mut b" terminal secret".as_slice(), false).is_err());
+
+    let mut paste = vec![b'x'; 1025];
+    paste.extend_from_slice(b"\x7f\x15 terminal secret\n terminal secret\n");
+    let mut queued = paste.as_slice();
+    assert!(read_terminal_passphrase(&mut queued, false).is_err());
+    let material = read_terminal_passphrase(&mut queued, false).unwrap();
+    assert_eq!(material.as_bytes(), b" terminal secret");
+    assert!(queued.is_empty());
 }
 
 #[test]

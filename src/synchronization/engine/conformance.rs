@@ -273,6 +273,106 @@ fn completion(work: &Work) -> Completion {
         connection: None,
     }
 }
+
+#[test]
+fn pending_start_resumes_headers_without_requesting_a_historical_body() {
+    let scratch = Scratch::new();
+    let root = &scratch.0;
+    let wallet_path = root.join("wallet");
+    let headers_path = root.join("headers");
+    let profile = Profile::Chipnet;
+    let context: Vec<[u8; 80]> =
+        include_str!("../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+            .lines()
+            .map(|line| bytes(line).try_into().unwrap())
+            .collect();
+    let descendant: [u8; 80] = bytes(
+        include_str!("../../../tests/fixtures/chipnet-325628-325635.headers.hex")
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .try_into()
+    .unwrap();
+    let descendant_hash = crate::hash::sha256d(&descendant);
+    Wallet::create_dedicated(&wallet_path, profile, PASS, true).unwrap();
+    let mut wallet = Wallet::open(&wallet_path, profile).unwrap();
+    wallet.unlock(PASS).unwrap();
+    let mut store = ChainStore::create(&headers_path, profile, &context).unwrap();
+    let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
+    let peer = "127.0.0.1:1".parse().unwrap();
+
+    let mut first = SyncRun::new(
+        peer,
+        root.clone(),
+        SyncLimits {
+            max_header_batches: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let Step::Acquire(work) = first.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("expected header acquisition");
+    };
+    assert!(matches!(work.request, Request::Headers(_)));
+    let mut done = completion(&work);
+    done.outcome = Ok(Acquired::Headers(vec![descendant]));
+    first
+        .accept(done, &mut store, &mut wallet, &mut clock)
+        .unwrap();
+    let Step::Complete(progress) = first.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("exhausted pending header budget must not dispatch a body");
+    };
+    assert_eq!(progress.admitted_headers, 1);
+    assert_eq!(progress.scanned_blocks, 0);
+    assert!(!progress.header_complete);
+    assert_eq!(progress.view.scan_tip, None);
+    drop(first);
+    drop((store, wallet));
+
+    let mut store = ChainStore::open(&headers_path, profile, &context).unwrap();
+    let mut wallet = Wallet::open(&wallet_path, profile).unwrap();
+    wallet.unlock(PASS).unwrap();
+    let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
+    assert!(wallet.scan_start_pending().unwrap());
+    assert_eq!(wallet.scan_first_point().unwrap(), None);
+    assert_eq!(store.download_tip().hash, descendant_hash);
+    let mut directory = SyncRun::for_source(
+        Source::Directory(root.clone()),
+        root.clone(),
+        SyncLimits::default(),
+        RunPurpose::Receive,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        directory.next(&mut store, &mut wallet, &mut clock),
+        Err(Error::InvalidView)
+    ));
+    drop(directory);
+
+    let mut resumed = SyncRun::new(peer, root.clone(), SyncLimits::default()).unwrap();
+    let Step::Acquire(work) = resumed.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("expected resumed header acquisition");
+    };
+    let Request::Headers(request) = &work.request else {
+        panic!("resumed fast start must verify the terminal header before a body");
+    };
+    assert_eq!(request.locators().first(), Some(&descendant_hash));
+    resumed
+        .accept(completion(&work), &mut store, &mut wallet, &mut clock)
+        .unwrap();
+    assert!(matches!(
+        resumed.next(&mut store, &mut wallet, &mut clock),
+        Err(Error::Wallet(wallet::Error::Freshness(
+            wallet::Blocker::StaleState
+        )))
+    ));
+    assert!(wallet.scan_start_pending().unwrap());
+    assert_eq!(wallet.scan_view().unwrap().scan_tip, None);
+}
+
 #[test]
 fn work_identity_lease_deadline_and_lifecycle_are_enforced_at_actual_engine_boundaries() {
     let scratch = Scratch::new();

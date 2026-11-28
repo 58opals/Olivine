@@ -12,7 +12,17 @@ The local archive workflow requires an original, readable archive without macOS 
 
 ## Install a verified Linux executable
 
-On x86-64 Ubuntu 24.04 LTS, use a compatible archive and verification information supplied by a publisher you trust. This procedure expects a gzip archive containing only the `olivine` executable. Obtain the expected version and the two SHA-256 digests through a trusted channel. Set `ARCHIVE` to the archive’s absolute path, `ARCHIVE_SHA256` to the archive digest and `EXECUTABLE_SHA256` to the executable digest. Run the commands under the same Linux account that will own the wallet and run the local MCP host.
+Use a compatible x86-64 build supplied by a publisher you trust on Ubuntu 24.04 LTS. Run it under the Linux account that will own the wallet and run the local MCP host.
+
+### Use a standalone executable
+
+If the publisher supplied the `olivine` executable directly, place it at its final absolute path in an owner-private directory. Obtain the expected executable SHA-256, platform and version through a trusted channel. Before running the file, use an independent trusted verifier to check its SHA-256 at that exact path. Give only the owning account permission to execute it, then run that file with `--version` and compare the result with the expected version. Use the same verified path for setup and MCP registration. Keep the wallet in a separate owner-private directory.
+
+The [native Chipnet stdio path](#run-a-dedicated-chipnet-wallet-over-stdio-and-a-bch-peer) uses that executable with the Linux loader and system libraries. The host provides protected input and permitted TCP access to the selected BCH peer. This path needs no archive extraction or shell launcher. Guided terminal setup and optional HTTPS have separate platform requirements.
+
+### Extract a verified Linux archive
+
+This procedure expects a gzip archive containing only the `olivine` executable. Obtain the expected version and the two SHA-256 digests through a trusted channel. Set `ARCHIVE` to the archive’s absolute path, `ARCHIVE_SHA256` to the archive digest and `EXECUTABLE_SHA256` to the executable digest.
 
 ```sh
 (
@@ -43,7 +53,20 @@ On x86-64 Ubuntu 24.04 LTS, use a compatible archive and verification informatio
 )
 ```
 
-Compare the displayed version with the expected version. Use the printed absolute executable path in the [Linux setup steps](../README.md#try-the-linux-development-build). Keep that path available for the local MCP launcher. Use an explicit, separate wallet directory.
+Compare the displayed version with the expected version. Keep the printed absolute executable path available for the local MCP launcher. Use an explicit, separate wallet directory. Follow the [Linux read-and-receive setup](../README.md#try-the-linux-development-build) or [provision a dedicated payment wallet](#provision-a-dedicated-payment-wallet).
+
+For repeat setup, check the existing executable at that same owner-controlled path against the trusted executable SHA-256 before running it. Reuse it when the digest and platform match. Preserve a changed or incomplete install and resolve the mismatch before choosing a replacement.
+
+### Install a verified Linux USTAR package
+
+An already trusted Olivine executable can install a compatible uncompressed x86-64 Linux USTAR package directly. Obtain the archive and its expected SHA-256 through the publisher's trusted verification channel. The archive includes the executable, documentation, `BUILD-INFO.txt` and `FILE-SHA256SUMS`. Use an absolute destination under an existing owner-private directory.
+
+```sh
+"$TRUSTED_OLIVINE" setup install --archive "$ARCHIVE" \
+  --sha256 "$ARCHIVE_SHA256" --destination "$INSTALL_DIR"
+```
+
+Use the executable path in the JSON response. Repeating the operation verifies and reuses the same install. This step uses the Rust installer and the Linux filesystem. Obtain and verify the first executable through your trusted distribution channel before using it to install a package.
 
 ## Install and connect to a local host
 
@@ -51,17 +74,17 @@ The following steps use the verified local preview archive. Keep the installatio
 
 1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use that verified executable to run `setup install --archive ABS --sha256 HEX --format text`, replacing `ABS` with the quoted absolute archive path and `HEX` with the trusted digest. It prints your next command using the exact path of the managed executable. If you already have a trusted managed installation, use it to run `olivine setup onboard` directly.
 2. Run the printed `setup onboard` command in your own macOS Terminal. When prompted, privately enter your wallet passphrase and confirm it if you are creating a wallet. Input stays hidden. Use `--directory ABS` only if you chose a custom wallet location and `--client NAME` if you need a separately revocable receive connection. The default path needs no wallet location or client name.
-3. In a compatible local host, choose **STDIO**, choose an available name, and paste the printed launcher path as the command. Leave arguments, environment and working directory empty. [Register and verify the connection](MCP.md#register-a-local-mcp-host)
+3. In a compatible local host, choose **STDIO** and an available name. Use the printed executable path and enter each printed argument in order as a separate value. Leave environment and working directory empty. [Register and verify the connection](MCP.md#register-a-local-mcp-host)
 
 A fresh wallet starts on Mainnet with **Owner Approval** and no selected network peer. Onboarding preserves the wallet's current payment mode, prepares inspection and receive access, and reuses that grant on subsequent runs. [Payment access](#connect-a-client-for-owner-approved-payments) and [Yolo Mode](#enable-yolo-mode-for-a-dedicated-wallet) require separate owner actions. Keep passphrases and credentials out of host configuration, prompts and logs.
 
-`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. `setup onboard` and `setup authorize` use macOS `/bin/zsh` for hidden Terminal line input. Olivine owns the prompt sequence, checks the exact confirmation bytes and handles wallet custody in Rust. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
+`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. For `setup onboard` and `setup authorize`, Olivine reads passphrases and checks the exact confirmation bytes in Rust. It uses macOS `/bin/zsh`, its system module and `/bin/stty`, or Linux `/bin/sh` and `/usr/bin/stty`, to keep input hidden and restore the terminal on exit. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
 
 ### Guided setup results
 
 For automation, `setup install --archive ABS --sha256 HEX` emits JSON by default. Use the returned `executable` value for later commands. An existing compatible installation returns its original path.
 
-An authorized local assistant can use `setup prepare` for the JSON workflow. When it returns `ownerInputRequired`, hand off the complete `owner_command` and its arguments to the owner to run in their interactive Terminal. The included expected directory binds the handoff to the selected wallet. After protected input succeeds, run `setup prepare` again. On `hostRegistrationRequired`, pass the returned `host_launcher.command` and `host_launcher.args` to the host. The argument array is empty. The existing `launcher` field remains available to callers that use its explicit command and arguments.
+Use `setup prepare` for the JSON workflow. When it returns `ownerInputRequired`, the complete `owner_command` and its arguments select the wallet for interactive protected input. After the wallet is unlocked, run `setup prepare` again. On `hostRegistrationRequired`, register `host_launcher.command` and its exact `host_launcher.args`. The `launcher` field returns the same entry. The host starts the executable directly and reuses the entry on reconnect. This registration step requires no owner terminal command.
 
 The `setup prepare`, `setup authorize` and `setup start` commands return one JSON object with `schema_version: 1`. Read `status` and `next_action` before attempting another step. An operational refusal reports `status: "blocked"`, a stable `code`, a `next_action` and an owner-readable `message`. Invalid command syntax uses exit 2 and the usage diagnostic.
 
@@ -87,7 +110,7 @@ Machine results distinguish `wallet_state`, `authority_state`, `local_grant`, `s
 
 ### Managed updates and removal
 
-Install a reviewed update side by side. Stop the old authority and wait for it to exit. Check compatibility with the stored wallet, header format and selected chain rules. Start and unlock the same wallet with the new executable. If you use an explicitly selected peer, include that peer when you run `setup start`; otherwise the authority starts offline. From the new installation, use `setup launcher --client NAME` with the same wallet and existing client. Use `mcp` for the default client. Confirm that the old host entry is yours, replace its command with the new launcher path and clear any old arguments. Authenticate and confirm the same wallet after reconnect. Keep the old installation until the replacement works.
+Install a reviewed update side by side. Stop the old authority and wait for it to exit. Check compatibility with the stored wallet, header format and selected chain rules. Start and unlock the same wallet with the new executable. Include the selected peer in `setup start` if you use one. From the new installation, use `setup launcher --client NAME --format json` with the same wallet and existing client. Use `mcp` for the default client. Confirm that the old host entry is yours, then replace its command and full argument array with the returned values. Authenticate and confirm the same wallet after reconnect. Keep the old installation until the replacement works.
 
 After stopping the authority and removing or disabling the host entry that names an old install, use `setup uninstall --archive ABS --sha256 HEX` with the original verified archive and the same explicit destination if one was used. It validates the exact installation inventory and moves it to a retired sibling. Wallet state and recovery data remain in their separate locations. A changed install is preserved for inspection.
 
@@ -191,6 +214,101 @@ Continue after the `Verified executable` message. Check `BUILD-INFO.txt` against
 
 If macOS blocks launch, preserve the files and ask the publisher for the supported Developer ID-signed and notarized installer for this platform. Local launch verifies this rehearsal path only.
 
+## Provision a dedicated payment wallet
+
+Run `setup dedicated` from the verified installation when you intend to give one named local client payment access to its own wallet. A wallet created this way starts in **Yolo Mode** (`autonomous`). The named payment grant lets the client spend the wallet’s full eligible BCH, including later receipts, without an Olivine per-payment approval. Use a fresh, absent wallet path under an existing local parent that you control. The wallet, authority and stdio host run under the same OS account.
+
+To create or unlock the wallet, a trusted local caller supplies the vault passphrase as 16–1024 raw bytes through a protected FIFO on standard input, then closes the write end. Keep this material in local custody and out of arguments, environment variables, host settings, conversation and logs. Use the same phrase to unlock later. A retry with the authority already unlocked needs no passphrase input. This example gives the command to that local caller for Chipnet. Select the profile of the intended wallet and peer.
+
+```sh
+"$OLIVINE" setup dedicated --directory "$WALLET_DIR" --profile chipnet \
+  --client "$CLIENT" --peer "$PEER"
+```
+
+Give `--peer` an explicitly selected numeric IP address and nonzero port for the profile. The peer option starts a new authority when needed. Verify the configured route if an authority is already running. For a separately managed authority, omit `--peer`. If setup returns `authorityRequired` with `next_action` set to `startAuthority`, start the authority for the same directory before repeating the command. For a connected Chipnet wallet without a direct peer, use [foreground Chipnet HTTPS with a broadcast endpoint](Synchronization.md#chipnet-over-https). Mainnet HTTPS and the local block directory are receive-only.
+
+Repeat the command with the same wallet directory, profile and client name. Setup checks the recorded wallet identity and recovery generation and retains the original enrollment on retry. It preserves the wallet’s current payment policy. If the owner changes the policy to **Owner Approval**, follow the authenticated approval process for the pending payment. If setup reports a revoked grant or incomplete client records, preserve the files and follow the reported recovery action.
+
+Read the JSON `status` and `next_action` before continuing. At `hostRegistrationRequired`, `local_grant` is `activePayments` and `mcp_authentication` is `unverified`. Check `payment_policy`, `network_profile`, `client` and `expected_identity`. Register `host_launcher.command` with its exact `host_launcher.args` array. Then authenticate real wallet and account reads and refresh the setup observations for `sync_coverage`, `spend_ready` and `spend_blocker`. [Register and verify the MCP connection](MCP.md#register-a-local-mcp-host)
+
+### Run a dedicated Chipnet wallet over stdio and a BCH peer
+
+When the host can connect directly to a Chipnet peer over TCP, select that peer and a private launch FIFO. The MCP host must support an executable plus an argument array. MCP and the wallet authority run inside one Olivine process, and Olivine uses its native Rust BCH peer transport for synchronization and relay.
+
+```sh
+"$OLIVINE" setup dedicated --directory "$WALLET_DIR" --profile chipnet \
+  --client "$CLIENT" --peer "$PEER" --stdio-unlock-fifo "$UNLOCK_FIFO"
+```
+
+Use the [protected unlock procedure](#launch-a-socket-free-chipnet-receipt-authority). The returned command is the Olivine executable itself. Register the full argument array as separate arguments. The launcher opens the enrolled wallet and starts its peer connection. Verify identity, scan coverage and the spending blocker through authenticated MCP before funding. If the peer is unavailable, resolve TCP access for the selected peer before funding.
+
+To follow incoming payments in the terminal while using the socket-free authority, add `--follow-receipts` to that launcher’s arguments. Display or consume the process’s standard error stream for the human-readable receipt feed. Standard output remains MCP protocol traffic. The monitor uses the same authenticated wallet receipt feed as `list_incoming_payments` and closes when the stdio launcher exits.
+
+EOF on MCP stdin closes the launcher and its authority. Confirm it has exited before restarting or making owner changes. With the same directory, client, peer and launch FIFO, `setup launcher` returns the existing entry as JSON and `setup revoke` revokes the named client through the protected owner flow.
+
+### Set up a dedicated Chipnet payment wallet over HTTPS
+
+For a fresh dedicated Chipnet wallet using an explicitly selected [HTTPS route](Synchronization.md#chipnet-over-https), use the four HTTPS options and a private launch FIFO. Use a supported [Linux HTTPS profile](Synchronization.md#https-reader-requirements). Supply the wallet passphrase on protected stdin for setup, and use the FIFO for each subsequent stdio launch.
+
+```sh
+"$OLIVINE" setup dedicated --directory "$WALLET_DIR" --profile chipnet \
+  --client "$CLIENT" --stdio-unlock-fifo "$UNLOCK_FIFO" \
+  --https-tip "$TIP_URL" --https-headers "$HEADERS_URL" \
+  --https-block "$BLOCK_URL_TEMPLATE" --https-broadcast "$BROADCAST_URL"
+```
+
+This enrolls the named payment client directly. In a new wallet, that client can spend the full eligible balance, including later deposits, until revoked. Register the returned executable and exact argument array. Confirm wallet and account identity through authenticated MCP, then check current verified scan coverage and the spending blocker before funding. Complete coverage on an empty wallet can still report insufficient funds.
+
+Repeat setup with the same wallet directory, client and protected input to reuse the original grant. An existing read-and-receive grant retains its scope, and a revoked grant stays revoked. Use the [protected unlock procedure](#launch-a-socket-free-chipnet-receipt-authority) for FIFO ownership, permissions and process shutdown.
+
+On a new dedicated Chipnet stdio wallet with a native peer or payment-capable HTTPS route, `--scan-start current` opts into a shorter first scan. Olivine verifies headers from its bundled checkpoint, saves the selected live height and hash, and scans the entire first block. Wait for current coverage before requesting the first funding address. Recovery export becomes available once the starting point is saved. Repeat setup uses the wallet's saved coverage regardless of the option. Restoring keys from a backup scans from the bundled checkpoint.
+
+## Launch a socket-free Chipnet receipt authority
+
+Use this explicit receive-only mode with a fresh dedicated Chipnet directory, one named read-and-receive client and a [local block directory](Synchronization.md#confirmed-blocks-from-a-local-directory). Setup and the returned stdio launcher use the same wallet authority, encrypted state, exclusive writer and authentication as the Unix-socket commands. The authority and MCP bridge are in one process.
+
+Create the launch FIFO in a local mode-0700 directory owned by the wallet OS account. Set the FIFO to mode 0600. A trusted local caller supplies the same protected stdin input as ordinary dedicated setup to run this command.
+
+```sh
+"$OLIVINE" setup dedicated --directory "$WALLET_DIR" --profile chipnet \
+  --client "$CLIENT" --stdio-unlock-fifo "$UNLOCK_FIFO" \
+  --receive-directory "$BLOCK_DIRECTORY"
+```
+
+Setup returns the executable and its exact argument array after closing its short-lived authority. Each time the host launches it, the trusted local unlock provider writes the wallet’s 16–1024 raw passphrase bytes to the private FIFO and closes the writer. MCP retains stdin and stdout. Keep the passphrase out of arguments, environment variables, host configuration and logs.
+
+Compare authenticated `list_wallets` and `list_accounts` with `expected_identity`. Read `get_sync_status` and `get_balance` after the local verified scan. The wallet’s stored policy and the client’s scope are distinct. This launch path uses `activeReadReceive`, exposes historical confirmed balances, and disables spending and relay. The scanned tip describes the selected local data.
+
+Close MCP stdin after the connection is active and wait for the launcher process to exit. Its authority confirms shutdown and releases the writer. Reopen with the same launcher, block directory, and protected FIFO input. While this launcher owns the wallet, a second launcher or separate authority cannot acquire its writer. The socket-based owner CLI has no separate endpoint in this mode.
+
+### Connect the existing Chipnet client over HTTPS
+
+After enrolling the read-and-receive client, generate a socket-free launcher for the same wallet and private unlock FIFO. This uses the [Chipnet HTTPS routes](Synchronization.md#chipnet-over-https), including the configured broadcast URL, and the [supported system certificate policy](Synchronization.md#https-reader-requirements). The existing client grant allows wallet reads and receive requests. The launcher command creates no grant and retains the enrolled connection's wallet, account and client binding.
+
+```sh
+"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client "$CLIENT" --format json \
+  --stdio-unlock-fifo "$UNLOCK_FIFO" --https-tip "$TIP_URL" \
+  --https-headers "$HEADERS_URL" --https-block "$BLOCK_URL_TEMPLATE" \
+  --https-broadcast "$BROADCAST_URL"
+```
+
+The command prints the executable and exact argument array. Stop the previous launcher and wait for its process to exit before starting the new one. Use the same protected FIFO input and verify the wallet and account with authenticated MCP reads. Check `get_sync_status` for verified header and block coverage and `list_incoming_payments` for confirmed receipts.
+
+### Grant socket-free payment access
+
+On an existing dedicated Chipnet wallet already in Yolo Mode, the owner can authorize one named local payment client over the same socket-free HTTPS route. This gives that client access to the wallet’s full eligible BCH, including later receipts, without per-payment approval until revoked. Use a separate name for a payment client when the existing name has a read-and-receive grant. An existing credential retains its original scope.
+
+Stop the launcher and wait for its authority to exit. After the owner approves the named client and spending scope, a trusted local caller supplies the original vault passphrase through the same protected unlock FIFO. The command checks the existing wallet’s policy and enrolls the selected client through the authenticated owner channel.
+
+```sh
+"$OLIVINE" setup connect --directory "$WALLET_DIR" --client "$PAYMENT_CLIENT" \
+  --scope payments --payment-mode yolo --stdio-unlock-fifo "$UNLOCK_FIFO" \
+  --https-tip "$TIP_URL" --https-headers "$HEADERS_URL" \
+  --https-block "$BLOCK_URL_TEMPLATE" --https-broadcast "$BROADCAST_URL"
+```
+
+Use the returned `command` and exact `args` for the payment client’s stdio connection. Repeating connect reuses the active grant and entry. Use authenticated wallet reads to check the wallet, account, policy and current coverage. With the launcher stopped, `setup status` and `setup revoke` accept the same directory, client, FIFO and four HTTPS options. Provide protected input again for either command. Revocation leaves the wallet and other grants available.
+
 ## Set up a dedicated wallet
 
 Use a short absolute path in an existing owner-controlled directory. The wallet authority uses Unix socket paths beneath this directory. For a first offline exercise, substitute a fresh, absent wallet path for the example path, leave the wallet unfunded and select Mainnet. The checkpoint headers are embedded in the executable.
@@ -264,13 +382,7 @@ The default scope for a new client is `receive`, which permits inspection and re
 "$OLIVINE" setup connect --directory "$WALLET_DIR" --client payments --scope payments
 ```
 
-After enrollment succeeds, print the launcher for that client.
-
-```zsh
-"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client payments
-```
-
-Paste the printed path into the host's [STDIO command field](MCP.md#register-a-local-mcp-host) and leave arguments and environment blank. The launcher uses the existing grant. The wallet's current mode governs every payment grant on the wallet. Keep Owner Approval enabled if any payment client should remain approval-only. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
+Register the returned command and arguments in the host’s [STDIO entry](MCP.md#register-a-local-mcp-host). The wallet's current mode governs every payment grant on the wallet. Keep Owner Approval enabled if any payment client should remain approval-only. A client name keeps its original scope. To change a client's access, revoke it and enroll a different name with the intended scope, then replace the host entry. [Review and decide a payment](MCP.md#request-and-approve-a-payment)
 
 ### Enable Yolo Mode for a dedicated wallet
 
@@ -294,13 +406,7 @@ After verifying the mode, explicitly enroll the agent's named payment grant. The
 "$OLIVINE" setup status --directory "$WALLET_DIR" --client agent
 ```
 
-After confirming the grant is active, print its launcher.
-
-```zsh
-"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client agent
-```
-
-Paste the printed path into the host's [STDIO command field](MCP.md#register-a-local-mcp-host) and leave arguments and environment blank. If the agent already has an active payment grant for this wallet, use `setup launcher` with that client's existing name.
+After confirming the grant is active, register the command and arguments from `setup connect` in the host’s [STDIO entry](MCP.md#register-a-local-mcp-host). To retrieve the entry for an already enrolled client, use `setup launcher --format json` with the same directory and client name.
 
 Use `setup revoke --directory "$WALLET_DIR" --client agent` to withdraw that client's grant. To return the whole wallet to **Owner Approval**, read the new revision into `REVISION` and save a fresh key for this change.
 
@@ -553,7 +659,7 @@ Wait for `setup status --directory "$WALLET_DIR"` to report offline before resta
 
 1. In a separate Terminal, verify the new archive using its separately supplied digest, read its compatibility notes and extract into a new installation directory. Keep the old owner Terminal pointed to the old executable while its authority is running. [Installation and verification](#install-alongside-your-data)
 2. Stop the old bridge and authority from the old installation. After the authority exits, use the verified new executable to [restart the same wallet](#stop-restart-and-reconnect). Keep the existing `WALLET_DIR`, network, intended peer and client name. Check that it starts locked and unlock using its existing vault passphrase.
-3. In the owner Terminal, run `setup launcher --client NAME` from the new executable with the existing wallet directory. Use `mcp` for the default client. Replace the host entry's command with the printed launcher path and clear old arguments. The launcher uses the new executable with the existing wallet and grant.
+3. Run `setup launcher --client NAME --format json` from the new executable with the existing wallet directory. Use `mcp` for the default client. Replace the host entry's command and arguments with the returned ones. The entry uses the new executable with the existing wallet and grant.
 4. Run `setup status` to check the running authority’s version. Start a new bridge through the host and check the version in its initialize response when the host exposes it. If the host still uses its previous launch configuration, open a fresh session with the verified entry. Verify `list_wallets` and `list_accounts` before a retained request lookup or exact replay. Keep the earlier executable until those checks pass. [Identify the responding bridge](MCP.md#identify-the-responding-bridge)
 
 An older executable can reopen the wallet only when it supports the stored wallet and header formats and the selected chain rules. Use a Faster Blocks-capable executable for a Chipnet wallet or header store that has advanced into the new interval. Executables that predate final checkpoints cannot open checkpoint-restored wallets. A retired source cannot serve. If the new executable refuses startup, keep the original wallet directory and check the diagnostic and recovery instructions before trying another version or creating state. The Chipnet profile activates Faster Blocks at parent 11-header median time `1794744000` on each branch and refuses candidates whose parent's median reaches `1826280000`. Compare the network and boundary before synchronizing. [Supported intervals](ChainProfile.md#bounded-rule-interval)

@@ -46,6 +46,24 @@ impl Wallet {
         bind_pair(lease, BoundEndpoint::bind).map_err(Error::Storage)
     }
 
+    /// Keep the same exclusive writer without creating local endpoints.
+    pub(crate) fn socket_free_writer(&self) -> super::Result<WriterLease> {
+        self.current_bytes()?;
+        let lease = self.directory.writer_lease().map_err(Error::Storage)?;
+        Self::verify_socket_free_writer(&lease).map_err(Error::Storage)?;
+        Ok(lease)
+    }
+
+    pub(crate) fn verify_socket_free_writer(lease: &WriterLease) -> io::Result<()> {
+        let (_, lock) = lease.endpoint_context()?;
+        if lock.len() != 0 {
+            return Err(invalid());
+        }
+        absent(&lease.path().join(OWNER))?;
+        absent(&lease.path().join(AGENT))?;
+        lease.verify_current()
+    }
+
     /// Remove only previously recorded stale endpoint names. This always
     /// acquires a fresh locked writer; an active wallet or listener lease
     /// prevents recovery. It never decrypts or changes authoritative state.

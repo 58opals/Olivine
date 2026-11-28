@@ -34,7 +34,9 @@ pub(crate) enum Status {
     Unconfigured,
     Connecting,
     Online,
-    Offline,
+    Offline {
+        network_unreachable: bool,
+    },
 }
 
 impl Status {
@@ -43,7 +45,24 @@ impl Status {
             Self::Unconfigured => "unconfigured",
             Self::Connecting => "connecting",
             Self::Online => "online",
-            Self::Offline => "offline",
+            Self::Offline { .. } => "offline",
+        }
+    }
+
+    pub(crate) const fn network_unreachable(self) -> bool {
+        matches!(
+            self,
+            Self::Offline {
+                network_unreachable: true
+            }
+        )
+    }
+
+    fn after_connection_failure(tcp_connected: bool, error: &AcquireError) -> Self {
+        Self::Offline {
+            network_unreachable: !tcp_connected
+                && matches!(error, AcquireError::Network(error)
+                    if error.kind() == io::ErrorKind::NetworkUnreachable),
         }
     }
 }
@@ -120,6 +139,7 @@ fn run(
 ) {
     let mut recent = VecDeque::with_capacity(RECENT_LIMIT);
     while !signals.lock().expect("receive monitor signal lock").stopped {
+        let mut tcp_connected = false;
         let connected = Connection::open_with(
             peer,
             profile,
@@ -127,6 +147,7 @@ fn run(
             RECEIVE_BYTES,
             true,
             |socket| {
+                tcp_connected = true;
                 let mut signals = signals.lock().expect("receive monitor signal lock");
                 if signals.stopped {
                     return Err(AcquireError::Network(io::ErrorKind::Interrupted.into()));
@@ -135,22 +156,28 @@ fn run(
                 Ok(())
             },
         );
-        if let Ok(mut connection) = connected {
-            let mut current = signals.lock().expect("receive monitor signal lock");
-            if current.stopped {
-                return;
+        let offline = match connected {
+            Ok(mut connection) => {
+                let mut current = signals.lock().expect("receive monitor signal lock");
+                if current.stopped {
+                    return;
+                }
+                current.scan |= matches!(current.status, Status::Offline { .. });
+                current.status = Status::Online;
+                drop(current);
+                let _ = observe(&mut connection, signals, transactions, &mut recent);
+                Status::Offline {
+                    network_unreachable: false,
+                }
             }
-            current.scan |= current.status == Status::Offline;
-            current.status = Status::Online;
-            drop(current);
-            let _ = observe(&mut connection, signals, transactions, &mut recent);
-        }
+            Err(error) => Status::after_connection_failure(tcp_connected, &error),
+        };
         let mut current = signals.lock().expect("receive monitor signal lock");
         current.socket = None;
         if current.stopped {
             return;
         }
-        current.status = Status::Offline;
+        current.status = offline;
         current.gap = true;
         drop(current);
         thread::park_timeout(RECONNECT_DELAY);

@@ -4,7 +4,7 @@ use super::{AUTHORITY_OFFLINE, Layout, Owner, OwnerContext, Result, connection, 
 use crate::{
     authority::Policy,
     contextual::Profile,
-    local_protocol::{Command, ProcessState, Reply, SetupAccount},
+    local_protocol::{Command, PeerError, ProcessState, Reply, SetupAccount},
     wallet_freshness::Blocker,
     wallet_state::hex,
 };
@@ -70,6 +70,7 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
             account,
             recovery.restricted,
             clock == Some(false),
+            owner.peer_error(recovery.account_id),
         ),
         Err(_) => {
             text.push_str("Synchronization: authenticated coverage unavailable.\nPayment readiness: unavailable.\n");
@@ -175,6 +176,7 @@ fn render_account(
     account: &SetupAccount,
     restricted: bool,
     time_blocked: bool,
+    peer_error: Option<PeerError>,
 ) -> Option<&'static str> {
     let coverage = if account.scan_complete {
         "complete through the selected tip"
@@ -193,6 +195,37 @@ fn render_account(
         "Synchronization: scan {coverage}. Selected tip: {}. Scan tip: {scan}.\nLast retained peer observation: {observed}.",
         account.selected_height,
     );
+    let default_action =
+        "Check the selected peer and synchronize as described in the installation guide.";
+    let (notice, sync_action) = match peer_error {
+        Some(PeerError::NetworkUnreachable) => {
+            ("The network cannot reach the peer.", default_action)
+        }
+        Some(PeerError::HttpsHelperMissing) => (
+            "The running authority reports that its HTTPS helper is missing.",
+            "Make the local HTTPS helper available, then synchronize again.",
+        ),
+        Some(PeerError::HttpsCertificateVerificationFailed) => (
+            "The HTTPS service's certificate could not be verified.",
+            "Check the HTTPS service address and certificate, then synchronize again.",
+        ),
+        Some(PeerError::HttpsTrustUnavailable) => (
+            "Olivine cannot use the system certificate policy for HTTPS on this computer.",
+            "Check the HTTPS platform requirements in the installation guide.",
+        ),
+        Some(PeerError::HttpsConnectionTimedOut) => (
+            "The connection to the HTTPS service timed out.",
+            "Check the network and the HTTPS service, then synchronize again.",
+        ),
+        Some(PeerError::HttpsProxyTimedOut) => (
+            "The connection through the HTTPS proxy timed out.",
+            "Check the configured HTTPS proxy, then synchronize again.",
+        ),
+        None => ("", default_action),
+    };
+    if !notice.is_empty() {
+        let _ = writeln!(text, "{notice}");
+    }
     if account.blocker == Some(Blocker::UnsupportedData) {
         text.push_str("Synchronization: this release cannot continue with the selected chain rules or data. Keep this wallet and its header store. Check the supported chain interval and use a compatible Olivine update before attempting to synchronize beyond it.\n");
     }
@@ -210,10 +243,9 @@ fn render_account(
         return None;
     };
     let (reason, next) = match blocker {
-        Blocker::Unavailable | Blocker::StaleState => (
-            "current chain evidence is unavailable",
-            "Check the selected peer and synchronize as described in the installation guide.",
-        ),
+        Blocker::Unavailable | Blocker::StaleState => {
+            ("current chain evidence is unavailable", sync_action)
+        }
         Blocker::ClockUncertain => (
             "the wallet lacks current time-checked chain evidence",
             "After the authority accepts time, synchronize again with the intended peer.",
@@ -224,7 +256,7 @@ fn render_account(
         }
         Blocker::ScanIncomplete => (
             "required scan or address coverage is incomplete",
-            "Check the selected peer and synchronize as described in the installation guide.",
+            sync_action,
         ),
         Blocker::RecoveryRequired | Blocker::AccountRestricted => (
             "wallet recovery is required",

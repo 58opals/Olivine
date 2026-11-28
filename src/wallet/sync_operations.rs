@@ -98,7 +98,10 @@ fn blocker(error: &synchronization::Error) -> BlockerCode {
         synchronization::Error::Body(_) => PublicErrorCode::UnsupportedData,
         synchronization::Error::InvalidView
         | synchronization::Error::InvalidWork
-        | synchronization::Error::StaleWork => PublicErrorCode::StaleState,
+        | synchronization::Error::StaleWork
+        | synchronization::Error::Wallet(Error::Freshness(Blocker::StaleState)) => {
+            PublicErrorCode::StaleState
+        }
         synchronization::Error::Wallet(Error::AuthorityUnavailable) => {
             PublicErrorCode::AuthorizationInvalidated
         }
@@ -110,6 +113,37 @@ fn blocker(error: &synchronization::Error) -> BlockerCode {
 }
 
 impl Wallet {
+    pub(crate) fn bind_scan_start(
+        &mut self,
+        chain: &Chain,
+        point: ChainPoint,
+        observed: &Sample,
+        now: &Sample,
+    ) -> Result<()> {
+        let mut state = self.sync_candidate(chain, now)?;
+        if state.profile != Profile::Chipnet
+            || state.scan.start != wallet_scan::ScanStart::Pending
+            || !state.authority_complete
+            || !state.discovery_complete
+            || state.restricted
+            || state.receive_next != 0
+            || state.change_next != 0
+            || !state.allocations.is_empty()
+            || state.scan.scan_tip.is_some()
+            || !state.scan.matches_selected_chain(chain)
+        {
+            return Err(Error::InvalidState);
+        }
+        if !wallet_freshness::header_observation_current(chain, point, observed, now) {
+            return Err(Error::Freshness(Blocker::StaleState));
+        }
+        state.scan.start = wallet_scan::ScanStart::Bound {
+            original: point,
+            first: point,
+        };
+        self.commit_scan(state, &mut OsEntropy, ordinary_publish)
+    }
+
     pub(crate) fn receive_peer_status(&self) -> observe::Status {
         self.unlocked
             .as_ref()
@@ -511,7 +545,12 @@ impl RetainedSynchronizer {
         }
         wallet.reconcile_unfinished_sync()?;
         if let Some(confirmed) = confirmed_source(&source) {
-            wallet.set_confirmed_source_status(confirmed, observe::Status::Connecting, None)?;
+            wallet.set_confirmed_source_status(
+                confirmed,
+                observe::Status::Connecting,
+                None,
+                None,
+            )?;
         }
         let context = wallet.capture_runtime_context()?;
         let lease = Arc::new(());
@@ -571,7 +610,9 @@ impl RetainedSynchronizer {
                 Err(synchronization::Error::Wallet(Error::ResourceUnavailable))
                 | Err(synchronization::Error::Acquire(crate::peer::AcquireError::Network(_))) => {
                     let unlocked = wallet.unlocked.as_mut().ok_or(Error::Locked)?;
-                    unlocked.receive_peer_status = observe::Status::Offline;
+                    unlocked.receive_peer_status = observe::Status::Offline {
+                        network_unreachable: false,
+                    };
                     unlocked.receive_observation_gap = true;
                     self.receive_start_due = Instant::now() + IDLE_SYNC_INTERVAL;
                     return Ok(false);
@@ -668,9 +709,22 @@ impl RetainedSynchronizer {
             _ => {}
         }
         self.finish_receive_check(false);
+        let failure = match (&self.source, &error) {
+            (
+                Source::Https(_),
+                synchronization::Error::Acquire(crate::peer::AcquireError::Network(error)),
+            ) => crate::https::Failure::from_io(error),
+            _ => None,
+        };
         if let Some(confirmed) = confirmed_source(&self.source)
-            && let Err(publication) =
-                wallet.set_confirmed_source_status(confirmed, observe::Status::Offline, None)
+            && let Err(publication) = wallet.set_confirmed_source_status(
+                confirmed,
+                observe::Status::Offline {
+                    network_unreachable: false,
+                },
+                None,
+                failure,
+            )
         {
             return error.status_failure(publication);
         }
@@ -855,6 +909,12 @@ impl RetainedSynchronizer {
         self.owner_relay_nudge.take()
     }
 
+    pub(crate) fn has_started_run(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| active.run.is_some())
+    }
+
     pub fn next(
         &mut self,
         wallet: &mut Wallet,
@@ -986,7 +1046,12 @@ impl RetainedSynchronizer {
             } else {
                 None
             };
-            wallet.set_confirmed_source_status(confirmed, observe::Status::Online, checked)?;
+            wallet.set_confirmed_source_status(
+                confirmed,
+                observe::Status::Online,
+                checked,
+                None,
+            )?;
         }
         match purpose {
             RunPurpose::Requested(Some(id)) => {

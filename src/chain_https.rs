@@ -20,6 +20,7 @@ use crate::{
 };
 
 const MAX_PAGE: usize = 19;
+const CHIPNET_PAGES_PER_BATCH: usize = 8;
 const MAX_TIP_BYTES: usize = 16 * 1024;
 const MAX_PAGE_BYTES: usize = 64 * 1024;
 const BAD_TIP: AcquireError = AcquireError::Protocol("invalid HTTPS chain tip response");
@@ -69,6 +70,14 @@ impl ChainSource {
         })
     }
 
+    pub(crate) fn urls(&self) -> [&str; 3] {
+        [
+            self.tip.as_str(),
+            self.headers_base.as_str(),
+            self.body_template.as_str(),
+        ]
+    }
+
     pub(crate) fn headers(
         &self,
         request: &Request,
@@ -77,7 +86,7 @@ impl ChainSource {
         let profile = request.profile();
         let deadline = operation_deadline(timeout)?;
         let tip = parse_tip(profile, &get(&self.tip, MAX_TIP_BYTES, deadline)?)?;
-        let result = next_batch(profile, tip, request.locator_points(), |heights| {
+        let batch = next_batch(profile, tip, request.locator_points(), |heights| {
             let path = heights
                 .iter()
                 .map(u32::to_string)
@@ -87,8 +96,12 @@ impl ChainSource {
                 .map_err(AcquireError::Network)?;
             get(&endpoint, MAX_PAGE_BYTES, deadline)
         })?;
-        check_deadline(deadline)?;
-        Ok(result)
+        // Every GET checked this deadline. Keep a prefix completed before a
+        // later interruption, and check all normal completions once more.
+        if !batch.interrupted {
+            check_deadline(deadline)?;
+        }
+        Ok(batch.headers)
     }
 
     pub(crate) fn block(
@@ -144,12 +157,7 @@ fn header_endpoint(base: &Endpoint, profile: Profile, heights: &str) -> io::Resu
 
 fn get(endpoint: &Endpoint, limit: usize, deadline: Instant) -> Result<Vec<u8>, AcquireError> {
     check_deadline(deadline)?;
-    let bytes = https::get(
-        endpoint,
-        limit,
-        deadline.saturating_duration_since(Instant::now()),
-    )
-    .map_err(AcquireError::Network)?;
+    let bytes = https::get(endpoint, limit, deadline).map_err(AcquireError::Network)?;
     check_deadline(deadline)?;
     Ok(bytes)
 }
@@ -272,12 +280,18 @@ fn hash_field(value: &Value, name: &str) -> Option<Hash> {
     Some(hash)
 }
 
+#[derive(Default)]
+struct HeaderBatch {
+    headers: Vec<[u8; 80]>,
+    interrupted: bool,
+}
+
 fn next_batch(
     profile: Profile,
     tip: ChainPoint,
     locators: &[ChainPoint],
     mut fetch: impl FnMut(&[u32]) -> Result<Vec<u8>, AcquireError>,
-) -> Result<Vec<[u8; 80]>, AcquireError> {
+) -> Result<HeaderBatch, AcquireError> {
     let frontier = locators.first().ok_or(AcquireError::InvalidLimits)?;
     let first_eligible = locators
         .iter()
@@ -311,12 +325,12 @@ fn next_batch(
             }
         }
     }
-    let anchor = anchor.ok_or(AcquireError::Protocol(
+    let mut anchor = anchor.ok_or(AcquireError::Protocol(
         "HTTPS headers do not match a trusted locator",
     ))?;
     if anchor.height == tip.height {
         return if *frontier == tip {
-            Ok(Vec::new())
+            Ok(HeaderBatch::default())
         } else {
             Err(AcquireError::Protocol(
                 "HTTPS tip is behind the download cursor",
@@ -324,26 +338,56 @@ fn next_batch(
         };
     }
 
-    let end = tip
-        .height
-        .min(anchor.height.saturating_add(MAX_PAGE as u32));
-    let heights: Vec<_> = (anchor.height + 1..=end).collect();
-    let rows = page(&heights)?;
-    let mut previous = anchor.hash;
-    for row in &rows {
-        if row.bytes[4..36] != previous {
-            return Err(AcquireError::Protocol(
-                "HTTPS header page does not link to the trusted locator",
-            ));
+    let pages = match profile {
+        Profile::Chipnet => CHIPNET_PAGES_PER_BATCH,
+        Profile::Mainnet => 1,
+    };
+    // Share one checked tip and locator across pages. An interrupted transfer
+    // can keep the linked prefix. Inconsistent responses still fail the batch.
+    let mut batch = HeaderBatch::default();
+    for _ in 0..pages {
+        let end = tip
+            .height
+            .min(anchor.height.saturating_add(MAX_PAGE as u32));
+        let heights: Vec<_> = (anchor.height + 1..=end).collect();
+        let rows = match page(&heights) {
+            Err(AcquireError::Network(error))
+                if !batch.headers.is_empty()
+                    && matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut
+                            | io::ErrorKind::WouldBlock
+                            | io::ErrorKind::Interrupted
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::ConnectionAborted
+                            | io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::UnexpectedEof
+                    ) =>
+            {
+                batch.interrupted = true;
+                return Ok(batch);
+            }
+            result => result?,
+        };
+        for row in rows {
+            if row.bytes[4..36] != anchor.hash {
+                return Err(AcquireError::Protocol(
+                    "HTTPS header page does not link to the trusted locator",
+                ));
+            }
+            anchor = row.point;
+            batch.headers.push(row.bytes);
         }
-        previous = row.point.hash;
+        if end == tip.height {
+            if anchor != tip {
+                return Err(AcquireError::Protocol(
+                    "HTTPS selected tip changed during header acquisition",
+                ));
+            }
+            break;
+        }
     }
-    if end == tip.height && previous != tip.hash {
-        return Err(AcquireError::Protocol(
-            "HTTPS selected tip changed during header acquisition",
-        ));
-    }
-    Ok(rows.into_iter().map(|row| row.bytes).collect())
+    Ok(batch)
 }
 
 #[cfg(test)]
@@ -477,6 +521,7 @@ mod tests {
                 &mut get_tip
             )
             .unwrap()
+            .headers
             .is_empty()
         );
         assert!(matches!(
@@ -542,7 +587,7 @@ mod tests {
             );
             assert_eq!(calls, 3);
             if should_pass {
-                assert_eq!(headers.unwrap(), vec![new_header]);
+                assert_eq!(headers.unwrap().headers, vec![new_header]);
             } else {
                 assert!(matches!(
                     headers,
@@ -555,14 +600,14 @@ mod tests {
     }
 
     #[test]
-    fn returns_one_linked_nonterminal_page_and_rejects_partial_delivery() {
+    fn chipnet_batches_bounded_linked_pages_and_rejects_a_bad_continuation() {
         let checkpoint = expected_point(325627, CHECKPOINT);
         let checkpoint_header =
             body_header(include_str!("../tests/fixtures/chipnet-325627.block.hex"));
         // The caller checks contextual proof of work. These headers isolate
         // transport bounds, linkage, and the distinction from a terminal page.
         let mut prev = checkpoint.hash;
-        let descendants: Vec<_> = (1..=20u32)
+        let descendants: Vec<_> = (1..=153u32)
             .map(|nonce| {
                 let mut header = checkpoint_header;
                 header[4..36].copy_from_slice(&prev);
@@ -572,39 +617,101 @@ mod tests {
             })
             .collect();
         let tip = ChainPoint {
-            height: 325647,
+            height: 325780,
             hash: prev,
         };
-        for delivered in [19, 18] {
-            let mut calls = 0;
-            let result = next_batch(Profile::Chipnet, tip, &[checkpoint], |request| {
-                calls += 1;
-                if calls == 1 {
-                    assert_eq!(request, &[325627, 325647]);
+        let mut unlinked = descendants[19];
+        unlinked[4..36].copy_from_slice(&checkpoint.hash);
+        enum Continuation {
+            Valid,
+            TimeoutOnFirstPage,
+            TimeoutOnSecondPage,
+            Truncated,
+            Unlinked,
+        }
+        for continuation in [
+            Continuation::Valid,
+            Continuation::TimeoutOnFirstPage,
+            Continuation::TimeoutOnSecondPage,
+            Continuation::Truncated,
+            Continuation::Unlinked,
+        ] {
+            let mut requests = Vec::new();
+            let result = next_batch(Profile::Chipnet, tip, &[checkpoint], |heights| {
+                requests.push(heights.to_vec());
+                if requests.len() == 1 {
                     return Ok(format!(
                         "[{},{}]",
                         row(325627, &checkpoint_header),
-                        row(325647, &descendants[19])
+                        row(325780, &descendants[152])
                     )
                     .into_bytes());
                 }
-                assert_eq!(request, (325628..=325646).collect::<Vec<_>>());
-                let rows: Vec<_> = request[..delivered]
+                let second_page = requests.len() == 3;
+                if (requests.len() == 2 && matches!(continuation, Continuation::TimeoutOnFirstPage))
+                    || (second_page && matches!(continuation, Continuation::TimeoutOnSecondPage))
+                {
+                    return Err(AcquireError::Network(io::ErrorKind::TimedOut.into()));
+                }
+                let delivered = if second_page && matches!(continuation, Continuation::Truncated) {
+                    &heights[..heights.len() - 1]
+                } else {
+                    heights
+                };
+                let rows: Vec<_> = delivered
                     .iter()
-                    .zip(&descendants)
-                    .map(|(height, header)| row(*height, header))
+                    .map(|&height| {
+                        let header = if second_page
+                            && matches!(continuation, Continuation::Unlinked)
+                            && height == 325647
+                        {
+                            &unlinked
+                        } else {
+                            &descendants[(height - checkpoint.height - 1) as usize]
+                        };
+                        row(height, header)
+                    })
                     .collect();
                 Ok(format!("[{}]", rows.join(",")).into_bytes())
             });
-            assert_eq!(calls, 2);
-            if delivered == 19 {
-                assert_eq!(result.unwrap(), descendants[..19]);
-            } else {
-                assert!(matches!(
-                    result,
-                    Err(AcquireError::Protocol("incomplete HTTPS headers page"))
-                ));
-            }
+            assert_eq!(requests[0], [325627, 325780]);
+            let expected_error = match continuation {
+                Continuation::Valid => {
+                    let actual = result.unwrap();
+                    assert!(!actual.interrupted);
+                    assert_eq!(actual.headers.len(), 152);
+                    assert_eq!(actual.headers, descendants[..152]);
+                    assert_eq!(requests.len(), 9);
+                    for (actual, expected) in requests[1..]
+                        .iter()
+                        .zip((325628..=325779).collect::<Vec<_>>().chunks(19))
+                    {
+                        assert_eq!(actual, expected);
+                    }
+                    continue;
+                }
+                Continuation::TimeoutOnFirstPage => {
+                    assert_eq!(requests.len(), 2);
+                    assert!(
+                        matches!(result, Err(AcquireError::Network(error)) if error.kind() == io::ErrorKind::TimedOut)
+                    );
+                    continue;
+                }
+                Continuation::TimeoutOnSecondPage => {
+                    assert_eq!(requests.len(), 3);
+                    let actual = result.unwrap();
+                    assert!(actual.interrupted);
+                    assert_eq!(actual.headers.len(), 19);
+                    assert_eq!(actual.headers, descendants[..19]);
+                    continue;
+                }
+                Continuation::Truncated => "incomplete HTTPS headers page",
+                Continuation::Unlinked => "HTTPS header page does not link to the trusted locator",
+            };
+            assert_eq!(requests.len(), 3);
+            assert!(
+                matches!(result, Err(AcquireError::Protocol(message)) if message == expected_error)
+            );
         }
     }
 

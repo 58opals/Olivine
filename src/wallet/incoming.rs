@@ -25,6 +25,7 @@ pub(super) struct ConfirmedSourceStatus {
     pub(super) source: ConfirmedSource,
     pub(super) status: Status,
     pub(super) checked_at: Option<u64>,
+    pub(super) failure: Option<crate::https::Failure>,
 }
 
 impl Wallet {
@@ -33,6 +34,7 @@ impl Wallet {
         source: ConfirmedSource,
         status: Status,
         checked_at: Option<u64>,
+        failure: Option<crate::https::Failure>,
     ) -> Result<()> {
         self.available()?;
         let unlocked = self.unlocked.as_mut().ok_or(Error::Locked)?;
@@ -45,6 +47,7 @@ impl Wallet {
             source,
             status,
             checked_at,
+            failure,
         });
         Ok(())
     }

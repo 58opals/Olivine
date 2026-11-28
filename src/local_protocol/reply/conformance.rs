@@ -4,6 +4,58 @@ use super::super::conformance as oracle;
 use super::*;
 
 #[test]
+fn setup_status_reads_scoped_legacy_and_current_peer_diagnostics() {
+    let wallet = [1; 16];
+    let account = [2; 16];
+    let response = |notice: Option<Value>| {
+        let mut fields = vec![
+            ("wallet_id".into(), hex(&wallet)),
+            ("account_id".into(), hex(&account)),
+            ("network".into(), Value::Number("2".into())),
+            ("view".into(), Value::Object(vec![])),
+        ];
+        fields.extend(notice.map(|value| ("peer_error".into(), value)));
+        Reply {
+            id: CorrelationId::new("status").unwrap(),
+            outcome: Outcome::Success(Value::Object(fields)),
+        }
+    };
+    for (code, expected) in [
+        ("networkUnreachable", PeerError::NetworkUnreachable),
+        ("httpsHelperMissing", PeerError::HttpsHelperMissing),
+        (
+            "httpsCertificateVerificationFailed",
+            PeerError::HttpsCertificateVerificationFailed,
+        ),
+        ("httpsTrustUnavailable", PeerError::HttpsTrustUnavailable),
+        (
+            "httpsConnectionTimedOut",
+            PeerError::HttpsConnectionTimedOut,
+        ),
+        ("httpsProxyTimedOut", PeerError::HttpsProxyTimedOut),
+    ] {
+        let reply = || response(Some(string(code)));
+        assert!(
+            matches!(reply().into_setup_peer_error(wallet, account, Profile::Chipnet), Ok(Some(reason)) if reason == expected)
+        );
+        assert!(
+            reply()
+                .into_setup_peer_error(wallet, account, Profile::Mainnet)
+                .is_err()
+        );
+    }
+    assert!(matches!(
+        response(None).into_setup_peer_error(wallet, account, Profile::Chipnet),
+        Ok(None)
+    ));
+    assert!(
+        response(Some(string("unrecognized")))
+            .into_setup_peer_error(wallet, account, Profile::Chipnet)
+            .is_err()
+    );
+}
+
+#[test]
 fn export_receipts_are_closed_canonical_public_data_with_zero_hashes_allowed() {
     let bytes = include_bytes!("../../../tests/fixtures/runtime-owner-export-replies-v1.json");
     assert_eq!(

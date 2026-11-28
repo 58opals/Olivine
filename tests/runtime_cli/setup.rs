@@ -1,7 +1,10 @@
 //! Executable proof for guided setup's own durable enrollment boundary.
 
-use super::initialize::Temporary;
 use super::*;
+use super::{
+    initialize::Temporary,
+    mcp::{Value, member, string},
+};
 
 #[test]
 fn request_key_prints_one_fresh_lowercase_key_without_wallet_access() {
@@ -62,6 +65,56 @@ pub(super) fn success(output: Output) -> Vec<u8> {
     output.stdout
 }
 
+pub(super) fn registration_args<'a>(entry: &'a Value, state: &Path, client: &str) -> Vec<&'a str> {
+    assert_eq!(
+        fs::canonicalize(string(entry, "command")).unwrap(),
+        fs::canonicalize(env!("CARGO_BIN_EXE_olivine")).unwrap()
+    );
+    let Value::Array(args) = member(entry, "args") else {
+        panic!("expected direct registration arguments");
+    };
+    let args = args
+        .iter()
+        .map(|arg| match arg {
+            Value::String(value) => value.as_str(),
+            _ => panic!("launcher argument is not a string"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(&args[..2], ["setup", "mcp"]);
+    assert_eq!((args.len() - 2) % 2, 0);
+    assert_eq!(
+        Path::new(registration_arg(&args, "--directory")),
+        state.canonicalize().unwrap()
+    );
+    assert_eq!(registration_arg(&args, "--client"), client);
+    let pin = registration_arg(&args, "--expected-connection");
+    assert_eq!(pin.len(), 64);
+    assert!(pin.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    args
+}
+
+pub(super) fn registration_arg<'a>(args: &[&'a str], flag: &str) -> &'a str {
+    args[2..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .find(|pair| pair[0] == flag)
+        .unwrap_or_else(|| panic!("no {flag} in pinned registration"))[1]
+}
+
+pub(super) fn assert_no_shell_launcher(state: &Path, client: &str) {
+    assert!(
+        fs::read_dir(state.join("clients").join(client))
+            .unwrap()
+            .all(|file| file
+                .unwrap()
+                .path()
+                .extension()
+                .is_none_or(|ext| ext != "sh")),
+        "registration wrote a shell launcher"
+    );
+}
+
 pub(super) fn start(state: &Path) -> Process {
     let runtime = Process::spawn(setup(state, "serve", &["--peer", "127.0.0.1:0"]));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -72,6 +125,187 @@ pub(super) fn start(state: &Path) -> Process {
         thread::sleep(Duration::from_millis(5));
     }
     runtime
+}
+
+#[test]
+fn dedicated_setup_reuses_the_bound_wallet_and_payment_client() {
+    use super::mcp::{Bridge, Value, call_tool, fixture, member, object, string};
+
+    let parent = Temporary::new();
+    let state = parent.0.join("dedicated");
+    let args = ["--profile", "chipnet", "--client", "checkout"];
+    let provision = |input| invoke(&state, "dedicated", &args, input);
+    let initial = object(&success(provision(Some(PASS))));
+    assert_eq!(string(&initial, "status"), "authorityRequired");
+    assert_eq!(string(&initial, "wallet_state"), "created");
+    assert_eq!(string(&initial, "network_profile"), "chipnet");
+    assert_eq!(string(&initial, "client"), "checkout");
+    assert!(!state.join("clients/checkout").exists());
+
+    let different_target = [
+        ["--profile", "chipnet", "--client", "another"],
+        ["--profile", "mainnet", "--client", "checkout"],
+    ];
+    for args in different_target {
+        let refused = invoke(&state, "dedicated", &args, None);
+        assert_eq!(refused.status.code(), Some(1));
+        assert_eq!(
+            string(&object(&refused.stdout), "code"),
+            "dedicatedSetupRefused"
+        );
+        assert!(!state.join("wallet/owner.sock").exists());
+    }
+
+    let runtime = start(&state);
+    let connected = object(&success(provision(Some(PASS))));
+    assert_eq!(string(&connected, "status"), "hostRegistrationRequired");
+    assert_eq!(string(&connected, "local_grant"), "activePayments");
+    assert_eq!(string(&connected, "mcp_authentication"), "unverified");
+    assert_eq!(member(&connected, "spend_ready"), &Value::Bool(false));
+    assert_eq!(string(&connected, "payment_policy"), "autonomous");
+    let identity = member(&connected, "expected_identity");
+    let entry = member(&connected, "host_launcher");
+    let argv = registration_args(entry, &state, "checkout");
+    assert_eq!(argv.len(), 8);
+    assert_no_shell_launcher(&state, "checkout");
+    let mut command = Command::new(string(entry, "command"));
+    command
+        .args(&argv)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut bridge = Bridge::spawn(command);
+    bridge.initialize(member(&fixture(), "frames"));
+    let reply = call_tool(&mut bridge, "wallets", "list_wallets", "{}");
+    let data = member(
+        member(member(&reply, "result"), "structuredContent"),
+        "data",
+    );
+    let Value::Array(wallets) = member(data, "wallets") else {
+        panic!("expected authenticated wallet");
+    };
+    assert_eq!(wallets.len(), 1);
+    let wallet_id = string(&wallets[0], "wallet_id");
+    assert_eq!(wallet_id, string(identity, "wallet_id"));
+    let reply = call_tool(
+        &mut bridge,
+        "accounts",
+        "list_accounts",
+        &format!(r#"{{"wallet_id":"{wallet_id}"}}"#),
+    );
+    let data = member(
+        member(member(&reply, "result"), "structuredContent"),
+        "data",
+    );
+    let Value::Array(accounts) = member(data, "accounts") else {
+        panic!("expected authenticated account");
+    };
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(
+        string(&accounts[0], "account_id"),
+        string(identity, "account_id")
+    );
+    assert_eq!(string(&accounts[0], "policy"), "autonomous");
+    bridge.close_input();
+    bridge.finish(0, b"");
+
+    let grant = fs::read(state.join("clients/checkout/connection")).unwrap();
+    assert_eq!(object(&success(provision(None))), connected);
+    assert_eq!(
+        object(&success(invoke(
+            &state,
+            "launcher",
+            &["--client", "checkout", "--format", "json"],
+            None,
+        ))),
+        *entry
+    );
+    assert_no_shell_launcher(&state, "checkout");
+    assert_eq!(fs::read_dir(state.join("clients")).unwrap().count(), 1);
+
+    let request_key = "cc".repeat(32);
+    success(invoke(
+        &state,
+        "set-payment-mode",
+        &[
+            "--mode",
+            "owner-approval",
+            "--expected-policy-revision",
+            "1",
+            "--request-key",
+            &request_key,
+        ],
+        None,
+    ));
+    let repeated = object(&success(provision(None)));
+    assert_eq!(string(&repeated, "payment_policy"), "approvalRequired");
+    assert_eq!(member(&repeated, "expected_identity"), identity);
+    assert_eq!(member(&repeated, "host_launcher"), entry);
+    assert_eq!(
+        fs::read(state.join("clients/checkout/connection")).unwrap(),
+        grant
+    );
+    // Retire the client while the wallet is autonomous. Losing its local
+    // records must not authorize another enrollment under the same name.
+    let request_key = "dd".repeat(32);
+    success(invoke(
+        &state,
+        "set-payment-mode",
+        &[
+            "--mode",
+            "yolo",
+            "--expected-policy-revision",
+            "2",
+            "--request-key",
+            &request_key,
+            "--acknowledge-wallet-wide-spending",
+            "yes",
+        ],
+        None,
+    ));
+    success(invoke(&state, "revoke", &["--client", "checkout"], None));
+    assert_eq!(provision(None).status.code(), Some(1));
+    assert_eq!(
+        fs::read(state.join("clients/checkout/connection")).unwrap(),
+        grant
+    );
+    let client_dir = state.join("clients/checkout");
+    fs::rename(&client_dir, parent.0.join("retired-client")).unwrap();
+    assert_eq!(provision(None).status.code(), Some(1));
+    assert!(!client_dir.join("credential").exists());
+    success(invoke(&state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
+}
+
+#[test]
+fn dedicated_setup_refuses_an_existing_ordinary_wallet_before_starting_it() {
+    use super::mcp::{object, string};
+
+    let parent = Temporary::new();
+    let state = parent.0.join("ordinary");
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "chipnet"],
+        Some(PASS),
+    ));
+    let wallet = state.join("wallet/wallet.oliv");
+    let snapshot = fs::read(&wallet).unwrap();
+    let args = [
+        "--profile",
+        "chipnet",
+        "--client",
+        "checkout",
+        "--peer",
+        "127.0.0.1:1",
+    ];
+    let refused = invoke(&state, "dedicated", &args, None);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(string(&object(&refused.stdout), "message").contains("not bound"));
+    assert!(!state.join("wallet/owner.sock").exists());
+    assert_eq!(fs::read_dir(state.join("clients")).unwrap().count(), 0);
+    assert_eq!(fs::read(wallet).unwrap(), snapshot);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -245,19 +479,25 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     let binding = fs::read(state.join("clients/mcp/connection")).unwrap();
     let prepared = object(&success(invoke(&state, "prepare", &[], None)));
     let host = member(&prepared, "host_launcher");
-    assert_eq!(member(host, "args"), &Value::Array(Vec::new()));
-    let launch = Path::new(string(host, "command"));
-    let client = state.canonicalize().unwrap().join("clients/mcp");
-    assert_eq!(launch.parent(), Some(client.as_path()));
-    let meta = fs::symlink_metadata(launch).unwrap();
-    assert!(meta.is_file());
-    assert_eq!(meta.mode() & 0o7777, 0o700);
-    assert_eq!(meta.uid(), fs::metadata(&state).unwrap().uid());
-    let script = fs::read(launch).unwrap();
+    let argv = registration_args(host, &state, "mcp");
+    assert_eq!(argv.len(), 8);
+    assert_eq!(member(&prepared, "launcher"), host);
+    assert_eq!(
+        object(&success(invoke(&state, "connect", &[], None))),
+        *host
+    );
+    let launcher_json = || {
+        object(&success(invoke(
+            &state,
+            "launcher",
+            &["--client", "mcp", "--format", "json"],
+            None,
+        )))
+    };
+    assert_eq!(launcher_json(), *host);
     let reused = object(&success(invoke(&state, "prepare", &[], None)));
     assert_eq!(member(&reused, "host_launcher"), host);
-    assert_eq!(fs::metadata(launch).unwrap().ino(), meta.ino());
-    assert_eq!(fs::read(launch).unwrap(), script);
+    assert_no_shell_launcher(&state, "mcp");
     assert_eq!(
         fs::read(state.join("wallet/wallet.oliv")).unwrap(),
         snapshot
@@ -268,29 +508,35 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     );
 
     let launch_with_other_home = || {
-        let mut cmd = Command::new(launch);
-        cmd.current_dir(&parent.0).env("HOME", &parent.0);
+        let mut cmd = Command::new(string(host, "command"));
+        cmd.args(&argv)
+            .env_clear()
+            .current_dir(&parent.0)
+            .env("HOME", &parent.0);
         cmd
     };
-    let mut command = launch_with_other_home();
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(command);
-    bridge.initialize(member(&fixture(), "frames"));
-    let reply = call_tool(&mut bridge, "wallets", "list_wallets", "{}");
-    let response = member(member(&reply, "result"), "structuredContent");
-    let Value::Array(wallets) = member(member(response, "data"), "wallets") else {
-        panic!("expected authenticated wallets");
+    let authenticate = |mut command: Command| {
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut bridge = Bridge::spawn(command);
+        bridge.initialize(member(&fixture(), "frames"));
+        let reply = call_tool(&mut bridge, "wallets", "list_wallets", "{}");
+        let response = member(member(&reply, "result"), "structuredContent");
+        let Value::Array(wallets) = member(member(response, "data"), "wallets") else {
+            panic!("expected authenticated wallets");
+        };
+        assert_eq!(wallets.len(), 1);
+        assert_eq!(
+            string(&wallets[0], "wallet_id"),
+            string(member(&prepared, "expected_identity"), "wallet_id")
+        );
+        bridge.close_input();
+        bridge.finish(0, b"");
     };
-    assert_eq!(wallets.len(), 1);
-    assert_eq!(
-        string(&wallets[0], "wallet_id"),
-        string(member(&prepared, "expected_identity"), "wallet_id")
-    );
-    bridge.close_input();
-    bridge.finish(0, b"");
+    authenticate(launch_with_other_home());
+    authenticate(launch_with_other_home());
 
     // The selected connection does not follow another valid grant if its
     // local records are replaced underneath the registered launcher.
@@ -315,14 +561,44 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
         fs::write(clients.join("mcp").join(leaf), bytes).unwrap();
     }
 
-    // An edited launcher is refused without replacing it or the grant.
+    // Explicit text mode still produces a reusable legacy wrapper. The JSON
+    // entry does not depend on that file.
+    let launcher_text = || invoke(&state, "launcher", &["--client", "mcp"], None);
+    let launcher = String::from_utf8(success(launcher_text())).unwrap();
+    let launch = Path::new(launcher.strip_suffix('\n').unwrap());
+    let client = state.canonicalize().unwrap().join("clients/mcp");
+    assert_eq!(launch.parent(), Some(client.as_path()));
+    let meta = fs::symlink_metadata(launch).unwrap();
+    assert!(meta.is_file());
+    assert_eq!(meta.mode() & 0o7777, 0o700);
+    assert_eq!(meta.uid(), fs::metadata(&state).unwrap().uid());
+    let script = fs::read(launch).unwrap();
+    assert_eq!(success(launcher_text()), launcher.as_bytes());
+    assert_eq!(fs::metadata(launch).unwrap().ino(), meta.ino());
+    let mut legacy = Command::new(launch);
+    legacy
+        .env_clear()
+        .current_dir(&parent.0)
+        .env("HOME", &parent.0);
+    authenticate(legacy);
+
     let mut edited = script.clone();
     edited[0] = b'!';
     fs::write(launch, &edited).unwrap();
-    let refused = invoke(&state, "prepare", &[], None);
+    let refused = launcher_text();
     assert_eq!(refused.status.code(), Some(1));
-    assert_eq!(string(&object(&refused.stdout), "code"), "prepareRefused");
+    assert!(refused.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("private MCP launcher"));
+    assert_eq!(launcher_json(), *host);
+    assert_eq!(
+        member(
+            &object(&success(invoke(&state, "prepare", &[], None))),
+            "host_launcher"
+        ),
+        host
+    );
     assert_eq!(fs::read(launch).unwrap(), edited);
+    assert_eq!(fs::metadata(launch).unwrap().ino(), meta.ino());
     assert_eq!(
         fs::read(state.join("clients/mcp/connection")).unwrap(),
         binding
@@ -609,6 +885,10 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
             None
         ))
     );
+    let launcher = super::mcp::object(&launch);
+    let argv = registration_args(&launcher, &state, "payment-client");
+    assert_eq!(argv.len(), 8);
+    assert_no_shell_launcher(&state, "payment-client");
     let grants = String::from_utf8(list()).unwrap();
     assert!(grants.contains(r#""capabilities":["read","receive","prepare","submit","cancel"]"#));
     assert_eq!(grants.matches(r#""integration_id""#).count(), 1);
@@ -631,8 +911,10 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     }
     assert_eq!(fs::read(wallet.join("wallet.oliv")).unwrap(), before);
     let reference = fixture();
-    let mut bridge_command = setup(&state, "mcp", &["--client", "payment-client"]);
+    let mut bridge_command = Command::new(string(&launcher, "command"));
     bridge_command
+        .args(&argv)
+        .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -963,6 +1245,7 @@ fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
     assert_eq!(snapshot(), granted);
     drop(grant);
 
+    assert_no_shell_launcher(&state, client);
     let launcher = String::from_utf8(success(invoke(
         &state,
         "launcher",

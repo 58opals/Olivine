@@ -29,7 +29,7 @@ pub(crate) use client_auth::{AuthenticatedOwner, answer_owner_inspection};
 pub use client_auth::{ExpectedServer, answer_challenge};
 pub(crate) use discovery::{MAX_RECOVERY_DISCOVERY_ROWS, encode_recovery_discovery_request};
 pub use discovery::{RecoveryDiscoveryRequest, recovery_discovery_from_params};
-pub(crate) use receipt_list::ReceiptMonitor;
+pub(crate) use receipt_list::{ReceiptMonitor, ReceiptPage};
 pub use reply::*;
 pub use request::*;
 pub use request_encode::{encode_request, export_filename_from_params, request_from_params};
@@ -54,6 +54,55 @@ impl fmt::Display for CodecError {
 impl std::error::Error for CodecError {}
 
 type Result<T> = std::result::Result<T, CodecError>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PeerError {
+    NetworkUnreachable,
+    HttpsHelperMissing,
+    HttpsCertificateVerificationFailed,
+    HttpsTrustUnavailable,
+    HttpsConnectionTimedOut,
+    HttpsProxyTimedOut,
+}
+
+impl PeerError {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::NetworkUnreachable => "networkUnreachable",
+            Self::HttpsHelperMissing => "httpsHelperMissing",
+            Self::HttpsCertificateVerificationFailed => "httpsCertificateVerificationFailed",
+            Self::HttpsTrustUnavailable => "httpsTrustUnavailable",
+            Self::HttpsConnectionTimedOut => "httpsConnectionTimedOut",
+            Self::HttpsProxyTimedOut => "httpsProxyTimedOut",
+        }
+    }
+
+    fn parse(code: &str) -> Option<Self> {
+        [
+            Self::NetworkUnreachable,
+            Self::HttpsHelperMissing,
+            Self::HttpsCertificateVerificationFailed,
+            Self::HttpsTrustUnavailable,
+            Self::HttpsConnectionTimedOut,
+            Self::HttpsProxyTimedOut,
+        ]
+        .into_iter()
+        .find(|reason| reason.as_str() == code)
+    }
+}
+
+impl From<crate::https::Failure> for PeerError {
+    fn from(failure: crate::https::Failure) -> Self {
+        match failure {
+            crate::https::Failure::CertificateVerification => {
+                Self::HttpsCertificateVerificationFailed
+            }
+            crate::https::Failure::PlatformTrust => Self::HttpsTrustUnavailable,
+            crate::https::Failure::ConnectionTimeout => Self::HttpsConnectionTimedOut,
+            crate::https::Failure::ProxyTimeout => Self::HttpsProxyTimedOut,
+        }
+    }
+}
 
 /// Correlation is not a durable request key or an authorization token.
 #[derive(Clone, PartialEq, Eq)]

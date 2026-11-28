@@ -88,6 +88,7 @@ impl TxFrame {
             endpoint,
             json: format!(r#"{{"transaction":"{}"}}"#, hex(signed)).into_bytes(),
             expected_txid: hex(&txid),
+            post: None,
         };
         Ok(Sender {
             state: State::HttpsReady(request),
@@ -112,6 +113,7 @@ enum State {
     Writing(Connection),
     HttpsReady(HttpsRequest),
     HttpsPosting { post: Post, expected_txid: String },
+    HttpsDiscarding(Post),
     Ended(TransportOutcome),
 }
 
@@ -119,6 +121,7 @@ struct HttpsRequest {
     endpoint: Endpoint,
     json: Vec<u8>,
     expected_txid: String,
+    post: Option<Box<Post>>,
 }
 
 impl Drop for HttpsRequest {
@@ -211,7 +214,12 @@ impl Sender {
     /// A prepared descriptor may wait behind output. Its original deadline
     /// must still be usable before an attempt is durably admitted.
     pub(crate) fn check_prepared(&self) -> Result<(), AcquireError> {
-        if self.offset != 0 || !matches!(self.state, State::Writing(_) | State::HttpsReady(_)) {
+        if self.offset != 0
+            || !matches!(
+                self.state,
+                State::Writing(_) | State::HttpsReady(HttpsRequest { post: None, .. })
+            )
+        {
             return Err(AcquireError::Protocol("transaction cursor is not prepared"));
         }
         super::check_deadline(self.deadline)
@@ -248,20 +256,28 @@ impl Sender {
             State::Ended(outcome) => *outcome,
             _ => self.stopped_outcome(),
         };
-        let post = match self.state {
-            State::HttpsPosting { mut post, .. } => {
-                post.stop();
-                Some(post)
-            }
+        let mut post = match self.state {
+            State::HttpsReady(mut request) => request.post.take().map(|post| *post),
+            State::HttpsPosting { post, .. } | State::HttpsDiscarding(post) => Some(post),
             _ => None,
         };
+        if let Some(post) = &mut post {
+            post.stop();
+        }
         (outcome, post)
     }
 
-    /// Exactly one wire write or one HTTPS invocation/response poll. The owner
+    /// Exactly one wire write or one HTTPS preparation, handoff or poll. The owner
     /// finishes its authority/time guard immediately before this call and
     /// publishes first progress before another call. There is no retry here.
     pub(crate) fn write_once(&mut self) -> Step {
+        if let State::HttpsDiscarding(post) = &mut self.state {
+            return if post.poll().is_some() {
+                self.finish(TransportOutcome::NoHandoffProven)
+            } else {
+                Step::Waiting
+            };
+        }
         if let State::HttpsPosting {
             post,
             expected_txid,
@@ -278,34 +294,44 @@ impl Sender {
             };
             return self.finish(outcome);
         }
-        if matches!(self.state, State::HttpsReady(_)) {
-            let Some(remaining) = self.deadline.checked_duration_since(Instant::now()) else {
-                return self.finish(TransportOutcome::NoHandoffProven);
+        if let State::HttpsReady(request) = &mut self.state {
+            let Some(post) = &mut request.post else {
+                let Ok(post) =
+                    https::prepare_post(&request.endpoint, HTTPS_RESPONSE_BYTES, self.deadline)
+                else {
+                    return self.finish(TransportOutcome::NoHandoffProven);
+                };
+                request.post = Some(Box::new(post));
+                return Step::Waiting;
             };
+            let Some(ready) = post.poll_ready() else {
+                return Step::Waiting;
+            };
+            if ready.is_err() {
+                return self.finish(TransportOutcome::NoHandoffProven);
+            }
             let State::HttpsReady(mut request) = std::mem::replace(
                 &mut self.state,
-                State::Ended(TransportOutcome::TransportError),
+                State::Ended(TransportOutcome::NoHandoffProven),
             ) else {
                 unreachable!()
             };
-            // A helper that starts may take the whole payload at once. Keep
-            // this sticky even if launching or collecting its response fails.
+            let mut post = *request
+                .post
+                .take()
+                .expect("authenticated HTTPS preparation");
+            if post.release(std::mem::take(&mut request.json)).is_err() {
+                self.state = State::HttpsDiscarding(post);
+                return Step::Waiting;
+            }
+            // The authenticated worker now owns the complete signed request.
+            // Preserve handoff even when the response is lost.
             self.offset = self.frame.bytes.len();
-            return match https::post(
-                &request.endpoint,
-                std::mem::take(&mut request.json),
-                HTTPS_RESPONSE_BYTES,
-                remaining,
-            ) {
-                Ok(post) => {
-                    self.state = State::HttpsPosting {
-                        post,
-                        expected_txid: std::mem::take(&mut request.expected_txid),
-                    };
-                    Step::Progress
-                }
-                Err(_) => Step::Ended(TransportOutcome::TransportError, None),
+            self.state = State::HttpsPosting {
+                post,
+                expected_txid: std::mem::take(&mut request.expected_txid),
             };
+            return Step::Progress;
         }
         self.write_at_most(usize::MAX)
     }

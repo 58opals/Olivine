@@ -21,6 +21,9 @@ fn publication(error: PublishError) -> Error {
 
 fn decode(payload: artifact::Payload<'_>) -> Result<State> {
     let state = State::decode(payload.snapshot, payload.source).map_err(|_| Error::InvalidState)?;
+    if state.scan.start == wallet_scan::ScanStart::Pending {
+        return Err(Error::StaleState);
+    }
     if !state.authority_complete
         || !state.discovery_complete
         || state.restricted
@@ -42,6 +45,11 @@ fn prepare_restore(
     payments::reconcile_startup(&mut state, None)?;
     payments::reconcile_detached_observations(&mut state, detached)?;
     payments::invalidate_chain(&mut state, chain)?;
+    if state.scan.start != wallet_scan::ScanStart::Checkpoint {
+        payments::invalidate_watch(&mut state)?;
+        state.scan.start = wallet_scan::ScanStart::Checkpoint;
+        state.scan.reset();
+    }
     integrations::retire_for_checkpoint(&mut state, payload.point)?;
     state.sequence += 1;
     state.owner_commitment = wallet_state::owner_commitment(owner);

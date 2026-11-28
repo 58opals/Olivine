@@ -518,6 +518,31 @@ impl Reply {
         })
     }
 
+    pub(crate) fn into_setup_peer_error(
+        self,
+        expected_wallet: [u8; 16],
+        expected_account: [u8; 16],
+        profile: Profile,
+    ) -> Result<Option<PeerError>> {
+        let mut data = Obj::new(self.into_data()?)?;
+        if identifier(data.take("wallet_id")?)? != expected_wallet
+            || identifier(data.take("account_id")?)? != expected_account
+            || network(data.take("network")?)? != profile
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        data.take("view")?;
+        let peer_error = match data.optional("peer_error") {
+            None => None,
+            Some(Value::String(code)) => {
+                Some(PeerError::parse(&code).ok_or(CodecError::InvalidArguments)?)
+            }
+            Some(_) => return Err(CodecError::InvalidArguments),
+        };
+        data.finish()?;
+        Ok(peer_error)
+    }
+
     pub(crate) fn into_setup_grant(self, target: [u8; 16], generation: u64) -> Result<SetupGrant> {
         let mut fields = Obj::new(self.into_data()?)?;
         let Value::Array(grants) = fields.take("integrations")? else {

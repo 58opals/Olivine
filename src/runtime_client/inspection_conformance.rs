@@ -223,7 +223,7 @@ fn private_inspection_credentials_cannot_dispatch_other_purposes_or_correlations
         let key = local_client::read_owner_bootstrap(&root.0).unwrap();
         assert!(
             exchange(
-                &root.0,
+                ConnectionTarget::Socket(&root.0),
                 Profile::Mainnet,
                 Credentials::Inspection(key),
                 request

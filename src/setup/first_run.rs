@@ -8,9 +8,12 @@ use crate::{
     local_protocol::{Command, ProcessState, UnlockMaterial},
 };
 use std::{
-    env, fs,
-    io::{self, IsTerminal},
+    env,
+    ffi::OsString,
+    fs::{self, File},
+    io::{self, IsTerminal, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    os::{fd::AsFd, unix::process::CommandExt},
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
 };
@@ -18,8 +21,20 @@ use std::{
 pub(super) const OFFLINE: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PRIVATE_INPUT: &str = "Enter the passphrase privately in Terminal. Use 16–1024 bytes.";
+pub(super) const TERMINAL_CHILD: &str = "--terminal-guard-child";
+const STTY: &str = if cfg!(target_os = "macos") {
+    "/bin/stty"
+} else {
+    "/usr/bin/stty"
+};
 
-fn object(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
+#[derive(Clone, Copy)]
+pub(super) enum TerminalInput<'a> {
+    Unguarded(&'a [OsString]),
+    Guarded,
+}
+
+pub(super) fn object(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Object(
         fields
             .into_iter()
@@ -28,7 +43,7 @@ fn object(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     )
 }
 
-fn string(value: impl Into<String>) -> Value {
+pub(super) fn string(value: impl Into<String>) -> Value {
     Value::String(value.into())
 }
 
@@ -154,13 +169,18 @@ pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Resu
     prepare_with_output(directory, name, use_default, false)
 }
 
-pub(super) fn onboard(directory: PathBuf, name: &str, use_default: bool) -> Result<()> {
+pub(super) fn onboard(
+    directory: PathBuf,
+    name: &str,
+    use_default: bool,
+    terminal: TerminalInput<'_>,
+) -> Result<()> {
     if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
         return Err(
             "Run setup onboard in an interactive terminal on macOS or Linux. For automated setup, use setup prepare.",
         );
     }
-    let (state, _) = authorize_wallet(&directory, use_default)?;
+    let (state, _) = authorize_wallet(&directory, use_default, terminal)?;
     if state != ProcessState::Unlocked {
         return Err(
             "The wallet is busy. Wait for the current action to finish, then run setup onboard again.",
@@ -232,25 +252,21 @@ fn prepare_with_output(
         };
     }
     let account = owner.account(recovery.account_id)?;
-    // Obtain a launch path before enrollment and use the existing durable intent
-    // for every retry under this client name.
-    let launcher = connection::launcher(layout.root.path(), name)?;
     connection::ensure_grant(
         &owner,
         recovery.account_id,
         name,
         Some(connection::Scope::Receive),
         None,
+        None,
     )?;
-    let host_launcher = connection::host_launcher(&layout, name)?;
-    let host_command = host_launcher
-        .to_str()
-        .ok_or("Cannot represent the host launcher path.")?;
+    let launcher = connection::host_entry(&layout, name, None)?;
     let wallet_id = crate::wallet_state::hex(&owner.wallet_id);
     let account_id = crate::wallet_state::hex(&recovery.account_id);
     if text {
-        return show_host_setup(host_command, &wallet_id, &account_id);
+        return show_host_setup(&launcher, &wallet_id, &account_id);
     }
+    let launcher = launcher.into_value();
     emit(object([
         ("schema_version", Value::Number("1".into())),
         ("status", string("hostRegistrationRequired")),
@@ -293,23 +309,28 @@ fn prepare_with_output(
                 ("account_id", string(account_id)),
             ]),
         ),
-        ("launcher", launcher),
-        (
-            "host_launcher",
-            object([
-                ("command", string(host_command)),
-                ("args", Value::Array(Vec::new())),
-            ]),
-        ),
+        ("launcher", launcher.clone()),
+        ("host_launcher", launcher),
     ]))
 }
 
-fn show_host_setup(command: &str, wallet_id: &str, account_id: &str) -> Result<()> {
+fn show_host_setup(
+    launcher: &connection::HostEntry,
+    wallet_id: &str,
+    account_id: &str,
+) -> Result<()> {
     // Do not render control characters as Terminal instructions. The same
-    // launcher is available as a structured argument via prepare.
-    if command.chars().any(char::is_control) {
-        return output(b"Wallet ready for reads and receive requests. This connection cannot make payments.\nRun setup prepare and use host_launcher to connect your host. The launcher path contains characters that cannot be displayed safely here.\n");
+    // connection is available as structured arguments via prepare.
+    if launcher.command.chars().any(char::is_control)
+        || launcher
+            .args
+            .iter()
+            .any(|arg| arg.chars().any(char::is_control))
+    {
+        return output(b"Wallet ready for reads and receive requests. This connection cannot make payments.\nRun setup prepare and use host_launcher to connect your host. The connection contains characters that cannot be displayed safely here.\n");
     }
+    let command = &launcher.command;
+    let args = launcher.args.join("\n  ");
     output(
         format!(
             "\
@@ -317,7 +338,9 @@ Wallet ready for reads and receive requests. This connection cannot make payment
 
 For a local STDIO host, use an unused name (for example, olivine).
 Command to launch: {command}
-Leave arguments, environment and working directory empty.
+Arguments, one per field in this order:
+  {args}
+Leave environment and working directory empty.
 Reuse a matching entry. If the name is taken by a different entry, choose a new name.
 
 Reconnect if your host still uses old settings. Check that your host can read:
@@ -329,9 +352,120 @@ Reconnect if your host still uses old settings. Check that your host can read:
     )
 }
 
-fn read_private_terminal(creating: bool) -> Result<UnlockMaterial> {
+fn guard_terminal(args: &[OsString]) -> Result<UnlockMaterial> {
+    // Replace the foreground PID so Ctrl-C cannot report completion while
+    // the terminal restore is pending. The Rust child reads the passphrase
+    // directly from the protected terminal. This guard handles no secret.
+    let executable = env::current_exe().map_err(|_| PRIVATE_INPUT)?;
+    let (shell, options, line_mode) = if cfg!(target_os = "macos") {
+        ("/bin/zsh", "-dfc", "noncanonical")
+    } else {
+        ("/bin/sh", "-c", "canonical")
+    };
+    let _ = Process::new(shell)
+        .env_remove("ENV")
+        .env_remove("BASH_ENV")
+        .env_remove("ZDOTDIR")
+        .args([
+            options,
+            r#"
+            stty=$1
+            line_mode=$2
+            shift 2
+            mode=$("$stty" -g) || exit 1
+            if [ "$line_mode" = noncanonical ]; then
+                zmodload zsh/system || exit 1
+            fi
+            restore_terminal() {
+                trap '' HUP INT QUIT TERM
+                if [ "$line_mode" = noncanonical ]; then
+                    # Discard queued input while it is still hidden. On Darwin,
+                    # returning to canonical mode can retype pending input.
+                    while sysread -t 0 -s 4096 -o 1 >/dev/null; do :; done
+                    "$stty" "$mode" -echo -echonl || return 1
+                    sysread -t 0 -s 4096 -o 1 >/dev/null
+                fi
+                "$stty" "$mode"
+            }
+            trap 'restore_terminal || exit 1' 0
+            trap 'exit 130' INT
+            trap 'exit 1' HUP QUIT TERM
+            if [ "$line_mode" = noncanonical ]; then
+                "$stty" -icanon min 1 time 0 isig -echo -echonl -noflsh -istrip -parmrk || exit 1
+            else
+                "$stty" icanon isig -echo -echonl -noflsh -istrip -parmrk || exit 1
+            fi
+            "$@"
+            "#,
+            "olivine-terminal-guard",
+            STTY,
+            line_mode,
+        ])
+        .arg(executable)
+        .args(["setup", TERMINAL_CHILD])
+        .args(args)
+        .exec();
+    Err(PRIVATE_INPUT)
+}
+
+pub(super) fn check_guarded_terminal() -> Result<()> {
+    if !io::stdin().is_terminal() {
+        return Err(PRIVATE_INPUT);
+    }
+    let mode = Process::new(STTY)
+        .arg("-a")
+        .env_clear()
+        .env("LC_ALL", "C")
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| PRIVATE_INPUT)?;
+    let flags = std::str::from_utf8(&mode.stdout).map_err(|_| PRIVATE_INPUT)?;
+    let line_mode = if cfg!(target_os = "macos") {
+        "-icanon"
+    } else {
+        "icanon"
+    };
+    if !mode.status.success()
+        || ![line_mode, "isig", "-echo", "-echonl"].iter().all(|flag| {
+            flags
+                .split_ascii_whitespace()
+                .any(|field| field.trim_end_matches(';') == *flag)
+        })
+    {
+        return Err("Olivine could not verify that terminal input is hidden. Run setup again.");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn discard_terminal_input() -> Result<()> {
+    // A refused first line can leave a pasted confirmation queued. Consume
+    // it while input is still hidden, without waiting for more input.
+    let tty = io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|_| PRIVATE_INPUT)?;
+    let mode = Process::new(STTY)
+        .args(["-icanon", "min", "0", "time", "0", "-echo", "-echonl"])
+        .env_clear()
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|_| PRIVATE_INPUT)?;
+    if !mode.success() {
+        return Err(PRIVATE_INPUT);
+    }
+    crate::local_client::discard_terminal_input(&mut File::from(tty)).map_err(|_| PRIVATE_INPUT)
+}
+
+fn read_private_terminal(creating: bool, terminal: TerminalInput<'_>) -> Result<UnlockMaterial> {
     if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
         return Err(PRIVATE_INPUT);
+    }
+    if let TerminalInput::Unguarded(args) = terminal {
+        return guard_terminal(args);
     }
     let prompt = if creating {
         "Choose a new Olivine wallet passphrase (16–1024 bytes): "
@@ -349,70 +483,49 @@ fn read_private_terminal(creating: bool) -> Result<UnlockMaterial> {
 }
 
 fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
-    // Disable echo before displaying the prompt. Each helper returns one
-    // newline-terminated line through the private pipe, including any spaces.
-    let (shell, flags, script) = if cfg!(target_os = "linux") {
-        (
-            "/bin/sh",
-            "-c",
-            r#"
-            mode=$(/usr/bin/stty -g) || exit 1
-            trap '/usr/bin/stty "$mode" || exit 1' 0
-            trap 'exit 1' HUP INT QUIT TERM
-            # Draw the prompt in the reader so an immediate interrupt reaches it.
-            (
-                trap - HUP INT QUIT TERM
-                /usr/bin/stty icanon -echo -echonl || exit 1
-                printf '%s' "$1" >&2 || exit 1
-                exec /usr/bin/head -n 1
-            ) || exit 1
-            printf '\n' >&2
-        "#,
-        )
-    } else {
-        (
-            "/bin/zsh",
-            "-dfc",
-            r#"
-            [[ -n $TTY ]] || exit 1
-            TRAPINT() { return 130 }
-            IFS= builtin read -rs "phrase?$1"
-            result=$?
-            builtin print -u2
-            (( result == 0 )) || exit 1
-            builtin print -r -- "$phrase"
-        "#,
-        )
-    };
-    let mut prompt_process = Process::new(shell)
-        .args([flags, script, "olivine-owner-input", prompt])
-        .env_clear()
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .stdout(Stdio::piped())
-        .spawn()
+    let tty = io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
         .map_err(|_| PRIVATE_INPUT)?;
-    // Taking the pipe here closes it before wait even when the bounded reader
-    // rejects oversized input.
-    let material =
-        read_terminal_passphrase(&mut prompt_process.stdout.take().expect("requested pipe"));
-    if !prompt_process.wait().is_ok_and(|status| status.success()) {
-        return Err(PRIVATE_INPUT);
-    }
-    material.map_err(|_| PRIVATE_INPUT)
+    let mut stderr = io::stderr().lock();
+    stderr
+        .write_all(prompt.as_bytes())
+        .and_then(|()| stderr.flush())
+        .map_err(|_| PRIVATE_INPUT)?;
+    let material = read_terminal_passphrase(&mut File::from(tty), !cfg!(target_os = "macos"));
+    stderr.write_all(b"\n").map_err(|_| PRIVATE_INPUT)?;
+    material.map_err(|_| "Use one line of 16–1024 bytes. Run setup again to retry.")
 }
 
-fn authorize_wallet(directory: &Path, use_default: bool) -> Result<(ProcessState, &'static str)> {
+fn authorize_wallet(
+    directory: &Path,
+    use_default: bool,
+    terminal: TerminalInput<'_>,
+) -> Result<(ProcessState, &'static str)> {
     let layout = open_layout(directory)?;
-    let (state, mut network) = if let Some(layout) = &layout {
-        let (state, _, network) = authority(lifecycle::ensure(layout, OFFLINE)?, OFFLINE);
-        (state, network)
-    } else {
-        (ProcessState::Locked, "unconfigured")
+    let (state, mut network) = match &layout {
+        Some(layout)
+            if matches!(terminal, TerminalInput::Unguarded(_))
+                && super::MANAGED_SETUP_AVAILABLE
+                && io::stdin().is_terminal() =>
+        {
+            // A stopped authority starts locked. Let the guarded child own
+            // that startup and repeat the layout and authority checks there.
+            if layout.endpoints_absent() {
+                (ProcessState::Locked, "unconfigured")
+            } else {
+                (lifecycle::check_running(layout)?, "unknown")
+            }
+        }
+        Some(layout) => {
+            let (state, _, network) = authority(lifecycle::ensure(layout, OFFLINE)?, OFFLINE);
+            (state, network)
+        }
+        None => (ProcessState::Locked, "unconfigured"),
     };
     let state = match state {
         ProcessState::Locked => {
-            let material = read_private_terminal(layout.is_none())?;
+            let material = read_private_terminal(layout.is_none(), terminal)?;
             let layout = match layout {
                 Some(layout) => layout,
                 None => {
@@ -433,8 +546,12 @@ fn authorize_wallet(directory: &Path, use_default: bool) -> Result<(ProcessState
     Ok((state, network))
 }
 
-pub(super) fn authorize(directory: PathBuf, use_default: bool) -> Result<()> {
-    let (state, network) = authorize_wallet(&directory, use_default)?;
+pub(super) fn authorize(
+    directory: PathBuf,
+    use_default: bool,
+    terminal: TerminalInput<'_>,
+) -> Result<()> {
+    let (state, network) = authorize_wallet(&directory, use_default, terminal)?;
     emit(object([
         ("schema_version", Value::Number("1".into())),
         (

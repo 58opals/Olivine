@@ -13,9 +13,10 @@ pub(super) fn liability_blocker(payment: &PaymentDetail) -> BlockerCode {
     }
 }
 pub(super) fn retained_point(state: &State, point: ChainPoint) -> bool {
-    point
-        .height
-        .checked_sub(state.profile.checkpoint_height())
+    state
+        .scan
+        .first(state.profile)
+        .and_then(|first| point.height.checked_sub(first.height))
         .and_then(|index| state.scan.undo.get(index as usize))
         .is_some_and(|undo| undo.block == point)
 }

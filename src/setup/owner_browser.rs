@@ -228,11 +228,12 @@ fn apply(owner: &Owner<'_>, review: &Review, key: [u8; 32]) -> Result<&'static s
                 client,
                 Some(connection::Scope::Payments),
                 Some(Policy::ApprovalRequired),
+                None,
             )?;
-            // Confirm the credential and launcher work while the grant is still
+            // Confirm the credential and connection while the grant is still
             // protected by Owner Approval. The authority checks exclusivity
             // and the reviewed revision in the same commit as activation.
-            connection::host_launcher(owner.layout, client)?;
+            connection::host_entry(owner.layout, client, None)?;
             let reply = owner.call(Command::EnableClientSpending(ClientSpendingRequest {
                 wallet_id: owner.wallet_id,
                 request_key: key,

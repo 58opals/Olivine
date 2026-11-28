@@ -1,6 +1,6 @@
 //! Closed wallet state schemas and explicit requested receive/change scope.
 use crate::{
-    authority::{AuthorityState, EffectTag, Policy},
+    authority::{AuthorityState, EffectTag, OperationDetail, Policy},
     bip32, block, cashaddr,
     contextual::Profile,
     custody::{Header, Kind, network},
@@ -9,7 +9,8 @@ use crate::{
     transaction::{AssetKind, Outpoint},
     wallet_freshness::{self, Availability, Observation},
     wallet_scan::{
-        ChainPoint, DerivationChain, PriorObservation, ScanState, TransactionRecord, Undo, Utxo,
+        ChainPoint, DerivationChain, PriorObservation, ScanStart, ScanState, TransactionRecord,
+        Undo, Utxo,
     },
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -275,6 +276,14 @@ impl State {
     }
 
     pub(crate) fn snapshot_schema(&self) -> u32 {
+        if self.scan.start == ScanStart::Checkpoint {
+            self.legacy_snapshot_schema()
+        } else {
+            8
+        }
+    }
+
+    fn legacy_snapshot_schema(&self) -> u32 {
         if self.scan.receipts.is_some() {
             7
         } else {
@@ -296,12 +305,62 @@ impl State {
         }
     }
 
+    fn encode_scan_start(&self) -> Option<Value> {
+        let schema = || Value::Number(self.legacy_snapshot_schema().to_string());
+        match self.scan.start {
+            ScanStart::Checkpoint => None,
+            ScanStart::Pending => Some(obj([
+                ("snapshot_schema", schema()),
+                ("state", string("pending")),
+            ])),
+            ScanStart::Bound { original, first } => Some(obj([
+                ("snapshot_schema", schema()),
+                ("state", string("bound")),
+                ("original", chain_point(original)),
+                ("first", chain_point(first)),
+            ])),
+        }
+    }
+
+    fn validate_scan_start(&self) -> Result<()> {
+        match self.scan.start {
+            ScanStart::Checkpoint => return Ok(()),
+            _ if self.profile != Profile::Chipnet => return Err(()),
+            ScanStart::Pending => {
+                if self.restore.is_some()
+                    || self.restricted
+                    || !self.authority_complete
+                    || !self.discovery_complete
+                    || self.receive_next != 0
+                    || self.change_next != 0
+                    || !self.allocations.is_empty()
+                    || self.authority.operations.iter().any(|operation| {
+                        matches!(
+                            operation.detail,
+                            OperationDetail::Receive { .. } | OperationDetail::Payment(_)
+                        )
+                    })
+                    || self.scan.receipts.as_ref().is_some_and(|book| {
+                        book.position != 0
+                            || !book.rows.is_empty()
+                            || !book.tracked_inputs.is_empty()
+                    })
+                {
+                    return Err(());
+                }
+            }
+            ScanStart::Bound { .. } => (),
+        }
+        Ok(())
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.policy_revision < self.authority.initial_policy_revision()
             || Policy::at_revision(self.policy_revision) != Some(self.default_policy)
         {
             return Err(());
         }
+        self.validate_scan_start()?;
         authority::validate_restore(self)?;
         for operation in &self.authority.operations {
             if let crate::authority::OperationDetail::Payment(payment) = &operation.detail {
@@ -547,6 +606,12 @@ impl State {
                 receipts::encode(receipts, self.base_snapshot_schema()),
             ));
         }
+        if let Some(start) = self.encode_scan_start() {
+            let Value::Object(fields) = &mut root else {
+                unreachable!("snapshot root is an object");
+            };
+            fields.push(("body_scan_start".into(), start));
+        }
         let mut bytes = json::encode(&root, Limits::SNAPSHOT).map_err(|_| ())?;
         let payments =
             self.authority
@@ -651,18 +716,23 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=7) {
+        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=8) {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
         if root.take("schema_version")? != Value::Number(header.plaintext_schema.to_string()) {
             return Err(());
         }
-        let (base_schema, receipt_history) = if header.plaintext_schema == 7 {
+        let (wrapped_schema, scan_start) = if header.plaintext_schema == 8 {
+            decode_scan_start(root.take("body_scan_start")?)?
+        } else {
+            (header.plaintext_schema, ScanStart::Checkpoint)
+        };
+        let (base_schema, receipt_history) = if wrapped_schema == 7 {
             let (base, book) = receipts::decode(root.take("incoming_receipts")?)?;
             (base, Some(book))
         } else {
-            (header.plaintext_schema, None)
+            (wrapped_schema, None)
         };
         let mut w = Object::new(root.take("wallet")?)?;
         let account = w.id("account_id")?;
@@ -761,7 +831,7 @@ impl State {
                 reservations: Vec::new(),
             }
         } else {
-            decode_scan(&mut root, header.profile, receipt_history)?
+            decode_scan(&mut root, header.profile, scan_start, receipt_history)?
         };
         wallet_freshness::validate_stored(
             header.profile,
@@ -887,9 +957,12 @@ impl State {
             observation,
             availability,
         };
-        if header.plaintext_schema == 7 && state.base_snapshot_schema() != base_schema {
+        if (wrapped_schema == 7 && state.base_snapshot_schema() != base_schema)
+            || (header.plaintext_schema == 8 && state.legacy_snapshot_schema() != wrapped_schema)
+        {
             return Err(());
         }
+        state.validate_scan_start()?;
         authority::validate(&state, base_schema)?;
         payment::validate(&state)?;
         if liabilities != crate::wallet::payments::liability_ids(&state)
@@ -902,6 +975,27 @@ impl State {
         }
         Ok(state)
     }
+}
+
+fn decode_scan_start(value: Value) -> Result<(u32, ScanStart)> {
+    let mut row = Object::new(value)?;
+    let Value::Number(schema) = row.take("snapshot_schema")? else {
+        return Err(());
+    };
+    let schema: u32 = schema.parse().map_err(|_| ())?;
+    if !(2..=7).contains(&schema) {
+        return Err(());
+    }
+    let start = match row.text("state")?.as_str() {
+        "pending" => ScanStart::Pending,
+        "bound" => ScanStart::Bound {
+            original: decode_point(row.take("original")?)?,
+            first: decode_point(row.take("first")?)?,
+        },
+        _ => return Err(()),
+    };
+    row.finish()?;
+    Ok((schema, start))
 }
 
 fn decode_point(value: Value) -> Result<ChainPoint> {
@@ -987,6 +1081,7 @@ struct DecodedScan {
 fn decode_scan(
     root: &mut Object,
     profile: Profile,
+    start: ScanStart,
     receipts: Option<crate::wallet_scan::ReceiptBook>,
 ) -> Result<DecodedScan> {
     let mut view = Object::new(root.take("chain_view")?)?;
@@ -1103,6 +1198,7 @@ fn decode_scan(
         });
     }
     let scan = ScanState {
+        start,
         selected_tip,
         chipnet_activation_height,
         scan_tip,
@@ -1543,6 +1639,78 @@ mod tests {
         };
         &mut rows[index]
     }
+    #[test]
+    fn chipnet_scan_start_round_trips_with_and_without_receipt_history() {
+        let line = include_str!("../tests/fixtures/custody-envelope-v1.tsv")
+            .lines()
+            .find(|line| line.starts_with("chipnet-snapshot\t"))
+            .unwrap();
+        let columns: Vec<_> = line.split_ascii_whitespace().collect();
+        let mut header =
+            Header::parse(&bytes(columns[11]), Profile::Chipnet, Kind::Snapshot).unwrap();
+        let mut state = State::decode(&bytes(columns[10]), &header).unwrap();
+        assert_eq!(state.scan.start, ScanStart::Checkpoint);
+        assert_eq!(state.snapshot_schema(), 2);
+
+        header.plaintext_schema = 8;
+        state.scan.start = ScanStart::Pending;
+        let pending = state.encode().unwrap();
+        assert_eq!(
+            State::decode(&pending, &header).unwrap().scan.start,
+            ScanStart::Pending
+        );
+
+        let mut bad = json::parse(&pending, Limits::SNAPSHOT).unwrap();
+        *field(field(&mut bad, "wallet"), "recovery_state") = string("restricted");
+        assert!(State::decode(&json::encode(&bad, Limits::SNAPSHOT).unwrap(), &header).is_err());
+
+        let first = ChainPoint {
+            height: state.scan.selected_tip.height + 1,
+            hash: [17; 32],
+        };
+        state.scan.selected_tip = first;
+        state.scan.start = ScanStart::Bound {
+            original: first,
+            first,
+        };
+        assert!(state.scan.enable_receipts());
+        let bound = state.encode().unwrap();
+        let restored = State::decode(&bound, &header).unwrap();
+        assert_eq!(
+            restored.scan.start,
+            ScanStart::Bound {
+                original: first,
+                first
+            }
+        );
+        assert!(restored.scan.receipts.is_some());
+        assert_eq!(restored.encode().unwrap(), bound);
+
+        let mut bad = json::parse(&bound, Limits::SNAPSHOT).unwrap();
+        *field(field(&mut bad, "body_scan_start"), "snapshot_schema") = Value::Number("2".into());
+        assert!(State::decode(&json::encode(&bad, Limits::SNAPSHOT).unwrap(), &header).is_err());
+
+        let issued = include_bytes!("../tests/fixtures/authority-chipnet-plaintext-v1.json");
+        header.sequence = 9;
+        header.plaintext_schema = 2;
+        assert_eq!(State::decode(issued, &header).unwrap().receive_next, 3);
+        let mut issued = json::parse(issued, Limits::SNAPSHOT).unwrap();
+        *field(&mut issued, "schema_version") = Value::Number("8".into());
+        let Value::Object(fields) = &mut issued else {
+            unreachable!();
+        };
+        fields.push((
+            "body_scan_start".into(),
+            obj([
+                ("snapshot_schema", Value::Number("2".into())),
+                ("state", string("pending")),
+            ]),
+        ));
+        header.plaintext_schema = 8;
+        let issued_pending = json::encode(&issued, Limits::SNAPSHOT).unwrap();
+        assert!(State::decode(&issued_pending, &header).is_err());
+    }
+
     #[test]
     fn independent_observation_states_are_closed_and_do_not_encode_live_proof() {
         let mut cases = 0;

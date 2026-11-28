@@ -19,6 +19,7 @@ use crate::{
         payments::{OwnerRelayReceipt, PrepareAdmission},
         runtime_bridge::{ControlStamp, EffectResult, OwnerControl},
     },
+    wallet_disk::WriterLease,
 };
 use std::{
     net::SocketAddr,
@@ -151,14 +152,10 @@ enum Acquisition {
 }
 
 impl Authority {
-    pub(super) fn open(config: Config) -> Result<(Self, LocalEndpoints)> {
-        Self::open_with_directory(config, None)
-    }
-
     pub(super) fn open_with_directory(
         config: Config,
         receive_directory: Option<PathBuf>,
-    ) -> Result<(Self, LocalEndpoints)> {
+    ) -> Result<Self> {
         Self::open_with_transport(config, receive_directory, None)
     }
 
@@ -166,7 +163,7 @@ impl Authority {
         config: Config,
         source: crate::chain_https::ChainSource,
         broadcast: Option<crate::https::Endpoint>,
-    ) -> Result<(Self, LocalEndpoints)> {
+    ) -> Result<Self> {
         Self::open_with_transport(config, None, Some((source, broadcast)))
     }
 
@@ -177,7 +174,7 @@ impl Authority {
             crate::chain_https::ChainSource,
             Option<crate::https::Endpoint>,
         )>,
-    ) -> Result<(Self, LocalEndpoints)> {
+    ) -> Result<Self> {
         if (receive_directory.is_some() || https.is_some())
             && (config.headers.is_none()
                 || config.peer.port() != 0
@@ -206,26 +203,30 @@ impl Authority {
                 return Err(Error);
             }
         }
-        let endpoints = wallet.bind_local_endpoints().map_err(|_| Error)?;
-        Ok((
-            Self {
-                wallet,
-                owner_commitment,
-                headers: config.headers,
-                clock: None,
-                peer: config.peer,
-                receive_directory,
-                https,
-                spool: config.state_dir,
-                controller: None,
-                worker: None,
-                relay: None,
-                next_idle_source_check: Instant::now(),
-                phase: ProcessState::Locked,
-                failure: None,
-            },
-            endpoints,
-        ))
+        Ok(Self {
+            wallet,
+            owner_commitment,
+            headers: config.headers,
+            clock: None,
+            peer: config.peer,
+            receive_directory,
+            https,
+            spool: config.state_dir,
+            controller: None,
+            worker: None,
+            relay: None,
+            next_idle_source_check: Instant::now(),
+            phase: ProcessState::Locked,
+            failure: None,
+        })
+    }
+
+    pub(super) fn bind_local_endpoints(&self) -> Result<LocalEndpoints> {
+        self.wallet.bind_local_endpoints().map_err(|_| Error)
+    }
+
+    pub(super) fn socket_free_writer(&self) -> Result<WriterLease> {
+        self.wallet.socket_free_writer().map_err(|_| Error)
     }
 
     pub(super) fn profile(&self) -> Profile {
@@ -1502,9 +1503,18 @@ impl Authority {
         if sample.is_some() && self.idle_without_work() {
             return Ok(progress);
         }
+        // Starting a sync clears the spend proof. Let an admitted HTTPS
+        // transfer finish within its existing deadline before starting one.
+        // Already-started sync and every relay guard still run normally.
+        let sending_https = matches!(self.relay, Some(RelaySlot::Sending { .. }))
+            && self
+                .https
+                .as_ref()
+                .is_some_and(|(_, relay)| relay.is_some());
         if self.worker.is_none()
             && let (Some(controller), Some(headers), Some(clock)) =
                 (&mut self.controller, &mut self.headers, &mut self.clock)
+            && (!sending_https || controller.has_started_run())
         {
             let next = controller.next(&mut self.wallet, headers, clock);
             // Apply the same barrier for every return, including an error

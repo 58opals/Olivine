@@ -9,7 +9,6 @@ use crate::{
 use std::{
     io::Read,
     net::{TcpListener, TcpStream},
-    path::Path,
     thread,
 };
 
@@ -307,23 +306,19 @@ fn exact_loopback_frame_starts_only_after_durable_admission_and_never_rearms() {
 }
 
 #[test]
-fn https_loopback_launch_and_retirement_preserve_the_admitted_liability() {
-    const LOOPBACK_ONLY: &str = "OLIVINE_HTTPS_RELAY_LOOPBACK_ONLY";
-    if std::env::var_os(LOOPBACK_ONLY).is_none() {
-        if !Path::new("/usr/bin/curl").is_file() {
-            eprintln!("Skipping HTTPS helper conformance: /usr/bin/curl is unavailable.");
-            return;
-        }
-        // The product preserves the managed host's proxy settings. Run this
-        // disposable witness without inherited proxies so it can only touch
-        // its own loopback listener.
+fn https_preparation_and_retirement_preserve_the_admitted_liability() {
+    const NO_WIRE: &str = "OLIVINE_HTTPS_RELAY_NO_WIRE";
+    if std::env::var_os(NO_WIRE).is_none() {
+        // Exercise the real worker with an unsupported proxy, independent
+        // of the machine's DNS, TLS trust, and inherited proxy configuration.
         assert!(
             std::process::Command::new(std::env::current_exe().unwrap())
                 .env_clear()
-                .env(LOOPBACK_ONLY, "1")
+                .env(NO_WIRE, "1")
+                .env("https_proxy", "socks5://127.0.0.1:1")
                 .args([
                     "--exact",
-                    "runtime::authority::conformance::payments::relay::https_loopback_launch_and_retirement_preserve_the_admitted_liability",
+                    "runtime::authority::conformance::payments::relay::https_preparation_and_retirement_preserve_the_admitted_liability",
                 ])
                 .status()
                 .unwrap()
@@ -332,13 +327,7 @@ fn https_loopback_launch_and_retirement_preserve_the_admitted_liability() {
         return;
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let endpoint = crate::https::Endpoint::parse(&format!(
-        "https://{}/broadcast",
-        listener.local_addr().unwrap()
-    ))
-    .unwrap();
+    let endpoint = crate::https::Endpoint::parse("https://relay.example.test/broadcast").unwrap();
     for launch in [false, true] {
         let mut f = Fixture::new(Profile::Chipnet);
         let original = f.payment();
@@ -356,51 +345,28 @@ fn https_loopback_launch_and_retirement_preserve_the_admitted_liability() {
             sender: frame.into_https_relay(endpoint.clone()).unwrap(),
         });
         f.admit();
-        let before_launch = f.payment();
-        assert_eq!(before_launch.attempts[0].phase, AttemptPhase::Admitted);
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            io::ErrorKind::WouldBlock
-        );
+        assert_eq!(f.payment().attempts[0].phase, AttemptPhase::Admitted);
         let a = &mut f.runtime.authority;
-        let remote = if launch {
-            assert!(a.pump_relay_with(Some(&now), &mut f.entropy).unwrap());
-            let deadline = Instant::now() + Duration::from_secs(5);
-            Some(loop {
-                match listener.accept() {
-                    Ok((socket, _)) => break socket,
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "HTTPS helper did not connect");
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("loopback accept: {error}"),
-                }
-            })
-        } else {
-            None
-        };
         if launch {
-            assert_eq!(f.payment().attempts[0].phase, AttemptPhase::HandedOff);
+            assert!(!a.pump_relay_with(Some(&now), &mut f.entropy).unwrap());
+            let Some(RelaySlot::Sending { sender, .. }) = &a.relay else {
+                panic!("live HTTPS preparation");
+            };
+            assert!(!sender.has_emitted());
+            assert_eq!(f.payment().attempts[0].phase, AttemptPhase::Admitted);
         }
         let a = &mut f.runtime.authority;
-        // The test listener never responds to the TLS handshake. At this
-        // point a started helper already owns the signed request.
         ok(a.stop_relay_with(None, &mut f.entropy));
         if launch {
             assert!(matches!(a.relay, Some(RelaySlot::RetiringHttps { .. })));
             let deadline = Instant::now() + Duration::from_secs(5);
             while !a.drain_retiring_relay().unwrap() {
-                assert!(Instant::now() < deadline, "HTTPS helper did not retire");
+                assert!(Instant::now() < deadline, "HTTPS worker did not retire");
                 thread::sleep(Duration::from_millis(5));
             }
         }
-        drop(remote);
         assert!(a.relay.is_none());
         assert!(!a.pump_relay_with(Some(&now), &mut f.entropy).unwrap());
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            io::ErrorKind::WouldBlock
-        );
         let ended = f.payment();
         assert_eq!(ended.state, PaymentState::Uncertain);
         assert!(ended.liability_held());
@@ -408,11 +374,7 @@ fn https_loopback_launch_and_retirement_preserve_the_admitted_liability() {
         assert_eq!(ended.attempts[0].phase, AttemptPhase::Ended);
         assert_eq!(
             ended.attempts[0].transport_outcome,
-            if launch {
-                TransportOutcome::TransportError
-            } else {
-                TransportOutcome::NoHandoffProven
-            }
+            TransportOutcome::NoHandoffProven
         );
         assert_eq!(ended.signed, original.signed);
     }

@@ -681,12 +681,13 @@ impl Wallet {
                     operation_id,
                 }),
             (ReadSession::Owner(_), Command::Receive(command)) => {
-                auth::validate_sources(self, store.ok_or(Error::AuthorityUnavailable)?)?;
-                self.receive_with(
-                    command.account_id,
-                    command.profile,
-                    command.request_key,
+                let store = store.ok_or(Error::AuthorityUnavailable)?;
+                auth::validate_sources(self, store)?;
+                self.receive_principal_with(
+                    EffectOrigin::Owner,
+                    *command,
                     sample.map_or(Clock::Unavailable, |s| Clock::Healthy(s.utc())),
+                    sample.map(|sample| (store.chain(), sample)),
                     entropy,
                     ordinary_publish,
                 )

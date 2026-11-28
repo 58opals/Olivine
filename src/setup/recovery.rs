@@ -62,7 +62,7 @@ pub(super) fn restore(directory: PathBuf, profile: Profile, package: PathBuf) ->
     let restored = Wallet::recover_after_authentication(
         || {
             let root = PrivateDirectory::create(directory)?;
-            let created = Layout { root, profile };
+            let created = Layout::new(root, profile);
             let path = created.wallet();
             layout = Some(created);
             Ok(path)

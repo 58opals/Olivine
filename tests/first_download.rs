@@ -1,4 +1,5 @@
 use std::{
+    fs,
     io::{Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     process::{Command, Output},
@@ -235,16 +236,44 @@ fn stalled_partial_frame_exits_on_the_phase_deadline() {
 }
 
 #[test]
-fn help_and_missing_inputs_need_no_peer() {
-    let help = Command::new(env!("CARGO_BIN_EXE_olivine"))
-        .arg("--help")
-        .output()
-        .unwrap();
+fn first_run_shows_wallet_setup_and_keeps_explicit_headers_options() {
+    let home = std::env::temp_dir().join(format!("olivine-first-run-{}", std::process::id()));
+    fs::create_dir(&home).unwrap();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_olivine"));
+        command.current_dir(&home).env("HOME", &home);
+        command
+    };
+    let bare = command().output().unwrap();
+    let help = command().arg("--help").output().unwrap();
+    let short_help = command().arg("-h").output().unwrap();
+    let incomplete = command().args(["--peer", "127.0.0.1:0"]).output().unwrap();
+    fs::remove_dir(home).expect("discovery must not create wallet or headers files");
+
+    assert!(bare.status.success());
+    assert!(bare.stderr.is_empty());
     assert!(help.status.success());
-    assert!(text(&help.stdout).contains("--checkpoint-hash"));
-    let missing = Command::new(env!("CARGO_BIN_EXE_olivine"))
-        .output()
-        .unwrap();
-    assert!(!missing.status.success());
-    assert!(text(&missing.stderr).contains("peer and checkpoint"));
+    assert!(help.stderr.is_empty());
+    assert!(short_help.status.success());
+    assert!(short_help.stderr.is_empty());
+    assert_eq!(short_help.stdout, help.stdout);
+
+    let setup = text(&bare.stdout);
+    assert!(setup.lines().count() <= 18);
+    assert!(setup.lines().all(|line| line.chars().count() <= 80));
+    assert!(setup.contains("macOS: olivine setup onboard"));
+    assert!(setup.contains("Linux: olivine setup onboard --directory \"$HOME/olivine-wallet\""));
+    assert!(setup.contains("olivine setup dedicated"));
+    assert!(setup.contains("olivine --help"));
+    assert!(!setup.contains("--checkpoint-hash"));
+
+    let reference = text(&help.stdout);
+    assert!(reference.starts_with(setup.split_once("\n\nRun ").unwrap().0));
+    assert!(reference.contains("--checkpoint-hash"));
+    assert!(reference.contains("olivine verify-headers"));
+    assert!(reference.contains("olivine runtime --help"));
+    assert!(reference.contains("olivine watch-only --help"));
+    assert!(reference.contains("olivine request-key"));
+    assert!(!incomplete.status.success());
+    assert!(text(&incomplete.stderr).contains("--checkpoint-height is required"));
 }

@@ -265,7 +265,7 @@ fn fifo_file(file: File) -> Result<File> {
     Ok(file)
 }
 
-fn read_unlock_file(file: File) -> Result<UnlockMaterial> {
+pub(crate) fn read_unlock_file(file: File) -> Result<UnlockMaterial> {
     read_unlock_bytes::<1025>(&mut fifo_file(file)?, b"")
 }
 
@@ -273,8 +273,86 @@ fn read_recovery_file(file: File) -> Result<(UnlockMaterial, UnlockMaterial)> {
     read_recovery_bytes(&mut fifo_file(file)?)
 }
 
-pub(crate) fn read_terminal_passphrase(reader: &mut impl Read) -> Result<UnlockMaterial> {
-    read_unlock_bytes::<1026>(reader, b"\n")
+pub(crate) fn read_terminal_passphrase(
+    reader: &mut impl Read,
+    canonical: bool,
+) -> Result<UnlockMaterial> {
+    if canonical {
+        // Linux N_TTY returns at most one canonical line per read. A buffer
+        // large enough for its full record also consumes an oversized line.
+        let mut bytes = Secret::<4096>::from_bytes([0; 4096]);
+        let used = read_terminal_bytes(reader, bytes.as_mut_bytes())?;
+        let phrase = bytes.as_bytes()[..used]
+            .strip_suffix(b"\n")
+            .ok_or(ClientError)?;
+        return UnlockMaterial::from_raw(phrase.to_vec()).map_err(|_| ClientError);
+    }
+
+    // With canonical mode disabled, request only one byte at a time so a
+    // pasted confirmation remains on the terminal for the second prompt.
+    let mut bytes = Secret::<1024>::from_bytes([0; 1024]);
+    let mut byte = Secret::<1>::from_bytes([0]);
+    let mut used = 0;
+    let mut overflow = false;
+    loop {
+        if read_terminal_bytes(reader, byte.as_mut_bytes())? == 0 {
+            return Err(ClientError);
+        }
+        match byte.as_bytes()[0] {
+            b'\n' => {
+                if overflow {
+                    return Err(ClientError);
+                }
+                return UnlockMaterial::from_raw(bytes.as_bytes()[..used].to_vec())
+                    .map_err(|_| ClientError);
+            }
+            b'\x04' => return Err(ClientError),
+            _ if overflow => continue,
+            b'\x08' | b'\x7f' => {
+                let keep = terminal_erase_boundary(&bytes.as_bytes()[..used]);
+                bytes.as_mut_bytes()[keep..used].fill(0);
+                used = keep;
+            }
+            b'\x15' => {
+                bytes.as_mut_bytes()[..used].fill(0);
+                used = 0;
+            }
+            value => {
+                if let Some(slot) = bytes.as_mut_bytes().get_mut(used) {
+                    *slot = value;
+                    used += 1;
+                } else {
+                    // Drain this line before returning the refusal. Editing
+                    // cannot turn an overrun into an accepted passphrase.
+                    overflow = true;
+                }
+            }
+        }
+    }
+}
+
+fn read_terminal_bytes(reader: &mut impl Read, output: &mut [u8]) -> Result<usize> {
+    loop {
+        match reader.read(output) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => return result.map_err(|_| ClientError),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn discard_terminal_input(reader: &mut impl Read) -> Result<()> {
+    let mut bytes = Secret::<4096>::from_bytes([0; 4096]);
+    while read_terminal_bytes(reader, bytes.as_mut_bytes())? != 0 {}
+    Ok(())
+}
+
+fn terminal_erase_boundary(bytes: &[u8]) -> usize {
+    let end = bytes.len();
+    (end.saturating_sub(4)..end)
+        .rev()
+        .find(|&at| std::str::from_utf8(&bytes[at..]).is_ok_and(|text| text.chars().count() == 1))
+        .unwrap_or_else(|| end.saturating_sub(1))
 }
 
 fn read_unlock_bytes<const N: usize>(

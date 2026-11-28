@@ -287,6 +287,28 @@ pub(crate) fn supports_next(chain: &Chain) -> bool {
     tip_context(chain).is_some_and(|tip| tip.supported)
 }
 
+/// Check a live terminal header observation before any wallet bodies are
+/// scanned. The synchronizer authenticates the source and terminal response.
+pub(crate) fn header_observation_current(
+    chain: &Chain,
+    point: ChainPoint,
+    observed: &Sample,
+    now: &Sample,
+) -> bool {
+    let Some(tip) = tip_context(chain) else {
+        return false;
+    };
+    let elapsed = now.elapsed_since(observed);
+    tip.point == point
+        && tip.supported
+        && observation_current(
+            now.utc(),
+            tip.timestamp,
+            elapsed.map(|(utc, _)| utc),
+            elapsed.map(|(_, monotonic)| monotonic),
+        )
+}
+
 fn tip_context(chain: &Chain) -> Option<TipContext> {
     let tip = chain.selected_tip();
     let header = chain.header(&tip.hash)?;
@@ -341,6 +363,22 @@ fn blocked(availability: Availability, blocker: Blocker) -> Evaluation {
     }
 }
 
+fn observation_current(
+    now_utc: u64,
+    tip_timestamp: u64,
+    utc_age: Option<Duration>,
+    monotonic_age: Option<Duration>,
+) -> bool {
+    let tip_age_limit = if tip_timestamp > now_utc {
+        FUTURE_LIMIT_SECONDS
+    } else {
+        MAX_TIP_AGE
+    };
+    utc_age.is_some_and(|age| age <= MAX_OBSERVATION_AGE)
+        && monotonic_age.is_some_and(|age| age <= MAX_OBSERVATION_AGE)
+        && now_utc.abs_diff(tip_timestamp) <= tip_age_limit
+}
+
 fn evaluate_policy(facts: Facts) -> Evaluation {
     // Recorded noncurrent status and coverage are separate facts. Only a new
     // healthy synchronization can replace a retained clock/support failure.
@@ -373,16 +411,12 @@ fn evaluate_policy(facts: Facts) -> Evaluation {
         return blocked(Availability::Unavailable, Blocker::StaleState);
     };
     if !live.matches
-        || live.utc_age.is_none_or(|age| age > MAX_OBSERVATION_AGE)
-        || live
-            .monotonic_age
-            .is_none_or(|age| age > MAX_OBSERVATION_AGE)
-        || facts.now_utc.abs_diff(facts.tip_timestamp)
-            > if facts.tip_timestamp > facts.now_utc {
-                FUTURE_LIMIT_SECONDS
-            } else {
-                MAX_TIP_AGE
-            }
+        || !observation_current(
+            facts.now_utc,
+            facts.tip_timestamp,
+            live.utc_age,
+            live.monotonic_age,
+        )
     {
         return blocked(Availability::Unavailable, Blocker::StaleState);
     }

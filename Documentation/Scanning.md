@@ -1,6 +1,6 @@
 # Durable offline wallet scanning
 
-The trusted owner wallet can scan complete parsed blocks from its fixed inclusive birthday, retain the selected-chain UTXOs and confirmed transaction history, and undo detached blocks. This is historical accounting over an explicitly supplied `Chain`; it does not synchronize peers, certify live freshness or authorize spending. The implementation uses Olivine's own safe Rust and standard library with zero third-party dependencies.
+The trusted owner wallet can scan complete parsed blocks from its saved starting block (inclusive), retain the selected-chain UTXOs and confirmed transaction history, and undo detached blocks. This is historical accounting over an explicitly supplied `Chain`; it does not synchronize peers, certify live freshness or authorize spending. The implementation uses Olivine's own safe Rust and standard library with zero third-party dependencies.
 
 ## Ownership and publication
 
@@ -8,7 +8,7 @@ The trusted owner wallet can scan complete parsed blocks from its fixed inclusiv
 
 One private scan module owns the canonical chain-derived model. The wallet derives ownership watches, stages a clone of its whole state, validates the closed codec and seed/path/script relationships, then uses the existing [encrypted atomic publisher](Wallet.md#publication-and-retained-requests). Selection, scan tip, UTXOs, history and undo become durable together. Failed preparation preserves the old state; uncertainty after replacement locks the wallet until explicit reopen. Replaying an already scanned identical selected block is a no-op without another sequence, nonce or publication. There is no separate scanner database.
 
-Scan each block in order from the exact birthday, retaining progress and an undo row even with no owned activity. A gap, unknown/mismatched header, unavailable undo or exhausted capacity fails the candidate. Reconciliation uses the actual selected path and reverses detached blocks; it never resets funded data to conceal missing evidence. Supported forks descend the fixed trusted checkpoint, so ordinary reorganization cannot detach that birthday identity.
+Scan each block in order from the inclusive starting point, retaining progress and an undo row even with no owned activity. A gap, unknown/mismatched header, unavailable undo or exhausted capacity fails the candidate. Reconciliation uses the actual selected path and reverses detached blocks; it never resets funded data to conceal missing evidence. Supported forks descend the fixed trusted checkpoint. If an opted-in new Chipnet wallet's saved starting block is detached, reconcile at the verified common ancestor and include it in the next scan. The original start remains recorded.
 
 ## Ownership, accounting and inverse effects
 

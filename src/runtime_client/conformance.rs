@@ -282,7 +282,7 @@ fn bridge_request(
     control: BridgeControl<'_>,
 ) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
     bridge_integration_with(
-        &root.0,
+        ConnectionTarget::Socket(&root.0),
         profile,
         [0x10; 16],
         [0x30; 16],

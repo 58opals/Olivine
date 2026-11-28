@@ -125,8 +125,37 @@ pub(crate) struct Undo {
     pub(crate) operation_observations: Vec<OperationObservation>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScanStart {
+    Checkpoint,
+    Pending,
+    Bound {
+        original: ChainPoint,
+        first: ChainPoint,
+    },
+}
+
+impl ScanStart {
+    pub(crate) fn preserves(self, next: Self) -> bool {
+        match (self, next) {
+            (Self::Pending, Self::Bound { original, first }) => first == original,
+            (
+                Self::Bound { original, first },
+                Self::Bound {
+                    original: retained,
+                    first: replacement,
+                },
+            ) => {
+                original == retained && (first == replacement || replacement.height < first.height)
+            }
+            _ => self == next,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScanState {
+    pub(crate) start: ScanStart,
     pub(crate) selected_tip: ChainPoint,
     pub(crate) chipnet_activation_height: Option<u32>,
     pub(crate) scan_tip: Option<ChainPoint>,
@@ -155,6 +184,11 @@ fn profile_for(point: ChainPoint) -> Result<Profile> {
         .into_iter()
         .find(|profile| birthday(*profile) == point)
         .ok_or(Error::ProfileMismatch)
+}
+
+fn point_on_path(path: &[ChainPoint], point: ChainPoint) -> Option<usize> {
+    let offset = point.height.checked_sub(path.first()?.height)? as usize;
+    (path.get(offset) == Some(&point)).then_some(offset)
 }
 
 fn reserve<T>(vec: &mut Vec<T>, additional: usize) -> Result<()> {
@@ -243,6 +277,7 @@ pub(crate) fn block_record_count(block: &Block<'_>) -> Result<usize> {
 impl ScanState {
     pub(crate) fn new(profile: Profile) -> Self {
         Self {
+            start: ScanStart::Checkpoint,
             selected_tip: birthday(profile),
             chipnet_activation_height: None,
             scan_tip: None,
@@ -250,6 +285,14 @@ impl ScanState {
             transaction_history: Vec::new(),
             undo: Vec::new(),
             receipts: None,
+        }
+    }
+
+    pub(crate) fn first(&self, profile: Profile) -> Option<ChainPoint> {
+        match self.start {
+            ScanStart::Checkpoint => Some(birthday(profile)),
+            ScanStart::Pending => None,
+            ScanStart::Bound { first, .. } => Some(first),
         }
     }
 
@@ -269,7 +312,8 @@ impl ScanState {
     }
 
     pub(crate) fn same_accounting(&self, other: &Self) -> bool {
-        self.selected_tip == other.selected_tip
+        self.start == other.start
+            && self.selected_tip == other.selected_tip
             && self.chipnet_activation_height == other.chipnet_activation_height
             && self.scan_tip == other.scan_tip
             && self.utxos == other.utxos
@@ -339,7 +383,13 @@ impl ScanState {
     }
 
     pub(crate) fn reconcile(&mut self, chain: &Chain) -> Result<Vec<OperationObservation>> {
-        for point in std::iter::once(self.selected_tip).chain(self.undo.iter().map(|row| row.block))
+        let anchor_points = match self.start {
+            ScanStart::Bound { original, first } => Some([original, first]),
+            _ => None,
+        };
+        for point in std::iter::once(self.selected_tip)
+            .chain(self.undo.iter().map(|row| row.block))
+            .chain(anchor_points.into_iter().flatten())
         {
             if chain
                 .tip(&point.hash)
@@ -368,16 +418,43 @@ impl ScanState {
                 hash,
             });
         }
-        let observations = self.reconcile_validated(&path)?;
+        let replacement = match self.start {
+            ScanStart::Bound { original, first } if point_on_path(&path, first).is_none() => {
+                let old_path = chain.path_to(&first.hash).ok_or(Error::MissingHeader)?;
+                let common = old_path
+                    .iter()
+                    .zip(&path)
+                    .take_while(|(old, new)| **old == new.hash)
+                    .last()
+                    .map(|(_, point)| *point)
+                    .ok_or(Error::ChainMismatch)?;
+                ScanStart::Bound {
+                    original,
+                    first: common,
+                }
+            }
+            _ => self.start,
+        };
+        let observations = self.reconcile_path(&path, replacement)?;
         self.chipnet_activation_height = chain.selected_chipnet_activation_height();
         Ok(observations)
     }
 
     /// Internal transition over an already validated checkpoint-first path.
     /// Production callers obtain it exclusively from the concrete Chain graph.
+    #[cfg(test)]
     fn reconcile_validated(&mut self, path: &[ChainPoint]) -> Result<Vec<OperationObservation>> {
-        let first = *path.first().ok_or(Error::MissingHeader)?;
-        self.validate_structural(profile_for(first)?)?;
+        self.reconcile_path(path, self.start)
+    }
+
+    fn reconcile_path(
+        &mut self,
+        path: &[ChainPoint],
+        replacement: ScanStart,
+    ) -> Result<Vec<OperationObservation>> {
+        let checkpoint = *path.first().ok_or(Error::MissingHeader)?;
+        let profile = profile_for(checkpoint)?;
+        self.validate_structural(profile)?;
         if path.len() > MAX_BLOCK_RECORDS {
             return Err(Error::ResourceUnavailable);
         }
@@ -387,12 +464,17 @@ impl ScanState {
         {
             return Err(Error::ChainMismatch);
         }
-        let common = self
-            .undo
-            .iter()
-            .zip(path)
-            .take_while(|(undo, point)| undo.block == **point)
-            .count();
+        let common = match self.first(profile) {
+            Some(first) if replacement == self.start => {
+                let offset = point_on_path(path, first).ok_or(Error::ChainMismatch)?;
+                self.undo
+                    .iter()
+                    .zip(&path[offset..])
+                    .take_while(|(undo, point)| undo.block == **point)
+                    .count()
+            }
+            _ => 0,
+        };
         let count = self.undo[common..].iter().try_fold(0usize, |sum, row| {
             sum.checked_add(row.operation_observations.len())
                 .ok_or(Error::ResourceUnavailable)
@@ -402,6 +484,7 @@ impl ScanState {
         while self.undo.len() > common {
             observations.extend(self.undo_last()?);
         }
+        self.start = replacement;
         self.selected_tip = *path.last().ok_or(Error::MissingHeader)?;
         let complete = self.complete();
         if let Some(receipts) = &mut self.receipts {
@@ -531,9 +614,13 @@ impl ScanState {
                     return Err(Error::ChainMismatch);
                 }
             }
-            None => {
-                profile_for(point).map_err(|_| Error::OutOfOrder)?;
-            }
+            None => match self.start {
+                ScanStart::Checkpoint => {
+                    profile_for(point).map_err(|_| Error::OutOfOrder)?;
+                }
+                ScanStart::Bound { first, .. } if point == first => (),
+                _ => return Err(Error::OutOfOrder),
+            },
         }
         let changes = account(self, block, point, watches, index.as_deref())?;
         let old_count = match index.as_ref() {
@@ -603,24 +690,39 @@ impl ScanState {
     }
 
     pub(crate) fn validate_structural(&self, profile: Profile) -> Result<()> {
-        let first = birthday(profile);
+        let checkpoint = birthday(profile);
+        let first = self.first(profile);
         if self.record_count()? > MAX_RETAINED_RECORDS {
             return Err(Error::ResourceUnavailable);
         }
-        if self.selected_tip.height < first.height
-            || (self.selected_tip.height == first.height && self.selected_tip != first)
+        if self.selected_tip.height < checkpoint.height
+            || (self.selected_tip.height == checkpoint.height && self.selected_tip != checkpoint)
         {
             return Err(Error::ProfileMismatch);
         }
         if self.chipnet_activation_height.is_some_and(|activation| {
             profile != Profile::Chipnet
-                || activation <= first.height
+                || activation <= checkpoint.height
                 || activation > self.selected_tip.height
         }) {
             return Err(Error::InvalidState);
         }
+        if self.start != ScanStart::Checkpoint && profile != Profile::Chipnet {
+            return Err(Error::ProfileMismatch);
+        }
+        if let ScanStart::Bound { original, first } = self.start
+            && (original.height > i32::MAX as u32
+                || first.height < checkpoint.height
+                || first.height == checkpoint.height && first != checkpoint
+                || first.height > original.height
+                || first.height == original.height && first != original
+                || first.height > self.selected_tip.height
+                || first.height == self.selected_tip.height && first != self.selected_tip)
+        {
+            return Err(Error::InvalidState);
+        }
         if let Some(receipts) = &self.receipts {
-            receipts.validate(self, first)?;
+            receipts.validate(self, first.unwrap_or(checkpoint))?;
         }
         if self.scan_tip.is_none() {
             return if self.utxos.is_empty()
@@ -632,6 +734,7 @@ impl ScanState {
                 Err(Error::MissingUndo)
             };
         }
+        let first = first.ok_or(Error::MissingUndo)?;
         if self.undo.first().map(|row| row.block) != Some(first)
             || self.undo.last().map(|row| row.block) != self.scan_tip
             || self

@@ -175,6 +175,26 @@ pub fn sha512(bytes: &[u8]) -> [u8; 64] {
     engine.finalize()
 }
 
+// SHA-384 uses the SHA-512 compression and padding with the SHA-384 IV
+// and a 384-bit output (RFC 6234).
+pub(crate) fn sha384(bytes: &[u8]) -> [u8; 48] {
+    let mut state = Sha512::new();
+    state.state = [
+        0xcbbb9d5dc1059ed8,
+        0x629a292a367cd507,
+        0x9159015a3070dd17,
+        0x152fecd8f70e5939,
+        0x67332667ffc00b31,
+        0x8eb44a8768581511,
+        0xdb0c2e0d64f98fa7,
+        0x47b5481dbefa4fa4,
+    ];
+    state.update(bytes);
+    let mut digest = [0; 48];
+    digest.copy_from_slice(&state.finalize()[..48]);
+    digest
+}
+
 fn compress(state: &mut [u64; 8], block: &[u8; 128]) {
     let mut schedule = [0_u64; 80];
     for (word, bytes) in schedule.iter_mut().zip(block.as_chunks::<8>().0) {

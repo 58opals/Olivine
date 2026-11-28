@@ -8,8 +8,9 @@ use crate::{
     hash::sha256,
     local_client::{self, ClientError, IntegrationCredentials},
     local_protocol::{RefusalCode, Request},
+    runtime::EmbeddedClient,
     runtime_client::{
-        self, BridgeControl, BridgeExchangeError, IntegrationCredentialFile,
+        self, BridgeControl, BridgeExchangeError, ConnectionTarget, IntegrationCredentialFile,
         VerifiedIntegrationReply,
     },
 };
@@ -86,12 +87,13 @@ struct Bridge {
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
     credential: Box<Credential>,
+    embedded: Option<EmbeddedClient>,
 }
 
 impl Bridge {
     fn exchange(&self, request: Request, control: BridgeControl<'_>) -> Exchange {
         runtime_client::bridge_integration_with(
-            &self.directory,
+            ConnectionTarget::for_wallet(&self.directory, self.embedded.as_ref()),
             self.profile,
             self.wallet_id,
             self.recovery_generation,
@@ -133,9 +135,14 @@ pub fn run_stdio(
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
 ) -> io::Result<()> {
-    run_stdio_with(directory, profile, wallet_id, recovery_generation, |_| {
-        local_client::integration_credentials()
-    })
+    run_stdio_with(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        None,
+        |_| local_client::integration_credentials(),
+    )
 }
 
 /// Run a stdio bridge with an explicit protected key file. Only admitted tool
@@ -147,11 +154,30 @@ pub fn run_stdio_with_credential_file(
     recovery_generation: [u8; 16],
     credential: IntegrationCredentialFile,
 ) -> io::Result<()> {
+    run_stdio_with_credential_file_via(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        credential,
+        None,
+    )
+}
+
+pub(crate) fn run_stdio_with_credential_file_via(
+    directory: PathBuf,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credential: IntegrationCredentialFile,
+    embedded: Option<EmbeddedClient>,
+) -> io::Result<()> {
     run_stdio_with(
         directory,
         profile,
         wallet_id,
         recovery_generation,
+        embedded,
         move |state| credential.read(state),
     )
 }
@@ -161,6 +187,7 @@ fn run_stdio_with(
     profile: Profile,
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
+    embedded: Option<EmbeddedClient>,
     credential: impl Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let gate = Arc::new(Gate::default());
@@ -170,6 +197,7 @@ fn run_stdio_with(
         wallet_id,
         recovery_generation,
         credential: Box::new(credential),
+        embedded,
     });
     let (events, ingress) = sync_channel(MAILBOX);
     let (outbox, output) = sync_channel(MAILBOX);
@@ -262,7 +290,12 @@ fn write_output(
         match job {
             Ok(job) => {
                 if gate.claim_output(job.for_call) {
-                    if emit(&mut stdout, &job.output).is_err() {
+                    let result = if job.for_call {
+                        emit_call(&mut stdout, &job.output, gate)
+                    } else {
+                        emit(&mut stdout, &job.output)
+                    };
+                    if result.is_err() {
                         terminal(gate, events, End::Fault);
                         return;
                     }
@@ -278,8 +311,7 @@ fn write_output(
                             }
                         }
                     }
-                }
-                if job.for_call {
+                } else if job.for_call {
                     gate.finish_call();
                 }
             }
@@ -305,6 +337,19 @@ fn write_output(
 
 fn emit(stdout: &mut impl Write, output: &Output) -> io::Result<()> {
     stdout.write_all(output.as_bytes())?;
+    stdout.flush()
+}
+
+fn emit_call(stdout: &mut impl Write, output: &Output, gate: &Gate) -> io::Result<()> {
+    let body = output
+        .as_bytes()
+        .strip_suffix(b"\n")
+        .expect("MCP output has an LF delimiter");
+    stdout.write_all(body)?;
+    stdout.flush()?;
+    // The reader may send its next request as soon as it sees this LF.
+    gate.finish_call();
+    stdout.write_all(b"\n")?;
     stdout.flush()
 }
 
@@ -519,6 +564,83 @@ fn refresh_flight(flight: &mut Option<Flight>, gate: &Gate) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        json::Value,
+        local_protocol::{Command, CorrelationId},
+        wallet::ReadRequest,
+    };
+
+    #[test]
+    fn next_sequential_read_is_admitted_when_the_reply_becomes_visible() {
+        struct ObservingWriter<F>(F);
+        impl<F: FnMut(&[u8])> Write for ObservingWriter<F> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                (self.0)(bytes);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let id = |value| RequestId::decode(Value::String(String::from(value))).unwrap();
+        let gate = Arc::new(Gate::default());
+        assert!(gate.begin_call());
+        assert!(gate.claim_application());
+        assert!(gate.claim_output(true));
+        let (outbox, replies) = sync_channel(1);
+        let (jobs, requests) = sync_channel(1);
+        let mut controller = Controller {
+            session: Session::new(Profile::Chipnet),
+            gate: Arc::clone(&gate),
+            flight: Some(Flight::Output(id("previous"))),
+            rate: Rate::default(),
+            outbox,
+            jobs,
+        };
+        let mut next_read = |next| {
+            controller
+                .call(
+                    id(next),
+                    ReplyKind::Tool,
+                    Request {
+                        id: CorrelationId::new("mcp").unwrap(),
+                        command: Command::Read(ReadRequest::ListWallets),
+                    },
+                )
+                .unwrap();
+        };
+
+        let output = result_output(&id("previous"), object([])).unwrap();
+        let mut sink = ObservingWriter(|bytes: &[u8]| {
+            if bytes.ends_with(b"\n") {
+                // A reader can schedule the next request as soon as the LF
+                // becomes visible, even before this write returns.
+                next_read("sequential");
+                assert!(
+                    requests.try_recv().is_ok(),
+                    "the completed reply kept the slot busy"
+                );
+            } else {
+                next_read("overlapping");
+                let refusal = replies
+                    .try_recv()
+                    .expect("the reply body still owns the slot");
+                assert!(
+                    std::str::from_utf8(refusal.output.as_bytes())
+                        .unwrap()
+                        .contains("\"code\":\"busy\"")
+                );
+                assert!(requests.try_recv().is_err());
+            }
+        });
+        emit_call(&mut sink, &output, &gate).unwrap();
+        assert!(
+            !gate.call_finished(),
+            "finishing the previous reply must not clear the new call"
+        );
+    }
 
     #[test]
     fn rate_window_is_half_open_and_refusals_do_not_extend_it() {

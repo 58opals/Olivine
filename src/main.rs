@@ -19,23 +19,36 @@ use client::{Checkpoint, Config};
 use protocol::{display_hash, parse_hash};
 use store::HeaderStore;
 
-const HELP: &str = "Olivine — contextual Bitcoin Cash wallet runtime and headers client
+const WALLET_HELP: &str = "Olivine — self-custodial Bitcoin Cash wallet
 
-Usage:
+Set up wallet reads and receive requests in your terminal:
+  macOS: olivine setup onboard
+  Linux: olivine setup onboard --directory \"$HOME/olivine-wallet\"
+
+For a new wallet, choose a path under an existing local directory you control.
+Guided setup opens or creates a private wallet and prints the executable and
+arguments for a local MCP client. New ordinary wallets start in Owner Approval.
+
+Use 'olivine setup dedicated' for a fresh autonomous payment wallet with one
+named client. Its payment grant covers the full eligible BCH balance, including
+later receipts, without per-payment approval from Olivine. Existing wallets keep
+their payment policies. See 'olivine setup --help' for setup options.
+";
+
+const COMMAND_HELP: &str = "
+Wallet and utility commands:
+  olivine setup --help       Wallet and client setup
+  olivine runtime --help     Foreground authority and local clients
+  olivine watch-only --help  Local historical chain reader
+  olivine request-key        Fresh request key for a new intention
+
+Headers commands:
   olivine --peer HOST:PORT --checkpoint-height HEIGHT --checkpoint-hash HASH
           [--headers-file PATH] [--sync | --watch [--poll-seconds SECONDS]]
           [--timeout-seconds SECONDS]
   olivine verify-headers --profile mainnet|chipnet --context PATH --headers PATH
           [--format hex|raw|olivhdr1]
-  olivine setup --help
-  olivine request-key
-  olivine runtime --help
-  olivine watch-only --help
 
-Use 'olivine setup --help' for guided wallet and client setup.
-Use 'olivine request-key' to print a fresh request key for a new intention.
-Use 'olivine runtime --help' for the foreground wallet and its local clients.
-Use 'olivine watch-only --help' for the local historical chain reader.
 The legacy headers flags connect to one trusted mainnet peer, complete
 version/verack, and request one batch
 of up to 2,000 headers extending the checkpoint. HASH is the 64-character
@@ -77,7 +90,7 @@ enum Mode {
     Watch,
 }
 
-fn parse_args(args: impl Iterator<Item = String>) -> io::Result<Option<Arguments>> {
+fn parse_args(mut args: impl Iterator<Item = String>) -> io::Result<Option<Arguments>> {
     let mut peer = None;
     let mut height = None;
     let mut hash = None;
@@ -85,12 +98,6 @@ fn parse_args(args: impl Iterator<Item = String>) -> io::Result<Option<Arguments
     let mut headers_file = None;
     let mut mode = None;
     let mut poll_interval = None;
-    let mut args = args.peekable();
-    if args.peek().is_none() {
-        return Err(input_error(
-            "provide a peer and checkpoint; use --help for usage",
-        ));
-    }
     while let Some(flag) = args.next() {
         if flag == "--help" || flag == "-h" {
             return Ok(None);
@@ -209,6 +216,10 @@ fn input_error(message: impl Into<String>) -> io::Error {
 
 fn run() -> io::Result<()> {
     let mut args = env::args().skip(1).peekable();
+    if args.peek().is_none() {
+        print!("{WALLET_HELP}\nRun 'olivine --help' for the full command reference.\n");
+        return Ok(());
+    }
     if args.peek().is_some_and(|arg| arg == "verify-headers") {
         args.next();
         return verify::run(args);
@@ -220,7 +231,7 @@ fn run() -> io::Result<()> {
         poll_interval,
     }) = parse_args(args)?
     else {
-        print!("{HELP}");
+        print!("{WALLET_HELP}{COMMAND_HELP}");
         return Ok(());
     };
     let mut store = headers_file
@@ -463,7 +474,6 @@ mod tests {
     #[test]
     fn rejects_missing_duplicate_and_unknown_inputs() {
         for values in [
-            vec![],
             vec!["--peer"],
             vec!["--peer", "localhost:8333"],
             vec!["--unexpected"],

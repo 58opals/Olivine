@@ -2,11 +2,13 @@
 
 use crate::{
     authority::Policy,
+    chain_https::ChainSource,
     chain_store::ChainStore,
     contextual::Profile,
+    https::Endpoint,
     local_client,
     local_protocol::{
-        Command, CorrelationId, OwnerStatus, ProcessState, Reply, Request, SetupAccount,
+        Command, CorrelationId, OwnerStatus, PeerError, ProcessState, Reply, Request, SetupAccount,
     },
     runtime::{Config, Runtime},
     runtime_client::{self, CredentialName, OwnerContext},
@@ -24,6 +26,8 @@ use std::{
 
 mod checkpoint;
 mod connection;
+mod dedicated;
+mod embedded;
 mod first_run;
 mod install;
 mod layout;
@@ -33,6 +37,7 @@ mod owner_browser;
 #[cfg(test)]
 pub(crate) use owner_browser::test_serve_payment;
 pub(crate) mod payment;
+mod receipt_client;
 mod receipts;
 mod recovery;
 mod status;
@@ -48,21 +53,31 @@ Usage:
   olivine setup onboard [--directory ABS] [--client NAME]
   olivine setup prepare [--directory ABS] [--client NAME]
   olivine setup authorize [--directory ABS] [--expected-directory ABS]
+  olivine setup dedicated --directory ABS --profile mainnet|chipnet --client NAME [--peer IP:PORT]
+  olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --receive-directory ABS
+  olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --peer IP:PORT [--scan-start current]
+  olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL [--scan-start current]
   olivine setup start [--directory ABS] [--peer IP:PORT]
   olivine setup init [--directory ABS] --profile mainnet|chipnet
   olivine setup serve [--directory ABS] --peer IP:PORT
   olivine setup serve [--directory ABS] --receive-directory ABS
   olivine setup serve [--directory ABS] --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--https-broadcast URL]
   olivine setup status [--directory ABS] [--client NAME]
+  olivine setup status --directory ABS --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL
   olivine setup unlock [--directory ABS]
   olivine setup set-payment-mode --directory ABS --mode owner-approval|yolo --expected-policy-revision N --request-key HEX [--acknowledge-wallet-wide-spending yes]
   olivine setup connect [--directory ABS] [--client NAME] [--scope receive|payments] [--payment-mode owner-approval|yolo]
-  olivine setup launcher [--directory ABS] --client NAME
+  olivine setup connect --directory ABS --client NAME --scope payments --payment-mode yolo --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL
+  olivine setup launcher [--directory ABS] --client NAME [--format json]
+  olivine setup launcher --directory ABS --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL
   olivine setup mcp [--directory ABS] [--client NAME]
+  The socket-free MCP launcher accepts --follow-receipts to display incoming payments on stderr.
   olivine setup revoke [--directory ABS] [--client NAME]
+  olivine setup revoke --directory ABS --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL
   olivine setup stop [--directory ABS]
   olivine setup recover-endpoints [--directory ABS]
   olivine setup receipts [--directory ABS] [--follow] [--receive-operation-id ID]
+  olivine setup receipt-client --directory ABS --state ABS --wallet-id ID --account-id ID --receive-operation-id ID [--client NAME] [--new] [--once]
   olivine setup payments [--directory ABS] [--cursor CURSOR]
   olivine setup payment [--directory ABS] --operation-id ID
   olivine setup owner-review [--directory ABS] --operation-id ID
@@ -90,6 +105,12 @@ Onboard creates or unlocks the wallet privately in a macOS or Linux terminal and
 connect a local MCP host for wallet reads and receive requests.
 Prepare returns the next setup action as JSON for automated use.
 Authorize prompts privately in Terminal to create or unlock the selected wallet.
+Dedicated provisions a fresh autonomous wallet for one named local payment client and
+uses protected FIFO input when the wallet needs a vault passphrase.
+With an explicit stdio unlock FIFO and Chipnet receive directory, the returned launcher
+owns a receive-only authority. With the unlock FIFO and a numeric Chipnet peer, it uses
+the native BCH peer and returns the executable and arguments for STDIO. Closing stdin
+shuts down the launcher-owned authority.
 Serve runs the authority locked in the foreground for explicit owner operation.
 Receive directory serves verified confirmed Chipnet receipts with no spending.
 The HTTPS options select Chipnet tip, header lookup, raw block and relay services explicitly.
@@ -101,11 +122,18 @@ Use a dedicated wallet per Yolo agent. Enabling Yolo Mode requires acknowledgmen
 every payment grant on that wallet can spend its full eligible BCH, including later
 receipts, without per-payment approval. Run status for the current policy revision.
 Use payments to find retained approvals and liabilities, then payment to inspect the exact preview.
+Receipt-client saves confirmed BCH fulfillment intents and the matching MCP resume position.
+Use --new for a genuinely new receiving workflow and --once to process available pages and exit.
 Owner-review opens a short-lived local browser page for a payment decision, spending grant,
 or revocation. A trusted local launcher can request the private URL with --print-url yes.
 The default client name is mcp. Revoke retires its grant while preserving wallet data.
-Launcher prints the local STDIO command path for an enrolled client, with no arguments
-needed in the host. It does not unlock the wallet or change the grant or payment mode.
+Launcher with --format json prints the direct STDIO command and arguments.
+Without this option it prints a legacy launcher path, except for a socket-free peer,
+which always uses JSON. It does not unlock the wallet or change the grant or payment mode.
+Use a private unlock FIFO and an explicit Chipnet peer or HTTPS route for socket-free STDIO.
+Stop its authority before connecting, inspecting or revoking a named client over that route.
+For a socket-free payment client, deliberately select both --scope payments and
+--payment-mode yolo. The wallet must already be in Yolo Mode.
 Stop and wait for the authority to exit before sealing. Sealing retires the source.
 Seal uses protected restore input with the current vault phrase and a recovery phrase.
 Resume uses only the recovery phrase. Restore uses it and a new vault phrase.
@@ -138,25 +166,28 @@ enum Action {
     ActivateCheckpoint([u8; 32]),
     Serve(SocketAddr),
     ServeDirectory(PathBuf),
-    ServeHttps(
-        crate::chain_https::ChainSource,
-        Option<crate::https::Endpoint>,
-    ),
+    ServeHttps(ChainSource, Option<Endpoint>),
     AuthorityServe(SocketAddr),
     AuthorityProbe,
     Start(SocketAddr),
     Onboard(String),
     Prepare(String),
     Authorize(Option<PathBuf>),
+    Dedicated(dedicated::Options),
     Unlock,
     Stop,
     RecoverEndpoints,
-    Status(String),
-    Connect(String, Option<connection::Scope>, Option<Policy>),
-    Launcher(String),
+    Status(String, Option<embedded::Options>),
+    Connect(
+        String,
+        Option<connection::Scope>,
+        Option<Policy>,
+        Option<embedded::Options>,
+    ),
+    Launcher(String, Option<embedded::Options>, bool),
     SetPaymentMode(mode::Change),
-    Revoke(String),
-    Mcp(String, Option<[u8; 32]>),
+    Revoke(String, Option<embedded::Options>),
+    Mcp(String, Option<[u8; 32]>, Option<embedded::Options>, bool),
     Payment([u8; 16]),
     Payments(Option<String>),
     OwnerReview(owner_browser::Action, bool),
@@ -164,8 +195,50 @@ enum Action {
         follow: bool,
         receive_operation_id: Option<[u8; 16]>,
     },
+    ReceiptClient(receipt_client::Options),
     DecidePayment(payment::Decision, [u8; 16], [u8; 32], [u8; 32]),
     ExportRecovery(String),
+}
+
+impl Action {
+    fn uses_embedded_authority(&self) -> bool {
+        match self {
+            Self::Dedicated(options) => options.embedded.is_some(),
+            Self::Status(_, source)
+            | Self::Connect(_, _, _, source)
+            | Self::Launcher(_, source, _)
+            | Self::Revoke(_, source)
+            | Self::Mcp(_, _, source, _) => source.is_some(),
+            Self::ReceiptClient(options) => options.uses_embedded_authority(),
+            _ => false,
+        }
+    }
+}
+
+fn take_https_routes(
+    options: &mut BTreeMap<OsString, OsString>,
+) -> Result<(ChainSource, Option<Endpoint>)> {
+    let mut take_url = |flag: &str| {
+        options
+            .remove(&OsString::from(flag))
+            .and_then(|value| value.into_string().ok())
+            .ok_or(USAGE)
+    };
+    let tip = take_url("--https-tip")?;
+    let headers = take_url("--https-headers")?;
+    let block = take_url("--https-block")?;
+    let source = ChainSource::new(&tip, &headers, &block)
+        .map_err(|_| "Choose valid HTTPS routes for the BCH tip, headers and raw blocks.")?;
+    let broadcast = options
+        .remove(&OsString::from("--https-broadcast"))
+        .map(|value| {
+            value
+                .to_str()
+                .and_then(|url| Endpoint::parse(url).ok())
+                .ok_or("Choose a valid HTTPS route for Chipnet broadcast.")
+        })
+        .transpose()?;
+    Ok((source, broadcast))
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
@@ -178,11 +251,19 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     let mut options = BTreeMap::new();
     let mut follow = false;
     while let Some(flag) = args.next() {
-        if action == "receipts" && flag == "--follow" {
+        if (action == "receipts" && flag == "--follow")
+            || (action == "mcp" && flag == "--follow-receipts")
+        {
             if follow {
                 return Err(USAGE);
             }
             follow = true;
+            continue;
+        }
+        if action == "receipt-client" && matches!(flag.to_str(), Some("--new" | "--once")) {
+            if options.insert(flag, OsString::new()).is_some() {
+                return Err(USAGE);
+            }
             continue;
         }
         let value = args.next().ok_or(USAGE)?;
@@ -221,7 +302,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     }
     let directory = options.remove(&OsString::from("--directory"));
     let action = match action.to_str() {
-        Some(action @ ("init" | "restore" | "restore-checkpoint")) => {
+        Some(action @ ("init" | "restore" | "restore-checkpoint" | "dedicated")) => {
             let profile = match options
                 .remove(&OsString::from("--profile"))
                 .as_deref()
@@ -231,7 +312,49 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Some("chipnet") => Profile::Chipnet,
                 _ => return Err(USAGE),
             };
-            if action == "restore-checkpoint" {
+            if action == "dedicated" {
+                if directory.is_none() {
+                    return Err("Choose an explicit directory for the dedicated wallet.");
+                }
+                let client = options
+                    .remove(&OsString::from("--client"))
+                    .and_then(|name| name.into_string().ok())
+                    .ok_or("Choose an explicit client for the dedicated wallet.")?;
+                CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
+                let embedded = match embedded::Options::take_live(&mut options)? {
+                    Some(live) => Some(live),
+                    None => embedded::Options::take_directory(&mut options)?,
+                };
+                let peer = options
+                    .remove(&OsString::from("--peer"))
+                    .map(|value| parse_peer(&value))
+                    .transpose()?;
+                if embedded.is_some() && (profile != Profile::Chipnet || peer.is_some()) {
+                    return Err("Use a Chipnet profile and one chain source for embedded stdio.");
+                }
+                let fast_start = match options.remove(&OsString::from("--scan-start")).as_deref() {
+                    None => false,
+                    Some(value)
+                        if value == "current"
+                            && profile == Profile::Chipnet
+                            && embedded.as_ref().is_some_and(embedded::Options::can_pay) =>
+                    {
+                        true
+                    }
+                    Some(_) => {
+                        return Err(
+                            "Use --scan-start current with a dedicated Chipnet stdio wallet and a live payment source.",
+                        );
+                    }
+                };
+                Action::Dedicated(dedicated::Options {
+                    profile,
+                    client,
+                    peer,
+                    embedded,
+                    fast_start,
+                })
+            } else if action == "restore-checkpoint" {
                 let package =
                     checkpoint::absolute_file(options.remove(&OsString::from("--package")))?;
                 let point = checkpoint::point(options.remove(&OsString::from("--point")))?;
@@ -258,27 +381,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             Action::ServeDirectory(path)
         }
         Some("serve") if options.contains_key(&OsString::from("--https-tip")) => {
-            let mut take_url = |flag: &str| -> Result<String> {
-                options
-                    .remove(&OsString::from(flag))
-                    .and_then(|value| value.into_string().ok())
-                    .ok_or(USAGE)
-            };
-            let tip = take_url("--https-tip")?;
-            let headers = take_url("--https-headers")?;
-            let block = take_url("--https-block")?;
-            let source = crate::chain_https::ChainSource::new(&tip, &headers, &block).map_err(
-                |_| "Choose valid HTTPS routes for the BCH tip, headers and raw blocks.",
-            )?;
-            let broadcast = options
-                .remove(&OsString::from("--https-broadcast"))
-                .map(|value| {
-                    value
-                        .to_str()
-                        .and_then(|url| crate::https::Endpoint::parse(url).ok())
-                        .ok_or("Choose a valid HTTPS route for Chipnet broadcast.")
-                })
-                .transpose()?;
+            let (source, broadcast) = take_https_routes(&mut options)?;
             Action::ServeHttps(source, broadcast)
         }
         Some(action @ ("serve" | "start" | "__authority-serve")) => {
@@ -382,6 +485,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 .map(receipts::receive_operation_id)
                 .transpose()?,
         },
+        Some("receipt-client") if directory.is_some() => {
+            Action::ReceiptClient(receipt_client::Options::take(&mut options)?)
+        }
         Some(action @ ("seal-recovery" | "resume-sealed-recovery")) => {
             let path = checkpoint::absolute_file(options.remove(&OsString::from("--output")))?;
             if action == "seal-recovery" {
@@ -442,7 +548,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         Some(
             action @ ("status" | "connect" | "launcher" | "revoke" | "mcp" | "prepare" | "onboard"),
         ) => {
-            let client = match options.remove(&OsString::from("--client")) {
+            let client = options.remove(&OsString::from("--client"));
+            let explicit_client = client.is_some();
+            let client = match client {
                 Some(value) => value.into_string().map_err(|_| USAGE)?,
                 None if action == "launcher" => {
                     return Err("Choose the enrolled client with --client NAME.");
@@ -451,10 +559,36 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             };
             CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
             match action {
-                "status" => Action::Status(client),
                 "onboard" => Action::Onboard(client),
                 "prepare" => Action::Prepare(client),
-                "launcher" => Action::Launcher(client),
+                "status" | "revoke" => {
+                    let embedded = embedded::Options::take_live(&mut options)?;
+                    if embedded.is_some() && (directory.is_none() || !explicit_client) {
+                        return Err("Choose the Chipnet wallet directory and client explicitly.");
+                    }
+                    if action == "status" {
+                        Action::Status(client, embedded)
+                    } else {
+                        Action::Revoke(client, embedded)
+                    }
+                }
+                "launcher" => {
+                    let json = match options.remove(&OsString::from("--format")).as_deref() {
+                        None => false,
+                        Some(format) if format == "json" => true,
+                        _ => return Err(USAGE),
+                    };
+                    let embedded = match embedded::Options::take_live(&mut options)? {
+                        Some(options) => Some(options),
+                        None => embedded::Options::take_directory(&mut options)?,
+                    };
+                    if embedded.is_some() && directory.is_none() {
+                        return Err(
+                            "Choose an explicit Chipnet wallet directory for the embedded launcher.",
+                        );
+                    }
+                    Action::Launcher(client, embedded, json)
+                }
                 "connect" => {
                     let scope = match options.remove(&OsString::from("--scope")).as_deref() {
                         None => None,
@@ -469,9 +603,23 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     if expected_mode.is_some() && scope != Some(connection::Scope::Payments) {
                         return Err("Use --payment-mode only with --scope payments.");
                     }
-                    Action::Connect(client, scope, expected_mode)
+                    let embedded = embedded::Options::take_live(&mut options)?;
+                    if embedded.is_some() {
+                        if directory.is_none() || !explicit_client {
+                            return Err(
+                                "Choose the Chipnet wallet directory and client explicitly.",
+                            );
+                        }
+                        if scope != Some(connection::Scope::Payments)
+                            || expected_mode != Some(Policy::Autonomous)
+                        {
+                            return Err(
+                                "For socket-free payment access, select --scope payments --payment-mode yolo.",
+                            );
+                        }
+                    }
+                    Action::Connect(client, scope, expected_mode, embedded)
                 }
-                "revoke" => Action::Revoke(client),
                 _ => {
                     let expected = options
                         .remove(&OsString::from("--expected-connection"))
@@ -480,7 +628,19 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                                 .map_err(|_| USAGE)
                         })
                         .transpose()?;
-                    Action::Mcp(client, expected)
+                    let embedded = match embedded::Options::take_live(&mut options)? {
+                        Some(options) => Some(options),
+                        None => embedded::Options::take_directory(&mut options)?,
+                    };
+                    if embedded.is_some() && (expected.is_none() || directory.is_none()) {
+                        return Err("Use the generated embedded stdio launcher for this wallet.");
+                    }
+                    if follow && embedded.is_none() {
+                        return Err(
+                            "Use setup receipts --follow with a separate wallet authority.",
+                        );
+                    }
+                    Action::Mcp(client, expected, embedded, follow)
                 }
             }
         }
@@ -498,6 +658,14 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     Ok(Invocation::At(directory, action))
 }
 
+fn parse_peer(value: &std::ffi::OsStr) -> Result<SocketAddr> {
+    value
+        .to_str()
+        .and_then(|text| text.parse::<SocketAddr>().ok())
+        .filter(|peer| peer.port() != 0)
+        .ok_or("Choose a numeric peer IP and nonzero port.")
+}
+
 fn output(bytes: &[u8]) -> Result<()> {
     let mut stdout = io::stdout().lock();
     stdout
@@ -508,13 +676,27 @@ fn output(bytes: &[u8]) -> Result<()> {
 
 /// Run an explicit guided-setup CLI invocation.
 pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
-    let invocation = match parse(args) {
+    let args: Vec<_> = args.collect();
+    let terminal_child = MANAGED_SETUP_AVAILABLE
+        && args
+            .first()
+            .is_some_and(|arg| arg == first_run::TERMINAL_CHILD);
+    let forwarded = &args[usize::from(terminal_child)..];
+    let invocation = match parse(forwarded.iter().cloned()) {
         Ok(invocation) => invocation,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
+    let terminal_action = matches!(
+        invocation,
+        Invocation::At(_, Action::Onboard(_) | Action::Authorize(_))
+    );
+    if terminal_child && !terminal_action {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
     let operation = match &invocation {
         Invocation::Install(InstallAction::Install { text: false }, ..) => {
             Some(("installRefused", "inspectInstallation"))
@@ -524,10 +706,21 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         }
         Invocation::At(_, Action::Prepare(_)) => Some(("prepareRefused", "inspectSetup")),
         Invocation::At(_, Action::Authorize(_)) => Some(("authorizationRefused", "inspectSetup")),
+        Invocation::At(_, Action::Dedicated(_)) => Some(("dedicatedSetupRefused", "inspectSetup")),
         Invocation::At(_, Action::Start(_)) => Some(("startRefused", "inspectAuthority")),
         _ => None,
     };
-    match execute(invocation) {
+    let result = if terminal_child {
+        first_run::check_guarded_terminal().and_then(|()| {
+            let result = execute(invocation, first_run::TerminalInput::Guarded);
+            #[cfg(target_os = "linux")]
+            let result = result.and(first_run::discard_terminal_input());
+            result
+        })
+    } else {
+        execute(invocation, first_run::TerminalInput::Unguarded(forwarded))
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             if let Some((code, next)) = operation {
@@ -572,7 +765,7 @@ pub fn request_key() -> ExitCode {
     }
 }
 
-fn execute(invocation: Invocation) -> Result<()> {
+fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Result<()> {
     let (directory, action) = match invocation {
         Invocation::Help => return output(HELP.as_bytes()),
         Invocation::Paths => return show_paths(),
@@ -586,7 +779,13 @@ fn execute(invocation: Invocation) -> Result<()> {
     };
     let use_default = directory.is_none();
     let directory = match directory {
-        Some(directory) => setup_path(&directory)?,
+        Some(directory) => {
+            let directory = setup_path(&directory)?;
+            if !action.uses_embedded_authority() {
+                layout::check_socket_path(&directory)?;
+            }
+            directory
+        }
         None => MacLocations::current()?.default_directory()?,
     };
     let action = match action {
@@ -595,25 +794,29 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::RestoreCheckpoint(profile, package, point) => {
             return checkpoint::restore(directory, profile, package, point);
         }
-        Action::Onboard(name) => return first_run::onboard(directory, &name, use_default),
+        Action::Onboard(name) => {
+            return first_run::onboard(directory, &name, use_default, terminal);
+        }
         Action::Prepare(name) => return first_run::prepare(directory, &name, use_default),
+        Action::Dedicated(options) => return dedicated::provision(directory, &options),
         Action::Authorize(expected) => {
             if expected.as_ref().is_some_and(|path| path != &directory) {
                 return Err(
                     "The owner Terminal resolved a different wallet directory. Return to the setup that requested owner input.",
                 );
             }
-            return first_run::authorize(directory, use_default);
+            return first_run::authorize(directory, use_default, terminal);
         }
         action => action,
     };
-    let layout = Layout::open(directory)?;
+    let mut layout = Layout::open(directory)?;
     match action {
         Action::Init(_)
         | Action::Restore(..)
         | Action::RestoreCheckpoint(..)
         | Action::Onboard(_)
         | Action::Prepare(_)
+        | Action::Dedicated(_)
         | Action::Authorize(_) => {
             unreachable!("creator handled before opening the layout")
         }
@@ -648,13 +851,21 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::Unlock => unlock(&layout),
         Action::Stop => stop(&layout),
         Action::RecoverEndpoints => recover_endpoints(&layout),
-        Action::Connect(name, scope, expected_mode) => {
-            connection::connect(&layout, &name, scope, expected_mode)
+        Action::Connect(name, scope, expected_mode, embedded) => {
+            connection::connect(&mut layout, &name, scope, expected_mode, embedded.as_ref())
         }
-        Action::Launcher(name) => connection::show_host_launcher(&layout, &name),
+        Action::Launcher(name, embedded, json) => {
+            connection::show_host_launcher(&layout, &name, embedded.as_ref(), json)
+        }
         Action::SetPaymentMode(change) => mode::set(&layout, change),
-        Action::Revoke(name) => connection::revoke(&layout, &name),
-        Action::Mcp(name, expected) => connection::serve_stdio(&layout, &name, expected),
+        Action::Revoke(name, embedded) => {
+            embedded::with_owner(&mut layout, embedded.as_ref(), |layout| {
+                connection::revoke(layout, &name)
+            })
+        }
+        Action::Mcp(name, expected, embedded, follow) => {
+            connection::serve_stdio(&mut layout, &name, expected, embedded.as_ref(), follow)
+        }
         Action::Payment(operation) => payment::show(&layout, operation),
         Action::Payments(cursor) => payment::list(&layout, cursor),
         Action::OwnerReview(action, print_url) => owner_browser::open(&layout, action, print_url),
@@ -662,6 +873,7 @@ fn execute(invocation: Invocation) -> Result<()> {
             follow,
             receive_operation_id,
         } => receipts::show(&layout, follow, receive_operation_id),
+        Action::ReceiptClient(options) => receipt_client::follow(&layout, options),
         Action::DecidePayment(decision, operation, digest, key) => {
             payment::decide(&layout, decision, operation, digest, key)
         }
@@ -669,7 +881,11 @@ fn execute(invocation: Invocation) -> Result<()> {
         Action::SealCheckpoint(path) => checkpoint::seal(&layout, &path),
         Action::ResumeCheckpoint(path) => checkpoint::resume(&layout, &path),
         Action::ActivateCheckpoint(point) => checkpoint::activate(&layout, point),
-        Action::Status(name) => status::show(&layout, &name),
+        Action::Status(name, embedded) => {
+            embedded::with_owner(&mut layout, embedded.as_ref(), |layout| {
+                status::show(layout, &name)
+            })
+        }
     }
 }
 
@@ -727,6 +943,20 @@ fn create_layout(
     use_default: bool,
     passphrase: &[u8],
 ) -> Result<Layout> {
+    create_layout_with(directory, profile, use_default, |layout| {
+        Wallet::create(&layout.wallet(), profile, passphrase).map_err(|_| INCOMPLETE_SETUP)?;
+        Ok(())
+    })
+}
+
+const INCOMPLETE_SETUP: &str = "Initialization stopped before completion. Keep the setup directory. Choose a new path for a fresh setup, or use the owner recovery procedure for any existing wallet data.";
+
+fn create_layout_with(
+    directory: PathBuf,
+    profile: Profile,
+    use_default: bool,
+    initialize_wallet: impl FnOnce(&Layout) -> Result<()>,
+) -> Result<Layout> {
     let context = checkpoint_context(profile)?;
     if use_default {
         layout::prepare_default_parent(&directory)?;
@@ -734,11 +964,10 @@ fn create_layout(
     let root = PrivateDirectory::create(directory).map_err(|_| {
         "Cannot create a fresh private setup directory. Keep any existing files and choose a new path if this setup is incomplete."
     })?;
-    let layout = Layout { root, profile };
-    const PARTIAL: &str = "Initialization stopped before completion. Keep the setup directory. Choose a new path for a fresh setup, or use the owner recovery procedure for any existing wallet data.";
-    PrivateDirectory::create(layout.root.child("clients")).map_err(|_| PARTIAL)?;
-    ChainStore::create(&layout.headers(), profile, &context).map_err(|_| PARTIAL)?;
-    Wallet::create(&layout.wallet(), profile, passphrase).map_err(|_| PARTIAL)?;
+    let layout = Layout::new(root, profile);
+    PrivateDirectory::create(layout.root.child("clients")).map_err(|_| INCOMPLETE_SETUP)?;
+    ChainStore::create(&layout.headers(), profile, &context).map_err(|_| INCOMPLETE_SETUP)?;
+    initialize_wallet(&layout)?;
     layout.finish_initialization()?;
     Ok(layout)
 }
@@ -788,7 +1017,7 @@ impl Layout {
         self.root
             .verify()
             .map_err(|_| "The setup directory changed. Keep its files and inspect it.")?;
-        runtime_client::owner_request(
+        runtime_client::owner_request_via(
             &self.wallet(),
             self.profile,
             context,
@@ -796,6 +1025,7 @@ impl Layout {
                 id: CorrelationId::new("setup").expect("fixed ASCII ID"),
                 command,
             },
+            self.embedded.as_ref(),
         )
         .map_err(|_| AUTHORITY_UNAVAILABLE)
     }
@@ -804,7 +1034,7 @@ impl Layout {
         self.root
             .verify()
             .map_err(|_| "The setup directory changed. Keep its files and inspect it.")?;
-        runtime_client::inspect_owner(&self.wallet(), self.profile)
+        runtime_client::inspect_owner_via(&self.wallet(), self.profile, self.embedded.as_ref())
             .ok()
             .and_then(|reply| reply.into_owner_status().ok())
             .filter(|status| status.profile == self.profile)
@@ -887,6 +1117,17 @@ impl<'a> Owner<'a> {
         .into_setup_account(self.wallet_id, account_id, self.layout.profile)
         .map_err(|_| "Cannot inspect authenticated account coverage or payment policy.")
     }
+
+    fn peer_error(&self, account_id: [u8; 16]) -> Option<PeerError> {
+        self.call(Command::Read(ReadRequest::GetSyncStatus {
+            wallet_id: self.wallet_id,
+            account_id,
+        }))
+        .ok()?
+        .into_setup_peer_error(self.wallet_id, account_id, self.layout.profile)
+        .ok()
+        .flatten()
+    }
 }
 
 fn unlock(layout: &Layout) -> Result<()> {
@@ -925,6 +1166,11 @@ fn unlock_with(
 }
 
 fn stop(layout: &Layout) -> Result<()> {
+    shutdown(layout)?;
+    output(b"Shutdown acknowledged. Wait for setup status to report offline before restarting. For foreground operation, also wait for setup serve to exit.\n")
+}
+
+fn shutdown(layout: &Layout) -> Result<()> {
     let status = layout.status()?;
     let context = match status.process_state {
         ProcessState::Locked => OwnerContext::Locked,
@@ -939,7 +1185,7 @@ fn stop(layout: &Layout) -> Result<()> {
     if status.process_state != ProcessState::Stopping {
         return Err(UNCONFIRMED);
     }
-    output(b"Shutdown acknowledged. Wait for setup status to report offline before restarting. For foreground operation, also wait for setup serve to exit.\n")
+    Ok(())
 }
 
 #[cfg(test)]
@@ -953,7 +1199,7 @@ mod tests {
         assert!(invocation(&["paths", "--directory", "/tmp/example"]).is_err());
         assert!(matches!(
             invocation(&["status"]),
-            Ok(Invocation::At(None, Action::Status(_)))
+            Ok(Invocation::At(None, Action::Status(..)))
         ));
         assert!(matches!(
             invocation(&["init", "--profile", "mainnet"]),
@@ -961,7 +1207,7 @@ mod tests {
         ));
         assert!(matches!(
             invocation(&["status", "--directory", "/tmp/existing"]),
-            Ok(Invocation::At(Some(path), Action::Status(_))) if path == "/tmp/existing"
+            Ok(Invocation::At(Some(path), Action::Status(..))) if path == "/tmp/existing"
         ));
         for args in [
             vec![

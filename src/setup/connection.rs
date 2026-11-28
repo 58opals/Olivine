@@ -1,6 +1,6 @@
 //! One durable enrollment intent per named client and a secret-free launcher.
 
-use super::{Owner, Result, output};
+use super::{Owner, Result, embedded, output, receipts, unlock_with};
 use crate::{
     authority::Policy,
     hash::{Sha256, sha256},
@@ -14,6 +14,8 @@ use std::{
     env,
     io::ErrorKind,
     path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
 };
 
 use super::layout::{Layout, PrivateDirectory};
@@ -41,10 +43,24 @@ impl Scope {
             Self::Payments => READ_RECEIVE | 8 | 16 | 32, // prepare, submit, cancel
         }
     }
+
+    fn check_embedded_source(self, options: Option<&embedded::Options>) -> Result<()> {
+        if self == Self::Payments && options.is_some_and(|settings| !settings.can_pay()) {
+            return Err("An embedded receive directory requires a read-and-receive grant.");
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn default_client() -> String {
     DEFAULT_CLIENT.into()
+}
+
+pub(super) fn enrollment_key() -> Result<[u8; 32]> {
+    fresh_client_nonce()
+        .ok()
+        .filter(|value| *value != [0; 32])
+        .ok_or("Cannot create an enrollment request key.")
 }
 
 #[derive(Clone, Copy)]
@@ -57,18 +73,14 @@ struct Intent {
 }
 
 impl Intent {
-    fn new(owner: &Owner<'_>, account_id: [u8; 16], scope: Scope) -> Result<Self> {
-        let request_key = fresh_client_nonce()
-            .ok()
-            .filter(|value| *value != [0; 32])
-            .ok_or("Cannot create an enrollment request key.")?;
-        Ok(Self {
+    fn new(owner: &Owner<'_>, account_id: [u8; 16], scope: Scope, request_key: [u8; 32]) -> Self {
+        Self {
             wallet_id: owner.wallet_id,
             recovery_generation: owner.recovery_generation,
             account_id,
             request_key,
             scope,
-        })
+        }
     }
 
     fn read(client: &PrivateDirectory) -> Result<Option<Self>> {
@@ -197,10 +209,6 @@ fn check_key(client: &PrivateDirectory) -> Result<()> {
     Ok(())
 }
 
-fn make_launcher(directory: &Path, client_name: &str) -> Result<()> {
-    super::first_run::emit(launcher(directory, client_name)?)
-}
-
 fn executable() -> Result<String> {
     env::current_exe()
         .ok()
@@ -208,22 +216,22 @@ fn executable() -> Result<String> {
         .ok_or("Cannot determine the executable path for the client.")
 }
 
-pub(super) fn launcher(directory: &Path, client_name: &str) -> Result<Value> {
-    let binary = executable()?;
-    let directory = directory
-        .to_str()
-        .ok_or("Cannot represent the setup path for the client.")?;
-    let mut args: Vec<Value> = ["setup", "mcp", "--directory", directory]
-        .into_iter()
-        .map(|s| Value::String(s.into()))
-        .collect();
-    if client_name != DEFAULT_CLIENT {
-        args.extend(["--client", client_name].map(|s| Value::String(s.into())));
+pub(super) struct HostEntry {
+    pub(super) command: String,
+    pub(super) args: Vec<String>,
+}
+
+impl HostEntry {
+    pub(super) fn into_value(self) -> Value {
+        use super::first_run::{object, string};
+        object([
+            ("command", string(self.command)),
+            (
+                "args",
+                Value::Array(self.args.into_iter().map(string).collect()),
+            ),
+        ])
     }
-    Ok(Value::Object(vec![
-        ("command".into(), Value::String(binary)),
-        ("args".into(), Value::Array(args)),
-    ]))
 }
 
 pub(super) fn shell_quote(value: &str) -> String {
@@ -243,10 +251,78 @@ fn connection_pin(name: &str, intent: Intent, binding: Binding) -> [u8; 32] {
     hash.finalize()
 }
 
-pub(super) fn host_launcher(layout: &Layout, name: &str) -> Result<PathBuf> {
-    let client = enrolled_client(layout, name)?;
+fn source_arguments(options: &embedded::Options) -> Result<Vec<(&'static str, String)>> {
+    let path = |path: &Path| {
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or("Cannot represent the embedded authority path.")
+    };
+    let mut args = vec![("--stdio-unlock-fifo", path(&options.unlock_fifo)?)];
+    match &options.source {
+        embedded::Source::Directory(directory) => {
+            args.push(("--receive-directory", path(directory)?));
+        }
+        embedded::Source::Https(source, broadcast) => {
+            let [tip, headers, block] = source.urls();
+            args.extend([
+                ("--https-tip", tip.to_owned()),
+                ("--https-headers", headers.to_owned()),
+                ("--https-block", block.to_owned()),
+                ("--https-broadcast", broadcast.as_str().to_owned()),
+            ]);
+        }
+        embedded::Source::Peer(peer) => args.push(("--peer", peer.to_string())),
+    }
+    Ok(args)
+}
+
+pub(super) fn host_entry(
+    layout: &Layout,
+    name: &str,
+    options: Option<&embedded::Options>,
+) -> Result<HostEntry> {
+    let mut client = enrolled_client(layout, name)?;
     client.lock()?;
     let (intent, binding) = connection_records(&client)?;
+    intent.scope.check_embedded_source(options)?;
+    let pin = hex(&connection_pin(name, intent, binding));
+    let directory = layout
+        .root
+        .path()
+        .to_str()
+        .ok_or("Cannot represent the setup path for the client.")?;
+    let mut args = [
+        "setup",
+        "mcp",
+        "--directory",
+        directory,
+        "--client",
+        name,
+        "--expected-connection",
+        &pin,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    if let Some(options) = options {
+        for (flag, value) in source_arguments(options)? {
+            args.extend([flag.to_owned(), value]);
+        }
+    }
+    Ok(HostEntry {
+        command: executable()?,
+        args,
+    })
+}
+
+fn host_launcher_for(
+    layout: &Layout,
+    name: &str,
+    options: Option<&embedded::Options>,
+) -> Result<PathBuf> {
+    let mut client = enrolled_client(layout, name)?;
+    client.lock()?;
+    let (intent, binding) = connection_records(&client)?;
+    intent.scope.check_embedded_source(options)?;
     let executable = shell_quote(&executable()?);
     let directory = shell_quote(
         layout
@@ -257,13 +333,20 @@ pub(super) fn host_launcher(layout: &Layout, name: &str) -> Result<PathBuf> {
     );
     let client_name = shell_quote(name);
     let pin = hex(&connection_pin(name, intent, binding));
+    let mut flags = String::new();
+    if let Some(options) = options {
+        use std::fmt::Write as _;
+        for (flag, value) in source_arguments(options)? {
+            write!(flags, " {flag} {}", shell_quote(&value)).unwrap();
+        }
+    }
     let script = format!(
         r#"#!/bin/sh
 if [ "$#" -ne 0 ]; then
     printf '%s\n' 'Olivine MCP launcher takes no arguments.' >&2
     exit 2
 fi
-exec {executable} setup mcp --directory {directory} --client {client_name} --expected-connection {pin}
+exec {executable} setup mcp --directory {directory} --client {client_name} --expected-connection {pin}{flags}
 "#
     );
     // An upgraded installation can live alongside the old launcher. A host
@@ -275,8 +358,19 @@ exec {executable} setup mcp --directory {directory} --client {client_name} --exp
     Ok(client.child(&leaf))
 }
 
-pub(super) fn show_host_launcher(layout: &Layout, name: &str) -> Result<()> {
-    let launcher = host_launcher(layout, name)?;
+pub(super) fn show_host_launcher(
+    layout: &Layout,
+    name: &str,
+    options: Option<&embedded::Options>,
+    json: bool,
+) -> Result<()> {
+    if let Some(options) = options {
+        options.check(layout.profile)?;
+    }
+    if json || options.is_some_and(|options| matches!(options.source, embedded::Source::Peer(_))) {
+        return super::first_run::emit(host_entry(layout, name, options)?.into_value());
+    }
+    let launcher = host_launcher_for(layout, name, options)?;
     let command = launcher
         .to_str()
         .filter(|path| !path.chars().any(char::is_control))
@@ -300,20 +394,31 @@ fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
 }
 
 pub(super) fn connect(
-    layout: &Layout,
+    layout: &mut Layout,
     name: &str,
     scope: Option<Scope>,
     expected_mode: Option<Policy>,
+    options: Option<&embedded::Options>,
 ) -> Result<()> {
-    let owner = Owner::unlocked(layout, layout.status()?)?;
-    let recovery = owner.recovery()?;
-    if recovery.blocker().is_some() {
-        return Err(
-            "Wallet recovery is required. Use the owner recovery procedure before connecting a client.",
-        );
-    }
-    ensure_grant(&owner, recovery.account_id, name, scope, expected_mode)?;
-    make_launcher(layout.root.path(), name)
+    let command = embedded::with_owner(layout, options, |layout| {
+        let owner = Owner::unlocked(layout, layout.status()?)?;
+        let recovery = owner.recovery()?;
+        if recovery.blocker().is_some() {
+            return Err(
+                "Wallet recovery is required. Use the owner recovery procedure before connecting a client.",
+            );
+        }
+        ensure_grant(
+            &owner,
+            recovery.account_id,
+            name,
+            scope,
+            expected_mode,
+            None,
+        )?;
+        host_entry(layout, name, options)
+    })?;
+    super::first_run::emit(command.into_value())
 }
 
 pub(super) fn ensure_grant(
@@ -322,12 +427,20 @@ pub(super) fn ensure_grant(
     name: &str,
     scope: Option<Scope>,
     expected_mode: Option<Policy>,
+    expected_request_key: Option<[u8; 32]>,
 ) -> Result<Binding> {
     let layout = owner.layout;
-    let client = layout.client(name, true)?.ok_or(BAD_RECORD)?;
+    let mut client = layout.client(name, true)?.ok_or(BAD_RECORD)?;
     client.lock()?;
     let key_present = client.present(KEY).map_err(|_| KEY_UNUSABLE)?;
     let intent = Intent::read(&client)?;
+    if let (Some(intent), Some(expected)) = (intent, expected_request_key)
+        && intent.request_key != expected
+    {
+        return Err(
+            "The client records belong to a different enrollment. Preserve them and inspect the dedicated setup.",
+        );
+    }
     let binding = Binding::read(&client, intent.as_ref())?;
     let selected = intent
         .map(|intent| intent.scope)
@@ -348,7 +461,8 @@ pub(super) fn ensure_grant(
     let intent = match intent {
         Some(intent) => intent,
         None if !key_present && binding.is_none() => {
-            let intent = Intent::new(owner, account_id, selected)?;
+            let request_key = expected_request_key.map_or_else(enrollment_key, Ok)?;
+            let intent = Intent::new(owner, account_id, selected, request_key);
             intent.publish(&client)?;
             intent
         }
@@ -490,7 +604,7 @@ pub(super) fn revoke(layout: &Layout, name: &str) -> Result<()> {
 }
 
 pub(super) fn revoke_named(owner: &Owner<'_>, name: &str) -> Result<()> {
-    let client = owner
+    let mut client = owner
         .layout
         .client(name, false)?
         .ok_or("No setup was found for this client.")?;
@@ -530,7 +644,13 @@ fn connection_records(client: &PrivateDirectory) -> Result<(Intent, Binding)> {
     Ok((intent, binding))
 }
 
-pub(super) fn serve_stdio(layout: &Layout, name: &str, expected: Option<[u8; 32]>) -> Result<()> {
+pub(super) fn serve_stdio(
+    layout: &mut Layout,
+    name: &str,
+    expected: Option<[u8; 32]>,
+    options: Option<&embedded::Options>,
+    follow: bool,
+) -> Result<()> {
     let client = enrolled_client(layout, name)?;
     let (intent, binding) = connection_records(&client)?;
     if expected.is_some_and(|pin| pin != connection_pin(name, intent, binding)) {
@@ -546,11 +666,42 @@ pub(super) fn serve_stdio(layout: &Layout, name: &str, expected: Option<[u8; 32]
         binding.generation,
     )
     .map_err(|_| BAD_RECORD)?;
-    mcp::run_stdio_with_credential_file(
-        layout.wallet(),
-        layout.profile,
-        intent.wallet_id,
-        intent.recovery_generation,
-        credential,
-    ).map_err(|_| "MCP bridge stopped. Restart the client connection and inspect the owner status if necessary.")
+    let run = |layout: &Layout| {
+        mcp::run_stdio_with_credential_file_via(
+            layout.wallet(),
+            layout.profile,
+            intent.wallet_id,
+            intent.recovery_generation,
+            credential,
+            layout.embedded.clone(),
+        )
+        .map_err(|_| "MCP bridge stopped. Restart the client connection and inspect the owner status if necessary.")
+    };
+    let Some(options) = options else {
+        return run(layout);
+    };
+    intent.scope.check_embedded_source(Some(options))?;
+    embedded::with_authority(layout, options, |layout| {
+        let owner = Owner::unlocked(layout, unlock_with(layout, options.unlock_material()?)?)?;
+        intent.check_owner(&owner)?;
+        require_active(binding, &owner)?;
+        if !follow {
+            return run(layout);
+        }
+        thread::scope(|scope| {
+            let (stop, stopped) = mpsc::channel();
+            thread::Builder::new()
+                .name("olivine-receipts".into())
+                .spawn_scoped(scope, move || {
+                    if let Err(error) = receipts::follow_to_stderr(layout, None, stopped) {
+                        use std::io::Write;
+                        let _ = writeln!(std::io::stderr(), "Incoming payments stopped. {error}");
+                    }
+                })
+                .map_err(|_| "Could not start the terminal receipt monitor.")?;
+            let result = run(layout);
+            drop(stop);
+            result
+        })
+    })
 }

@@ -11,6 +11,7 @@ use crate::{
         BlockerCode, PaymentDetail, PaymentPreview, PaymentState, PublicErrorCode, SyncState,
     },
     json::{self, Limits, Value},
+    local_protocol::PeerError,
     runtime_clock::ClockMonitor,
     wallet_freshness::{Blocker as FreshnessBlocker, Evaluation},
 };
@@ -385,7 +386,8 @@ impl Wallet {
         request: &ReadRequest,
     ) -> Result<ReadResponse> {
         self.check_read_context(session, store, context)?;
-        let state = &self.authority()?.state;
+        let unlocked = self.authority()?;
+        let state = &unlocked.state;
         let data = match request {
             ReadRequest::GetOperation {
                 wallet_id,
@@ -503,7 +505,14 @@ impl Wallet {
                         account_id,
                     } => {
                         check_scope(state, wallet_id, Some(account_id))?;
-                        identity_view(state, &evaluation)
+                        let peer_error = match unlocked.receive_confirmed_source {
+                            Some(status) => status.failure.map(PeerError::from),
+                            None if unlocked.receive_peer_status.network_unreachable() => {
+                                Some(PeerError::NetworkUnreachable)
+                            }
+                            None => None,
+                        };
+                        identity_view(state, &evaluation, peer_error)
                     }
                     _ => unreachable!("owner/operation requests handled above"),
                 }
@@ -1125,13 +1134,17 @@ fn view_json(state: &State, evaluation: &Evaluation) -> Value {
         ),
     ])
 }
-fn identity_view(state: &State, evaluation: &Evaluation) -> Value {
-    object([
-        ("wallet_id", hex(&state.wallet_id)),
-        ("account_id", hex(&state.account)),
-        ("network", network(state.profile)),
-        ("view", view_json(state, evaluation)),
-    ])
+fn identity_view(state: &State, evaluation: &Evaluation, peer_error: Option<PeerError>) -> Value {
+    let mut fields = vec![
+        ("wallet_id".into(), hex(&state.wallet_id)),
+        ("account_id".into(), hex(&state.account)),
+        ("network".into(), network(state.profile)),
+        ("view".into(), view_json(state, evaluation)),
+    ];
+    if let Some(error) = peer_error {
+        fields.push(("peer_error".into(), string(error.as_str())));
+    }
+    Value::Object(fields)
 }
 fn account_json(state: &State, evaluation: &Evaluation, wallet: bool) -> Value {
     object([

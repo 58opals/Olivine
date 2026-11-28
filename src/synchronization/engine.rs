@@ -360,6 +360,12 @@ impl SyncRun {
                     {
                         return Err(Error::ProfileMismatch);
                     }
+                    if wallet.scan_start_pending()?
+                        && (store.chain().profile() != Profile::Chipnet
+                            || self.source.receive_only(store.chain().profile()))
+                    {
+                        return Err(Error::InvalidView);
+                    }
                     if !crate::wallet_freshness::supports_next(store.chain()) {
                         // The known selected path can remove old support even
                         // when no next-rule work or healthy clock is available.
@@ -371,7 +377,11 @@ impl SyncRun {
                 }
                 Phase::Headers => {
                     if self.header_batches == self.limits.max_header_batches {
-                        self.phase = Phase::Blocks;
+                        self.phase = if wallet.scan_start_pending()? {
+                            Phase::Finish
+                        } else {
+                            Phase::Blocks
+                        };
                         continue;
                     }
                     store.verify_current()?;
@@ -395,6 +405,11 @@ impl SyncRun {
                     }
                     store.verify_current()?;
                     self.invalidate_old_terminal(store);
+                    if wallet.scan_start_pending()? {
+                        let (point, observed) = self.terminal.as_ref().ok_or(Error::InvalidView)?;
+                        let now = self.sample_current(clock, wallet)?;
+                        wallet.bind_scan_start(store.chain(), *point, observed, &now)?;
+                    }
                     let Some(header) = next_header(store, wallet)? else {
                         self.phase = Phase::Evidence;
                         continue;
@@ -914,14 +929,17 @@ fn next_header(store: &ChainStore, wallet: &Wallet) -> Result<Option<[u8; 80]>, 
         return Err(Error::InvalidView);
     }
     let path = chain.selected_path();
+    let selected_position = |point: ChainPoint| {
+        point
+            .height
+            .checked_sub(chain.profile().checkpoint_height())
+            .map(|height| height as usize)
+            .filter(|position| path.get(*position) == Some(&point.hash))
+            .ok_or(Error::InvalidView)
+    };
     let position = match view.scan_tip {
-        None => 0,
-        Some(point) => {
-            path.iter()
-                .position(|hash| *hash == point.hash)
-                .ok_or(Error::InvalidView)?
-                + 1
-        }
+        None => selected_position(wallet.scan_first_point()?.ok_or(Error::InvalidView)?)?,
+        Some(point) => selected_position(point)? + 1,
     };
     path.get(position)
         .map(|hash| chain.header(hash).copied().ok_or(Error::InvalidView))

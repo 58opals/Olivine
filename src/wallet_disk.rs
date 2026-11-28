@@ -586,6 +586,100 @@ impl Directory {
     }
 }
 
+/// One bounded state file in an exclusively held, owner-private directory.
+/// The directory lock stays on the same inode when the state file is replaced.
+pub(crate) struct PrivateStateFile {
+    path: PathBuf,
+    directory: File,
+    owner: u32,
+    installed: Option<(File, fs::Metadata)>,
+}
+
+impl PrivateStateFile {
+    pub(crate) fn open(path: &Path) -> io::Result<Self> {
+        use std::path::Component;
+        if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+            return Err(invalid());
+        }
+        let parent = path.parent().ok_or_else(invalid)?;
+        let name = path.file_name().ok_or_else(invalid)?;
+        let path = parent.join(name);
+        let (directory, owner) = open_private_root(parent)?;
+        directory.try_lock().map_err(io::Error::other)?;
+        verify_directory(parent, owner, &directory)?;
+        let installed = pin_existing(&path, owner)?
+            .map(|file| {
+                let metadata = check_named_leaf(&path, owner, &file)?;
+                Ok::<_, io::Error>((file, metadata))
+            })
+            .transpose()?;
+        Ok(Self {
+            path,
+            directory,
+            owner,
+            installed,
+        })
+    }
+
+    fn verify(&self) -> io::Result<()> {
+        verify_directory(self.path.parent().unwrap(), self.owner, &self.directory)?;
+        match &self.installed {
+            Some((file, metadata)) => {
+                if same_read(metadata, &check_named_leaf(&self.path, self.owner, file)?) {
+                    Ok(())
+                } else {
+                    Err(invalid())
+                }
+            }
+            None => match fs::symlink_metadata(&self.path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+                Ok(_) => Err(invalid()),
+            },
+        }
+    }
+
+    pub(crate) fn read_bounded(&self, max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
+        self.verify()?;
+        let Some((file, metadata)) = &self.installed else {
+            return Ok(None);
+        };
+        let count = usize::try_from(metadata.len()).map_err(|_| invalid())?;
+        if count > max_bytes {
+            return Err(invalid());
+        }
+        let mut bytes = vec![0; count];
+        read_at_zero(file, &mut bytes)?;
+        self.verify()?;
+        Ok(Some(bytes))
+    }
+
+    pub(crate) fn publish(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.verify()?;
+        let parent = self.path.parent().unwrap();
+        let mut stage = Temporary::create(parent)?;
+        stage.write(bytes)?;
+        let installed = stage.file.as_ref().ok_or_else(invalid)?.try_clone()?;
+        let metadata = check_named_leaf(&stage.path, self.owner, &installed)?;
+        if !same_node(&stage.identity, &metadata) || metadata.len() != bytes.len() as u64 {
+            return Err(invalid());
+        }
+        self.verify()?;
+        if self.installed.is_some() {
+            fs::rename(&stage.path, &self.path)?;
+            stage.path = PathBuf::new();
+        } else {
+            fs::hard_link(&stage.path, &self.path)?;
+            stage.remove()?;
+        }
+        self.directory.sync_all()?;
+        verify_directory(parent, self.owner, &self.directory)?;
+        let metadata = check_named_leaf(&self.path, self.owner, &installed)?;
+        self.installed = Some((installed, metadata));
+        Ok(())
+    }
+}
+
 /// Fixed client credential read. Only the owned empty UID probe is created;
 /// this path never opens the snapshot or stable writer lock.
 pub(crate) fn read_owner_bootstrap(path: &Path) -> io::Result<[u8; 32]> {

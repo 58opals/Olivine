@@ -3,17 +3,21 @@
 //! Wallet effects and final disclosure belong to `authority`; this module owns
 //! only endpoint capacity, fair scheduling and the lifetime of those owners.
 
-use std::{fmt, net::SocketAddr, path::PathBuf, thread, time::Duration};
+use std::{fmt, io, net::SocketAddr, path::PathBuf, thread, time::Duration};
 
 use crate::{
     chain_store::ChainStore,
     contextual::Profile,
-    local_protocol::ProcessState,
-    wallet::{AuthRole, LocalEndpoints},
+    local_protocol::{FramedStream, ProcessState},
+    wallet::{AuthRole, LocalEndpoints, Wallet},
+    wallet_disk::WriterLease,
 };
 
 mod authority;
 mod connection;
+mod embedded;
+
+pub(crate) use embedded::{EmbeddedClient, EmbeddedRuntime};
 
 use authority::Authority;
 use connection::Connection;
@@ -68,9 +72,51 @@ pub(super) type BoundaryResult<T> = std::result::Result<T, BoundaryError>;
 /// Owns the only wallet authority and its accepted descriptors until shutdown.
 pub struct Runtime {
     authority: Authority,
-    endpoints: LocalEndpoints,
+    endpoints: Endpoints,
     connections: [Option<Connection>; CONNECTIONS],
     next_ordinary: usize,
+}
+
+enum Endpoints {
+    Unix(Box<LocalEndpoints>),
+    Embedded {
+        listener: embedded::Listener,
+        writer: WriterLease,
+    },
+}
+
+impl Endpoints {
+    fn verify_current(&self) -> io::Result<()> {
+        match self {
+            Self::Unix(endpoints) => endpoints.verify_current(),
+            Self::Embedded { writer, .. } => Wallet::verify_socket_free_writer(writer),
+        }
+    }
+
+    fn poll_owner(&self) -> io::Result<Option<FramedStream>> {
+        match self {
+            Self::Unix(endpoints) => endpoints.poll_owner(),
+            Self::Embedded { listener, .. } => Ok(listener.poll(AuthRole::Owner)),
+        }
+    }
+
+    fn poll_agent(&self) -> io::Result<Option<FramedStream>> {
+        match self {
+            Self::Unix(endpoints) => endpoints.poll_agent(),
+            Self::Embedded { listener, .. } => Ok(listener.poll(AuthRole::Integration)),
+        }
+    }
+
+    fn aborted(&self) -> bool {
+        matches!(self, Self::Embedded { listener, .. } if listener.aborted())
+    }
+
+    fn close(self) -> io::Result<()> {
+        match self {
+            Self::Unix(endpoints) => endpoints.close(),
+            Self::Embedded { .. } => self.verify_current(),
+        }
+    }
 }
 
 impl fmt::Debug for Runtime {
@@ -82,14 +128,11 @@ impl fmt::Debug for Runtime {
 impl Runtime {
     /// Acquires the existing writer and binds absent, checked endpoint names.
     pub fn open(config: Config) -> Result<Self> {
-        Ok(Self::with_authority(Authority::open(config)?))
+        Self::with_unix(Authority::open_with_directory(config, None)?)
     }
 
     pub(crate) fn open_receive_directory(config: Config, directory: PathBuf) -> Result<Self> {
-        Ok(Self::with_authority(Authority::open_with_directory(
-            config,
-            Some(directory),
-        )?))
+        Self::with_unix(Authority::open_with_directory(config, Some(directory))?)
     }
 
     pub(crate) fn open_https(
@@ -97,12 +140,18 @@ impl Runtime {
         source: crate::chain_https::ChainSource,
         broadcast: Option<crate::https::Endpoint>,
     ) -> Result<Self> {
-        Ok(Self::with_authority(Authority::open_https(
-            config, source, broadcast,
-        )?))
+        Self::with_unix(Authority::open_https(config, source, broadcast)?)
     }
 
-    fn with_authority((authority, endpoints): (Authority, LocalEndpoints)) -> Self {
+    fn with_unix(authority: Authority) -> Result<Self> {
+        let endpoints = authority.bind_local_endpoints()?;
+        Ok(Self::with_authority(
+            authority,
+            Endpoints::Unix(Box::new(endpoints)),
+        ))
+    }
+
+    fn with_authority(authority: Authority, endpoints: Endpoints) -> Self {
         Self {
             authority,
             endpoints,
@@ -157,6 +206,9 @@ impl Runtime {
     /// turn. It neither waits for socket readiness nor joins unfinished work.
     fn step(&mut self) -> Result<bool> {
         if !self.authority.failed() {
+            if self.endpoints.aborted() {
+                return Err(Error);
+            }
             self.endpoints.verify_current().map_err(|_| Error)?;
         }
         if self.authority.failed() {

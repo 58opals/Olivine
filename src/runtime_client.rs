@@ -6,6 +6,7 @@ use crate::{
         self as wire, AuthMessage, AuthRole, Frame, FramedStream, Hello, ReadStatus, Reply,
         Request, WireChallenge, WriteStatus,
     },
+    runtime::EmbeddedClient,
     wallet_disk,
 };
 use std::{
@@ -39,11 +40,40 @@ pub enum OwnerContext {
     },
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ConnectionTarget<'a> {
+    Socket(&'a Path),
+    Embedded(&'a EmbeddedClient),
+}
+
+impl<'a> ConnectionTarget<'a> {
+    pub(crate) fn for_wallet(directory: &'a Path, embedded: Option<&'a EmbeddedClient>) -> Self {
+        embedded.map_or(Self::Socket(directory), Self::Embedded)
+    }
+
+    fn connect(self, credentials: &Credentials) -> Result<FramedStream> {
+        match self {
+            Self::Socket(directory) => connect_checked(directory, credentials.endpoint()),
+            Self::Embedded(client) => client.connect(credentials.role()).map_err(|_| ClientError),
+        }
+    }
+}
+
 pub fn owner_request(
     directory: &Path,
     profile: Profile,
     context: OwnerContext,
     request: Request,
+) -> Result<Reply> {
+    owner_request_via(directory, profile, context, request, None)
+}
+
+pub(crate) fn owner_request_via(
+    directory: &Path,
+    profile: Profile,
+    context: OwnerContext,
+    request: Request,
+    embedded: Option<&EmbeddedClient>,
 ) -> Result<Reply> {
     if let OwnerContext::Unlocked {
         wallet_id,
@@ -55,7 +85,7 @@ pub fn owner_request(
     }
     let key = local_client::read_owner_bootstrap(directory)?;
     exchange(
-        directory,
+        ConnectionTarget::for_wallet(directory, embedded),
         profile,
         Credentials::Owner(key, context),
         request,
@@ -86,7 +116,7 @@ pub fn owner_recovery_discovery(
         },
     );
     let (response, _) = exchange_frame(
-        directory,
+        ConnectionTarget::Socket(directory),
         profile,
         credentials,
         body,
@@ -103,9 +133,17 @@ pub fn owner_recovery_discovery(
 /// Authenticate the selected owner-bootstrap key and inspect its current context.
 /// This fixed read supplies no session or authority for a later request.
 pub fn inspect_owner(directory: &Path, profile: Profile) -> Result<Reply> {
+    inspect_owner_via(directory, profile, None)
+}
+
+pub(crate) fn inspect_owner_via(
+    directory: &Path,
+    profile: Profile,
+    embedded: Option<&EmbeddedClient>,
+) -> Result<Reply> {
     let key = local_client::read_owner_bootstrap(directory)?;
     exchange(
-        directory,
+        ConnectionTarget::for_wallet(directory, embedded),
         profile,
         Credentials::Inspection(key),
         Request {
@@ -147,7 +185,7 @@ fn integration_with(
     wire::ExpectedServer::integration(profile, wallet_id, recovery_generation)
         .map_err(|_| ClientError)?;
     exchange(
-        directory,
+        ConnectionTarget::Socket(directory),
         profile,
         Credentials::Integration(credential, wallet_id, recovery_generation),
         request,
@@ -175,7 +213,7 @@ impl VerifiedIntegrationReply {
 }
 
 pub(crate) fn bridge_integration_with(
-    directory: &Path,
+    target: ConnectionTarget<'_>,
     profile: Profile,
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
@@ -195,7 +233,7 @@ pub(crate) fn bridge_integration_with(
     let body = wire::encode_request(&request, profile).map_err(|_| Unavailable)?;
     drop(request);
     let (response, _) = exchange_frame(
-        directory,
+        target,
         profile,
         Credentials::Integration(credential, wallet_id, recovery_generation),
         body,
@@ -266,7 +304,7 @@ impl Credentials {
 }
 
 fn exchange(
-    directory: &Path,
+    target: ConnectionTarget<'_>,
     profile: Profile,
     credentials: Credentials,
     request: Request,
@@ -307,7 +345,7 @@ fn exchange(
     let version_query = matches!(&request.command, wire::Command::GetRuntimeVersion);
     let body = wire::encode_request(&request, profile).map_err(|_| ClientError)?;
     drop(request);
-    let (response, inspection) = exchange_frame(directory, profile, credentials, body, None, None)?;
+    let (response, inspection) = exchange_frame(target, profile, credentials, body, None, None)?;
     if let Some(owner) = inspection {
         return received_inspection_reply(&response, &owner);
     }
@@ -324,7 +362,7 @@ fn exchange(
 }
 
 fn exchange_frame(
-    directory: &Path,
+    target: ConnectionTarget<'_>,
     profile: Profile,
     credentials: Credentials,
     body: Frame,
@@ -340,7 +378,7 @@ fn exchange_frame(
     if stopped() {
         return Err(ClientError);
     }
-    let mut stream = connect_checked(directory, credentials.endpoint())?;
+    let mut stream = target.connect(&credentials)?;
     write(
         &mut stream,
         wire::encode_auth(&AuthMessage::Hello(hello.clone())).map_err(|_| ClientError)?,

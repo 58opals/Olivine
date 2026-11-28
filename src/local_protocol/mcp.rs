@@ -7,6 +7,7 @@ mod bridge;
 mod catalogue;
 mod resources;
 
+pub(crate) use bridge::run_stdio_with_credential_file_via;
 pub use bridge::{run_stdio, run_stdio_with_credential_file};
 pub use resources::Resource;
 

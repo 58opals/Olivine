@@ -84,7 +84,7 @@ pub struct ChainStore {
     digest: [u8; 32],
     source: Source,
     durability_uncertain: bool,
-    lock: File,
+    lock: WriterLock,
 }
 
 impl ChainStore {
@@ -391,8 +391,8 @@ impl<'a> CheckpointHeaders<'a> {
             .create_new(true)
             .mode(0o600)
             .open(&lock_path)?;
-        lock.try_lock().map_err(io::Error::other)?;
-        lock.sync_all()?;
+        let lock = WriterLock::try_acquire(lock).map_err(io::Error::other)?;
+        lock.0.sync_all()?;
         check_lock(&lock_path, &lock)?;
         crate::wallet_disk::verify_directory(parent, owner, &directory)?;
         crate::wallet_disk::publish_private_new(parent, name, self.bytes)?;
@@ -705,7 +705,24 @@ fn exists_regular(path: &Path) -> Result<bool, Error> {
     }
 }
 
-fn acquire_lock(path: &Path, create: bool) -> Result<File, Error> {
+struct WriterLock(File);
+
+impl WriterLock {
+    fn try_acquire(file: File) -> Result<Self, TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for WriterLock {
+    fn drop(&mut self) {
+        // A child can briefly inherit the open file description before exec.
+        // Unlock now so closing this descriptor releases the writer immediately.
+        let _ = self.0.unlock();
+    }
+}
+
+fn acquire_lock(path: &Path, create: bool) -> Result<WriterLock, Error> {
     if !exists_regular(path)? && !create {
         return Err(Error::Invalid(
             "existing contextual store requires its existing stable lock file",
@@ -718,8 +735,8 @@ fn acquire_lock(path: &Path, create: bool) -> Result<File, Error> {
         .truncate(false)
         .mode(0o600)
         .open(path)?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
+    match WriterLock::try_acquire(file) {
+        Ok(lock) => Ok(lock),
         Err(TryLockError::WouldBlock) => Err(io::Error::new(
             io::ErrorKind::WouldBlock,
             "contextual store is already in use",
@@ -729,9 +746,9 @@ fn acquire_lock(path: &Path, create: bool) -> Result<File, Error> {
     }
 }
 
-fn check_lock(path: &Path, file: &File) -> Result<(), Error> {
+fn check_lock(path: &Path, lock: &WriterLock) -> Result<(), Error> {
     let current = fs::symlink_metadata(path)?;
-    let held = file.metadata()?;
+    let held = lock.0.metadata()?;
     if !current.is_file()
         || !held.is_file()
         || current.dev() != held.dev()
@@ -860,8 +877,8 @@ mod tests {
         assert_eq!(reopened.chain(), store.chain());
         assert_eq!(reopened.sequence(), store.sequence());
         assert!(!same_node(
-            &store.lock.metadata().unwrap(),
-            &reopened.lock.metadata().unwrap()
+            &store.lock.0.metadata().unwrap(),
+            &reopened.lock.0.metadata().unwrap()
         ));
         assert!(matches!(
             validated.install(&destination),
@@ -968,6 +985,27 @@ mod tests {
             };
             assert_eq!(fs::read(&path).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn closing_store_unlocks_while_another_descriptor_is_open() {
+        let dir = Directory::new();
+        let path = dir.path();
+        let context = context();
+        let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
+        store.replay_batch(&descendants()[..2]).unwrap();
+        let cursor = store.download_tip();
+        let shared_descriptor = store.lock.0.try_clone().unwrap();
+        assert!(matches!(
+            ChainStore::open(&path, Profile::Mainnet, &context),
+            Err(Error::Io(error)) if error.kind() == io::ErrorKind::WouldBlock
+        ));
+
+        drop(store);
+        let reopened = ChainStore::open(&path, Profile::Mainnet, &context).unwrap();
+        reopened.verify_current().unwrap();
+        assert_eq!(reopened.download_tip(), cursor);
+        drop(shared_descriptor);
     }
 
     #[test]

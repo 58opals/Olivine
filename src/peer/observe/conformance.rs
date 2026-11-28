@@ -67,6 +67,17 @@ fn fixture_transaction() -> Vec<u8> {
 }
 
 #[test]
+fn unreachable_diagnostic_only_describes_the_tcp_connect_failure() {
+    let unreachable = AcquireError::Network(io::ErrorKind::NetworkUnreachable.into());
+    let refused = AcquireError::Network(io::ErrorKind::ConnectionRefused.into());
+    let status = Status::after_connection_failure(false, &unreachable);
+    assert_eq!(status.as_str(), "offline");
+    assert!(status.network_unreachable());
+    assert!(!Status::after_connection_failure(true, &unreachable).network_unreachable());
+    assert!(!Status::after_connection_failure(false, &refused).network_unreachable());
+}
+
+#[test]
 fn complete_requested_transactions_survive_announcements_and_reconnect() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let monitor = Monitor::start(listener.local_addr().unwrap(), PROFILE).unwrap();
@@ -116,7 +127,10 @@ fn complete_requested_transactions_survive_announcements_and_reconnect() {
     drop(socket);
     wait(|| {
         let poll = monitor.poll();
-        (poll.status == Status::Offline).then(|| assert!(poll.gap))
+        matches!(poll.status, Status::Offline { .. }).then(|| {
+            assert!(poll.gap);
+            assert!(!poll.status.network_unreachable());
+        })
     });
     let mut socket = handshake(&listener);
     wait(|| {

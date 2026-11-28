@@ -1,12 +1,22 @@
 //! Terminal view over the authenticated owner receipt feed.
 
-use super::{Layout, Owner, Result, output};
+use super::{AUTHORITY_UNAVAILABLE, Layout, Owner, Result, output};
 use crate::{
-    local_protocol::{Command, ReceiptMonitor},
+    local_protocol::{Command, ReceiptMonitor, ReceiptPage, Reply},
     wallet::{ReadRequest, RefusalCode},
     wallet_state::{hex, unhex},
 };
-use std::{collections::BTreeMap, ffi::OsString, fmt::Write, thread, time::Duration};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fmt::Write as _,
+    io::{self, Write as _},
+    sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError},
+    thread,
+    time::Duration,
+};
+
+const FOLLOW_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(super) fn receive_operation_id(value: OsString) -> Result<[u8; 16]> {
     value
@@ -17,32 +27,110 @@ pub(super) fn receive_operation_id(value: OsString) -> Result<[u8; 16]> {
 }
 
 pub(super) fn show(layout: &Layout, follow: bool, filter: Option<[u8; 16]>) -> Result<()> {
+    observe(layout, follow, filter, None, |bytes| {
+        output(bytes).map(|()| true)
+    })
+}
+
+pub(super) fn follow_to_stderr(
+    layout: &Layout,
+    filter: Option<[u8; 16]>,
+    stop: Receiver<()>,
+) -> Result<()> {
+    observe(layout, true, filter, Some(stop), |bytes| {
+        let mut stderr = io::stderr().lock();
+        match stderr.write_all(bytes).and_then(|()| stderr.flush()) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(false),
+            Err(_) => Err("Could not write the terminal receipt output."),
+        }
+    })
+}
+
+fn observe(
+    layout: &Layout,
+    follow: bool,
+    filter: Option<[u8; 16]>,
+    stop: Option<Receiver<()>>,
+    emit: impl Fn(&[u8]) -> Result<bool>,
+) -> Result<()> {
+    if !continuing(stop.as_ref()) {
+        return Ok(());
+    }
     let owner = Owner::unlocked(layout, layout.status()?)?;
     let account = owner.recovery()?.account_id;
+    observe_feed(
+        follow,
+        filter,
+        stop,
+        emit,
+        |cursor| {
+            owner.call(Command::Read(ReadRequest::ListIncomingPayments {
+                wallet_id: owner.wallet_id,
+                account_id: account,
+                receive_operation_id: filter,
+                cursor,
+            }))
+        },
+        |reply| {
+            reply
+                .into_receipts(layout.profile, owner.wallet_id, account, filter)
+                .map_err(|_| "Cannot verify incoming payments from the wallet authority.")
+        },
+    )
+}
+
+fn observe_feed(
+    follow: bool,
+    filter: Option<[u8; 16]>,
+    stop: Option<Receiver<()>>,
+    emit: impl Fn(&[u8]) -> Result<bool>,
+    mut read: impl FnMut(Option<[u8; 41]>) -> Result<Reply>,
+    decode: impl Fn(Reply) -> Result<ReceiptPage>,
+) -> Result<()> {
+    let stop = stop.as_ref();
     let mut cursor = None;
     let mut monitor: Option<ReceiptMonitor> = None;
     let mut displayed = BTreeMap::new();
+    let mut retried = false;
 
-    loop {
-        let reply = owner.call(Command::Read(ReadRequest::ListIncomingPayments {
-            wallet_id: owner.wallet_id,
-            account_id: account,
-            receive_operation_id: filter,
-            cursor,
-        }))?;
+    while continuing(stop) {
+        let received = read(cursor);
+        let interrupted = match &received {
+            Err(error) => *error == AUTHORITY_UNAVAILABLE,
+            Ok(reply) => reply
+                .error()
+                .is_some_and(|error| error.code == RefusalCode::Unavailable),
+        };
+        // The next poll authenticates the same owner and keeps the cursor.
+        // One retry also bounds an unavailable authority that stays down.
+        if follow && interrupted && !retried {
+            retried = true;
+            if !continuing(stop)
+                || !emit(b"Receipt check interrupted. Retrying.\n")?
+                || !wait_for_poll(stop)
+            {
+                return Ok(());
+            }
+            continue;
+        }
+        let reply = received?;
         if let Some(error) = reply.error() {
             match error.code {
                 RefusalCode::StaleCursor if cursor.is_some() => {
                     cursor = None;
-                    output(b"Receipt feed changed. Refreshing the snapshot.\n")?;
+                    if !continuing(stop)
+                        || !emit(b"Receipt feed changed. Refreshing the snapshot.\n")?
+                    {
+                        return Ok(());
+                    }
                     continue;
                 }
                 _ => return Err(error.message()),
             }
         }
-        let page = reply
-            .into_receipts(layout.profile, owner.wallet_id, account, filter)
-            .map_err(|_| "Cannot verify incoming payments from the wallet authority.")?;
+        let page = decode(reply)?;
+        retried = false;
         let mut text = String::new();
         let verify_again = follow
             && cursor.is_some()
@@ -102,8 +190,8 @@ pub(super) fn show(layout: &Layout, follow: bool, filter: Option<[u8; 16]>) -> R
             text.push_str("Waiting for payment.\n");
         }
         monitor = Some(page.monitor);
-        if !text.is_empty() {
-            output(text.as_bytes())?;
+        if !text.is_empty() && (!continuing(stop) || !emit(text.as_bytes())?) {
+            return Ok(());
         }
         if verify_again {
             // The tip may advance without changing any receipt revision.
@@ -118,7 +206,27 @@ pub(super) fn show(layout: &Layout, follow: bool, filter: Option<[u8; 16]>) -> R
             return Ok(());
         }
         cursor = page.change_position;
-        thread::sleep(Duration::from_millis(500));
+        if !wait_for_poll(stop) {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn continuing(stop: Option<&Receiver<()>>) -> bool {
+    stop.is_none_or(|stop| matches!(stop.try_recv(), Err(TryRecvError::Empty)))
+}
+
+fn wait_for_poll(stop: Option<&Receiver<()>>) -> bool {
+    match stop {
+        Some(stop) => matches!(
+            stop.recv_timeout(FOLLOW_INTERVAL),
+            Err(RecvTimeoutError::Timeout)
+        ),
+        None => {
+            thread::sleep(FOLLOW_INTERVAL);
+            true
+        }
     }
 }
 
@@ -152,4 +260,117 @@ fn status(text: &mut String, monitor: &ReceiptMonitor) {
         text.push_str(" Waiting for the first successful check.");
     }
     text.push('\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{contextual::Profile, local_protocol::decode_reply};
+    use std::cell::RefCell;
+
+    const WALLET: [u8; 16] = [11; 16];
+    const ACCOUNT: [u8; 16] = [12; 16];
+    const CURSOR: [u8; 41] = [13; 41];
+    const VERIFIED_SCAN: &str = "Verified tip 325629, scanned to 325629.";
+
+    fn receipt_page(scanned: bool) -> Reply {
+        let height = if scanned { 325629 } else { 325627 };
+        let point = format!(r#"{{"height":"{height}","hash":"{}"}}"#, "11".repeat(32));
+        let scan_tip = if scanned { point.as_str() } else { "null" };
+        let checked = if scanned { r#""1731170000""# } else { "null" };
+        let peer = if scanned { "online" } else { "connecting" };
+        decode_reply(
+            format!(
+                r#"{{"version":1,"id":"setup","result":{{
+                    "wallet_id":"{}","account_id":"{}","network":2,"receive_operation_id":null,
+                    "payments":[],"feed_revision":"0","subscription_scope":null,
+                    "change_position":"{}","next_cursor":null,
+                    "monitor":{{"source":"https","peer":"{peer}","catching_up":{},
+                        "rebuilding":false,"observation_gap":true,"last_checked_utc":{checked},
+                        "verified_tip":{point},"scan_tip":{scan_tip}}}
+                }}}}"#,
+                hex(&WALLET),
+                hex(&ACCOUNT),
+                hex(&CURSOR),
+                !scanned
+            )
+            .as_bytes(),
+        )
+        .unwrap()
+    }
+
+    fn decode_page(reply: Reply) -> Result<ReceiptPage> {
+        reply
+            .into_receipts(Profile::Chipnet, WALLET, ACCOUNT, None)
+            .map_err(|_| "Invalid receipt fixture.")
+    }
+
+    #[test]
+    fn follower_recovers_the_same_cursor_after_an_unavailable_read() {
+        let unavailable = decode_reply(
+            br#"{"version":1,"id":"setup","error":{
+                "code":"unavailable","message":"Unavailable.","operation_id":null}}"#,
+        )
+        .unwrap();
+        for interruption in [Err(AUTHORITY_UNAVAILABLE), Ok(unavailable)] {
+            let mut replies = [
+                Ok(receipt_page(false)),
+                interruption,
+                Ok(receipt_page(true)),
+            ]
+            .into_iter();
+            let mut cursors = Vec::new();
+            let output = RefCell::new(String::new());
+            observe_feed(
+                true,
+                None,
+                None,
+                |bytes| {
+                    let text = std::str::from_utf8(bytes).unwrap();
+                    output.borrow_mut().push_str(text);
+                    Ok(!text.contains(VERIFIED_SCAN))
+                },
+                |cursor| {
+                    cursors.push(cursor);
+                    replies.next().expect("one retry of the same receipt read")
+                },
+                decode_page,
+            )
+            .unwrap();
+            assert_eq!(cursors, [None, Some(CURSOR), Some(CURSOR)]);
+            let transcript = output.into_inner();
+            assert_eq!(transcript.matches("Incoming payments\n").count(), 1);
+            assert!(transcript.contains("Catching up. Verified tip 325627."));
+            assert_eq!(transcript.matches("Receipt check interrupted.").count(), 1);
+            assert_eq!(transcript.matches(VERIFIED_SCAN).count(), 1);
+        }
+    }
+
+    #[test]
+    fn follower_gives_up_after_one_retry_and_one_shot_still_refuses_immediately() {
+        for (follow, error, expected_calls) in [
+            (true, AUTHORITY_UNAVAILABLE, 2),
+            (false, AUTHORITY_UNAVAILABLE, 1),
+            (
+                true,
+                "The setup directory changed. Keep its files and inspect it.",
+                1,
+            ),
+        ] {
+            let mut calls = 0;
+            let result = observe_feed(
+                follow,
+                None,
+                None,
+                |_| Ok(true),
+                |_| {
+                    calls += 1;
+                    Err(error)
+                },
+                decode_page,
+            );
+            assert_eq!(result, Err(error));
+            assert_eq!(calls, expected_calls);
+        }
+    }
 }

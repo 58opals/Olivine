@@ -241,7 +241,11 @@ impl Bridge {
         drop(self.input.take());
     }
 
-    pub(super) fn finish(mut self, code: i32, stderr: &[u8]) {
+    pub(super) fn finish(self, code: i32, stderr: &[u8]) {
+        assert_eq!(self.finish_with_stderr(code), stderr);
+    }
+
+    pub(super) fn finish_with_stderr(mut self, code: i32) -> Vec<u8> {
         let deadline = Instant::now() + WAIT;
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
@@ -264,7 +268,7 @@ impl Bridge {
             );
             reader.join().unwrap();
         }
-        assert_eq!(self.stderr.take().unwrap().join().unwrap(), stderr);
+        self.stderr.take().unwrap().join().unwrap()
     }
 }
 
@@ -1479,7 +1483,11 @@ fn receipt_views_authorize_request_filters_and_resume_on_new_bridges() {
     };
     let data = |reply: Value| member(member(&reply, "result"), "structuredContent").clone();
     let mut receiver = open("receiver");
-    let wallets = data(call_tool(&mut receiver, "wallets", "list_wallets", "{}"));
+    let first = call_tool(&mut receiver, "wallets", "list_wallets", "{}");
+    let next = call_tool(&mut receiver, "wallets-again", "list_wallets", "{}");
+    let wallets = data(first);
+    assert_eq!(member(&wallets, "ok"), &Value::Bool(true));
+    assert_eq!(data(next), wallets, "immediate sequential wallet read");
     let wallet = string(
         &array(member(member(&wallets, "data"), "wallets"))[0],
         "wallet_id",

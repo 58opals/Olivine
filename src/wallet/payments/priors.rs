@@ -81,7 +81,13 @@ pub(crate) fn capture_block_priors(
 ) -> Result<Vec<OperationObservation>> {
     let height = match state.scan.scan_tip {
         Some(point) => point.height.checked_add(1).ok_or(Error::InvalidState)?,
-        None => state.profile.checkpoint_height(),
+        None => {
+            state
+                .scan
+                .first(state.profile)
+                .ok_or(Error::StaleState)?
+                .height
+        }
     };
     let mut observations = Vec::new();
     for operation in &state.authority.operations {

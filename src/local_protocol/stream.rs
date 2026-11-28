@@ -4,6 +4,10 @@ use std::{
     fmt,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
+    sync::{
+        Mutex,
+        mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel},
+    },
     time::{Duration, Instant},
 };
 
@@ -11,6 +15,8 @@ use super::{AUTH_FRAME_BYTES, MAX_FRAME_BYTES};
 
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+const TRANSFER_BYTES: usize = 16 * 1024;
+const QUEUED_CHUNKS: usize = 2;
 
 /// Owned frame bytes, which may contain credentials or protected input.
 /// Buffer clearing is best effort, not a protected-memory guarantee.
@@ -98,11 +104,119 @@ pub enum WriteStatus {
     Complete,
 }
 
-/// One owned descriptor, one bounded input and at most one pending output.
+/// One owned transport, one bounded input and at most one pending output.
 /// No method creates an authenticated session or authorizes disclosure.
 pub struct FramedStream {
-    stream: UnixStream,
+    stream: Transport,
     framing: Framing,
+}
+
+enum Transport {
+    Unix(UnixStream),
+    InProcess(InProcess),
+}
+
+impl Read for Transport {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Unix(stream) => stream.read(bytes),
+            Self::InProcess(stream) => stream.read(bytes),
+        }
+    }
+}
+
+impl Write for Transport {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Unix(stream) => stream.write(bytes),
+            Self::InProcess(stream) => stream.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Unix(stream) => stream.flush(),
+            Self::InProcess(stream) => stream.flush(),
+        }
+    }
+}
+
+// Each direction can queue the frame prefix and its first body chunk before
+// the reader runs. Frame ownership clears chunks when consumed or discarded.
+struct InProcess {
+    // Keep FramedStream Sync, with no locking required for exclusive reads.
+    incoming: Mutex<Receiver<Frame>>,
+    outgoing: SyncSender<Frame>,
+    pending: Option<(Frame, usize)>,
+}
+
+impl InProcess {
+    fn pair() -> (Self, Self) {
+        let (first_send, first_recv) = sync_channel(QUEUED_CHUNKS);
+        let (second_send, second_recv) = sync_channel(QUEUED_CHUNKS);
+        (
+            Self {
+                incoming: Mutex::new(first_recv),
+                outgoing: second_send,
+                pending: None,
+            },
+            Self {
+                incoming: Mutex::new(second_recv),
+                outgoing: first_send,
+                pending: None,
+            },
+        )
+    }
+}
+
+impl Read for InProcess {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        if self.pending.is_none() {
+            let incoming = self.incoming.get_mut().map_err(|_| io::ErrorKind::Other)?;
+            let frame = match incoming.try_recv() {
+                Ok(frame) => frame,
+                Err(TryRecvError::Empty) => return Err(io::ErrorKind::WouldBlock.into()),
+                Err(TryRecvError::Disconnected) => return Ok(0),
+            };
+            self.pending = Some((frame, 0));
+        }
+        let (frame, used) = self.pending.as_mut().expect("read chunk available");
+        let count = bytes.len().min(frame.0.len() - *used);
+        let chunk = &mut frame.0[*used..*used + count];
+        bytes[..count].copy_from_slice(chunk);
+        chunk.fill(0);
+        *used += count;
+        if *used == frame.0.len() {
+            self.pending = None;
+        }
+        Ok(count)
+    }
+}
+
+impl Write for InProcess {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = bytes.len().min(TRANSFER_BYTES);
+        if count == 0 {
+            return Ok(0);
+        }
+        let mut chunk = Vec::new();
+        chunk
+            .try_reserve_exact(count)
+            .map_err(|_| io::ErrorKind::OutOfMemory)?;
+        chunk.extend_from_slice(&bytes[..count]);
+        match self.outgoing.try_send(Frame(chunk)) {
+            Ok(()) => Ok(count),
+            Err(TrySendError::Full(_)) => Err(io::ErrorKind::WouldBlock.into()),
+            Err(TrySendError::Disconnected(_)) => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl fmt::Debug for FramedStream {
@@ -116,10 +230,23 @@ impl FramedStream {
         Self::accepted_at(stream, Instant::now())
     }
 
+    pub(crate) fn in_process_pair() -> Result<(Self, Self), StreamError> {
+        let started = Instant::now();
+        let (first, second) = InProcess::pair();
+        Ok((
+            Self::with_transport(Transport::InProcess(first), started)?,
+            Self::with_transport(Transport::InProcess(second), started)?,
+        ))
+    }
+
     /// The listener captures this before actual accept, so setup cannot renew
     /// the original authentication window. This establishes no session.
     pub(crate) fn accepted_at(stream: UnixStream, started: Instant) -> Result<Self, StreamError> {
         stream.set_nonblocking(true).map_err(StreamError::Io)?;
+        Self::with_transport(Transport::Unix(stream), started)
+    }
+
+    fn with_transport(stream: Transport, started: Instant) -> Result<Self, StreamError> {
         let mut framing = Framing::new_at(started)?;
         framing.check_time(Instant::now())?;
         Ok(Self { stream, framing })
@@ -479,3 +606,64 @@ impl Framing {
 
 #[cfg(test)]
 mod conformance;
+
+#[cfg(test)]
+mod in_process_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_transport_drains_accepted_bytes_before_eof() {
+        let (mut sender, mut receiver) = InProcess::pair();
+        let mut bytes = [0; 2];
+        assert_eq!(
+            receiver.read(&mut bytes).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(sender.write(&[3, 1, 4]).unwrap(), 3);
+        assert_eq!(sender.write(&[1, 5]).unwrap(), 2);
+        assert_eq!(
+            sender.write(&[9]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(receiver.read(&mut bytes).unwrap(), 2);
+        assert_eq!(bytes, [3, 1]);
+        assert_eq!(sender.write(&[9]).unwrap(), 1);
+        drop(sender);
+        assert_eq!(receiver.read(&mut bytes).unwrap(), 1);
+        assert_eq!(bytes[0], 4);
+        assert_eq!(receiver.read(&mut bytes).unwrap(), 2);
+        assert_eq!(bytes, [1, 5]);
+        assert_eq!(receiver.read(&mut bytes).unwrap(), 1);
+        assert_eq!(bytes[0], 9);
+        assert_eq!(receiver.read(&mut bytes).unwrap(), 0);
+        assert_eq!(
+            receiver.write(&[9]).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+    }
+
+    #[test]
+    fn framed_pair_preserves_buffered_frame_and_truncation() {
+        let (mut client, mut server) = FramedStream::in_process_pair().unwrap();
+        let request = [1, 2, 3];
+        assert_eq!(
+            client
+                .start_write(Frame::new(request.to_vec()).unwrap())
+                .unwrap(),
+            WriteStatus::Pending { started: true }
+        );
+        assert_eq!(client.poll_write().unwrap(), WriteStatus::Complete);
+        assert!(matches!(server.poll_read().unwrap(), ReadStatus::Pending));
+        let ReadStatus::Frame(received) = server.poll_read().unwrap() else {
+            panic!("expected request");
+        };
+        assert_eq!(received.as_bytes(), request);
+        assert_eq!(
+            server.start_write(Frame::new(vec![4]).unwrap()).unwrap(),
+            WriteStatus::Pending { started: true }
+        );
+        drop(server);
+        assert!(matches!(client.poll_read().unwrap(), ReadStatus::Pending));
+        assert!(matches!(client.poll_read(), Err(StreamError::Truncated)));
+    }
+}

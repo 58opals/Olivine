@@ -115,7 +115,7 @@ pub(super) fn probe(layout: &Layout) -> Result<()> {
     output(&[marker])
 }
 
-fn check_running(layout: &Layout) -> Result<ProcessState> {
+pub(super) fn check_running(layout: &Layout) -> Result<ProcessState> {
     let (mut probe, mut receipt) = spawn(layout, None)?;
     let deadline = Instant::now() + PROBE_TIMEOUT;
     let marker = read_receipt(&mut receipt);

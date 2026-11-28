@@ -89,7 +89,7 @@ pub(super) fn prepare_default_parent(directory: &Path) -> Result<()> {
         .map_err(|_| DEFAULT_PARENT)
 }
 
-fn check_socket_path(path: &Path) -> Result<()> {
+pub(super) fn check_socket_path(path: &Path) -> Result<()> {
     SocketAddr::from_pathname(path.join("wallet/owner.sock")).map_err(
         |_| "The setup path is too long for the local socket. Choose a shorter --directory path.",
     )?;
@@ -100,6 +100,7 @@ pub(super) fn setup_path(value: &OsStr) -> Result<PathBuf> {
     let path = Path::new(value);
     if !path.is_absolute()
         || path.to_str().is_none()
+        || value.as_encoded_bytes().contains(&0)
         || path.components().any(|part| part == Component::ParentDir)
     {
         return Err("Use an absolute Unicode directory path without parent traversal.");
@@ -112,15 +113,14 @@ pub(super) fn setup_path(value: &OsStr) -> Result<PathBuf> {
         .and_then(|p| p.canonicalize().ok())
         .filter(|p| p.is_dir() && p.to_str().is_some())
         .ok_or("The setup directory's parent must already exist.")?;
-    let path = parent.join(name);
-    check_socket_path(&path)?;
-    Ok(path)
+    Ok(parent.join(name))
 }
 
 pub(super) struct PrivateDirectory {
     path: PathBuf,
     file: File,
     owner: u32,
+    locked: bool,
 }
 impl PrivateDirectory {
     pub(super) fn create(path: PathBuf) -> io::Result<Self> {
@@ -133,7 +133,12 @@ impl PrivateDirectory {
 
     pub(super) fn open(path: PathBuf) -> io::Result<Self> {
         let (file, owner) = open_private_root(&path)?;
-        Ok(Self { path, file, owner })
+        Ok(Self {
+            path,
+            file,
+            owner,
+            locked: false,
+        })
     }
 
     pub(super) fn open_or_create(path: PathBuf) -> io::Result<Self> {
@@ -147,16 +152,22 @@ impl PrivateDirectory {
         verify_directory(&self.path, self.owner, &self.file)
     }
 
-    pub(super) fn lock(&self) -> Result<()> {
+    pub(super) fn lock(&mut self) -> Result<()> {
         self.verify()
             .map_err(|_| "The client directory changed. Keep its files and inspect the setup.")?;
         self.file.try_lock().map_err(|_| {
             "Another command is working on this client, or its directory cannot be locked. Retry after that command finishes."
-        })
+        })?;
+        self.locked = true;
+        Ok(())
     }
 
     pub(super) fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub(super) fn owner(&self) -> u32 {
+        self.owner
     }
 
     pub(super) fn child(&self, name: &str) -> PathBuf {
@@ -206,11 +217,29 @@ impl PrivateDirectory {
     }
 }
 
+impl Drop for PrivateDirectory {
+    fn drop(&mut self) {
+        if self.locked {
+            // A child may briefly inherit the same open file description during spawn.
+            let _ = self.file.unlock();
+        }
+    }
+}
+
 pub(super) struct Layout {
     pub(super) root: PrivateDirectory,
     pub(super) profile: Profile,
+    pub(super) embedded: Option<crate::runtime::EmbeddedClient>,
 }
 impl Layout {
+    pub(super) fn new(root: PrivateDirectory, profile: Profile) -> Self {
+        Self {
+            root,
+            profile,
+            embedded: None,
+        }
+    }
+
     pub(super) fn open(path: PathBuf) -> Result<Self> {
         let root = PrivateDirectory::open(path).map_err(|_| {
             "Cannot open the setup directory. Use the intended existing owner-private directory or run setup init for a fresh path."
@@ -224,7 +253,7 @@ impl Layout {
             Some((2, prefix)) if prefix == MAGIC => Profile::Chipnet,
             _ => return Err(INCOMPLETE),
         };
-        Ok(Self { root, profile })
+        Ok(Self::new(root, profile))
     }
 
     pub(super) fn finish_initialization(&self) -> Result<()> {
@@ -310,6 +339,28 @@ pub(super) fn checkpoint_context(profile: Profile) -> Result<[[u8; 80]; CONTEXT_
 mod tests {
     use super::*;
 
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn dropping_the_directory_releases_its_lock_with_a_duplicate_descriptor_open() {
+        let path = std::env::temp_dir().join(format!("olivine-setup-lock-{}", std::process::id()));
+        let mut directory = PrivateDirectory::create(path.clone()).unwrap();
+        let scratch = Scratch(path);
+        directory.lock().unwrap();
+        let inherited = directory.file.try_clone().unwrap();
+        let mut contender = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        assert!(contender.lock().is_err());
+        drop(directory);
+        contender.lock().unwrap();
+        drop(inherited);
+    }
+
     #[test]
     fn macos_locations_separate_live_state_and_owner_documents() {
         let locations = MacLocations::for_home(Path::new("/Users/owner")).unwrap();
@@ -337,12 +388,6 @@ mod tests {
         use std::os::unix::fs::symlink;
         // This test creates no wallet or credentials and owns this absent scratch path.
         let path = std::env::temp_dir().join(format!("olivine-layout-{}", std::process::id()));
-        struct Scratch(PathBuf);
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                fs::remove_dir_all(&self.0).unwrap();
-            }
-        }
         DirBuilder::new().mode(0o700).create(&path).unwrap();
         let scratch = Scratch(path);
         let support = scratch.0.join("Olivine");

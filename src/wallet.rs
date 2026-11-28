@@ -1089,7 +1089,50 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         clock: Clock,
     ) -> Result<Self> {
+        Self::create_with_policy(
+            path,
+            profile,
+            phrase,
+            authority::Policy::ApprovalRequired,
+            false,
+            entropy,
+            clock,
+        )
+        .map(|(wallet, _, _)| wallet)
+    }
+
+    /// Create an empty wallet in autonomous mode for dedicated local setup.
+    pub(crate) fn create_dedicated(
+        path: &Path,
+        profile: Profile,
+        phrase: &[u8],
+        fast_start: bool,
+    ) -> Result<([u8; 16], [u8; 16])> {
+        Self::create_with_policy(
+            path,
+            profile,
+            phrase,
+            authority::Policy::Autonomous,
+            fast_start,
+            &mut OsEntropy,
+            system_clock(),
+        )
+        .map(|(_, wallet_id, generation)| (wallet_id, generation))
+    }
+
+    fn create_with_policy(
+        path: &Path,
+        profile: Profile,
+        phrase: &[u8],
+        policy: authority::Policy,
+        fast_start: bool,
+        entropy: &mut dyn Entropy,
+        clock: Clock,
+    ) -> Result<(Self, [u8; 16], [u8; 16])> {
         passphrase(phrase)?;
+        if fast_start && profile != Profile::Chipnet {
+            return Err(Error::ProfileMismatch);
+        }
         let now = effect_time(clock, 0)?;
         let seed = random::<32>(entropy)?;
         bip32::account(&seed.0, profile == Profile::Chipnet, false)
@@ -1110,6 +1153,14 @@ impl Wallet {
             kind: Kind::Snapshot,
             plaintext_schema: 5,
         };
+        let authority = AuthorityState {
+            approval_at_creation: policy == authority::Policy::ApprovalRequired,
+            ..AuthorityState::default()
+        };
+        let mut scan = wallet_scan::ScanState::new(profile);
+        if fast_start {
+            scan.start = wallet_scan::ScanStart::Pending;
+        }
         let state = State {
             profile,
             wallet_id,
@@ -1125,21 +1176,19 @@ impl Wallet {
             authority_complete: true,
             restore: None,
             restricted: false,
-            default_policy: authority::Policy::ApprovalRequired,
-            policy_revision: 2,
+            default_policy: policy,
+            policy_revision: authority.initial_policy_revision(),
             last_effect: now,
             restriction_revision: 0,
             owner_commitment: wallet_state::owner_commitment(&owner.0),
             allocations: Vec::new(),
-            authority: AuthorityState {
-                approval_at_creation: true,
-                ..AuthorityState::default()
-            },
-            scan: wallet_scan::ScanState::new(profile),
+            authority,
+            scan,
             observation: None,
             availability: Availability::Unavailable,
         };
-        Self::initialize(|| Ok(path), state, header, phrase, &owner.0)
+        let wallet = Self::initialize(|| Ok(path), state, header, phrase, &owner.0)?;
+        Ok((wallet, wallet_id, generation))
     }
     fn initialize<P: AsRef<Path>>(
         destination: impl FnOnce() -> io::Result<P>,
@@ -1321,6 +1370,14 @@ impl Wallet {
             scan_complete: state.scan.complete(),
             availability: ChainAvailability::Unavailable,
         })
+    }
+
+    pub(crate) fn scan_first_point(&self) -> Result<Option<ChainPoint>> {
+        Ok(self.authority()?.state.scan.first(self.profile))
+    }
+
+    pub(crate) fn scan_start_pending(&self) -> Result<bool> {
+        Ok(self.authority()?.state.scan.start == wallet_scan::ScanStart::Pending)
     }
 
     pub fn scan_view(&self) -> Result<ScanView> {
@@ -1858,7 +1915,7 @@ impl Wallet {
             profile,
             request_key: request,
         };
-        self.receive_principal_with(EffectOrigin::Owner, command, clock, entropy, publish)
+        self.receive_principal_with(EffectOrigin::Owner, command, clock, None, entropy, publish)
     }
 
     /// Receives only through a currently authenticated integration. Maintenance
@@ -1932,6 +1989,7 @@ impl Wallet {
             origin,
             command,
             Clock::Healthy(sample.utc()),
+            Some((store.chain(), sample)),
             entropy,
             publish,
         )
@@ -1955,6 +2013,7 @@ impl Wallet {
         origin: EffectOrigin,
         command: ReceiveRequest,
         clock: Clock,
+        freshness: Option<(&Chain, &Sample)>,
         entropy: &mut dyn Entropy,
         publish: Publisher,
     ) -> Result<Receive> {
@@ -2002,6 +2061,14 @@ impl Wallet {
         }
         if unlocked.state.restricted {
             return Err(Error::Restricted);
+        }
+        if unlocked.state.receive_next == 0
+            && unlocked.state.scan.start != wallet_scan::ScanStart::Checkpoint
+        {
+            let (chain, sample) = freshness.ok_or(Error::StaleState)?;
+            if self.scan_view_at(chain, Some(sample), None)?.availability != Availability::Current {
+                return Err(Error::StaleState);
+            }
         }
         let now = effect_time(clock, unlocked.state.last_effect)?;
         let mut state = unlocked.state.clone();
@@ -2157,6 +2224,9 @@ impl Wallet {
         effect_time(clock, unlocked.state.last_effect)?;
         self.current_bytes()?;
         let state = &unlocked.state;
+        if state.scan.start == wallet_scan::ScanStart::Pending {
+            return Err(Error::StaleState);
+        }
         let recovery = Recovery {
             account: state.account,
             seed: state.seed,
@@ -2506,7 +2576,8 @@ impl Wallet {
         publish: Publisher,
     ) -> Result<()> {
         let old = &self.authority()?.state;
-        if !preserves_payment_history(old, &state)
+        if !old.scan.start.preserves(state.scan.start)
+            || !preserves_payment_history(old, &state)
             || !preserves_owner_payment_bindings(old, &state)
             || !preserves_policy_history(old, &state)
         {
@@ -2761,6 +2832,100 @@ mod tests {
                 .map(|line| fixture_bytes(line).try_into().unwrap())
                 .collect();
         Chain::new(Profile::Mainnet, &context).unwrap()
+    }
+
+    #[test]
+    fn new_chipnet_scan_start_precedes_any_key_export_and_is_never_restored() {
+        let scratch = Scratch::new();
+        let context: Vec<[u8; 80]> =
+            include_str!("../tests/fixtures/chipnet-325617-325627.headers.hex")
+                .lines()
+                .map(|line| fixture_bytes(line).try_into().unwrap())
+                .collect();
+        let mut chain = Chain::new(Profile::Chipnet, &context).unwrap();
+        let header: [u8; 80] = include_str!("../tests/fixtures/chipnet-325628-325635.headers.hex")
+            .lines()
+            .next()
+            .map(|line| fixture_bytes(line).try_into().unwrap())
+            .unwrap();
+        chain.replay_batch(&[header]).unwrap();
+        let time = u64::from(u32::from_le_bytes(header[68..72].try_into().unwrap()));
+        let now = Clock::Healthy(time);
+        let mut entropy = FixtureEntropy(17);
+        let path = scratch.path("dedicated");
+        let (mut wallet, _, _) = Wallet::create_with_policy(
+            &path,
+            Profile::Chipnet,
+            PASS,
+            authority::Policy::Autonomous,
+            true,
+            &mut entropy,
+            now,
+        )
+        .unwrap();
+        wallet.unlock(PASS).unwrap();
+        let pending = wallet.directory.snapshot().unwrap();
+        let account = wallet.info().unwrap().account_id;
+        assert!(matches!(
+            wallet.receive(account, Profile::Chipnet, [7; 32], now),
+            Err(Error::StaleState)
+        ));
+        assert!(matches!(
+            wallet.export_recovery("too-early.oliv", RECOVERY, now),
+            Err(Error::StaleState)
+        ));
+        assert!(!path.join("too-early.oliv").exists());
+        assert_eq!(wallet.directory.snapshot().unwrap(), pending);
+        drop(wallet);
+
+        let mut wallet = Wallet::open(&path, Profile::Chipnet).unwrap();
+        wallet.unlock(PASS).unwrap();
+        assert!(wallet.scan_start_pending().unwrap());
+        let mono = std::time::Instant::now();
+        let mut clock = crate::runtime_clock::ClockMonitor::start_at(
+            time,
+            Some(std::time::Duration::from_secs(time)),
+            mono,
+        )
+        .unwrap();
+        let sample = clock
+            .sample_at(time, Some(std::time::Duration::from_secs(time)), mono)
+            .unwrap();
+        wallet.sync_reconcile(&chain, &sample).unwrap();
+        let start = wallet.scan_view().unwrap().selected_tip;
+        wallet
+            .bind_scan_start(&chain, start, &sample, &sample)
+            .unwrap();
+        assert_eq!(wallet.scan_first_point().unwrap(), Some(start));
+        assert!(wallet.scan_view().unwrap().scan_tip.is_none());
+        assert!(matches!(
+            wallet.receive(account, Profile::Chipnet, [7; 32], now),
+            Err(Error::StaleState)
+        ));
+        wallet
+            .export_recovery("allowed.oliv", RECOVERY, now)
+            .unwrap();
+        drop(wallet);
+
+        let mut restored = Wallet::recover_with(
+            &scratch.path("restored"),
+            Profile::Chipnet,
+            &fs::read(path.join("allowed.oliv")).unwrap(),
+            RECOVERY,
+            PASS,
+            &mut entropy,
+            now,
+        )
+        .unwrap();
+        restored.unlock(PASS).unwrap();
+        assert_eq!(
+            restored.scan_first_point().unwrap(),
+            wallet_scan::ScanState::new(Profile::Chipnet).first(Profile::Chipnet)
+        );
+        let mut original = Wallet::open(&path, Profile::Chipnet).unwrap();
+        original.unlock(PASS).unwrap();
+        assert_eq!(original.info().unwrap().account_id, account);
+        assert_eq!(original.scan_first_point().unwrap(), Some(start));
     }
 
     fn exposed_wallet(path: &Path, table: &str, id: &str) -> (Wallet, Vec<u8>) {

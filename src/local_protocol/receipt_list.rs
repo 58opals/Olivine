@@ -48,7 +48,27 @@ impl Reply {
         account: [u8; 16],
         filter: Option<[u8; 16]>,
     ) -> Result<ReceiptPage> {
-        let mut fields = Obj::new(self.into_data()?)?;
+        ReceiptPage::from_data(
+            self.into_data()?,
+            profile,
+            wallet,
+            account,
+            filter,
+            AuthRole::Owner,
+        )
+    }
+}
+
+impl ReceiptPage {
+    pub(crate) fn from_data(
+        data: Value,
+        profile: Profile,
+        wallet: [u8; 16],
+        account: [u8; 16],
+        filter: Option<[u8; 16]>,
+        role: AuthRole,
+    ) -> Result<Self> {
+        let mut fields = Obj::new(data)?;
         if network(fields.take("network")?)? != profile
             || identifier(fields.take("wallet_id")?)? != wallet
             || identifier(fields.take("account_id")?)? != account
@@ -61,8 +81,15 @@ impl Reply {
         };
         let payments = payments.into_iter().map(row).collect::<Result<Vec<_>>>()?;
         let feed_revision = decimal(fields.take("feed_revision")?)?;
-        if fields.take("subscription_scope")? != Value::Null {
-            return Err(CodecError::InvalidArguments);
+        let subscription_scope = fields.take("subscription_scope")?;
+        match role {
+            AuthRole::Owner if subscription_scope != Value::Null => {
+                return Err(CodecError::InvalidArguments);
+            }
+            AuthRole::Integration => {
+                fixed_hex::<32>(subscription_scope)?;
+            }
+            AuthRole::Owner => {}
         }
         let change_position = optional(fields.take("change_position")?, fixed_hex)?;
         let next_cursor = optional(fields.take("next_cursor")?, fixed_hex)?;
@@ -75,7 +102,7 @@ impl Reply {
         {
             return Err(CodecError::InvalidArguments);
         }
-        Ok(ReceiptPage {
+        Ok(Self {
             payments,
             change_position,
             next_cursor,
