@@ -45,6 +45,8 @@ pub fn expect(stream: &mut TcpStream, command: &str) -> Vec<u8> {
     read_payload(stream, &header)
 }
 
+// first_download checks the handshake in separate steps, including a ping.
+#[allow(dead_code)]
 pub fn handshake(stream: &mut TcpStream, height: u32) {
     let version = expect(stream, "version");
     assert_eq!(version[..4], 70016_i32.to_le_bytes());
@@ -55,18 +57,22 @@ pub fn handshake(stream: &mut TcpStream, height: u32) {
         (height as i32).to_le_bytes(),
         "client must advertise its current header height"
     );
-    let nonce = u64::from_le_bytes(version[72..80].try_into().unwrap());
+    send_version(stream, &version, 100);
+    stream.write_all(&frame("verack", &[])).unwrap();
+}
+
+pub fn send_version(stream: &mut TcpStream, client_version: &[u8], height: i32) {
+    let nonce = u64::from_le_bytes(client_version[72..80].try_into().unwrap());
     let mut payload = 70016_i32.to_le_bytes().to_vec();
     payload.extend_from_slice(&0_u64.to_le_bytes());
     payload.extend_from_slice(&1_700_000_000_i64.to_le_bytes());
     payload.extend_from_slice(&[0; 52]);
     payload.extend_from_slice(&(!nonce).to_le_bytes());
     payload.push(0);
-    payload.extend_from_slice(&100_i32.to_le_bytes());
+    payload.extend_from_slice(&height.to_le_bytes());
     payload.push(0);
     stream.write_all(&frame("version", &payload)).unwrap();
     assert!(expect(stream, "verack").is_empty());
-    stream.write_all(&frame("verack", &[])).unwrap();
 }
 
 pub fn assert_locator(payload: &[u8], hash: [u8; 32]) {

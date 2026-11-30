@@ -1,45 +1,26 @@
 use std::{
     fs,
-    io::{Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::Write,
+    net::TcpStream,
     process::{Command, Output},
     thread,
     time::{Duration, Instant},
 };
 
-const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 mod common;
-use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, fixture_bytes, header, sha256d};
+#[path = "common/peer.rs"]
+mod peer;
+#[path = "common/peer_cli.rs"]
+mod peer_cli;
 
-// These peers build and inspect the wire bytes independently of the executable.
-fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
-    let mut bytes = MAGIC.to_vec();
-    let mut field = [0; 12];
-    field[..command.len()].copy_from_slice(command.as_bytes());
-    bytes.extend_from_slice(&field);
-    bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&sha256d(payload)[..4]);
-    bytes.extend_from_slice(payload);
-    bytes
-}
+use common::{
+    CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, HEADER_HASHES, fixture_bytes, header,
+};
+use peer::{expect, frame, headers_frame, request, send_headers};
+use peer_cli::{headers_command, scripted_peer, text};
 
-fn receive(stream: &mut TcpStream, expected_command: &str) -> Vec<u8> {
-    let mut header = [0; 24];
-    stream.read_exact(&mut header).unwrap();
-    assert_eq!(header[..4], MAGIC);
-    let mut command = [0; 12];
-    command[..expected_command.len()].copy_from_slice(expected_command.as_bytes());
-    assert_eq!(header[4..16], command);
-    let length = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
-    assert!(length <= 1024, "unexpectedly large client message");
-    let mut payload = vec![0; length];
-    stream.read_exact(&mut payload).unwrap();
-    assert_eq!(header[20..24], sha256d(&payload)[..4]);
-    payload
-}
-
-fn send_version(stream: &mut TcpStream) {
-    let version = receive(stream, "version");
+fn begin_handshake(stream: &mut TcpStream) {
+    let version = expect(stream, "version");
     assert_eq!(version[..4], 70016_i32.to_le_bytes());
     assert_eq!(
         version[4..12],
@@ -51,110 +32,39 @@ fn send_version(stream: &mut TcpStream) {
         Some(&0),
         "transaction relay must be disabled"
     );
-    let our_nonce = u64::from_le_bytes(version[72..80].try_into().unwrap());
-
-    let mut peer_version = 70016_i32.to_le_bytes().to_vec();
-    peer_version.extend_from_slice(&0_u64.to_le_bytes());
-    peer_version.extend_from_slice(&1_700_000_000_i64.to_le_bytes());
-    peer_version.extend_from_slice(&[0; 52]); // Receiving and sending addresses.
-    peer_version.extend_from_slice(&(!our_nonce).to_le_bytes());
-    peer_version.push(0); // Empty user agent.
-    peer_version.extend_from_slice(&44_i32.to_le_bytes());
-    peer_version.push(0); // No transaction relay.
-    stream.write_all(&frame("version", &peer_version)).unwrap();
-    assert!(receive(stream, "verack").is_empty());
+    peer::send_version(stream, &version, 44);
 }
 
 fn handshake_and_request(stream: &mut TcpStream) {
-    send_version(stream);
+    begin_handshake(stream);
     // A ping may arrive while the client waits for the peer's verack.
     let nonce = [0x21, 0x43, 0x65, 0x87, 0x09, 0xab, 0xcd, 0xef];
     stream.write_all(&frame("ping", &nonce)).unwrap();
-    assert_eq!(receive(stream, "pong"), nonce);
+    assert_eq!(expect(stream, "pong"), nonce);
     stream.write_all(&frame("verack", &[])).unwrap();
-    let request = receive(stream, "getheaders");
-    let mut expected = 70016_i32.to_le_bytes().to_vec();
-    expected.push(1);
-    expected.extend_from_slice(&CHECKPOINT);
-    expected.extend_from_slice(&[0; 32]);
-    assert_eq!(
-        request, expected,
-        "getheaders must use the supplied checkpoint only"
-    );
-}
-
-fn hash_text(hash: &[u8; 32]) -> String {
-    hash.iter()
-        .rev()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    request(stream, CHECKPOINT);
 }
 
 fn run_peer(script: impl FnOnce(&mut TcpStream) + Send + 'static) -> Output {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline, "client never connected");
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("accept: {error}"),
-            }
-        };
-        stream.set_nonblocking(false).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        script(&mut stream);
-    });
-    let output = command(address).output().unwrap();
+    let (address, server) = scripted_peer(Duration::from_secs(5), Duration::from_secs(3), script);
+    let output = headers_command(address, CHECKPOINT_HEIGHT, 1)
+        .output()
+        .unwrap();
     server.join().unwrap();
     output
-}
-
-fn command(address: SocketAddr) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_olivine"));
-    command.args([
-        "--peer",
-        &address.to_string(),
-        "--checkpoint-height",
-        &CHECKPOINT_HEIGHT.to_string(),
-        "--checkpoint-hash",
-        CHECKPOINT_TEXT,
-        "--timeout-seconds",
-        "1",
-    ]);
-    command
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[test]
 fn handshake_ping_and_first_linked_batch() {
     let first = header(0);
     let second = header(1);
-    let expected_hash = hash_text(&sha256d(&second));
+    let expected_hash = HEADER_HASHES[1];
     let output = run_peer(move |stream| {
         handshake_and_request(stream);
-        let mut payload = vec![2];
-        payload.extend_from_slice(&first);
-        payload.push(0);
-        payload.extend_from_slice(&second);
-        payload.push(0);
         // Fixed checksum and complete frame bytes were generated independently
         // of both client and mock-peer hashing code.
         let expected = fixture_bytes(include_str!("fixtures/headers-970893-970894.hex"));
-        assert_eq!(frame("headers", &payload), expected);
+        assert_eq!(headers_frame(&[first, second]), expected);
         stream.write_all(&expected).unwrap();
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -172,7 +82,7 @@ fn handshake_ping_and_first_linked_batch() {
 fn empty_response_keeps_the_checkpoint_tip() {
     let output = run_peer(|stream| {
         handshake_and_request(stream);
-        stream.write_all(&frame("headers", &[0])).unwrap();
+        send_headers(stream, &[]);
     });
     assert!(output.status.success(), "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
@@ -188,14 +98,9 @@ fn empty_response_keeps_the_checkpoint_tip() {
 fn divergent_batch_fails_without_reporting_download_success() {
     let output = run_peer(|stream| {
         handshake_and_request(stream);
-        let mut payload = vec![1];
-        payload.extend_from_slice(&{
-            let mut bytes = header(0);
-            bytes[4] ^= 1;
-            bytes
-        });
-        payload.push(0);
-        stream.write_all(&frame("headers", &payload)).unwrap();
+        let mut divergent = header(0);
+        divergent[4] ^= 1;
+        send_headers(stream, &[divergent]);
     });
     assert!(!output.status.success());
     let stderr = text(&output.stderr);
@@ -206,7 +111,7 @@ fn divergent_batch_fails_without_reporting_download_success() {
 
 #[test]
 fn peer_version_without_verack_is_not_a_successful_handshake() {
-    let output = run_peer(send_version);
+    let output = run_peer(begin_handshake);
     assert!(!output.status.success());
     assert!(text(&output.stderr).contains("handshake"));
     assert!(!text(&output.stdout).contains("Handshake complete"));

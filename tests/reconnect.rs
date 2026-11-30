@@ -2,176 +2,47 @@ use std::{
     fs,
     io::Write,
     net::{SocketAddr, TcpListener, TcpStream},
-    path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    path::Path,
+    process::{Command, Output},
+    sync::mpsc,
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 mod common;
+#[path = "common/header_store.rs"]
+mod header_store;
 #[path = "common/peer.rs"]
 mod peer;
-use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header, sha256d};
-use peer::{MAGIC, frame, handshake, headers_frame, request, send_headers};
-static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+#[path = "common/peer_cli.rs"]
+mod peer_cli;
+#[path = "common/process.rs"]
+mod process;
 
-struct TestDirectory(PathBuf);
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, header, sha256d};
+use header_store::{TestDirectory, assert_snapshot};
+use peer::{frame, handshake, headers_frame, request, send_headers};
+use peer_cli::{headers_command, listener, text};
+use process::Process;
 
-impl TestDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "olivine-reconnect-test-{}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed),
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn file(&self) -> PathBuf {
-        self.0.join("headers.dat")
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-struct Process(Option<Child>);
-
-impl Process {
-    fn spawn(command: &mut Command) -> Self {
-        Self(Some(
-            command
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        ))
-    }
-
-    fn wait(mut self) -> Output {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if self.0.as_mut().unwrap().try_wait().unwrap().is_some() {
-                return self.0.take().unwrap().wait_with_output().unwrap();
-            }
-            assert!(
-                Instant::now() < deadline,
-                "reconnecting executable did not stop"
-            );
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn stop(mut self) -> Output {
-        let mut child = self.0.take().unwrap();
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "watch exited before external stop"
-        );
-        child.kill().unwrap();
-        child.wait_with_output().unwrap()
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        if let Some(child) = self.0.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn digest(header: &[u8; 80]) -> [u8; 32] {
-    sha256d(header)
-}
-
-fn assert_snapshot(path: &Path, headers: &[[u8; 80]]) {
-    let bytes = fs::read(path).unwrap();
-    assert_eq!(bytes.len(), 56 + 80 * headers.len() + 32);
-    assert_eq!(&bytes[..8], b"OLIVHDR1");
-    assert_eq!(bytes[8..12], MAGIC);
-    assert_eq!(bytes[12..16], CHECKPOINT_HEIGHT.to_le_bytes());
-    assert_eq!(bytes[16..48], CHECKPOINT);
-    assert_eq!(bytes[48..56], (headers.len() as u64).to_le_bytes());
-    assert_eq!(bytes[56..bytes.len() - 32].as_chunks::<80>().0, headers);
-    assert_eq!(
-        bytes[bytes.len() - 32..],
-        sha256d(&bytes[..bytes.len() - 32])
-    );
-}
-
-fn listener() -> (TcpListener, SocketAddr) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
-    (listener, address)
-}
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn accept(listener: &TcpListener) -> TcpStream {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let stream = loop {
-        match listener.accept() {
-            Ok((stream, _)) => break stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                assert!(
-                    Instant::now() < deadline,
-                    "client never connected or reconnected"
-                );
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(error) => panic!("accept: {error}"),
-        }
-    };
-    stream.set_nonblocking(false).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    stream
+    peer_cli::accept(listener, Duration::from_secs(10), Duration::from_secs(5))
 }
 
 fn command(address: SocketAddr, path: &Path, mode: Option<&str>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_olivine"));
-    command.args([
-        "--peer",
-        &address.to_string(),
-        "--checkpoint-height",
-        &CHECKPOINT_HEIGHT.to_string(),
-        "--checkpoint-hash",
-        CHECKPOINT_TEXT,
-        "--timeout-seconds",
-        "2",
-        "--headers-file",
-    ]);
-    command.arg(path);
+    let mut command = headers_command(address, CHECKPOINT_HEIGHT, 2);
+    command.arg("--headers-file").arg(path);
     if let Some(mode) = mode {
         command.arg(mode);
     }
     command
 }
 
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
 #[test]
 fn reconnects_to_the_same_endpoint_from_the_last_durable_batch() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("reconnect");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -183,17 +54,17 @@ fn reconnects_to_the_same_endpoint_from_the_last_durable_batch() {
             handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             send_headers(&mut stream, &[first]);
-            request(&mut stream, digest(&first));
+            request(&mut stream, sha256d(&first));
             assert_snapshot(&server_path, &[first]);
         }
         let mut stream = accept(&listener);
         handshake(&mut stream, CHECKPOINT_HEIGHT + 1);
-        request(&mut stream, digest(&first));
+        request(&mut stream, sha256d(&first));
         send_headers(&mut stream, &[second]);
-        request(&mut stream, digest(&second));
+        request(&mut stream, sha256d(&second));
         send_headers(&mut stream, &[]);
     });
-    let output = Process::spawn(&mut command(address, &path, Some("--sync"))).wait();
+    let output = Process::spawn(&mut command(address, &path, Some("--sync"))).wait(PROCESS_TIMEOUT);
     server.join().unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(text(&output.stderr).contains("retry 1/3"));
@@ -203,7 +74,7 @@ fn reconnects_to_the_same_endpoint_from_the_last_durable_batch() {
 
 #[test]
 fn interrupted_frame_retries_from_committed_progress_without_duplicates() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("reconnect");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -216,7 +87,7 @@ fn interrupted_frame_retries_from_committed_progress_without_duplicates() {
             handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             send_headers(&mut stream, &[first]);
-            request(&mut stream, digest(&first));
+            request(&mut stream, sha256d(&first));
             before = fs::read(&server_path).unwrap();
             stream
                 .write_all(&headers_frame(&[second])[..24 + 40])
@@ -225,12 +96,12 @@ fn interrupted_frame_retries_from_committed_progress_without_duplicates() {
         let mut stream = accept(&listener);
         assert_eq!(fs::read(&server_path).unwrap(), before);
         handshake(&mut stream, CHECKPOINT_HEIGHT + 1);
-        request(&mut stream, digest(&first));
+        request(&mut stream, sha256d(&first));
         send_headers(&mut stream, &[second]);
-        request(&mut stream, digest(&second));
+        request(&mut stream, sha256d(&second));
         send_headers(&mut stream, &[]);
     });
-    let output = Process::spawn(&mut command(address, &path, Some("--sync"))).wait();
+    let output = Process::spawn(&mut command(address, &path, Some("--sync"))).wait(PROCESS_TIMEOUT);
     server.join().unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(text(&output.stderr).contains("retry 1/3"));
@@ -239,7 +110,7 @@ fn interrupted_frame_retries_from_committed_progress_without_duplicates() {
 
 #[test]
 fn watch_reconnects_after_an_idle_disconnect_and_detects_the_next_header() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("reconnect");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -253,14 +124,14 @@ fn watch_reconnects_after_an_idle_disconnect_and_detects_the_next_header() {
             handshake(&mut stream, CHECKPOINT_HEIGHT);
             request(&mut stream, CHECKPOINT);
             send_headers(&mut stream, &[first]);
-            request(&mut stream, digest(&first));
+            request(&mut stream, sha256d(&first));
             send_headers(&mut stream, &[]);
         }
         let mut stream = accept(&listener);
         handshake(&mut stream, CHECKPOINT_HEIGHT + 1);
-        request(&mut stream, digest(&first));
+        request(&mut stream, sha256d(&first));
         send_headers(&mut stream, &[second]);
-        request(&mut stream, digest(&second));
+        request(&mut stream, sha256d(&second));
         assert_snapshot(&server_path, &[first, second]);
         send_headers(&mut stream, &[]);
         done_tx.send(()).unwrap();
@@ -278,7 +149,7 @@ fn watch_reconnects_after_an_idle_disconnect_and_detects_the_next_header() {
 }
 
 fn assert_no_reconnect(mode: Option<&str>, response: Option<Vec<u8>>) -> Output {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("reconnect");
     let path = directory.file();
     let (listener, address) = listener();
     let (done_tx, done_rx) = mpsc::channel();
@@ -307,7 +178,7 @@ fn assert_no_reconnect(mode: Option<&str>, response: Option<Vec<u8>>) -> Output 
             thread::sleep(Duration::from_millis(10));
         }
     });
-    let output = Process::spawn(&mut command(address, &path, mode)).wait();
+    let output = Process::spawn(&mut command(address, &path, mode)).wait(PROCESS_TIMEOUT);
     let _ = done_tx.send(());
     server.join().unwrap();
     assert!(!output.status.success());
@@ -352,7 +223,7 @@ fn invalid_proof_of_work_is_fatal_for_sync_and_watch() {
 
 #[test]
 fn retry_budget_is_bounded_and_does_not_reset_when_progress_is_saved() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("reconnect");
     let path = directory.file();
     let server_path = path.clone();
     let (listener, address) = listener();
@@ -369,7 +240,7 @@ fn retry_budget_is_bounded_and_does_not_reset_when_progress_is_saved() {
             let next = header(attempt as usize);
             headers.push(next);
             send_headers(&mut stream, &[next]);
-            previous = digest(&next);
+            previous = sha256d(&next);
             request(&mut stream, previous);
             assert_snapshot(&server_path, &headers);
             // Every connection makes progress and then loses its transport.
@@ -397,7 +268,7 @@ fn retry_budget_is_bounded_and_does_not_reset_when_progress_is_saved() {
             thread::sleep(Duration::from_millis(10));
         }
     });
-    let output = Process::spawn(&mut command(address, &path, Some("--sync"))).wait();
+    let output = Process::spawn(&mut command(address, &path, Some("--sync"))).wait(PROCESS_TIMEOUT);
     let _ = done_tx.send(());
     let headers = server.join().unwrap();
     assert!(!output.status.success());

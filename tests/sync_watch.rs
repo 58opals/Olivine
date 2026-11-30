@@ -1,100 +1,31 @@
 use std::{
     fs,
     io::Write,
-    net::{SocketAddr, TcpListener, TcpStream},
-    path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    net::{SocketAddr, TcpStream},
+    path::Path,
+    process::{Command, Output},
+    sync::mpsc,
     thread::{self, JoinHandle},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 mod common;
+#[path = "common/header_store.rs"]
+mod header_store;
 #[path = "common/peer.rs"]
 mod peer;
-use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header, sha256d};
+#[path = "common/peer_cli.rs"]
+mod peer_cli;
+#[path = "common/process.rs"]
+mod process;
+
+use common::{CHECKPOINT, CHECKPOINT_HEIGHT, HEADER_HASHES, header, sha256d};
+use header_store::{TestDirectory, assert_snapshot};
 use peer::{
-    MAGIC, assert_locator, expect, frame, handshake, read_header, read_payload, request,
-    send_headers,
+    assert_locator, expect, frame, handshake, read_header, read_payload, request, send_headers,
 };
-static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
-
-struct TestDirectory(PathBuf);
-
-impl TestDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "olivine-sync-test-{}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed),
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn file(&self) -> PathBuf {
-        self.0.join("headers.dat")
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-// Every spawned executable is stopped and reaped even when a peer assertion
-// fails. Watching has no production-only testing or shutdown option.
-struct Process(Option<Child>);
-
-impl Process {
-    fn spawn(command: &mut Command) -> Self {
-        Self(Some(
-            command
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        ))
-    }
-
-    fn wait(mut self) -> Output {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if self.0.as_mut().unwrap().try_wait().unwrap().is_some() {
-                return self.0.take().unwrap().wait_with_output().unwrap();
-            }
-            assert!(Instant::now() < deadline, "executable did not finish");
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn stop(mut self) -> Output {
-        let mut child = self.0.take().unwrap();
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "watch exited before it was stopped"
-        );
-        child.kill().unwrap();
-        child.wait_with_output().unwrap()
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        if let Some(child) = self.0.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
+use peer_cli::{headers_command, scripted_peer, text};
+use process::Process;
 
 fn receive(stream: &mut TcpStream) -> (String, Vec<u8>) {
     let header = read_header(stream);
@@ -105,72 +36,12 @@ fn receive(stream: &mut TcpStream) -> (String, Vec<u8>) {
     (command, read_payload(stream, &header))
 }
 
-fn digest(header: &[u8; 80]) -> [u8; 32] {
-    sha256d(header)
-}
-
-fn hash_text(hash: &[u8; 32]) -> String {
-    hash.iter()
-        .rev()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn assert_snapshot(path: &Path, headers: &[[u8; 80]]) {
-    let bytes = fs::read(path).unwrap();
-    assert_eq!(bytes.len(), 56 + 80 * headers.len() + 32);
-    assert_eq!(&bytes[..8], b"OLIVHDR1");
-    assert_eq!(bytes[8..12], MAGIC);
-    assert_eq!(bytes[12..16], CHECKPOINT_HEIGHT.to_le_bytes());
-    assert_eq!(bytes[16..48], CHECKPOINT);
-    assert_eq!(bytes[48..56], (headers.len() as u64).to_le_bytes());
-    assert_eq!(bytes[56..bytes.len() - 32].as_chunks::<80>().0, headers);
-    assert_eq!(
-        bytes[bytes.len() - 32..],
-        sha256d(&bytes[..bytes.len() - 32])
-    );
-}
-
 fn peer(script: impl FnOnce(&mut TcpStream) + Send + 'static) -> (SocketAddr, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(8);
-        let mut stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline, "client never connected");
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("accept: {error}"),
-            }
-        };
-        stream.set_nonblocking(false).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        script(&mut stream);
-    });
-    (address, server)
+    scripted_peer(Duration::from_secs(8), Duration::from_secs(5), script)
 }
 
 fn command(address: SocketAddr, path: Option<&Path>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_olivine"));
-    command.args([
-        "--peer",
-        &address.to_string(),
-        "--checkpoint-height",
-        &CHECKPOINT_HEIGHT.to_string(),
-        "--checkpoint-hash",
-        CHECKPOINT_TEXT,
-        "--timeout-seconds",
-        "2",
-    ]);
+    let mut command = headers_command(address, CHECKPOINT_HEIGHT, 2);
     if let Some(path) = path {
         command.arg("--headers-file").arg(path);
     }
@@ -179,7 +50,8 @@ fn command(address: SocketAddr, path: Option<&Path>) -> Command {
 
 fn sync(path: &Path, script: impl FnOnce(&mut TcpStream) + Send + 'static) -> Output {
     let (address, server) = peer(script);
-    let output = Process::spawn(command(address, Some(path)).arg("--sync")).wait();
+    let output =
+        Process::spawn(command(address, Some(path)).arg("--sync")).wait(Duration::from_secs(10));
     server.join().unwrap();
     output
 }
@@ -202,13 +74,9 @@ fn watch(path: &Path, script: impl FnOnce(&mut TcpStream) + Send + 'static) -> O
     output
 }
 
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
 #[test]
 fn sync_commits_each_short_batch_before_advancing_on_one_connection() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("sync");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -218,10 +86,10 @@ fn sync_commits_each_short_batch_before_advancing_on_one_connection() {
         handshake(stream, CHECKPOINT_HEIGHT);
         request(stream, CHECKPOINT);
         send_headers(stream, &[first, second]);
-        request(stream, digest(&second));
+        request(stream, sha256d(&second));
         assert_snapshot(&server_path, &[first, second]);
         send_headers(stream, &[third]);
-        request(stream, digest(&third));
+        request(stream, sha256d(&third));
         assert_snapshot(&server_path, &[first, second, third]);
         send_headers(stream, &[]);
     });
@@ -230,7 +98,7 @@ fn sync_commits_each_short_batch_before_advancing_on_one_connection() {
     assert!(
         stdout.contains(&format!(
             "Caught up with peer; height 970895 hash {}",
-            hash_text(&digest(&third))
+            HEADER_HASHES[2]
         )),
         "{stdout}"
     );
@@ -239,7 +107,7 @@ fn sync_commits_each_short_batch_before_advancing_on_one_connection() {
 
 #[test]
 fn failed_second_sync_batch_keeps_the_first_committed_batch() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("sync");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -247,7 +115,7 @@ fn failed_second_sync_batch_keeps_the_first_committed_batch() {
         handshake(stream, CHECKPOINT_HEIGHT);
         request(stream, CHECKPOINT);
         send_headers(stream, &[first]);
-        request(stream, digest(&first));
+        request(stream, sha256d(&first));
         assert_snapshot(&server_path, &[first]);
         send_headers(
             stream,
@@ -270,7 +138,7 @@ fn failed_second_sync_batch_keeps_the_first_committed_batch() {
 
 #[test]
 fn watch_answers_idle_ping_detects_a_new_header_and_resumes_after_process_stop() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("sync");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -279,7 +147,7 @@ fn watch_answers_idle_ping_detects_a_new_header_and_resumes_after_process_stop()
         handshake(stream, CHECKPOINT_HEIGHT);
         request(stream, CHECKPOINT);
         send_headers(stream, &[first]);
-        request(stream, digest(&first));
+        request(stream, sha256d(&first));
         send_headers(stream, &[]);
         let nonce = [0x21, 0x43, 0x65, 0x87, 0x09, 0xab, 0xcd, 0xef];
         stream.write_all(&frame("ping", &nonce)).unwrap();
@@ -288,9 +156,9 @@ fn watch_answers_idle_ping_detects_a_new_header_and_resumes_after_process_stop()
             nonce,
             "idle polling must service ping before the next request"
         );
-        request(stream, digest(&first));
+        request(stream, sha256d(&first));
         send_headers(stream, &[second]);
-        request(stream, digest(&second));
+        request(stream, sha256d(&second));
         assert_snapshot(&server_path, &[first, second]);
         send_headers(stream, &[]);
     });
@@ -299,7 +167,7 @@ fn watch_answers_idle_ping_detects_a_new_header_and_resumes_after_process_stop()
     let before = fs::read(&path).unwrap();
     let resumed = sync(&path, move |stream| {
         handshake(stream, CHECKPOINT_HEIGHT + 2);
-        request(stream, digest(&second));
+        request(stream, sha256d(&second));
         send_headers(stream, &[]);
     });
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
@@ -308,7 +176,7 @@ fn watch_answers_idle_ping_detects_a_new_header_and_resumes_after_process_stop()
 
 #[test]
 fn watch_preserves_an_idle_partial_frame_across_the_poll_timer() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("sync");
     let path = directory.file();
     let server_path = path.clone();
     let first = header(0);
@@ -342,7 +210,7 @@ fn watch_preserves_an_idle_partial_frame_across_the_poll_timer() {
         }
         assert!(saw_pong && saw_request);
         send_headers(stream, &[first]);
-        request(stream, digest(&first));
+        request(stream, sha256d(&first));
         assert_snapshot(&server_path, &[first]);
         send_headers(stream, &[]);
     });
@@ -351,7 +219,7 @@ fn watch_preserves_an_idle_partial_frame_across_the_poll_timer() {
 
 #[test]
 fn mode_and_poll_options_reject_invalid_combinations_before_network_access() {
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("sync");
     let path = directory.file();
     let unreachable = "127.0.0.1:0".parse().unwrap();
     for mode in ["--sync", "--watch"] {

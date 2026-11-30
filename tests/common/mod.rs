@@ -13,7 +13,7 @@ pub const CHECKPOINT: [u8; 32] = [
 ];
 
 // Displayed hashes independently checked with Python hashlib; see fixtures/README.md.
-const HEADER_HASHES: [&str; 8] = [
+pub const HEADER_HASHES: [&str; 8] = [
     "0000000000000000002d7e2e530101deda516d7e0d85e0c3df7e28dac7b858ca",
     "000000000000000000cfe33403b6ce3e123c990a96b40831c174c6cbeb8098fb",
     "0000000000000000022696aac063a0a9ff89c741019af787033c437bfedc7f00",
