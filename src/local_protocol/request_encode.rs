@@ -1,11 +1,12 @@
 //! Closed typed client requests. Encoding does not authorize any intention.
-use super::*;
+use super::{request_fields::*, *};
 use crate::{
     cashaddr,
     wallet::{OperationSelector, ReadRequest},
 };
 
-type Fields = Vec<(&'static str, Value)>;
+type Field = (&'static str, Value);
+type Fields = Vec<Field>;
 
 /// Parse a client argument object with the same closed request schema. This
 /// produces typed data only; callers still select credentials and pinned scope.
@@ -31,21 +32,25 @@ pub fn export_filename_from_params(params: &[u8]) -> Result<String> {
     }
     let value = json::parse(params, Limits::WIRE).map_err(|_| CodecError::InvalidArguments)?;
     let mut fields = Obj::new(value)?;
-    let filename = text(fields.take("filename")?)?;
+    let filename = fields.take_as("filename", request::recovery_filename)?;
     fields.finish()?;
-    if !crate::wallet::valid_filename(&filename) {
-        return Err(CodecError::InvalidArguments);
-    }
     Ok(filename)
 }
 fn wallet_fields(wallet: &[u8; 16]) -> Fields {
-    vec![("wallet_id", hex(wallet))]
+    vec![(WALLET_ID, hex(wallet))]
 }
 fn account_fields(wallet: &[u8; 16], account: &[u8; 16]) -> Fields {
-    vec![("wallet_id", hex(wallet)), ("account_id", hex(account))]
+    vec![(WALLET_ID, hex(wallet)), (ACCOUNT_ID, hex(account))]
 }
-fn intention(wallet: &[u8; 16], key: &[u8; 32]) -> Fields {
-    vec![("wallet_id", hex(wallet)), ("request_key", hex(key))]
+fn intention(wallet: &[u8; 16], key: &[u8; 32], fields: impl IntoIterator<Item = Field>) -> Fields {
+    [(WALLET_ID, hex(wallet)), (REQUEST_KEY, hex(key))]
+        .into_iter()
+        .chain(fields)
+        .collect()
+}
+
+fn account_intention(wallet: &[u8; 16], key: &[u8; 32], account: &[u8; 16]) -> Fields {
+    intention(wallet, key, [(ACCOUNT_ID, hex(account))])
 }
 
 /// Uses the same closed validator as incoming requests, including canonical
@@ -86,14 +91,14 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                 operation_id,
             } => {
                 vec![
-                    ("wallet_id", hex(wallet_id)),
-                    ("operation_id", hex(operation_id)),
+                    (WALLET_ID, hex(wallet_id)),
+                    (OPERATION_ID, hex(operation_id)),
                 ]
             }
             ReadRequest::ListPayments { wallet_id, cursor } => {
                 let mut fields = wallet_fields(wallet_id);
                 if let Some(cursor) = cursor {
-                    fields.push(("cursor", string(cursor)));
+                    fields.push((CURSOR, string(cursor)));
                 }
                 fields
             }
@@ -105,10 +110,10 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             } => {
                 let mut fields = account_fields(wallet_id, account_id);
                 if let Some(id) = receive_operation_id {
-                    fields.push(("receive_operation_id", hex(id)));
+                    fields.push((RECEIVE_OPERATION_ID, hex(id)));
                 }
                 if let Some(cursor) = cursor {
-                    fields.push(("cursor", hex(cursor)));
+                    fields.push((CURSOR, hex(cursor)));
                 }
                 fields
             }
@@ -136,7 +141,7 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             } => {
                 let mut f = account_fields(wallet_id, account_id);
                 if let Some(c) = cursor {
-                    f.push(("cursor", string(c)));
+                    f.push((CURSOR, string(c)));
                 }
                 f
             }
@@ -146,60 +151,45 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             } => {
                 let mut f = wallet_fields(wallet_id);
                 match selector {
-                    OperationSelector::ById(id) => f.push(("operation_id", hex(id))),
+                    OperationSelector::ById(id) => f.push((OPERATION_ID, hex(id))),
                     OperationSelector::ByRequest {
                         effect_kind,
                         request_key,
                     } => {
-                        f.push(("effect_kind", string(effect_kind.as_str())));
-                        f.push(("request_key", hex(request_key)));
+                        f.push((EFFECT_KIND, string(effect_kind.as_str())));
+                        f.push((REQUEST_KEY, hex(request_key)));
                     }
                 }
                 f
             }
         },
-        Command::Synchronize(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.push(("account_id", hex(&r.account_id)));
-            f
-        }
+        Command::Synchronize(r) => account_intention(&r.wallet_id, &r.request_key, &r.account_id),
         Command::Receive(r) | Command::FundingAddress(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.push(("account_id", hex(&r.account_id)));
-            f
+            account_intention(&r.wallet_id, &r.request_key, &r.account_id)
         }
         Command::PreparePayment(r) => {
-            if r.recipient_script[..3] != [0x76, 0xa9, 0x14]
-                || r.recipient_script[23..] != [0x88, 0xac]
-            {
+            let [0x76, 0xa9, 0x14, hash @ .., 0x88, 0xac] = &r.recipient_script else {
                 return Err(CodecError::InvalidArguments);
-            }
-            let hash: &[u8; 20] = r.recipient_script[3..23]
-                .try_into()
-                .map_err(|_| CodecError::InvalidArguments)?;
-            let net = match r.profile {
-                Profile::Mainnet => cashaddr::Network::Mainnet,
-                Profile::Chipnet => cashaddr::Network::Chipnet,
             };
-            let mut f = intention(&r.wallet_id, &r.request_key);
+            let net = wallet_state::address_network(r.profile);
+            let mut f = account_intention(&r.wallet_id, &r.request_key, &r.account_id);
             f.extend([
-                ("account_id", hex(&r.account_id)),
-                ("recipient", string(cashaddr::encode(net, hash))),
-                ("amount_sat", uint(r.amount_sat)),
+                (RECIPIENT, string(cashaddr::encode(net, hash))),
+                (AMOUNT_SAT, uint(r.amount_sat)),
             ]);
-            if let Some(limit) = r.limits.max_fee_sat {
-                f.push(("max_fee_sat", uint(limit)));
-            }
-            if let Some(limit) = r.limits.max_total_debit_sat {
-                f.push(("max_total_debit_sat", uint(limit)));
-            }
+            f.extend(r.limits.max_fee_sat.map(|limit| (MAX_FEE_SAT, uint(limit))));
+            f.extend(
+                r.limits
+                    .max_total_debit_sat
+                    .map(|limit| (MAX_TOTAL_DEBIT_SAT, uint(limit))),
+            );
             f
         }
-        Command::SubmitPayment(r) | Command::CancelOperation(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.push(("operation_id", hex(&r.operation_id)));
-            f
-        }
+        Command::SubmitPayment(r) | Command::CancelOperation(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [(OPERATION_ID, hex(&r.operation_id))],
+        ),
         Command::GetOwnerStatus
         | Command::GetRuntimeVersion
         | Command::GetClockStatus
@@ -214,53 +204,45 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             ("passphrase_hex", hex(material.as_bytes())),
         ],
         Command::EnrollIntegration(r) => {
-            if r.capabilities & !63 != 0 {
+            if r.capabilities >> CAPABILITY_NAMES.len() != 0 {
                 return Err(CodecError::InvalidArguments);
             }
-            let names = [
-                "read",
-                "synchronize",
-                "receive",
-                "prepare",
-                "submit",
-                "cancel",
-            ];
             let caps = Value::Array(
-                names
+                CAPABILITY_NAMES
                     .into_iter()
                     .enumerate()
                     .filter(|(i, _)| r.capabilities & (1 << i) != 0)
                     .map(|(_, n)| string(n))
                     .collect(),
             );
-            let mut f = intention(&r.wallet_id, &r.request_key);
+            let mut f = account_intention(&r.wallet_id, &r.request_key, &r.account_id);
             f.extend([
-                ("account_id", hex(&r.account_id)),
                 ("network", profile_value(r.profile)),
                 ("capabilities", caps),
                 ("expires_at", r.expires_at.map_or(Value::Null, uint)),
             ]);
             f
         }
-        Command::RotateIntegration(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.extend([
+        Command::RotateIntegration(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [
                 ("integration_id", hex(&r.integration_id)),
                 (
                     "expected_credential_generation",
                     uint(r.expected_credential_generation),
                 ),
-            ]);
-            f
-        }
-        Command::RevokeIntegration(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.push(("integration_id", hex(&r.integration_id)));
-            f
-        }
-        Command::SetPaymentPolicy(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.extend([
+            ],
+        ),
+        Command::RevokeIntegration(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [("integration_id", hex(&r.integration_id))],
+        ),
+        Command::SetPaymentPolicy(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [
                 ("expected_policy_revision", uint(r.expected_policy_revision)),
                 (
                     "policy",
@@ -269,47 +251,49 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                         PaymentPolicy::ApprovalRequired => "approvalRequired",
                     }),
                 ),
-            ]);
-            f
-        }
-        Command::EnableClientSpending(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.extend([
+            ],
+        ),
+        Command::EnableClientSpending(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [
                 ("expected_policy_revision", uint(r.expected_policy_revision)),
                 ("integration_id", hex(&r.integration_id)),
                 (
                     "expected_credential_generation",
                     uint(r.expected_credential_generation),
                 ),
-            ]);
-            f
-        }
-        Command::ApprovePayment(r) | Command::RejectPayment(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.extend([
-                ("operation_id", hex(&r.operation_id)),
+            ],
+        ),
+        Command::ApprovePayment(r) | Command::RejectPayment(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [
+                (OPERATION_ID, hex(&r.operation_id)),
                 ("preview_digest", hex(&r.preview_digest)),
                 ("expected_policy_revision", uint(r.expected_policy_revision)),
                 (
                     "expected_recovery_generation",
                     hex(&r.expected_recovery_generation),
                 ),
-            ]);
-            f
-        }
+            ],
+        ),
         Command::EnableWallet(r)
         | Command::ActivateRecovery(ActivateRecoveryRequest { enable: r, .. }) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.extend([
-                (
-                    "expected_recovery_generation",
-                    hex(&r.expected_recovery_generation),
-                ),
-                (
-                    "expected_state_commitment",
-                    hex(&r.expected_state_commitment),
-                ),
-            ]);
+            let mut f = intention(
+                &r.wallet_id,
+                &r.request_key,
+                [
+                    (
+                        "expected_recovery_generation",
+                        hex(&r.expected_recovery_generation),
+                    ),
+                    (
+                        "expected_state_commitment",
+                        hex(&r.expected_state_commitment),
+                    ),
+                ],
+            );
             if let Command::ActivateRecovery(restore) = &request.command {
                 f.extend([
                     ("recovery_point", hex(&restore.point)),
@@ -319,10 +303,11 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             }
             f
         }
-        Command::AuthorizePaymentRelay(r) => {
-            let mut f = intention(&r.wallet_id, &r.request_key);
-            f.extend([
-                ("operation_id", hex(&r.operation_id)),
+        Command::AuthorizePaymentRelay(r) => intention(
+            &r.wallet_id,
+            &r.request_key,
+            [
+                (OPERATION_ID, hex(&r.operation_id)),
                 ("transaction_digest", hex(&r.transaction_digest)),
                 ("expected_policy_revision", uint(r.expected_policy_revision)),
                 (
@@ -333,9 +318,8 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                     "expected_account_restriction_revision",
                     uint(r.expected_account_restriction_revision),
                 ),
-            ]);
-            f
-        }
+            ],
+        ),
     };
     let frame = encode_request_envelope(
         &request.id,

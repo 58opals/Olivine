@@ -1,5 +1,5 @@
 //! Closed wire intentions and existing version-1 content normalization.
-use super::*;
+use super::{request_fields::*, *};
 use crate::{
     authority::{self, EffectTag},
     cashaddr,
@@ -529,11 +529,11 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
     let command = match method {
         "list_wallets" => Command::Read(ReadRequest::ListWallets),
         "list_accounts" => Command::Read(ReadRequest::ListAccounts {
-            wallet_id: identifier(p.take("wallet_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
         }),
         "get_balance" | "get_sync_status" => {
-            let wallet_id = identifier(p.take("wallet_id")?)?;
-            let account_id = identifier(p.take("account_id")?)?;
+            let wallet_id = p.take_as(WALLET_ID, identifier)?;
+            let account_id = p.take_as(ACCOUNT_ID, identifier)?;
             Command::Read(if method == "get_balance" {
                 ReadRequest::GetBalance {
                     wallet_id,
@@ -547,16 +547,9 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             })
         }
         "list_transactions" | "list_utxos" => {
-            let wallet_id = identifier(p.take("wallet_id")?)?;
-            let account_id = identifier(p.take("account_id")?)?;
-            let cursor = match p.optional("cursor") {
-                None => None,
-                Some(value) => {
-                    let s = text(value)?;
-                    wallet_state::unhex::<45>(&s).map_err(|_| CodecError::InvalidArguments)?;
-                    Some(s)
-                }
-            };
+            let wallet_id = p.take_as(WALLET_ID, identifier)?;
+            let account_id = p.take_as(ACCOUNT_ID, identifier)?;
+            let cursor = p.optional_as(CURSOR, page_cursor)?;
             Command::Read(if method == "list_transactions" {
                 ReadRequest::ListTransactions {
                     wallet_id,
@@ -572,32 +565,22 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             })
         }
         "list_incoming_payments" => Command::Read(ReadRequest::ListIncomingPayments {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            account_id: identifier(p.take("account_id")?)?,
-            receive_operation_id: p
-                .optional("receive_operation_id")
-                .map(identifier)
-                .transpose()?,
-            cursor: p
-                .optional("cursor")
-                .map(text)
-                .transpose()?
-                .map(|cursor| {
-                    wallet_state::unhex::<41>(&cursor).map_err(|_| CodecError::InvalidArguments)
-                })
-                .transpose()?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            account_id: p.take_as(ACCOUNT_ID, identifier)?,
+            receive_operation_id: p.optional_as(RECEIVE_OPERATION_ID, identifier)?,
+            cursor: p.optional_as(CURSOR, fixed_hex::<{ RECEIPT_CURSOR_BYTES }>)?,
         }),
         "get_operation" => {
-            let wallet_id = identifier(p.take("wallet_id")?)?;
-            let selector = if let Some(id) = p.optional("operation_id") {
+            let wallet_id = p.take_as(WALLET_ID, identifier)?;
+            let selector = if let Some(id) = p.optional(OPERATION_ID) {
                 OperationSelector::ById(identifier(id)?)
             } else {
                 OperationSelector::ByRequest {
                     effect_kind: crate::wallet::EffectKind::try_from(
-                        text(p.take("effect_kind")?)?.as_str(),
+                        p.take_as(EFFECT_KIND, text)?.as_str(),
                     )
                     .map_err(|_| CodecError::InvalidArguments)?,
-                    request_key: fixed_hex(p.take("request_key")?)?,
+                    request_key: request_key(&mut p)?,
                 }
             };
             Command::Read(ReadRequest::GetOperation {
@@ -606,25 +589,25 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             })
         }
         "get_first_funding_address" => Command::Read(ReadRequest::FirstFundingAddress {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            account_id: identifier(p.take("account_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            account_id: p.take_as(ACCOUNT_ID, identifier)?,
         }),
         "get_words_receive_operation" => Command::Read(ReadRequest::GetWordsReceiveOperation {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            operation_id: identifier(p.take("operation_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            operation_id: p.take_as(OPERATION_ID, identifier)?,
         }),
         "synchronize_account" => Command::Synchronize(SynchronizeRequest {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            account_id: identifier(p.take("account_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            account_id: p.take_as(ACCOUNT_ID, identifier)?,
             profile,
-            request_key: fixed_hex(p.take("request_key")?)?,
+            request_key: request_key(&mut p)?,
         }),
         "create_receive_request" | "request_funding_address" => {
             let request = ReceiveRequest {
-                wallet_id: identifier(p.take("wallet_id")?)?,
-                account_id: identifier(p.take("account_id")?)?,
+                wallet_id: p.take_as(WALLET_ID, identifier)?,
+                account_id: p.take_as(ACCOUNT_ID, identifier)?,
                 profile,
-                request_key: fixed_hex(p.take("request_key")?)?,
+                request_key: request_key(&mut p)?,
             };
             if method == "request_funding_address" {
                 Command::FundingAddress(request)
@@ -633,20 +616,20 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             }
         }
         "prepare_payment" => {
-            let wallet_id = identifier(p.take("wallet_id")?)?;
-            let account_id = identifier(p.take("account_id")?)?;
-            let request_key = fixed_hex(p.take("request_key")?)?;
-            let recipient = text(p.take("recipient")?)?;
-            if recipient.len() > 128 {
+            let wallet_id = p.take_as(WALLET_ID, identifier)?;
+            let account_id = p.take_as(ACCOUNT_ID, identifier)?;
+            let request_key = request_key(&mut p)?;
+            let recipient = p.take_as(RECIPIENT, text)?;
+            if recipient.len() > RECIPIENT_LIMIT {
                 return Err(CodecError::InvalidArguments);
             }
-            let amount_sat = positive(p.take("amount_sat")?)?;
+            let amount_sat = p.take_as(AMOUNT_SAT, positive)?;
             if amount_sat > MAX_MONEY {
                 return Err(CodecError::InvalidArguments);
             }
             let limits = authority::PaymentLimits {
-                max_fee_sat: p.optional("max_fee_sat").map(decimal).transpose()?,
-                max_total_debit_sat: p.optional("max_total_debit_sat").map(decimal).transpose()?,
+                max_fee_sat: p.optional_as(MAX_FEE_SAT, decimal)?,
+                max_total_debit_sat: p.optional_as(MAX_TOTAL_DEBIT_SAT, decimal)?,
             };
             if [limits.max_fee_sat, limits.max_total_debit_sat]
                 .into_iter()
@@ -655,10 +638,7 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             {
                 return Err(CodecError::InvalidArguments);
             }
-            let address_network = match profile {
-                Profile::Mainnet => cashaddr::Network::Mainnet,
-                Profile::Chipnet => cashaddr::Network::Chipnet,
-            };
+            let address_network = wallet_state::address_network(profile);
             let hash = cashaddr::decode(address_network, &recipient)
                 .map_err(|_| CodecError::InvalidArguments)?;
             Command::PreparePayment(PrepareRequest {
@@ -673,9 +653,9 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
         }
         "submit_payment" | "cancel_operation" => {
             let request = OperationRequest {
-                wallet_id: identifier(p.take("wallet_id")?)?,
-                operation_id: identifier(p.take("operation_id")?)?,
-                request_key: fixed_hex(p.take("request_key")?)?,
+                wallet_id: p.take_as(WALLET_ID, identifier)?,
+                operation_id: p.take_as(OPERATION_ID, identifier)?,
+                request_key: request_key(&mut p)?,
             };
             if method == "submit_payment" {
                 Command::SubmitPayment(request)
@@ -686,108 +666,102 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
         "get_owner_status" => Command::GetOwnerStatus,
         "get_runtime_version" => Command::GetRuntimeVersion,
         "get_clock_status" => Command::GetClockStatus,
-        "unlock" => Command::Unlock(UnlockMaterial::decode(p.take("passphrase_hex")?)?),
+        "unlock" => Command::Unlock(p.take_as("passphrase_hex", UnlockMaterial::decode)?),
         "rotate_passphrase" => Command::RotatePassphrase {
-            passphrase: UnlockMaterial::decode(p.take("passphrase_hex")?)?,
+            passphrase: p.take_as("passphrase_hex", UnlockMaterial::decode)?,
         },
-        "export_recovery" => {
-            let filename = text(p.take("filename")?)?;
-            if !crate::wallet::valid_filename(&filename) {
-                return Err(CodecError::InvalidArguments);
-            }
-            Command::ExportRecovery {
-                filename,
-                material: UnlockMaterial::decode(p.take("passphrase_hex")?)?,
-            }
-        }
+        "export_recovery" => Command::ExportRecovery {
+            filename: p.take_as("filename", recovery_filename)?,
+            material: p.take_as("passphrase_hex", UnlockMaterial::decode)?,
+        },
         "lock" => Command::Lock,
         "shutdown" => Command::Shutdown,
         "list_integrations" => Command::Read(ReadRequest::ListIntegrations {
-            wallet_id: identifier(p.take("wallet_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
         }),
         "get_payment_relay_context" => Command::Read(ReadRequest::GetPaymentRelayContext {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            operation_id: identifier(p.take("operation_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            operation_id: p.take_as(OPERATION_ID, identifier)?,
         }),
         "list_payments" => {
-            let wallet_id = identifier(p.take("wallet_id")?)?;
-            let cursor = p.optional("cursor").map(text).transpose()?;
-            if let Some(cursor) = &cursor {
-                wallet_state::unhex::<45>(cursor).map_err(|_| CodecError::InvalidArguments)?;
-            }
+            let wallet_id = p.take_as(WALLET_ID, identifier)?;
+            let cursor = p.optional_as(CURSOR, page_cursor)?;
             Command::Read(ReadRequest::ListPayments { wallet_id, cursor })
         }
         "get_recovery_status" => Command::Read(ReadRequest::GetRecoveryStatus {
-            wallet_id: identifier(p.take("wallet_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
         }),
         "get_allocation_frontiers" => Command::Read(ReadRequest::GetAllocationFrontiers {
-            wallet_id: identifier(p.take("wallet_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
         }),
         "verify_recovered_receive_address" => {
-            let child_index = decimal(p.take("child_index")?)?;
+            let child_index = p.take_as("child_index", decimal)?;
             if child_index >= 1 << 31 {
                 return Err(CodecError::InvalidArguments);
             }
             Command::Read(ReadRequest::VerifyRecoveredReceiveAddress {
-                wallet_id: identifier(p.take("wallet_id")?)?,
-                account_id: identifier(p.take("account_id")?)?,
+                wallet_id: p.take_as(WALLET_ID, identifier)?,
+                account_id: p.take_as(ACCOUNT_ID, identifier)?,
                 child_index: child_index as u32,
                 expected_address: canonical_recovered_receive_address(
                     profile,
-                    &text(p.take("expected_address")?)?,
+                    &p.take_as("expected_address", text)?,
                 )?,
             })
         }
         "get_payment_policy" => Command::Read(ReadRequest::GetPaymentPolicy {
-            wallet_id: identifier(p.take("wallet_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
         }),
         "enroll_integration" => Command::EnrollIntegration(Enrollment {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            account_id: identifier(p.take("account_id")?)?,
-            profile: network(p.take("network")?)?,
-            capabilities: capabilities(p.take("capabilities")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            request_key: request_key(&mut p)?,
+            account_id: p.take_as(ACCOUNT_ID, identifier)?,
+            profile: p.take_as("network", network)?,
+            capabilities: p.take_as("capabilities", capabilities)?,
             expires_at: match p.take("expires_at")? {
                 Value::Null => None,
                 value => Some(decimal(value)?),
             },
         }),
         "rotate_integration" => Command::RotateIntegration(Rotation {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            integration_id: identifier(p.take("integration_id")?)?,
-            expected_credential_generation: positive(p.take("expected_credential_generation")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            request_key: request_key(&mut p)?,
+            integration_id: p.take_as("integration_id", identifier)?,
+            expected_credential_generation: p
+                .take_as("expected_credential_generation", positive)?,
         }),
         "revoke_integration" => Command::RevokeIntegration(Revocation {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            integration_id: identifier(p.take("integration_id")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            request_key: request_key(&mut p)?,
+            integration_id: p.take_as("integration_id", identifier)?,
         }),
         "set_payment_policy" => Command::SetPaymentPolicy(PolicyRequest {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            expected_policy_revision: positive(p.take("expected_policy_revision")?)?,
-            policy: match text(p.take("policy")?)?.as_str() {
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            request_key: request_key(&mut p)?,
+            expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
+            policy: match p.take_as("policy", text)?.as_str() {
                 "autonomous" => PaymentPolicy::Autonomous,
                 "approvalRequired" => PaymentPolicy::ApprovalRequired,
                 _ => return Err(CodecError::InvalidArguments),
             },
         }),
         "enable_client_spending" => Command::EnableClientSpending(ClientSpendingRequest {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            expected_policy_revision: positive(p.take("expected_policy_revision")?)?,
-            integration_id: identifier(p.take("integration_id")?)?,
-            expected_credential_generation: positive(p.take("expected_credential_generation")?)?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            request_key: request_key(&mut p)?,
+            expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
+            integration_id: p.take_as("integration_id", identifier)?,
+            expected_credential_generation: p
+                .take_as("expected_credential_generation", positive)?,
         }),
         "approve_payment" | "reject_payment" => {
             let r = ApprovalRequest {
-                wallet_id: identifier(p.take("wallet_id")?)?,
-                request_key: fixed_hex(p.take("request_key")?)?,
-                operation_id: identifier(p.take("operation_id")?)?,
-                preview_digest: fixed_hex(p.take("preview_digest")?)?,
-                expected_policy_revision: positive(p.take("expected_policy_revision")?)?,
-                expected_recovery_generation: identifier(p.take("expected_recovery_generation")?)?,
+                wallet_id: p.take_as(WALLET_ID, identifier)?,
+                request_key: request_key(&mut p)?,
+                operation_id: p.take_as(OPERATION_ID, identifier)?,
+                preview_digest: p.take_as("preview_digest", fixed_hex)?,
+                expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
+                expected_recovery_generation: p
+                    .take_as("expected_recovery_generation", identifier)?,
             };
             if method == "approve_payment" {
                 Command::ApprovePayment(r)
@@ -795,37 +769,24 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 Command::RejectPayment(r)
             }
         }
-        "enable_wallet" => Command::EnableWallet(EnableRequest {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            expected_recovery_generation: identifier(p.take("expected_recovery_generation")?)?,
-            expected_state_commitment: fixed_hex(p.take("expected_state_commitment")?)?,
-        }),
+        "enable_wallet" => Command::EnableWallet(enable_request(&mut p)?),
         "activate_recovery" if p.take("confirm_exclusive")? == Value::Bool(true) => {
             Command::ActivateRecovery(ActivateRecoveryRequest {
-                enable: EnableRequest {
-                    wallet_id: identifier(p.take("wallet_id")?)?,
-                    request_key: fixed_hex(p.take("request_key")?)?,
-                    expected_recovery_generation: identifier(
-                        p.take("expected_recovery_generation")?,
-                    )?,
-                    expected_state_commitment: fixed_hex(p.take("expected_state_commitment")?)?,
-                },
-                point: fixed_hex(p.take("recovery_point")?)?,
-                instance: identifier(p.take("restore_instance")?)?,
+                enable: enable_request(&mut p)?,
+                point: p.take_as("recovery_point", fixed_hex)?,
+                instance: p.take_as("restore_instance", identifier)?,
                 confirm_exclusive: true,
             })
         }
         "authorize_payment_relay" => Command::AuthorizePaymentRelay(OwnerRelayRequest {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            request_key: fixed_hex(p.take("request_key")?)?,
-            operation_id: identifier(p.take("operation_id")?)?,
-            transaction_digest: fixed_hex(p.take("transaction_digest")?)?,
-            expected_policy_revision: positive(p.take("expected_policy_revision")?)?,
-            expected_recovery_generation: identifier(p.take("expected_recovery_generation")?)?,
-            expected_account_restriction_revision: decimal(
-                p.take("expected_account_restriction_revision")?,
-            )?,
+            wallet_id: p.take_as(WALLET_ID, identifier)?,
+            request_key: request_key(&mut p)?,
+            operation_id: p.take_as(OPERATION_ID, identifier)?,
+            transaction_digest: p.take_as("transaction_digest", fixed_hex)?,
+            expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
+            expected_recovery_generation: p.take_as("expected_recovery_generation", identifier)?,
+            expected_account_restriction_revision: p
+                .take_as("expected_account_restriction_revision", decimal)?,
         }),
         _ => return Err(CodecError::InvalidArguments),
     };
@@ -833,21 +794,47 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
     command.normalized()?;
     Ok(command)
 }
+
+pub(super) fn recovery_filename(value: Value) -> Result<String> {
+    let filename = text(value)?;
+    if !crate::wallet::valid_filename(&filename) {
+        return Err(CodecError::InvalidArguments);
+    }
+    Ok(filename)
+}
+
+fn page_cursor(value: Value) -> Result<String> {
+    let value = text(value)?;
+    wallet_state::unhex::<{ PAGE_CURSOR_BYTES }>(&value)
+        .map_err(|_| CodecError::InvalidArguments)?;
+    Ok(value)
+}
+
+fn request_key(params: &mut Obj) -> Result<[u8; REQUEST_KEY_BYTES]> {
+    params.take_as(REQUEST_KEY, fixed_hex)
+}
+
+fn enable_request(params: &mut Obj) -> Result<EnableRequest> {
+    Ok(EnableRequest {
+        wallet_id: params.take_as(WALLET_ID, identifier)?,
+        request_key: request_key(params)?,
+        expected_recovery_generation: params.take_as("expected_recovery_generation", identifier)?,
+        expected_state_commitment: params.take_as("expected_state_commitment", fixed_hex)?,
+    })
+}
+
 fn capabilities(value: Value) -> Result<u32> {
     let Value::Array(values) = value else {
         return Err(CodecError::InvalidArguments);
     };
     let mut mask = 0;
     for value in values {
-        let bit = match text(value)?.as_str() {
-            "read" => 1,
-            "synchronize" => 2,
-            "receive" => 4,
-            "prepare" => 8,
-            "submit" => 16,
-            "cancel" => 32,
-            _ => return Err(CodecError::InvalidArguments),
-        };
+        let name = text(value)?;
+        let index = CAPABILITY_NAMES
+            .iter()
+            .position(|&capability| capability == name)
+            .ok_or(CodecError::InvalidArguments)?;
+        let bit = 1 << index;
         if mask & bit != 0 {
             return Err(CodecError::InvalidArguments);
         }

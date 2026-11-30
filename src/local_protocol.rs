@@ -22,6 +22,7 @@ mod receipt_list;
 mod reply;
 mod request;
 mod request_encode;
+mod request_fields;
 mod stream;
 
 pub use auth::*;
@@ -150,9 +151,19 @@ impl Obj {
     fn take(&mut self, key: &str) -> Result<Value> {
         self.optional(key).ok_or(CodecError::InvalidArguments)
     }
+    fn take_as<T>(&mut self, key: &str, parse: impl FnOnce(Value) -> Result<T>) -> Result<T> {
+        parse(self.take(key)?)
+    }
     fn optional(&mut self, key: &str) -> Option<Value> {
         let index = self.0.iter().position(|(name, _)| name == key)?;
         Some(self.0.remove(index).1)
+    }
+    fn optional_as<T>(
+        &mut self,
+        key: &str,
+        parse: impl FnOnce(Value) -> Result<T>,
+    ) -> Result<Option<T>> {
+        self.optional(key).map(parse).transpose()
     }
     fn finish(self) -> Result<()> {
         if self.0.is_empty() {
@@ -197,9 +208,9 @@ fn positive(value: Value) -> Result<u64> {
 fn fixed_hex<const N: usize>(value: Value) -> Result<[u8; N]> {
     wallet_state::unhex(&text(value)?).map_err(|_| CodecError::InvalidArguments)
 }
-fn identifier(value: Value) -> Result<[u8; 16]> {
+fn identifier(value: Value) -> Result<[u8; request_fields::IDENTIFIER_BYTES]> {
     let value = fixed_hex(value)?;
-    if value == [0; 16] {
+    if value == [0; request_fields::IDENTIFIER_BYTES] {
         Err(CodecError::InvalidArguments)
     } else {
         Ok(value)

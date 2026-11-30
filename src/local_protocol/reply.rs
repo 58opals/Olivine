@@ -683,12 +683,10 @@ impl Reply {
                 .into_iter()
                 .map(text)
                 .collect::<Result<Vec<_>>>()?;
-            if capabilities.iter().any(|value| {
-                !matches!(
-                    value.as_str(),
-                    "read" | "synchronize" | "receive" | "prepare" | "submit" | "cancel"
-                )
-            }) {
+            if capabilities
+                .iter()
+                .any(|value| !request_fields::CAPABILITY_NAMES.contains(&value.as_str()))
+            {
                 return Err(CodecError::InvalidArguments);
             }
             if status != SetupGrantStatus::Active {
