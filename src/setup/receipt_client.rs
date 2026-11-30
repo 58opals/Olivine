@@ -32,10 +32,7 @@ impl Options {
     }
 
     pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
-        let source = match embedded::Options::take_live(options)? {
-            Some(source) => Some(source),
-            None => embedded::Options::take_directory(options)?,
-        };
+        let source = embedded::Options::take(options)?;
         let mut take = |flag: &str| options.remove(&OsString::from(flag));
         let path = checkpoint::absolute_file(take("--state"))?;
         let wallet = identity(take("--wallet-id"))?;

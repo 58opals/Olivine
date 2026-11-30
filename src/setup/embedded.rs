@@ -33,6 +33,13 @@ pub(super) enum Source {
 }
 
 impl Options {
+    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
+        match Self::take_live(options)? {
+            Some(source) => Ok(Some(source)),
+            None => Self::take_directory(options),
+        }
+    }
+
     pub(super) fn take_peer(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
         if !options.contains_key(std::ffi::OsStr::new("--stdio-unlock-fifo")) {
             return Ok(None);
@@ -54,9 +61,7 @@ impl Options {
         }
     }
 
-    pub(super) fn take_directory(
-        options: &mut BTreeMap<OsString, OsString>,
-    ) -> Result<Option<Self>> {
+    fn take_directory(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
         let fifo = options.remove(&OsString::from("--stdio-unlock-fifo"));
         let directory = options.remove(&OsString::from("--receive-directory"));
         match (fifo, directory) {

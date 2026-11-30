@@ -24,15 +24,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn take_owner_source(
-    options: &mut BTreeMap<OsString, OsString>,
-) -> Result<Option<embedded::Options>> {
-    match embedded::Options::take_live(options)? {
-        Some(source) => Ok(Some(source)),
-        None => embedded::Options::take_directory(options),
-    }
-}
-
 pub(super) fn export(
     layout: &mut Layout,
     filename: String,
