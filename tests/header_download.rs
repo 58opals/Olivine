@@ -10,71 +10,31 @@ use olivine::{
 use std::{
     fs,
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::{Ipv4Addr, SocketAddr, TcpStream},
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
-type Row = Vec<&'static str>;
-fn bytes(s: &str) -> Vec<u8> {
-    let s: String = s.split_ascii_whitespace().collect();
-    if s == "-" {
-        return Vec::new();
-    }
-    assert_eq!(s.len() % 2, 0);
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
-}
-fn fixed<const N: usize>(s: &str) -> [u8; N] {
-    bytes(s).try_into().unwrap()
-}
-fn row(data: &'static str, id: &str) -> Row {
-    data.lines()
-        .filter(|l| !l.starts_with('#') && !l.is_empty())
-        .map(|l| l.split('\t').collect::<Vec<_>>())
-        .find(|r| r[0] == id)
-        .unwrap_or_else(|| panic!("unknown fixture {id}"))
-}
+#[path = "common/transport.rs"]
+mod transport;
+use transport::{
+    Row, assert_client_version, bytes, context, finish_handshake, fixed, name, peer, read_frame,
+    row, send as send_dynamic, temporary_path, transport as prior, version_payload,
+};
+
 fn wire(id: &str) -> Row {
     row(include_str!("fixtures/headers-wire-v1.tsv"), id)
-}
-fn prior(id: &str) -> Row {
-    row(include_str!("fixtures/transport-frames-v1.tsv"), id)
-}
-fn control(id: &str) -> Row {
-    row(include_str!("fixtures/transport-controls-v1.tsv"), id)
 }
 fn large(id: &str) -> Row {
     row(include_str!("fixtures/headers-large-v1.tsv"), id)
 }
-fn name(profile: Profile) -> &'static str {
-    match profile {
-        Profile::Mainnet => "mainnet",
-        Profile::Chipnet => "chipnet",
-    }
-}
-fn magic(profile: Profile) -> [u8; 4] {
-    match profile {
-        Profile::Mainnet => [0xe3, 0xe1, 0xf3, 0xe8],
-        Profile::Chipnet => [0xe2, 0xb7, 0xda, 0xaf],
-    }
-}
 fn fixtures(profile: Profile) -> (Vec<[u8; 80]>, Vec<[u8; 80]>) {
-    let (c, d) = match profile {
-        Profile::Mainnet => (
-            include_str!("fixtures/mainnet-970882-970892.headers.hex"),
-            include_str!("fixtures/mainnet-970893-970900.hex"),
-        ),
-        Profile::Chipnet => (
-            include_str!("fixtures/chipnet-325617-325627.headers.hex"),
-            include_str!("fixtures/chipnet-325628-325635.headers.hex"),
-        ),
+    let descendants = match profile {
+        Profile::Mainnet => include_str!("fixtures/mainnet-970893-970900.hex"),
+        Profile::Chipnet => include_str!("fixtures/chipnet-325628-325635.headers.hex"),
     };
-    (headers(c), headers(d))
+    (context(profile), headers(descendants))
 }
 fn headers(text: &str) -> Vec<[u8; 80]> {
     let b = bytes(text);
@@ -95,44 +55,16 @@ fn limits() -> AcquireLimits {
 }
 
 fn receive(stream: &mut TcpStream, profile: Profile) -> Vec<u8> {
-    let mut header = [0; 24];
-    stream.read_exact(&mut header).unwrap();
-    assert_eq!(header[..4], magic(profile));
-    let len = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
-    assert!(len <= 4096, "outgoing controls must stay bounded");
-    let mut frame = header.to_vec();
-    frame.resize(24 + len, 0);
-    stream.read_exact(&mut frame[24..]).unwrap();
-    assert_eq!(frame[20..24], sha256d(&frame[24..])[..4]);
-    frame
+    read_frame(stream, profile, 4096).unwrap()
 }
+
 fn local_version(stream: &mut TcpStream, profile: Profile) -> [u8; 8] {
-    let got = receive(stream, profile);
-    assert_eq!(&got[4..16], b"version\0\0\0\0\0");
-    let v = &got[24..];
-    let mut wanted = bytes(prior(&format!("{}-version-client-fixed", name(profile)))[3]);
-    assert_eq!(v.len(), 101);
-    assert!(i64::from_le_bytes(v[12..20].try_into().unwrap()) >= 0);
-    wanted[12..20].copy_from_slice(&v[12..20]);
-    wanted[72..80].copy_from_slice(&v[72..80]);
-    assert_eq!(v, wanted);
-    v[72..80].try_into().unwrap()
+    let frame = receive(stream, profile);
+    let nonce = assert_client_version(&frame, profile);
+    assert!(i64::from_le_bytes(frame[36..44].try_into().unwrap()) >= 0);
+    nonce
 }
-fn send_dynamic(
-    stream: &mut TcpStream,
-    profile: Profile,
-    command: &str,
-    payload: &[u8],
-) -> io::Result<()> {
-    let mut header = magic(profile).to_vec();
-    let mut c = [0; 12];
-    c[..command.len()].copy_from_slice(command.as_bytes());
-    header.extend(c);
-    header.extend((payload.len() as u32).to_le_bytes());
-    header.extend(&sha256d(payload)[..4]);
-    stream.write_all(&header)?;
-    stream.write_all(payload)
-}
+
 fn peer_version(
     stream: &mut TcpStream,
     profile: Profile,
@@ -140,28 +72,15 @@ fn peer_version(
     template: Option<&str>,
     self_connection: bool,
 ) {
-    let source = template
-        .map(control)
-        .unwrap_or_else(|| prior(&format!("{}-version-peer-fixed", name(profile))));
-    let mut payload = bytes(source[3]);
-    payload[72..80].copy_from_slice(&if self_connection {
-        nonce
-    } else {
-        nonce.map(|b| b ^ 255)
-    });
-    send_dynamic(stream, profile, "version", &payload).unwrap()
+    let payload = version_payload(profile, nonce, template, self_connection);
+    send_dynamic(stream, profile, "version", &payload).unwrap();
 }
+
 fn handshake(stream: &mut TcpStream, profile: Profile) {
     let nonce = local_version(stream, profile);
-    peer_version(stream, profile, nonce, None, false);
-    assert_eq!(
-        receive(stream, profile),
-        bytes(prior(&format!("{}-verack", name(profile)))[4])
-    );
-    stream
-        .write_all(&bytes(prior(&format!("{}-verack", name(profile)))[4]))
-        .unwrap()
+    finish_handshake(stream, profile, nonce);
 }
+
 fn request(stream: &mut TcpStream, profile: Profile, stage: &str) {
     let expected = wire(&format!("{}-getheaders-{stage}", name(profile)));
     let raw = bytes(expected[5]);
@@ -173,37 +92,6 @@ fn send_literal(stream: &mut TcpStream, id: &str) -> io::Result<()> {
     let raw = bytes(r[5]);
     assert_eq!(sha256(&raw), fixed(r[6]));
     stream.write_all(&raw)
-}
-fn peer<F>(action: F) -> (SocketAddr, thread::JoinHandle<()>)
-where
-    F: FnOnce(&mut TcpStream) + Send + 'static,
-{
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let addr = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let handle = thread::spawn(move || {
-        let end = Instant::now() + Duration::from_secs(5);
-        let mut stream = loop {
-            match listener.accept() {
-                Ok((s, _)) => break s,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < end, "loopback client did not connect");
-                    thread::sleep(Duration::from_millis(1))
-                }
-                Err(e) => panic!("{e}"),
-            }
-        };
-        stream.set_nonblocking(false).unwrap();
-        stream.set_nodelay(true).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        action(&mut stream)
-    });
-    (addr, handle)
 }
 fn run<F>(
     chain: &Chain,
@@ -532,15 +420,10 @@ fn exact_received_budget_and_absolute_deadline_do_not_reset_on_valid_controls() 
     );
 }
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!(
-            "olivine-headers-composition-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let p = temporary_path("olivine-headers-composition");
         fs::create_dir(&p).unwrap();
         Self(p)
     }

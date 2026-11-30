@@ -10,54 +10,25 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{
     fs::{self, DirBuilder, OpenOptions},
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::{
         Arc,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
         mpsc,
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-type Row = Vec<&'static str>;
-fn hex(s: &str) -> Vec<u8> {
-    let s: String = s.split_ascii_whitespace().collect();
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
-}
-fn fixed<const N: usize>(s: &str) -> [u8; N] {
-    hex(s).try_into().unwrap()
-}
-fn row(text: &'static str, id: &str) -> Row {
-    text.lines()
-        .filter(|s| !s.starts_with('#'))
-        .map(|s| s.split('\t').collect::<Vec<_>>())
-        .find(|r| r[0] == id)
-        .unwrap_or_else(|| panic!("unknown fixture {id}"))
-}
-fn wire(id: &str) -> Row {
-    row(include_str!("fixtures/transport-frames-v1.tsv"), id)
-}
-fn control(id: &str) -> Row {
-    row(include_str!("fixtures/transport-controls-v1.tsv"), id)
-}
-fn magic(p: Profile) -> [u8; 4] {
-    match p {
-        Profile::Mainnet => [0xe3, 0xe1, 0xf3, 0xe8],
-        Profile::Chipnet => [0xe2, 0xb7, 0xda, 0xaf],
-    }
-}
-fn name(p: Profile) -> &'static str {
-    match p {
-        Profile::Mainnet => "mainnet",
-        Profile::Chipnet => "chipnet",
-    }
-}
+#[path = "common/transport.rs"]
+mod transport;
+use transport::{
+    Row, bytes as hex, control, fixed, frame, listener, peer, read_frame, row, temporary_path,
+    transport as wire, version_payload,
+};
+
 fn limits(timeout: Duration) -> AcquireLimits {
     AcquireLimits {
         max_block_bytes: 32_000_000,
@@ -75,15 +46,10 @@ fn outcome(result: &Result<BlockPayload, AcquireError>) -> String {
     }
 }
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!(
-            "olivine-transport-unit-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let p = temporary_path("olivine-transport-unit");
         DirBuilder::new().mode(0o700).create(&p).unwrap();
         let mut keep = OpenOptions::new()
             .write(true)
@@ -257,30 +223,16 @@ impl Read for RecipeReader {
 }
 
 fn send_frame(s: &mut TcpStream, p: Profile, command: &str, payload: &[u8]) -> io::Result<()> {
-    let mut b = magic(p).to_vec();
-    let mut c = [0; 12];
-    c[..command.len()].copy_from_slice(command.as_bytes());
-    b.extend(c);
-    b.extend((payload.len() as u32).to_le_bytes());
-    b.extend(&sha256d(payload)[..4]);
-    b.extend(payload);
-    s.write_all(&b)
+    s.write_all(&frame(p, command, payload))
 }
 fn literal(s: &mut TcpStream, r: Row) -> io::Result<()> {
     s.write_all(&hex(r[4]))
 }
 fn receive(s: &mut TcpStream, p: Profile) -> (String, Vec<u8>) {
-    let mut h = [0; 24];
-    s.read_exact(&mut h).unwrap();
-    assert_eq!(h[..4], magic(p));
-    let end = h[4..16].iter().position(|b| *b == 0).unwrap_or(12);
-    let command = String::from_utf8(h[4..4 + end].to_vec()).unwrap();
-    let len = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
-    assert!(len <= 1024, "client control must stay small");
-    let mut payload = vec![0; len];
-    s.read_exact(&mut payload).unwrap();
-    assert_eq!(&h[20..], &sha256d(&payload)[..4]);
-    (command, payload)
+    let mut frame = read_frame(s, p, 1024).unwrap();
+    let end = frame[4..16].iter().position(|b| *b == 0).unwrap_or(12);
+    let command = String::from_utf8(frame[4..4 + end].to_vec()).unwrap();
+    (command, frame.split_off(24))
 }
 fn local_version(s: &mut TcpStream, p: Profile) -> [u8; 8] {
     let (command, v) = receive(s, p);
@@ -301,17 +253,8 @@ fn peer_version(
     template: Option<&str>,
     self_connection: bool,
 ) {
-    let r = template
-        .map(control)
-        .unwrap_or_else(|| wire(&format!("{}-version-peer-fixed", name(p))));
-    let mut bytes = hex(r[3]);
-    let selected = if self_connection {
-        nonce
-    } else {
-        nonce.map(|b| b ^ 0xff)
-    };
-    bytes[72..80].copy_from_slice(&selected);
-    send_frame(s, p, "version", &bytes).unwrap();
+    let payload = version_payload(p, nonce, template, self_connection);
+    send_frame(s, p, "version", &payload).unwrap();
 }
 fn handshake(s: &mut TcpStream, p: Profile, template: Option<&str>, addr_v2: bool) -> [u8; 8] {
     let nonce = local_version(s, p);
@@ -351,33 +294,6 @@ fn complete(s: &mut TcpStream, f: &Fixture) -> io::Result<()> {
     s.write_all(&hex(f.r[3]))?;
     body(s, f, usize::MAX)?;
     Ok(())
-}
-fn peer<F>(action: F) -> (SocketAddr, thread::JoinHandle<()>)
-where
-    F: FnOnce(&mut TcpStream) + Send + 'static,
-{
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let addr = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let handle = thread::spawn(move || {
-        let end = Instant::now() + Duration::from_secs(5);
-        let mut s = loop {
-            match listener.accept() {
-                Ok((s, _)) => break s,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < end, "loopback client did not connect");
-                    thread::sleep(Duration::from_millis(1));
-                }
-                Err(e) => panic!("{e}"),
-            }
-        };
-        s.set_nonblocking(false).unwrap();
-        s.set_nodelay(true).unwrap();
-        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        s.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
-        action(&mut s);
-    });
-    (addr, handle)
 }
 fn run<F>(
     f: &Fixture,
@@ -698,11 +614,10 @@ fn absolute_deadline_does_not_reset_on_pings_and_invalid_timeouts_never_connect(
     );
     assert!(pongs.load(Ordering::SeqCst) >= 2);
     dir.clean();
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let (listener, address) = listener();
     for timeout in [Duration::ZERO, Duration::MAX] {
         let result = acquire(
-            listener.local_addr().unwrap(),
+            address,
             Profile::Mainnet,
             &f.header(),
             &dir.0,

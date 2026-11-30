@@ -3,7 +3,7 @@
 use olivine::{
     chain_store::ChainStore,
     contextual::Profile,
-    hash::{sha256, sha256d},
+    hash::sha256,
     runtime_clock::ClockMonitor,
     synchronization::{self, SyncLimits, synchronize},
     wallet::{ChainAvailability, Wallet},
@@ -11,7 +11,7 @@ use olivine::{
 use std::{
     fs::{self, DirBuilder, OpenOptions},
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::{Ipv4Addr, SocketAddr, TcpStream},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -24,32 +24,27 @@ mod chipnet_reorg;
 #[path = "synchronization/peer_reuse.rs"]
 mod peer_reuse;
 
-type Row = Vec<&'static str>;
-fn bytes(s: &str) -> Vec<u8> {
-    if s == "-" {
-        return Vec::new();
-    }
-    let s: String = s.split_ascii_whitespace().collect();
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
-}
-fn fixed<const N: usize>(s: &str) -> [u8; N] {
-    bytes(s).try_into().unwrap()
-}
-fn row(data: &'static str, id: &str) -> Row {
-    data.lines()
-        .filter(|l| !l.starts_with('#') && !l.is_empty())
-        .map(|l| l.split('\t').collect::<Vec<_>>())
-        .find(|r| r[0] == id)
-        .unwrap_or_else(|| panic!("missing {id}"))
-}
-fn transport(id: &str) -> Row {
-    row(include_str!("fixtures/transport-frames-v1.tsv"), id)
-}
+#[path = "common/transport.rs"]
+mod transport;
+use transport::{
+    Row, accept, assert_client_version, bytes, context, finish_handshake, fixed, frame, listener,
+    read_frame, row, send, temporary_path, transport,
+};
+
 fn headers_wire(id: &str) -> Row {
     row(include_str!("fixtures/headers-wire-v1.tsv"), id)
+}
+fn mainnet_header_request(stage: &str) -> Vec<u8> {
+    if stage == "cursor2" {
+        bytes(
+            row(
+                include_str!("fixtures/sync-mainnet-header-requests-v1.tsv"),
+                stage,
+            )[2],
+        )
+    } else {
+        bytes(headers_wire(&format!("mainnet-getheaders-{stage}"))[5])
+    }
 }
 fn block_request(height: u32) -> Row {
     row(
@@ -57,12 +52,13 @@ fn block_request(height: u32) -> Row {
         &height.to_string(),
     )
 }
-fn context(profile: Profile) -> Vec<[u8; 80]> {
-    let raw = bytes(match profile {
-        Profile::Mainnet => include_str!("fixtures/mainnet-970882-970892.headers.hex"),
-        Profile::Chipnet => include_str!("fixtures/chipnet-325617-325627.headers.hex"),
-    });
-    raw.as_chunks::<80>().0.to_vec()
+fn mainnet_body(height: u32) -> Vec<u8> {
+    bytes(match height {
+        970892 => include_str!("fixtures/mainnet-970892.block.hex"),
+        970893 => include_str!("fixtures/mainnet-970893.block.hex"),
+        970894 => include_str!("fixtures/mainnet-970894.block.hex"),
+        _ => unreachable!(),
+    })
 }
 fn limit(blocks: u32) -> SyncLimits {
     SyncLimits {
@@ -72,7 +68,6 @@ fn limit(blocks: u32) -> SyncLimits {
     }
 }
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
     profile: Profile,
     root: PathBuf,
@@ -83,11 +78,7 @@ struct Fixture {
 }
 impl Fixture {
     fn scratch(profile: Profile, phrase: Vec<u8>) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "olivine-sync-public-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let root = temporary_path("olivine-sync-public");
         DirBuilder::new().mode(0o700).create(&root).unwrap();
         let wallet = root.join("wallet");
         let spool = root.join("spool");
@@ -156,54 +147,10 @@ impl Drop for Fixture {
     }
 }
 
-fn magic(profile: Profile) -> [u8; 4] {
-    match profile {
-        Profile::Mainnet => [0xe3, 0xe1, 0xf3, 0xe8],
-        Profile::Chipnet => [0xe2, 0xb7, 0xda, 0xaf],
-    }
-}
-fn receive(s: &mut TcpStream, profile: Profile) -> Vec<u8> {
-    try_receive(s, profile).unwrap()
-}
-fn try_receive(s: &mut TcpStream, profile: Profile) -> io::Result<Vec<u8>> {
-    let mut h = [0; 24];
-    s.read_exact(&mut h)?;
-    assert_eq!(h[..4], magic(profile));
-    let n = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
-    assert!(n <= 4096);
-    let mut frame = h.to_vec();
-    frame.resize(24 + n, 0);
-    s.read_exact(&mut frame[24..])?;
-    assert_eq!(frame[20..24], sha256d(&frame[24..])[..4]);
-    Ok(frame)
-}
-fn send(s: &mut TcpStream, profile: Profile, command: &str, payload: &[u8]) -> io::Result<()> {
-    let mut h = magic(profile).to_vec();
-    let mut c = [0; 12];
-    c[..command.len()].copy_from_slice(command.as_bytes());
-    h.extend(c);
-    h.extend((payload.len() as u32).to_le_bytes());
-    h.extend(&sha256d(payload)[..4]);
-    s.write_all(&h)?;
-    s.write_all(payload)
-}
-fn handshake(s: &mut TcpStream, profile: Profile) {
-    let got = receive(s, profile);
-    assert_eq!(&got[4..16], b"version\0\0\0\0\0");
-    let v = &got[24..];
-    let mut want = bytes(transport(&format!("{}-version-client-fixed", profile.name()))[3]);
-    assert_eq!(v.len(), 101);
-    want[12..20].copy_from_slice(&v[12..20]);
-    want[72..80].copy_from_slice(&v[72..80]);
-    assert_eq!(v, want);
-    let mut remote = bytes(transport(&format!("{}-version-peer-fixed", profile.name()))[3]);
-    for i in 72..80 {
-        remote[i] = v[i] ^ 255;
-    }
-    send(s, profile, "version", &remote).unwrap();
-    let verack = bytes(transport(&format!("{}-verack", profile.name()))[4]);
-    assert_eq!(receive(s, profile), verack);
-    s.write_all(&verack).unwrap();
+fn handshake(stream: &mut TcpStream, profile: Profile) {
+    let frame = read_frame(stream, profile, 4096).unwrap();
+    let nonce = assert_client_version(&frame, profile);
+    finish_handshake(stream, profile, nonce);
 }
 
 enum Step {
@@ -230,9 +177,7 @@ fn counted_server(
     thread::JoinHandle<()>,
     std::sync::Arc<AtomicU64>,
 ) {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let addr = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let (listener, addr) = listener();
     let connections = std::sync::Arc::new(AtomicU64::new(0));
     let accepted = connections.clone();
     let handle = thread::spawn(move || {
@@ -247,29 +192,12 @@ fn counted_server(
             let end = Instant::now() + Duration::from_secs(10);
             let actual = loop {
                 if connection.is_none() {
-                    let mut stream = loop {
-                        match listener.accept() {
-                            Ok((stream, _)) => break stream,
-                            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                                assert!(Instant::now() < end, "expected next explicit acquisition");
-                                thread::sleep(Duration::from_millis(1))
-                            }
-                            Err(e) => panic!("{e}"),
-                        }
-                    };
-                    stream.set_nonblocking(false).unwrap();
-                    stream.set_nodelay(true).unwrap();
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(3)))
-                        .unwrap();
-                    stream
-                        .set_write_timeout(Some(Duration::from_secs(3)))
-                        .unwrap();
+                    let mut stream = accept(&listener, end);
                     handshake(&mut stream, profile);
                     accepted.fetch_add(1, Ordering::Relaxed);
                     connection = Some(stream);
                 }
-                match try_receive(connection.as_mut().unwrap(), profile) {
+                match read_frame(connection.as_mut().unwrap(), profile, 4096) {
                     Ok(request) => break request,
                     Err(e)
                         if matches!(
@@ -286,17 +214,7 @@ fn counted_server(
             let s = connection.as_mut().unwrap();
             match step {
                 Step::Headers(stage, response) => {
-                    let expected = if stage == "cursor2" {
-                        bytes(
-                            row(
-                                include_str!("fixtures/sync-mainnet-header-requests-v1.tsv"),
-                                "cursor2",
-                            )[2],
-                        )
-                    } else {
-                        bytes(headers_wire(&format!("mainnet-getheaders-{stage}"))[5])
-                    };
-                    assert_eq!(actual, expected);
+                    assert_eq!(actual, mainnet_header_request(stage));
                     s.write_all(&bytes(
                         headers_wire(&format!("mainnet-headers-{response}"))[5],
                     ))
@@ -309,7 +227,7 @@ fn counted_server(
                     assert_eq!(actual, expected);
                     if present {
                         assert_eq!(height, 970892);
-                        let body = bytes(include_str!("fixtures/mainnet-970892.block.hex"));
+                        let body = mainnet_body(height);
                         assert_eq!(
                             sha256(&body),
                             fixed(
@@ -335,22 +253,14 @@ fn counted_server(
                     s.write_all(&frame).unwrap();
                 }
                 Step::DelayedHeaders => {
-                    assert_eq!(
-                        actual,
-                        bytes(headers_wire("mainnet-getheaders-checkpoint")[5])
-                    );
+                    assert_eq!(actual, mainnet_header_request("checkpoint"));
                     thread::sleep(Duration::from_millis(1200));
                     let _ = s.write_all(&bytes(headers_wire("mainnet-headers-empty")[5]));
                 }
                 Step::DelayedBody => {
                     assert_eq!(actual, bytes(block_request(970892)[3]));
                     thread::sleep(Duration::from_millis(1200));
-                    let _ = send(
-                        s,
-                        profile,
-                        "block",
-                        &bytes(include_str!("fixtures/mainnet-970892.block.hex")),
-                    );
+                    let _ = send(s, profile, "block", &mainnet_body(970892));
                 }
                 Step::Exact { request, reply } => {
                     assert_eq!(actual, request);
