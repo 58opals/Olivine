@@ -57,6 +57,29 @@ struct RetryScope {
     factual: FactualScope,
 }
 impl RelayCandidate {
+    fn from_payment(
+        state: &State,
+        operation: &authority::Operation,
+        payment: &PaymentDetail,
+        approval_binding_digest: Option<authority::Digest>,
+        purpose: RelayPurpose,
+    ) -> Option<Self> {
+        Some(Self {
+            wallet_id: state.wallet_id,
+            account_id: state.account,
+            profile: state.profile,
+            recovery_generation: state.generation,
+            operation_id: operation.operation_id,
+            preview_digest: payment.preview_digest?,
+            signed_digest: payment.signed.as_ref()?.digest,
+            origin_principal: operation.origin_principal_id,
+            origin_generation: operation.origin_credential_generation,
+            policy_revision: state.policy_revision,
+            approval_binding_digest,
+            purpose,
+        })
+    }
+
     pub(crate) fn is_owner(&self) -> bool {
         matches!(self.purpose, RelayPurpose::Owner(_))
     }
@@ -191,26 +214,16 @@ fn candidate(state: &State) -> Option<RelayCandidate> {
     let OperationDetail::Payment(payment) = &operation.detail else {
         return None;
     };
-    Some(RelayCandidate {
-        wallet_id: state.wallet_id,
-        account_id: state.account,
-        profile: state.profile,
-        recovery_generation: state.generation,
-        operation_id: operation.operation_id,
-        preview_digest: payment.preview_digest?,
-        signed_digest: payment.signed.as_ref()?.digest,
-        origin_principal: operation.origin_principal_id,
-        origin_generation: operation.origin_credential_generation,
-        policy_revision: state.policy_revision,
-        approval_binding_digest: payment_authorization(
-            state,
-            operation,
-            operation.origin_credential_generation,
-            state.policy_revision,
-        )
-        .ok()?,
-        purpose: RelayPurpose::First,
-    })
+    let mut candidate =
+        RelayCandidate::from_payment(state, operation, payment, None, RelayPurpose::First)?;
+    candidate.approval_binding_digest = payment_authorization(
+        state,
+        operation,
+        operation.origin_credential_generation,
+        state.policy_revision,
+    )
+    .ok()?;
+    Some(candidate)
 }
 fn scoped<'a>(state: &'a State, candidate: &RelayCandidate) -> Result<&'a PaymentDetail> {
     if state.wallet_id != candidate.wallet_id
@@ -425,44 +438,24 @@ impl Wallet {
             return Ok(None);
         };
         let watches = self.ensure_watch_cache(&state)?.watches.clone();
-        let (
-            wallet_id,
-            account_id,
-            profile,
-            recovery_generation,
-            previous_global_attempt,
-            material,
-            receive_next,
-            change_next,
-            change_watch_next,
-        ) = (
-            state.wallet_id,
-            state.account,
-            state.profile,
-            state.generation,
-            payment
-                .attempts
-                .last()
-                .ok_or(Error::InvalidState)?
-                .attempt_id,
-            state.restriction_revision,
-            state.receive_next,
-            state.change_next,
-            state.change_watch_next,
-        );
+        let previous_global_attempt = payment
+            .attempts
+            .last()
+            .ok_or(Error::InvalidState)?
+            .attempt_id;
         let runtime = self.capture_runtime_context()?;
         Ok(Some(RelayRunTarget {
-            wallet_id,
-            account_id,
-            profile,
-            recovery_generation,
+            wallet_id: state.wallet_id,
+            account_id: state.account,
+            profile: state.profile,
+            recovery_generation: state.generation,
             operation_id: id,
             previous_global_attempt,
-            material,
+            material: state.restriction_revision,
             runtime,
-            receive_next,
-            change_next,
-            change_watch_next,
+            receive_next: state.receive_next,
+            change_next: state.change_next,
+            change_watch_next: state.change_watch_next,
             watches,
         }))
     }
@@ -568,20 +561,14 @@ impl Wallet {
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Ok(None);
         };
-        let candidate = RelayCandidate {
-            wallet_id: state.wallet_id,
-            account_id: state.account,
-            profile: state.profile,
-            recovery_generation: state.generation,
-            operation_id: target.operation_id,
-            preview_digest: payment.preview_digest.ok_or(Error::InvalidState)?,
-            signed_digest: payment.signed.as_ref().ok_or(Error::InvalidState)?.digest,
-            origin_principal: operation.origin_principal_id,
-            origin_generation: operation.origin_credential_generation,
-            policy_revision: state.policy_revision,
-            approval_binding_digest: None,
-            purpose: RelayPurpose::Owner(Box::new(FactualScope { target, original })),
-        };
+        let candidate = RelayCandidate::from_payment(
+            state,
+            operation,
+            payment,
+            None,
+            RelayPurpose::Owner(Box::new(FactualScope { target, original })),
+        )
+        .ok_or(Error::InvalidState)?;
         match self.owner_candidate_current_at(&candidate, store.chain(), now) {
             Ok(()) => Ok(Some(candidate)),
             Err(Error::PaymentBlocked(_) | Error::StaleState | Error::AuthorityUnavailable) => {
@@ -600,14 +587,7 @@ impl Wallet {
         if !candidate.is_owner() || !self.relay_candidate_is_current(candidate) {
             return Err(Error::StaleState);
         }
-        selected_inputs_current(&self.authority()?.state, candidate.operation_id, chain)?;
-        if !self
-            .scan_view_at(chain, Some(now), Some(candidate.operation_id))?
-            .spend_ready
-        {
-            return Err(Error::PaymentBlocked(PublicErrorCode::StaleState));
-        }
-        Ok(())
+        self.check_relay_spend_ready(&self.authority()?.state, candidate.operation_id, chain, now)
     }
 
     #[allow(
@@ -892,19 +872,12 @@ impl Wallet {
             .ok_or(Error::StaleState)?
             .accepted
             .clone();
-        let candidate = RelayCandidate {
-            wallet_id: state.wallet_id,
-            account_id: state.account,
-            profile: state.profile,
-            recovery_generation: state.generation,
-            operation_id: id,
-            preview_digest: payment.preview_digest.ok_or(Error::InvalidState)?,
-            signed_digest: payment.signed.as_ref().ok_or(Error::InvalidState)?.digest,
-            origin_principal: operation.origin_principal_id,
-            origin_generation: operation.origin_credential_generation,
-            policy_revision: state.policy_revision,
+        let candidate = RelayCandidate::from_payment(
+            state,
+            operation,
+            payment,
             approval_binding_digest,
-            purpose: RelayPurpose::Ordinary(Box::new(RetryScope {
+            RelayPurpose::Ordinary(Box::new(RetryScope {
                 previous_ordinary_attempt: ordinary_attempt,
                 previous_count: count,
                 current_generation,
@@ -912,7 +885,8 @@ impl Wallet {
                 wait,
                 factual: FactualScope { target, original },
             })),
-        };
+        )
+        .ok_or(Error::InvalidState)?;
         match self.retry_current_at(&candidate, store.chain(), now) {
             Ok(()) => {
                 let proposed =
@@ -971,14 +945,7 @@ impl Wallet {
             now,
             16,
         )?;
-        selected_inputs_current(state, candidate.operation_id, chain)?;
-        if !self
-            .scan_view_at(chain, Some(now), Some(candidate.operation_id))?
-            .spend_ready
-        {
-            return Err(Error::PaymentBlocked(PublicErrorCode::StaleState));
-        }
-        Ok(())
+        self.check_relay_spend_ready(state, candidate.operation_id, chain, now)
     }
 
     pub(in crate::wallet) fn first_relay_candidate(
@@ -1163,9 +1130,19 @@ impl Wallet {
                 16,
             )?;
         }
-        selected_inputs_current(state, ticket.candidate.operation_id, chain)?;
+        self.check_relay_spend_ready(state, ticket.candidate.operation_id, chain, now)
+    }
+
+    fn check_relay_spend_ready(
+        &self,
+        state: &State,
+        operation_id: [u8; 16],
+        chain: &Chain,
+        now: &Sample,
+    ) -> Result<()> {
+        selected_inputs_current(state, operation_id, chain)?;
         if !self
-            .scan_view_at(chain, Some(now), Some(ticket.candidate.operation_id))?
+            .scan_view_at(chain, Some(now), Some(operation_id))?
             .spend_ready
         {
             return Err(Error::PaymentBlocked(PublicErrorCode::StaleState));
