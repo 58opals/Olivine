@@ -85,27 +85,34 @@ impl TryFrom<u16> for EffectTag {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum IntegrationStatus {
-    Active,
-    Retired,
-}
-impl IntegrationStatus {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Retired => "retired",
+// Give each persisted enum spelling one definition for encoding and decoding.
+macro_rules! persisted_string_enum {
+    ($visibility:vis enum $name:ident { $($variant:ident => $spelling:literal),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        $visibility enum $name { $($variant),+ }
+
+        impl $name {
+            $visibility const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $spelling),+ }
+            }
         }
-    }
-}
-impl TryFrom<&str> for IntegrationStatus {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "active" => Ok(Self::Active),
-            "retired" => Ok(Self::Retired),
-            _ => Err(()),
+
+        impl TryFrom<&str> for $name {
+            type Error = ();
+            fn try_from(value: &str) -> Result<Self, Self::Error> {
+                match value {
+                    $($spelling => Ok(Self::$variant),)+
+                    _ => Err(()),
+                }
+            }
         }
+    };
+}
+
+persisted_string_enum! {
+    pub(crate) enum IntegrationStatus {
+        Active => "active",
+        Retired => "retired",
     }
 }
 
@@ -275,33 +282,12 @@ impl RequestBinding {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncState {
-    Queued,
-    Running,
-    Completed,
-    Failed,
-}
-impl SyncState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Queued => "queued",
-            Self::Running => "running",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-        }
-    }
-}
-impl TryFrom<&str> for SyncState {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "queued" => Ok(Self::Queued),
-            "running" => Ok(Self::Running),
-            "completed" => Ok(Self::Completed),
-            "failed" => Ok(Self::Failed),
-            _ => Err(()),
-        }
+persisted_string_enum! {
+    pub enum SyncState {
+        Queued => "queued",
+        Running => "running",
+        Completed => "completed",
+        Failed => "failed",
     }
 }
 
@@ -330,83 +316,27 @@ impl OperationDetail {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PaymentState {
-    Preparing,
-    Prepared,
-    PendingApproval,
-    Ready,
-    Submitting,
-    Uncertain,
-    Confirmed,
-    Conflicted,
-    ClosedUnsubmitted,
-}
-impl PaymentState {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Preparing => "preparing",
-            Self::Prepared => "prepared",
-            Self::PendingApproval => "pendingApproval",
-            Self::Ready => "ready",
-            Self::Submitting => "submitting",
-            Self::Uncertain => "uncertain",
-            Self::Confirmed => "confirmed",
-            Self::Conflicted => "conflicted",
-            Self::ClosedUnsubmitted => "closedUnsubmitted",
-        }
+persisted_string_enum! {
+    pub(crate) enum PaymentState {
+        Preparing => "preparing",
+        Prepared => "prepared",
+        PendingApproval => "pendingApproval",
+        Ready => "ready",
+        Submitting => "submitting",
+        Uncertain => "uncertain",
+        Confirmed => "confirmed",
+        Conflicted => "conflicted",
+        ClosedUnsubmitted => "closedUnsubmitted",
     }
 }
-impl TryFrom<&str> for PaymentState {
-    type Error = ();
-    fn try_from(s: &str) -> Result<Self, ()> {
-        match s {
-            "preparing" => Ok(Self::Preparing),
-            "prepared" => Ok(Self::Prepared),
-            "pendingApproval" => Ok(Self::PendingApproval),
-            "ready" => Ok(Self::Ready),
-            "submitting" => Ok(Self::Submitting),
-            "uncertain" => Ok(Self::Uncertain),
-            "confirmed" => Ok(Self::Confirmed),
-            "conflicted" => Ok(Self::Conflicted),
-            "closedUnsubmitted" => Ok(Self::ClosedUnsubmitted),
-            _ => Err(()),
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ClosureReason {
-    Cancelled,
-    Rejected,
-    Expired,
-    AuthorizationInvalidated,
-    RestartInvalidated,
-    FailedUnsubmitted,
-}
-impl ClosureReason {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cancelled => "cancelled",
-            Self::Rejected => "rejected",
-            Self::Expired => "expired",
-            Self::AuthorizationInvalidated => "authorizationInvalidated",
-            Self::RestartInvalidated => "restartInvalidated",
-            Self::FailedUnsubmitted => "failedUnsubmitted",
-        }
-    }
-}
-impl TryFrom<&str> for ClosureReason {
-    type Error = ();
-    fn try_from(s: &str) -> Result<Self, ()> {
-        match s {
-            "cancelled" => Ok(Self::Cancelled),
-            "rejected" => Ok(Self::Rejected),
-            "expired" => Ok(Self::Expired),
-            "authorizationInvalidated" => Ok(Self::AuthorizationInvalidated),
-            "restartInvalidated" => Ok(Self::RestartInvalidated),
-            "failedUnsubmitted" => Ok(Self::FailedUnsubmitted),
-            _ => Err(()),
-        }
+persisted_string_enum! {
+    pub(crate) enum ClosureReason {
+        Cancelled => "cancelled",
+        Rejected => "rejected",
+        Expired => "expired",
+        AuthorizationInvalidated => "authorizationInvalidated",
+        RestartInvalidated => "restartInvalidated",
+        FailedUnsubmitted => "failedUnsubmitted",
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -595,85 +525,26 @@ impl Drop for SignedEvidence {
         self.txid.fill(0);
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AttemptPhase {
-    Admitted,
-    HandedOff,
-    Ended,
-}
-impl AttemptPhase {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Admitted => "admitted",
-            Self::HandedOff => "handedOff",
-            Self::Ended => "ended",
-        }
+persisted_string_enum! {
+    pub(crate) enum AttemptPhase {
+        Admitted => "admitted",
+        HandedOff => "handedOff",
+        Ended => "ended",
     }
 }
-impl TryFrom<&str> for AttemptPhase {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, ()> {
-        match value {
-            "admitted" => Ok(Self::Admitted),
-            "handedOff" => Ok(Self::HandedOff),
-            "ended" => Ok(Self::Ended),
-            _ => Err(()),
-        }
+persisted_string_enum! {
+    pub(crate) enum TransportOutcome {
+        Pending => "pending",
+        NoHandoffProven => "noHandoffProven",
+        LocalWriteComplete => "localWriteComplete",
+        TransportError => "transportError",
+        Unknown => "unknown",
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TransportOutcome {
-    Pending,
-    NoHandoffProven,
-    LocalWriteComplete,
-    TransportError,
-    Unknown,
-}
-impl TransportOutcome {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::NoHandoffProven => "noHandoffProven",
-            Self::LocalWriteComplete => "localWriteComplete",
-            Self::TransportError => "transportError",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-impl TryFrom<&str> for TransportOutcome {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, ()> {
-        match value {
-            "pending" => Ok(Self::Pending),
-            "noHandoffProven" => Ok(Self::NoHandoffProven),
-            "localWriteComplete" => Ok(Self::LocalWriteComplete),
-            "transportError" => Ok(Self::TransportError),
-            "unknown" => Ok(Self::Unknown),
-            _ => Err(()),
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AttemptKind {
-    Ordinary,
-    Owner,
-}
-impl AttemptKind {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ordinary => "ordinary",
-            Self::Owner => "owner",
-        }
-    }
-}
-impl TryFrom<&str> for AttemptKind {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, ()> {
-        match value {
-            "ordinary" => Ok(Self::Ordinary),
-            "owner" => Ok(Self::Owner),
-            _ => Err(()),
-        }
+persisted_string_enum! {
+    pub(crate) enum AttemptKind {
+        Ordinary => "ordinary",
+        Owner => "owner",
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -717,27 +588,10 @@ impl Resolution {
         self.invalidated_at_view.is_none()
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ApprovalStatus {
-    Active,
-    Invalidated,
-}
-impl ApprovalStatus {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Invalidated => "invalidated",
-        }
-    }
-}
-impl TryFrom<&str> for ApprovalStatus {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, ()> {
-        match value {
-            "active" => Ok(Self::Active),
-            "invalidated" => Ok(Self::Invalidated),
-            _ => Err(()),
-        }
+persisted_string_enum! {
+    pub(crate) enum ApprovalStatus {
+        Active => "active",
+        Invalidated => "invalidated",
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -863,19 +717,14 @@ impl AuthorityState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Policy {
-    Autonomous,
-    ApprovalRequired,
-}
-impl Policy {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Autonomous => "autonomous",
-            Self::ApprovalRequired => "approvalRequired",
-        }
+persisted_string_enum! {
+    pub(crate) enum Policy {
+        Autonomous => "autonomous",
+        ApprovalRequired => "approvalRequired",
     }
+}
 
+impl Policy {
     /// Scalar consistency only; retained receipts establish complete history.
     pub(crate) const fn at_revision(revision: u64) -> Option<Self> {
         if revision == 0 {
@@ -884,16 +733,6 @@ impl Policy {
             Some(Self::Autonomous)
         } else {
             Some(Self::ApprovalRequired)
-        }
-    }
-}
-impl TryFrom<&str> for Policy {
-    type Error = ();
-    fn try_from(value: &str) -> Result<Self, ()> {
-        match value {
-            "autonomous" => Ok(Self::Autonomous),
-            "approvalRequired" => Ok(Self::ApprovalRequired),
-            _ => Err(()),
         }
     }
 }
