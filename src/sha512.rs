@@ -1,6 +1,8 @@
 //! Byte-oriented SHA-512 from RFC 6234, sections 5.2, 6.3 and 6.4.
 //! State and message buffering have fixed size; digests use standard byte order.
 
+use crate::hash_buffer::BlockBuffer;
+
 const INITIAL_STATE: [u64; 8] = [
     0x6a09e667f3bcc908,
     0xbb67ae8584caa73b,
@@ -97,8 +99,7 @@ const ROUND_CONSTANTS: [u64; 80] = [
 
 pub struct Sha512 {
     state: [u64; 8],
-    buffer: [u8; 128],
-    buffered: usize,
+    buffer: BlockBuffer<128>,
     bit_length: u128,
 }
 
@@ -112,8 +113,7 @@ impl Sha512 {
     pub fn new() -> Self {
         Self {
             state: INITIAL_STATE,
-            buffer: [0; 128],
-            buffered: 0,
+            buffer: BlockBuffer::new(),
             bit_length: 0,
         }
     }
@@ -122,7 +122,7 @@ impl Sha512 {
     ///
     /// # Panics
     /// Panics instead of wrapping the encoded length when that limit is exceeded.
-    pub fn update(&mut self, mut bytes: &[u8]) {
+    pub fn update(&mut self, bytes: &[u8]) {
         let added_bits = (bytes.len() as u128)
             .checked_mul(8)
             .expect("SHA-512 message length exceeds 2^128 - 1 bits");
@@ -131,35 +131,14 @@ impl Sha512 {
             .checked_add(added_bits)
             .expect("SHA-512 message length exceeds 2^128 - 1 bits");
 
-        if self.buffered != 0 {
-            let count = bytes.len().min(128 - self.buffered);
-            self.buffer[self.buffered..self.buffered + count].copy_from_slice(&bytes[..count]);
-            self.buffered += count;
-            bytes = &bytes[count..];
-            if self.buffered < 128 {
-                return;
-            }
-            compress(&mut self.state, &self.buffer);
-            self.buffered = 0;
-        }
-
-        let (blocks, remainder) = bytes.as_chunks::<128>();
-        for block in blocks {
-            compress(&mut self.state, block);
-        }
-        self.buffer[..remainder.len()].copy_from_slice(remainder);
-        self.buffered = remainder.len();
+        self.buffer
+            .update(bytes, |block| compress(&mut self.state, block));
     }
 
     pub fn finalize(mut self) -> [u8; 64] {
-        self.buffer[self.buffered] = 0x80;
-        self.buffer[self.buffered + 1..].fill(0);
-        if self.buffered >= 112 {
-            compress(&mut self.state, &self.buffer);
-            self.buffer.fill(0);
-        }
-        self.buffer[112..].copy_from_slice(&self.bit_length.to_be_bytes());
-        compress(&mut self.state, &self.buffer);
+        self.buffer.finish(&self.bit_length.to_be_bytes(), |block| {
+            compress(&mut self.state, block)
+        });
 
         let mut digest = [0; 64];
         for (bytes, word) in digest.as_chunks_mut::<8>().0.iter_mut().zip(self.state) {

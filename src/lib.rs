@@ -22,6 +22,7 @@ mod custody;
 mod file_metadata;
 mod funding;
 pub mod hash;
+mod hash_buffer;
 pub mod header_download;
 pub mod hkdf;
 pub mod hmac;

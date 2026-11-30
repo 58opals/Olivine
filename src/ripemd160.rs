@@ -1,6 +1,8 @@
 //! Byte-oriented RIPEMD-160, following the original authors' specification.
 //! See the pinned `ripemd160-paper` and `ripemd160-vectors` reference records.
 
+use crate::hash_buffer::BlockBuffer;
+
 const INITIAL_STATE: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
 
 const LEFT_WORDS: [usize; 80] = [
@@ -32,8 +34,7 @@ const RIGHT_CONSTANTS: [u32; 5] = [0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e
 
 pub struct Ripemd160 {
     state: [u32; 5],
-    buffer: [u8; 64],
-    buffered: usize,
+    buffer: BlockBuffer<64>,
     bit_length: u64,
 }
 
@@ -47,8 +48,7 @@ impl Ripemd160 {
     pub fn new() -> Self {
         Self {
             state: INITIAL_STATE,
-            buffer: [0; 64],
-            buffered: 0,
+            buffer: BlockBuffer::new(),
             bit_length: 0,
         }
     }
@@ -57,7 +57,7 @@ impl Ripemd160 {
     ///
     /// # Panics
     /// Panics if the message reaches the 2^64-bit length limit.
-    pub fn update(&mut self, mut bytes: &[u8]) {
+    pub fn update(&mut self, bytes: &[u8]) {
         let added_bits = u64::try_from(bytes.len())
             .ok()
             .and_then(|length| length.checked_mul(8))
@@ -67,35 +67,14 @@ impl Ripemd160 {
             .checked_add(added_bits)
             .expect("RIPEMD-160 message length exceeds 2^64 - 1 bits");
 
-        if self.buffered != 0 {
-            let count = bytes.len().min(64 - self.buffered);
-            self.buffer[self.buffered..self.buffered + count].copy_from_slice(&bytes[..count]);
-            self.buffered += count;
-            bytes = &bytes[count..];
-            if self.buffered < 64 {
-                return;
-            }
-            compress(&mut self.state, &self.buffer);
-            self.buffered = 0;
-        }
-
-        let (blocks, remainder) = bytes.as_chunks::<64>();
-        for block in blocks {
-            compress(&mut self.state, block);
-        }
-        self.buffer[..remainder.len()].copy_from_slice(remainder);
-        self.buffered = remainder.len();
+        self.buffer
+            .update(bytes, |block| compress(&mut self.state, block));
     }
 
     pub fn finalize(mut self) -> [u8; 20] {
-        self.buffer[self.buffered] = 0x80;
-        self.buffer[self.buffered + 1..].fill(0);
-        if self.buffered >= 56 {
-            compress(&mut self.state, &self.buffer);
-            self.buffer.fill(0);
-        }
-        self.buffer[56..].copy_from_slice(&self.bit_length.to_le_bytes());
-        compress(&mut self.state, &self.buffer);
+        self.buffer.finish(&self.bit_length.to_le_bytes(), |block| {
+            compress(&mut self.state, block)
+        });
 
         let mut digest = [0; 20];
         for (bytes, word) in digest.as_chunks_mut::<4>().0.iter_mut().zip(self.state) {
