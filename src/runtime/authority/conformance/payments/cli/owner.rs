@@ -1,11 +1,9 @@
 //! Actual owner executable effects over frozen, permanently exposed inputs.
 //! Accepted samples are conditional kernel witnesses, not OS-time or host proof.
+use super::super::retry::{RetryEntropy, open_ended_retry, set_retry_runtime_clock};
 use super::*;
 use crate::{
-    authority::{
-        ApprovalStatus, AttemptKind, AttemptPhase, OperationDetail, PaymentDetail, Policy,
-        TransportOutcome,
-    },
+    authority::{ApprovalStatus, AttemptKind, AttemptPhase, Policy, TransportOutcome},
     local_protocol::{PaymentPolicy, PolicyRequest},
     peer,
     runtime::authority::relay::RelaySlot,
@@ -199,18 +197,6 @@ fn named<'a>(data: &'a Value, collection: &str, profile: Profile, name: &str) ->
     array(field(data, collection))
         .iter()
         .find(|r| text(r, "id") == format!("{}/{name}", pc::name(profile)))
-        .unwrap()
-}
-
-fn payment(state: &State) -> &PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) if operation.operation_id == pc::OP => Some(payment),
-            _ => None,
-        })
         .unwrap()
 }
 
@@ -429,38 +415,16 @@ fn pending(profile: Profile) -> (Driver, pc::FixedEntropy) {
     let mut driver = Driver::from_runtime(runtime, scratch, utc);
     let initial = observe(&mut driver, 0);
     let a = &mut driver.runtime.authority;
-    a.wallet
-        .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-        .unwrap();
-    a.wallet
-        .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-        .unwrap();
-    let owner = owner_session(a, Some(&initial));
-    let mut key = [0xd0; 32];
-    key[31] = 1;
+    reconcile_submission(a, &initial);
     let mut entropy = pc::FixedEntropy::new();
-    ok(a.dispatch_with(
-        &owner,
-        rrequest(Command::SetPaymentPolicy(PolicyRequest {
-            wallet_id: WALLET,
-            request_key: key,
-            expected_policy_revision: 1,
-            policy: PaymentPolicy::ApprovalRequired,
-        })),
-        Some(&initial),
-        &mut entropy,
-    ));
+    require_approval(a, &initial, &mut entropy);
     prepare(&mut driver, &mut entropy);
     let submitted = observe(&mut driver, 3_000_000_000);
     let a = &mut driver.runtime.authority;
     let actor = agent_session(a, &submitted);
     ok(a.dispatch_with(
         &actor,
-        rrequest(Command::SubmitPayment(OperationRequest {
-            wallet_id: WALLET,
-            operation_id: pc::OP,
-            request_key: std::array::from_fn(|i| 0xc0 + i as u8),
-        })),
+        rrequest(Command::SubmitPayment(submission_request(WALLET))),
         Some(&submitted),
         &mut entropy,
     ));
@@ -1163,22 +1127,13 @@ fn reopened_owner(profile: Profile) -> Driver {
     assert_eq!(sha256(&startup_plain).as_slice(), pc::bytes(digest));
     let (scratch, store) = pc::directory(profile, false);
     header.salt = std::array::from_fn(|i| i as u8);
-    let mut envelope = header.encode(plain.len()).unwrap().to_vec();
-    envelope.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, &plain)
-            .unwrap(),
-    );
-    fs::write(scratch.0.join("w/wallet.oliv"), envelope).unwrap();
+    fs::write(
+        scratch.0.join("w/wallet.oliv"),
+        snapshot_envelope(&header, &plain),
+    )
+    .unwrap();
     let unused = TcpListener::bind("127.0.0.1:0").unwrap();
-    let runtime = unlock_existing(
-        Runtime::open(Config {
-            profile,
-            state_dir: scratch.0.join("w"),
-            peer: unused.local_addr().unwrap(),
-            headers: Some(store),
-        })
-        .unwrap(),
-    );
+    let runtime = open_fixture_runtime(profile, &scratch, store, &unused);
     // Startup's availability publication precedes the operation-scoped run.
     let (startup_header, persisted) = pc::disk(&scratch, profile);
     assert_eq!(persisted, startup_plain);
@@ -1345,82 +1300,11 @@ fn actual_owner_cli_consumes_fresh_run_bound_ready_once_with_original_history() 
     }
 }
 
-struct RetryEntropy {
-    attempt: u8,
-    nonce: u8,
-}
-impl Entropy for RetryEntropy {
-    fn fill(&mut self, output: &mut [u8]) -> io::Result<()> {
-        match output.len() {
-            16 => {
-                output.fill(self.attempt);
-                self.attempt = self.attempt.checked_add(1).unwrap();
-            }
-            24 => {
-                output.fill(self.nonce);
-                self.nonce = self.nonce.checked_add(1).unwrap();
-            }
-            32 => output.fill(0x91),
-            _ => panic!("retry entropy width"),
-        }
-        Ok(())
-    }
-}
-
 fn retry_driver(profile: Profile) -> Driver {
-    let header = Header {
-        profile,
-        wallet_id: WALLET,
-        recovery_generation: RECOVERY,
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf4; 24],
-        sequence: 80,
-        kind: Kind::Snapshot,
-        plaintext_schema: 3,
-    };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let plain = fs::read(path.join(format!(
-        "relay-admission-{}-ended-local-write-plaintext-v1.json",
-        pc::name(profile)
-    )))
-    .unwrap();
-    let plain = plain.strip_suffix(b"\n").unwrap_or(&plain);
-    let input = State::decode(plain, &header).unwrap();
-    let admitted = fs::read(path.join(format!(
-        "retry-{}-after-lifetime-admitted2-plaintext-v1.json",
-        pc::name(profile)
-    )))
-    .unwrap();
-    let admitted =
-        State::decode(admitted.strip_suffix(b"\n").unwrap_or(&admitted), &header).unwrap();
-    let utc = payment(&admitted).attempts[1].admitted_at_utc - 30;
-    assert!(utc >= input.last_effect);
-    let (scratch, store) = pc::directory(profile, false);
-    let mut envelope = header.encode(plain.len()).unwrap().to_vec();
-    envelope.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, plain)
-            .unwrap(),
-    );
-    fs::write(scratch.0.join("w/wallet.oliv"), envelope).unwrap();
     let unused = TcpListener::bind("127.0.0.1:0").unwrap();
-    let runtime = unlock_existing(
-        Runtime::open(Config {
-            profile,
-            state_dir: scratch.0.join("w"),
-            peer: unused.local_addr().unwrap(),
-            headers: Some(store),
-        })
-        .unwrap(),
-    );
+    let (scratch, runtime, utc) = open_ended_retry(profile, &unused);
     let mut driver = Driver::from_runtime(runtime, scratch, utc);
-    driver.runtime.authority.clock = Some(
-        ClockMonitor::start_at(
-            driver.runtime.authority.wallet.effect_floor().unwrap(),
-            Some(Duration::from_secs(utc)),
-            driver.instant,
-        )
-        .unwrap(),
-    );
+    set_retry_runtime_clock(&mut driver.runtime.authority, utc, driver.instant);
     let anchor = observe(&mut driver, 0);
     driver
         .runtime
@@ -1494,10 +1378,7 @@ fn actual_owner_cli_admitted_cancel_keeps_sender_then_policy_ends_before_ack() {
             &encoded(field(case, "policy_params")),
         );
         assert!(driver.ns < 30_000_000_000);
-        let mut entropy = RetryEntropy {
-            attempt: 0xd2,
-            nonce: 0xd0,
-        };
+        let mut entropy = RetryEntropy::new(0xd2, 0xd0);
         let mut remote = admit_retry(&mut driver, &mut entropy);
         let admitted = payment(&saved(&driver.runtime.authority)).clone();
         let Queued {
@@ -1594,10 +1475,7 @@ fn actual_owner_cli_end_failure_suppresses_ack_and_reopens_unknown_receipt() {
         let mut driver = retry_driver(profile);
         let queued = queue_owner_params(&mut driver, "set_payment_policy", &params);
         assert!(driver.ns < 30_000_000_000);
-        let mut entropy = RetryEntropy {
-            attempt: 0xd2,
-            nonce: 0xd0,
-        };
+        let mut entropy = RetryEntropy::new(0xd2, 0xd0);
         let mut remote = admit_retry(&mut driver, &mut entropy);
         let admitted = payment(&saved(&driver.runtime.authority)).clone();
         let Queued {

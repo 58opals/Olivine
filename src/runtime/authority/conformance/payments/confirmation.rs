@@ -1,29 +1,13 @@
 //! Production actor forwarding over real stores and exposed conditional wallet
 //! inputs. No synthetic branch is admitted, and no mined inclusion is claimed.
 use super::*;
-use crate::authority::{AttemptPhase, PaymentDetail, PaymentState, TransportOutcome};
+use crate::authority::{AttemptPhase, PaymentState, TransportOutcome};
 use std::net::TcpListener;
 
 struct Stored {
     runtime: Runtime,
     peer: TcpListener,
     _scratch: pc::Scratch,
-}
-
-fn payment(state: &State) -> &PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            crate::authority::OperationDetail::Payment(payment)
-                if operation.operation_id == pc::OP =>
-            {
-                Some(payment)
-            }
-            _ => None,
-        })
-        .unwrap()
 }
 
 fn stored(profile: Profile, phase: &str, shorter: bool) -> (Stored, State) {
@@ -46,12 +30,7 @@ fn stored(profile: Profile, phase: &str, shorter: bool) -> (Stored, State) {
     let plain = fs::read(path).unwrap();
     let plain = plain.strip_suffix(b"\n").unwrap_or(&plain);
     let input = State::decode(plain, &header).unwrap();
-    let mut envelope = header.encode(plain.len()).unwrap().to_vec();
-    envelope.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, plain)
-            .unwrap(),
-    );
-    fs::write(root.join("wallet.oliv"), envelope).unwrap();
+    fs::write(root.join("wallet.oliv"), snapshot_envelope(&header, plain)).unwrap();
 
     let headers = if shorter {
         // These are actual validated historical headers. Omitting the old tip

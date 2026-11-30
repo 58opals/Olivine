@@ -1,8 +1,10 @@
 //! Private accepted-time production dispatch, not a real-clock positive payment.
 use super::*;
+use crate::authority::{OperationDetail, PaymentDetail};
 use crate::runtime::conformance::array;
 use crate::wallet::OperationRequest;
 use crate::wallet::payments::conformance as pc;
+use std::net::TcpListener;
 
 mod approval;
 mod cli;
@@ -22,6 +24,124 @@ fn rrequest(command: Command) -> Request {
         id: wire::CorrelationId::new("r").unwrap(),
         command,
     }
+}
+
+fn open_fixture_runtime(
+    profile: Profile,
+    scratch: &pc::Scratch,
+    store: ChainStore,
+    peer: &TcpListener,
+) -> Runtime {
+    unlock_existing(
+        Runtime::open(Config {
+            profile,
+            state_dir: scratch.0.join("w"),
+            peer: peer.local_addr().unwrap(),
+            headers: Some(store),
+        })
+        .unwrap(),
+    )
+}
+
+fn snapshot_envelope(header: &Header, plaintext: &[u8]) -> Vec<u8> {
+    let mut envelope = header.encode(plaintext.len()).unwrap().to_vec();
+    envelope.extend(
+        crate::chacha20poly1305::seal(&envelope_key(header), &header.nonce, &envelope, plaintext)
+            .unwrap(),
+    );
+    envelope
+}
+
+fn payment(state: &State) -> &PaymentDetail {
+    state
+        .authority
+        .operations
+        .iter()
+        .find_map(|operation| match &operation.detail {
+            OperationDetail::Payment(payment) if operation.operation_id == pc::OP => Some(payment),
+            _ => None,
+        })
+        .unwrap()
+}
+
+// Keep the frozen legacy watch scope. Extending receive coverage would require
+// real block backfill and change the independent exact-state vectors.
+fn reconcile_submission(a: &mut Authority, initial: &Sample) {
+    let chain = a.headers.as_ref().unwrap().chain();
+    a.wallet.sync_reconcile(chain, initial).unwrap();
+    a.wallet.complete_sync(chain, initial, initial).unwrap();
+}
+
+fn warm_submission(a: &mut Authority) -> (ClockMonitor, Instant, u64, Sample) {
+    let utc = a.wallet.effect_floor().unwrap();
+    let (mut monitor, instant) = clock(a, utc);
+    let initial = sample(&mut monitor, a, utc, instant, 0);
+    reconcile_submission(a, &initial);
+    (monitor, instant, utc, initial)
+}
+
+struct PreparedChange {
+    actor: Session,
+    command: wallet::PrepareRequest,
+    at: Sample,
+    reply: Frame,
+    recipe: ReplyRecipe,
+}
+
+fn prepare_change(
+    a: &mut Authority,
+    monitor: &mut ClockMonitor,
+    utc: u64,
+    instant: Instant,
+    entropy: &mut dyn Entropy,
+) -> PreparedChange {
+    let before = sample(monitor, a, utc, instant, 1_000_000_000);
+    let actor = agent_session(a, &before);
+    let command = pc::request(a.profile(), "change");
+    let admission = a
+        .start_prepare_with(&actor, command, Some(&before), entropy)
+        .unwrap();
+    let at = sample(monitor, a, utc, instant, 2_000_000_000);
+    let (reply, recipe) = ok(a.prepare_reply_with(
+        &actor,
+        wire::CorrelationId::new("r").unwrap(),
+        command,
+        admission,
+        Some(&at),
+        entropy,
+    ));
+    PreparedChange {
+        actor,
+        command,
+        at,
+        reply,
+        recipe,
+    }
+}
+
+fn submission_request(wallet_id: [u8; 16]) -> OperationRequest {
+    OperationRequest {
+        wallet_id,
+        operation_id: pc::OP,
+        request_key: std::array::from_fn(|i| 0xc0 + i as u8),
+    }
+}
+
+fn require_approval(a: &mut Authority, now: &Sample, entropy: &mut dyn Entropy) {
+    let owner = owner_session(a, Some(now));
+    let mut request_key = [0xd0; 32];
+    request_key[31] = 1;
+    ok(a.dispatch_with(
+        &owner,
+        rrequest(Command::SetPaymentPolicy(wire::PolicyRequest {
+            wallet_id: WALLET,
+            request_key,
+            expected_policy_revision: 1,
+            policy: wire::PaymentPolicy::ApprovalRequired,
+        })),
+        Some(now),
+        entropy,
+    ));
 }
 
 #[test]
@@ -116,16 +236,8 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
     .unwrap();
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let (scratch, store) = pc::directory(profile, false);
-        let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut runtime = unlock_existing(
-            Runtime::open(Config {
-                profile,
-                state_dir: scratch.0.join("w"),
-                peer: peer.local_addr().unwrap(),
-                headers: Some(store),
-            })
-            .unwrap(),
-        );
+        let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut runtime = open_fixture_runtime(profile, &scratch, store, &peer);
         let a = &mut runtime.authority;
         let utc = a.wallet.effect_floor().unwrap();
         let (mut monitor, instant) = clock(a, utc);
@@ -234,16 +346,8 @@ fn active_payment_runtime_lock_and_shutdown_close_before_specific_acknowledgment
             Profile::Chipnet
         };
         let (scratch, store) = pc::directory(profile, false);
-        let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut runtime = unlock_existing(
-            Runtime::open(Config {
-                profile,
-                state_dir: scratch.0.join("w"),
-                peer: peer.local_addr().unwrap(),
-                headers: Some(store),
-            })
-            .unwrap(),
-        );
+        let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut runtime = open_fixture_runtime(profile, &scratch, store, &peer);
         let a = &mut runtime.authority;
         let utc = a.wallet.effect_floor().unwrap();
         let (mut monitor, instant) = clock(a, utc);
@@ -251,22 +355,8 @@ fn active_payment_runtime_lock_and_shutdown_close_before_specific_acknowledgment
         a.wallet
             .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
             .unwrap();
-        let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
-        let actor = agent_session(a, &before);
         let mut entropy = pc::FixedEntropy::new();
-        let command = pc::request(profile, "change");
-        let admission = a
-            .start_prepare_with(&actor, command, Some(&before), &mut entropy)
-            .unwrap();
-        let after = sample(&mut monitor, a, utc, instant, 2_000_000_000);
-        let _ = ok(a.prepare_reply_with(
-            &actor,
-            wire::CorrelationId::new("r").unwrap(),
-            command,
-            admission,
-            Some(&after),
-            &mut entropy,
-        ));
+        prepare_change(a, &mut monitor, utc, instant, &mut entropy);
         let owner = owner_session(a, None);
         let command = if r[1] == "lock" {
             Command::Lock
@@ -365,67 +455,23 @@ fn submission_runtime(profile: Profile, capabilities: u32) -> (pc::Scratch, Runt
         let plain = state.encode().unwrap();
         State::decode(&plain, &header).expect("conditional input preserves the authority graph");
         header.nonce = [0xf4; 24];
-        envelope = header.encode(plain.len()).unwrap().to_vec();
-        envelope.extend(
-            crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, &plain)
-                .unwrap(),
-        );
+        envelope = snapshot_envelope(&header, &plain);
     }
     fs::write(scratch.0.join("w/wallet.oliv"), envelope).unwrap();
-    let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let runtime = unlock_existing(
-        Runtime::open(Config {
-            profile,
-            state_dir: scratch.0.join("w"),
-            peer: peer.local_addr().unwrap(),
-            headers: Some(store),
-        })
-        .unwrap(),
-    );
+    let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+    let runtime = open_fixture_runtime(profile, &scratch, store, &peer);
     (scratch, runtime)
 }
 
 #[test]
 fn owner_rotation_expires_unsubmitted_preparation_in_its_single_snapshot() {
-    use crate::authority::OperationDetail;
     let profile = Profile::Mainnet;
     let (_scratch, mut runtime) = submission_runtime(profile, 63);
     let a = &mut runtime.authority;
-    let utc = a.wallet.effect_floor().unwrap();
-    let (mut monitor, instant) = clock(a, utc);
-    let initial = sample(&mut monitor, a, utc, instant, 0);
-    a.wallet
-        .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-        .unwrap();
-    a.wallet
-        .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-        .unwrap();
-    let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
-    let actor = agent_session(a, &before);
-    let mut prepare_entropy = pc::FixedEntropy::new();
-    let command = pc::request(profile, "change");
-    let admission = a
-        .start_prepare_with(&actor, command, Some(&before), &mut prepare_entropy)
-        .unwrap();
-    let prepared = sample(&mut monitor, a, utc, instant, 2_000_000_000);
-    ok(a.prepare_reply_with(
-        &actor,
-        wire::CorrelationId::new("r").unwrap(),
-        command,
-        admission,
-        Some(&prepared),
-        &mut prepare_entropy,
-    ));
+    let (mut monitor, instant, utc, _) = warm_submission(a);
+    prepare_change(a, &mut monitor, utc, instant, &mut pc::FixedEntropy::new());
     let prior = saved(a);
-    let payment = prior
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) if operation.operation_id == pc::OP => Some(payment),
-            _ => None,
-        })
-        .unwrap();
+    let payment = self::payment(&prior);
     let point = payment.preview.as_ref().unwrap().inputs[0].outpoint;
     assert_eq!(
         crate::wallet::payments::reserved_outpoint(&prior, &point),
@@ -455,15 +501,7 @@ fn owner_rotation_expires_unsubmitted_preparation_in_its_single_snapshot() {
     let header = Header::parse(&envelope, profile, Kind::Snapshot).unwrap();
     let key = crate::custody::Key::derive(new_phrase, &header.salt).unwrap();
     let state = State::decode(&key.open(&header, &envelope).unwrap(), &header).unwrap();
-    let payment = state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) if operation.operation_id == pc::OP => Some(payment),
-            _ => None,
-        })
-        .unwrap();
+    let payment = self::payment(&state);
     let expected = include_str!("../../../../tests/fixtures/payment-transitions-v1.tsv")
         .lines()
         .find(|line| line.split('\t').next() == Some("prepared-expiry"))
@@ -515,40 +553,16 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
-        // Reconcile the exact legacy scope, then complete its accepted-time
-        // observation. Refilling receive scope would require block backfill;
-        // these frozen vectors intentionally retain their original coverage.
-        a.wallet
-            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-            .unwrap();
-        a.wallet
-            .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-            .unwrap();
-        let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
-        let actor = agent_session(a, &before);
+        let (mut monitor, instant, utc, _) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
-        let prepare = pc::request(profile, "change");
-        let admission = a
-            .start_prepare_with(&actor, prepare, Some(&before), &mut entropy)
-            .unwrap();
-        let prepared = sample(&mut monitor, a, utc, instant, 2_000_000_000);
-        let (_, prepare_recipe) = ok(a.prepare_reply_with(
-            &actor,
-            wire::CorrelationId::new("r").unwrap(),
-            prepare,
-            admission,
-            Some(&prepared),
-            &mut entropy,
-        ));
-        assert!(!prepare_recipe.defers_signing());
-        let submit = OperationRequest {
-            wallet_id: prepare.wallet_id,
-            operation_id: pc::OP,
-            request_key: std::array::from_fn(|i| 0xc0 + i as u8),
-        };
+        let PreparedChange {
+            actor,
+            command,
+            recipe,
+            ..
+        } = prepare_change(a, &mut monitor, utc, instant, &mut entropy);
+        assert!(!recipe.defers_signing());
+        let submit = submission_request(command.wallet_id);
         let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
         let (frame, mut recipe) = ok(a.dispatch_with(
             &actor,
@@ -588,7 +602,7 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
         let (read, read_recipe) = ok(a.dispatch_with(
             &actor,
             rrequest(Command::Read(ReadRequest::GetOperation {
-                wallet_id: prepare.wallet_id,
+                wallet_id: command.wallet_id,
                 selector: OperationSelector::ByRequest {
                     effect_kind: EffectKind::SubmitPayment,
                     request_key: submit.request_key,
@@ -667,7 +681,7 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
         let (inspection, owner_recipe) = ok(a.dispatch_with(
             &owner,
             rrequest(Command::Read(ReadRequest::GetOperation {
-                wallet_id: prepare.wallet_id,
+                wallet_id: command.wallet_id,
                 selector: OperationSelector::ById(pc::OP),
             })),
             Some(&signed),
@@ -698,42 +712,22 @@ fn submit_dispatch_requires_submit_capability_while_prepare_remains_authorized()
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let (scratch, mut runtime) = submission_runtime(profile, 63 & !16);
         let a = &mut runtime.authority;
-        let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
-        a.wallet
-            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-            .unwrap();
-        a.wallet
-            .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-            .unwrap();
-        let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
-        let actor = agent_session(a, &before);
+        let (mut monitor, instant, utc, _) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
-        let command = pc::request(profile, "change");
-        let admission = a
-            .start_prepare_with(&actor, command, Some(&before), &mut entropy)
-            .unwrap();
-        let after = sample(&mut monitor, a, utc, instant, 2_000_000_000);
-        let (prepared, mut recipe) = ok(a.prepare_reply_with(
-            &actor,
-            wire::CorrelationId::new("r").unwrap(),
+        let PreparedChange {
+            actor,
             command,
-            admission,
-            Some(&after),
-            &mut entropy,
-        ));
+            at: after,
+            reply: prepared,
+            mut recipe,
+        } = prepare_change(a, &mut monitor, utc, instant, &mut entropy);
         assert_eq!(
             text(field(&data(&prepared), "operation"), "state"),
             "prepared"
         );
         ok(a.check_reply_with(&actor, &mut recipe, Some(&after), &mut entropy));
         let original = fs::read(scratch.0.join("w/wallet.oliv")).unwrap();
-        let submit = OperationRequest {
-            wallet_id: command.wallet_id,
-            operation_id: pc::OP,
-            request_key: std::array::from_fn(|i| 0xc0 + i as u8),
-        };
+        let submit = submission_request(command.wallet_id);
         let after = sample(&mut monitor, a, utc, instant, 3_000_000_000);
         let (denied, recipe) = ok(a.dispatch_with(
             &actor,

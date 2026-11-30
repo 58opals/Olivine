@@ -7,9 +7,7 @@ use crate::local_protocol::{PaymentPolicy, PolicyRequest};
 mod owner;
 mod policy;
 use crate::{
-    authority::{
-        AttemptPhase, BlockerCode, OperationDetail, PaymentDetail, PaymentState, TransportOutcome,
-    },
+    authority::{AttemptPhase, BlockerCode, PaymentState, TransportOutcome},
     runtime::authority::relay::RelaySlot,
     synchronization::{ReconciliationEvidence, conformance::retry::completion},
 };
@@ -19,10 +17,19 @@ use std::{
     thread,
 };
 
-struct RetryEntropy {
+pub(super) struct RetryEntropy {
     attempt: u8,
     nonce: u8,
     attempt_ids: std::collections::VecDeque<[u8; 16]>,
+}
+impl RetryEntropy {
+    pub(super) fn new(attempt: u8, nonce: u8) -> Self {
+        Self {
+            attempt,
+            nonce,
+            attempt_ids: std::collections::VecDeque::new(),
+        }
+    }
 }
 impl Entropy for RetryEntropy {
     fn fill(&mut self, output: &mut [u8]) -> io::Result<()> {
@@ -55,18 +62,6 @@ struct Fixture {
     entropy: RetryEntropy,
 }
 
-fn payment(state: &State) -> &PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) if operation.operation_id == pc::OP => Some(payment),
-            _ => None,
-        })
-        .unwrap()
-}
-
 fn reference(profile: Profile, stage: &str) -> State {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "tests/fixtures/retry-{}-{stage}-plaintext-v1.json",
@@ -93,62 +88,59 @@ fn header(profile: Profile) -> Header {
     }
 }
 
+/// Open the independently sealed ended first admission. Its successor literal
+/// anchors the new 30-second wait at the original admission2 deadline.
+pub(super) fn open_ended_retry(
+    profile: Profile,
+    peer: &TcpListener,
+) -> (pc::Scratch, Runtime, u64) {
+    let (scratch, store) = pc::directory(profile, false);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "tests/fixtures/relay-admission-{}-ended-local-write-plaintext-v1.json",
+        pc::name(profile),
+    ));
+    let plain = fs::read(path).unwrap();
+    let plain = plain.strip_suffix(b"\n").unwrap_or(&plain);
+    let header = header(profile);
+    let input = State::decode(plain, &header).unwrap();
+    fs::write(
+        scratch.0.join("w/wallet.oliv"),
+        snapshot_envelope(&header, plain),
+    )
+    .unwrap();
+    let runtime = open_fixture_runtime(profile, &scratch, store, peer);
+    let admitted2 = reference(profile, "after-lifetime-admitted2");
+    let utc = payment(&admitted2).attempts[1].admitted_at_utc - 30;
+    assert!(utc >= input.last_effect);
+    (scratch, runtime, utc)
+}
+
+// Actual OS refresh rejects drift under this historical premise. Automatic
+// checkpoints use a conservative sample while each test retains its own clock.
+pub(super) fn set_retry_runtime_clock(a: &mut Authority, utc: u64, instant: Instant) {
+    a.clock = Some(
+        ClockMonitor::start_at(
+            a.wallet.effect_floor().unwrap(),
+            Some(Duration::from_secs(utc)),
+            instant,
+        )
+        .unwrap(),
+    );
+}
+
 impl Fixture {
     fn new(profile: Profile) -> Self {
-        let (scratch, store) = pc::directory(profile, false);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "tests/fixtures/relay-admission-{}-ended-local-write-plaintext-v1.json",
-            pc::name(profile),
-        ));
-        let plain = fs::read(path).unwrap();
-        let plain = plain.strip_suffix(b"\n").unwrap_or(&plain);
-        let header = header(profile);
-        let input = State::decode(plain, &header).unwrap();
-        let mut envelope = header.encode(plain.len()).unwrap().to_vec();
-        envelope.extend(
-            crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, plain)
-                .unwrap(),
-        );
-        fs::write(scratch.0.join("w/wallet.oliv"), envelope).unwrap();
         let unused_peer = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut runtime = unlock_existing(
-            Runtime::open(Config {
-                profile,
-                state_dir: scratch.0.join("w"),
-                peer: unused_peer.local_addr().unwrap(),
-                headers: Some(store),
-            })
-            .unwrap(),
-        );
-        // Independently frozen T is original preparation+301. Starting this
-        // restart wait at T-30 reaches admission2 at that same literal T.
-        let admitted2 = reference(profile, "after-lifetime-admitted2");
-        let utc = payment(&admitted2).attempts[1].admitted_at_utc - 30;
-        assert!(utc >= input.last_effect);
+        let (scratch, mut runtime, utc) = open_ended_retry(profile, &unused_peer);
         let (monitor, instant) = clock(&runtime.authority, utc);
-        // Install one historical monitor for this conditional fixture. Actual
-        // OS refresh then rejects drift, so automatic result checkpoints use
-        // conservative None rather than importing today's wall-clock floor.
-        // The separate accepted monitor below never resets across admissions.
-        runtime.authority.clock = Some(
-            ClockMonitor::start_at(
-                runtime.authority.wallet.effect_floor().unwrap(),
-                Some(Duration::from_secs(utc)),
-                instant,
-            )
-            .unwrap(),
-        );
+        set_retry_runtime_clock(&mut runtime.authority, utc, instant);
         let mut fixture = Self {
             _scratch: scratch,
             runtime,
             monitor,
             instant,
             utc,
-            entropy: RetryEntropy {
-                attempt: 0xd2,
-                nonce: 0xd0,
-                attempt_ids: std::collections::VecDeque::new(),
-            },
+            entropy: RetryEntropy::new(0xd2, 0xd0),
         };
         let anchor = fixture.at(0);
         fixture

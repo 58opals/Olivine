@@ -195,15 +195,7 @@ impl Driver {
     fn new(profile: Profile) -> Self {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
-        a.wallet
-            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-            .unwrap();
-        a.wallet
-            .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-            .unwrap();
+        let (monitor, instant, utc, _) = warm_submission(a);
         Self {
             runtime,
             scratch,

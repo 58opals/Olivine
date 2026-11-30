@@ -41,39 +41,16 @@ impl Fixture {
     fn new(profile: Profile) -> Self {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
-        a.wallet
-            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-            .unwrap();
-        a.wallet
-            .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-            .unwrap();
-        let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
-        let actor = agent_session(a, &before);
+        let (mut monitor, instant, utc, _) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
-        let prepare = pc::request(profile, "change");
-        let admission = a
-            .start_prepare_with(&actor, prepare, Some(&before), &mut entropy)
-            .unwrap();
-        let prepared = sample(&mut monitor, a, utc, instant, 2_000_000_000);
-        ok(a.prepare_reply_with(
-            &actor,
-            wire::CorrelationId::new("r").unwrap(),
-            prepare,
-            admission,
-            Some(&prepared),
-            &mut entropy,
-        ));
+        let PreparedChange { actor, command, .. } =
+            prepare_change(a, &mut monitor, utc, instant, &mut entropy);
         let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
         ok(a.dispatch_with(
             &actor,
-            rrequest(Command::SubmitPayment(OperationRequest {
-                wallet_id: prepare.wallet_id,
-                operation_id: pc::OP,
-                request_key: std::array::from_fn(|i| 0xc0 + i as u8),
-            })),
+            rrequest(Command::SubmitPayment(submission_request(
+                command.wallet_id,
+            ))),
             Some(&submitted),
             &mut entropy,
         ));
@@ -139,20 +116,7 @@ impl Fixture {
         assert!(matches!(a.relay, Some(RelaySlot::Sending { .. })));
     }
     fn payment(&self) -> PaymentDetail {
-        let state = saved(&self.runtime.authority);
-        state
-            .authority
-            .operations
-            .iter()
-            .find_map(|operation| match &operation.detail {
-                crate::authority::OperationDetail::Payment(payment)
-                    if operation.operation_id == pc::OP =>
-                {
-                    Some(payment.clone())
-                }
-                _ => None,
-            })
-            .unwrap()
+        payment(&saved(&self.runtime.authority)).clone()
     }
 }
 

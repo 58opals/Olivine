@@ -3,11 +3,7 @@
 use super::relay::{eof, handshake_peer, no_bytes};
 use super::*;
 use crate::{
-    authority::{
-        ApprovalStatus, AttemptPhase, OperationDetail, PaymentDetail, PaymentState,
-        TransportOutcome,
-    },
-    local_protocol::{PaymentPolicy, PolicyRequest},
+    authority::{ApprovalStatus, AttemptPhase, PaymentState, TransportOutcome},
     peer::{self, relay::Step},
     runtime::authority::relay::RelaySlot,
     synchronization::conformance::retry::completion,
@@ -47,17 +43,6 @@ fn action(profile: Profile, name: &str) -> Request {
         profile,
     )
     .unwrap()
-}
-fn payment(state: &State) -> &PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) if operation.operation_id == pc::OP => Some(payment),
-            _ => None,
-        })
-        .unwrap()
 }
 fn expected(profile: Profile, cut: &str) -> Vec<u8> {
     let data = catalog("approval-states-v1.json");
@@ -102,53 +87,15 @@ impl Fixture {
     fn pending(profile: Profile) -> Self {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
-        a.wallet
-            .sync_reconcile(a.headers.as_ref().unwrap().chain(), &initial)
-            .unwrap();
-        a.wallet
-            .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
-            .unwrap();
-        let owner = owner_session(a, Some(&initial));
+        let (mut monitor, instant, utc, initial) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
-        let mut policy_key = [0xd0; 32];
-        policy_key[31] = 1;
-        ok(a.dispatch_with(
-            &owner,
-            rrequest(Command::SetPaymentPolicy(PolicyRequest {
-                wallet_id: WALLET,
-                request_key: policy_key,
-                expected_policy_revision: 1,
-                policy: PaymentPolicy::ApprovalRequired,
-            })),
-            Some(&initial),
-            &mut entropy,
-        ));
-        let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
-        let actor = agent_session(a, &before);
-        let prepare = pc::request(profile, "change");
-        let admission = a
-            .start_prepare_with(&actor, prepare, Some(&before), &mut entropy)
-            .unwrap();
-        let prepared = sample(&mut monitor, a, utc, instant, 2_000_000_000);
-        ok(a.prepare_reply_with(
-            &actor,
-            wire::CorrelationId::new("r").unwrap(),
-            prepare,
-            admission,
-            Some(&prepared),
-            &mut entropy,
-        ));
+        require_approval(a, &initial, &mut entropy);
+        let PreparedChange { actor, .. } =
+            prepare_change(a, &mut monitor, utc, instant, &mut entropy);
         let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
         ok(a.dispatch_with(
             &actor,
-            rrequest(Command::SubmitPayment(OperationRequest {
-                wallet_id: WALLET,
-                operation_id: pc::OP,
-                request_key: std::array::from_fn(|i| 0xc0 + i as u8),
-            })),
+            rrequest(Command::SubmitPayment(submission_request(WALLET))),
             Some(&submitted),
             &mut entropy,
         ));
@@ -174,22 +121,13 @@ impl Fixture {
     fn from_plain(profile: Profile, plain: Vec<u8>, mut header: Header) -> Self {
         let (scratch, store) = pc::directory(profile, false);
         header.salt = std::array::from_fn(|i| i as u8);
-        let mut encoded = header.encode(plain.len()).unwrap().to_vec();
-        encoded.extend(
-            crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &encoded, &plain)
-                .unwrap(),
-        );
-        fs::write(scratch.0.join("w/wallet.oliv"), encoded).unwrap();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut runtime = unlock_existing(
-            Runtime::open(Config {
-                profile,
-                state_dir: scratch.0.join("w"),
-                peer: listener.local_addr().unwrap(),
-                headers: Some(store),
-            })
-            .unwrap(),
-        );
+        fs::write(
+            scratch.0.join("w/wallet.oliv"),
+            snapshot_envelope(&header, &plain),
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut runtime = open_fixture_runtime(profile, &scratch, store, &listener);
         let utc = runtime.authority.wallet.effect_floor().unwrap();
         let (monitor, instant) = clock(&runtime.authority, utc);
         // Keep automatic post-write samples conservative under this historical
