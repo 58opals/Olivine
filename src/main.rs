@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod backup_handoff_cli;
 mod client;
 mod protocol;
 mod runtime_cli;
@@ -39,6 +40,7 @@ const COMMAND_HELP: &str = "
 Wallet and utility commands:
   olivine setup --help       Wallet and client setup
   olivine runtime --help     Foreground authority and local clients
+  olivine backup-handoff --help  Pair and verify a separately saved backup
   olivine watch-only --help  Local historical chain reader
   olivine request-key        Fresh request key for a new intention
 
@@ -374,6 +376,12 @@ fn store_error(error: io::Error) -> io::Error {
 }
 
 fn main() -> ExitCode {
+    let mut invocation = env::args_os();
+    if let Some(invoked) = invocation.next()
+        && let Some(exit) = olivine::setup::run_launcher(&invoked, invocation.next().is_some())
+    {
+        return exit;
+    }
     if let Some(command) = env::args_os().nth(1) {
         if command == "--version" && env::args_os().count() == 2 {
             println!("olivine {}", env!("CARGO_PKG_VERSION"));
@@ -391,6 +399,9 @@ fn main() -> ExitCode {
         }
         if command == "runtime" {
             return runtime_cli::run(env::args_os().skip(2));
+        }
+        if command == "backup-handoff" {
+            return backup_handoff_cli::run(env::args_os().skip(2));
         }
         if command == "watch-only" {
             return olivine::watch_only::run(env::args_os().skip(2));

@@ -84,7 +84,7 @@ fn ready() -> Vec<u8> {
     .to_vec()
 }
 fn framing(base: Instant, phase: &str) -> Framing {
-    let mut f = Framing::new_at(base).unwrap();
+    let mut f = Framing::new_at(base, AUTH_TIMEOUT).unwrap();
     if phase == "application" {
         f.switch_to_application_at(base).unwrap();
     }
@@ -260,6 +260,55 @@ fn frozen_prefix_eof_retry_and_allocation_boundaries_use_one_io_per_poll() {
         }
     }
 }
+#[test]
+fn in_process_pair_shares_its_thirty_second_authentication_deadline() {
+    let (unix, _peer) = UnixStream::pair().unwrap();
+    let unix_started = Instant::now();
+    let unix = FramedStream::accepted_at(unix, unix_started).unwrap();
+    assert_eq!(unix.auth_deadline(), unix_started + Duration::from_secs(5));
+
+    let before = Instant::now();
+    let (mut client, mut server) = FramedStream::in_process_pair().unwrap();
+    let after = Instant::now();
+    let timeout = Duration::from_secs(30);
+    let deadline = client.auth_deadline();
+    assert!((before + timeout..=after + timeout).contains(&deadline));
+    assert_eq!(server.auth_deadline(), deadline);
+
+    // A prefix started late in authentication cannot move either cutoff.
+    let near_deadline = deadline - Duration::from_nanos(1);
+    assert_eq!(
+        client
+            .framing
+            .start_write_with(
+                &mut client.stream,
+                Frame::new(ready()).unwrap(),
+                near_deadline,
+                || near_deadline,
+            )
+            .unwrap(),
+        WriteStatus::Pending { started: true },
+    );
+    assert!(matches!(
+        server
+            .framing
+            .poll_read_with(&mut server.stream, near_deadline, || near_deadline),
+        Ok(ReadStatus::Pending),
+    ));
+    assert!(matches!(
+        client
+            .framing
+            .poll_write_with(&mut client.stream, deadline, || deadline),
+        Err(StreamError::Timeout),
+    ));
+    assert!(matches!(
+        server
+            .framing
+            .poll_read_with(&mut server.stream, deadline, || deadline),
+        Err(StreamError::Timeout),
+    ));
+}
+
 #[test]
 fn original_auth_deadline_includes_idle_partial_frames_and_phase_switch() {
     let data = oracle::fixture("stream");

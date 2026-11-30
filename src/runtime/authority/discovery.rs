@@ -7,7 +7,10 @@ use crate::{
     block,
     block_download::{self, AcquireError, AcquireLimits, BlockPayload},
     chain::Chain,
-    local_protocol::{self as wire, CorrelationId, Frame, RecoveryDiscoveryRequest},
+    local_protocol::{
+        self as wire, CorrelationId, Frame, RecoveryCoverageRequest, RecoveryDiscoveryRequest,
+    },
+    transaction::Outpoint,
     wallet::{self, ChainPoint, RefusalCode},
 };
 use std::{
@@ -31,6 +34,7 @@ struct Scope {
     wallet_id: [u8; 16],
     snapshot: [u8; 32],
     chain_sequence: u64,
+    include_saved_frontiers: bool,
     deadline: Instant,
 }
 
@@ -48,6 +52,7 @@ pub(in crate::runtime) struct DiscoveryPending {
     scope: Scope,
     id: CorrelationId,
     request: RecoveryDiscoveryRequest,
+    spend_candidates: Option<Vec<Outpoint>>,
 }
 
 pub(in crate::runtime) struct DiscoveryOutput {
@@ -102,6 +107,30 @@ impl Authority {
         id: CorrelationId,
         request: RecoveryDiscoveryRequest,
     ) -> BoundaryResult<DiscoveryStart> {
+        self.start_recovery_block(session, id, request, None)
+    }
+
+    pub(in crate::runtime) fn start_coverage(
+        &mut self,
+        session: &Session,
+        id: CorrelationId,
+        request: RecoveryCoverageRequest,
+    ) -> BoundaryResult<DiscoveryStart> {
+        self.start_recovery_block(
+            session,
+            id,
+            request.selection,
+            Some(request.spend_candidates),
+        )
+    }
+
+    fn start_recovery_block(
+        &mut self,
+        session: &Session,
+        id: CorrelationId,
+        request: RecoveryDiscoveryRequest,
+        spend_candidates: Option<Vec<Outpoint>>,
+    ) -> BoundaryResult<DiscoveryStart> {
         let deadline = Instant::now()
             .checked_add(TIMEOUT)
             .ok_or(BoundaryError::Unavailable)?;
@@ -114,9 +143,10 @@ impl Authority {
         else {
             return refuse(&id, RefusalCode::Unavailable, None);
         };
-        let Ok(snapshot) = self
-            .wallet
-            .runtime_discovery_source(owner, request.wallet_id)
+        let include_saved_frontiers = spend_candidates.is_some();
+        let Ok(snapshot) =
+            self.wallet
+                .runtime_discovery_source(owner, request.wallet_id, include_saved_frontiers)
         else {
             return refuse(&id, RefusalCode::Unavailable, None);
         };
@@ -127,6 +157,7 @@ impl Authority {
             wallet_id: request.wallet_id,
             snapshot,
             chain_sequence: store.sequence(),
+            include_saved_frontiers,
             deadline,
         };
         scope.check_time()?;
@@ -141,7 +172,7 @@ impl Authority {
         let job = thread::Builder::new().spawn(move || {
             let timeout = deadline.saturating_duration_since(Instant::now());
             if let Some(source) = https {
-                return source.block(&header, timeout);
+                return source.block(&header, timeout, None);
             }
             block_download::acquire(
                 peer,
@@ -167,6 +198,7 @@ impl Authority {
             scope,
             id,
             request,
+            spend_candidates,
         }))
     }
 
@@ -221,6 +253,25 @@ impl Authority {
                 _ => RefusalCode::Unavailable,
             })?;
         let request = &pending.request;
+        let error_code = |error| match error {
+            wallet::Error::UnsupportedData => RefusalCode::UnsupportedData,
+            _ => RefusalCode::Unavailable,
+        };
+        if let Some(candidates) = pending.spend_candidates.as_deref() {
+            let (observation, spends) = self
+                .wallet
+                .inspect_recovery_coverage_block(
+                    owner,
+                    store.chain(),
+                    &block,
+                    (request.branch, request.children.clone()),
+                    candidates,
+                    wire::MAX_RECOVERY_DISCOVERY_ROWS,
+                )
+                .map_err(error_code)?;
+            return wire::encode_recovery_coverage_reply(&pending.id, observation, spends)
+                .map_err(|_| RefusalCode::UnsupportedData);
+        }
         let observation = self
             .wallet
             .inspect_recovery_discovery_block_with_limit(
@@ -231,10 +282,7 @@ impl Authority {
                 request.children.clone(),
                 wire::MAX_RECOVERY_DISCOVERY_ROWS,
             )
-            .map_err(|error| match error {
-                wallet::Error::UnsupportedData => RefusalCode::UnsupportedData,
-                _ => RefusalCode::Unavailable,
-            })?;
+            .map_err(error_code)?;
         wire::encode_recovery_discovery_reply(&pending.id, observation)
             .map_err(|_| RefusalCode::UnsupportedData)
     }
@@ -250,7 +298,7 @@ impl Authority {
         if store.sequence() != scope.chain_sequence
             || self
                 .wallet
-                .runtime_discovery_source(owner, scope.wallet_id)
+                .runtime_discovery_source(owner, scope.wallet_id, scope.include_saved_frontiers)
                 .ok()
                 != Some(scope.snapshot)
         {

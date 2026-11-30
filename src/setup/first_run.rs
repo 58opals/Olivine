@@ -1,28 +1,44 @@
 //! Guided first-run states over the existing authority, layout and grant contracts.
 
-use super::{Layout, Owner, Result, connection, create_layout, lifecycle, output, unlock_with};
+use super::{
+    INCOMPLETE_SETUP, Layout, Owner, Result, connection, create_layout_with, lifecycle, output,
+    unlock_with,
+};
 use crate::{
     contextual::Profile,
     json::{self, Limits, Value},
     local_client::read_terminal_passphrase,
-    local_protocol::{Command, ProcessState, UnlockMaterial},
+    local_protocol::{Command, ProcessState, SetupAccount, UnlockMaterial},
+    wallet::Wallet,
+    wallet_freshness::Blocker,
 };
+#[cfg(target_os = "macos")]
+use std::os::unix::process::CommandExt;
 use std::{
     env,
     ffi::OsString,
     fs::{self, File},
     io::{self, IsTerminal, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
-    os::{fd::AsFd, unix::process::CommandExt},
+    os::fd::AsFd,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
+mod network;
+pub(super) use network::OnboardRoute;
+
 pub(super) const OFFLINE: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
+const VERIFY_WAIT: Duration = Duration::from_secs(150);
+const RECOVERY_REQUIRED: &str =
+    "This wallet is restricted. Follow its owner recovery procedure before connecting a host.";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const PRIVATE_INPUT: &str = "Enter the passphrase privately in Terminal. Use 16–1024 bytes.";
+pub(super) const PRIVATE_INPUT: &str =
+    "Enter the passphrase privately in Terminal. Use 16–1024 bytes.";
 pub(super) const TERMINAL_CHILD: &str = "--terminal-guard-child";
-const STTY: &str = if cfg!(target_os = "macos") {
+pub(super) const STTY: &str = if cfg!(target_os = "macos") {
     "/bin/stty"
 } else {
     "/usr/bin/stty"
@@ -103,7 +119,11 @@ fn authority(
     }
 }
 
-pub(super) fn start(layout: &Layout, peer: SocketAddr) -> Result<()> {
+pub(super) fn start(layout: &Layout, peer: Option<SocketAddr>) -> Result<()> {
+    let peer = match peer {
+        Some(peer) => peer,
+        None => OnboardRoute::Saved.existing_peer(layout)?,
+    };
     let (state, authority_selection, network_configuration) =
         authority(lifecycle::ensure(layout, peer)?, peer);
     emit(object([
@@ -166,7 +186,7 @@ fn owner_input_needed(
 }
 
 pub(super) fn prepare(directory: PathBuf, name: &str, use_default: bool) -> Result<()> {
-    prepare_with_output(directory, name, use_default, false)
+    prepare_with_output(directory, name, use_default, None)
 }
 
 pub(super) fn onboard(
@@ -174,35 +194,35 @@ pub(super) fn onboard(
     name: &str,
     use_default: bool,
     terminal: TerminalInput<'_>,
+    route: OnboardRoute,
 ) -> Result<()> {
     if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
         return Err(
             "Run setup onboard in an interactive terminal on macOS or Linux. For automated setup, use setup prepare.",
         );
     }
-    let (state, _) = authorize_wallet(&directory, use_default, terminal)?;
+    let (state, network) = authorize_wallet(&directory, use_default, terminal, Some(route))?;
     if state != ProcessState::Unlocked {
         return Err(
             "The wallet is busy. Wait for the current action to finish, then run setup onboard again.",
         );
     }
-    prepare_with_output(directory, name, use_default, true)
+    prepare_with_output(directory, name, use_default, Some(network == "configured"))
 }
 
 fn prepare_with_output(
     directory: PathBuf,
     name: &str,
     use_default: bool,
-    text: bool,
+    terminal_online: Option<bool>,
 ) -> Result<()> {
     const LOCKED: &str =
         "The wallet locked during setup. Run setup onboard again in your Terminal.";
     const BUSY: &str =
         "The wallet is busy. Wait for the current action to finish, then run setup onboard again.";
-    const RECOVERY: &str =
-        "This wallet is restricted. Follow its owner recovery procedure before connecting a host.";
     const CLOCK: &str =
         "The authority cannot accept the clock. Inspect setup status before reconnecting.";
+    let text = terminal_online.is_some();
     let Some(layout) = open_layout(&directory)? else {
         if text {
             return Err(
@@ -211,8 +231,12 @@ fn prepare_with_output(
         }
         return owner_input_needed(&directory, use_default, false, "unconfigured");
     };
-    let (_, authority_selection, network) =
-        authority(lifecycle::ensure(&layout, OFFLINE)?, OFFLINE);
+    let (_, authority_selection, network) = if text {
+        (lifecycle::check_running(&layout)?, "existing", "unknown")
+    } else {
+        let peer = OnboardRoute::Saved.existing_peer(&layout)?;
+        authority(lifecycle::ensure(&layout, peer)?, peer)
+    };
     let status = layout.status()?;
     match status.process_state {
         ProcessState::Locked if text => return Err(LOCKED),
@@ -235,9 +259,9 @@ fn prepare_with_output(
     let recovery = owner.recovery()?;
     if recovery.blocker().is_some() {
         return if text {
-            Err(RECOVERY)
+            Err(RECOVERY_REQUIRED)
         } else {
-            blocked("recoveryRequired", "inspectRecovery", RECOVERY)
+            blocked("recoveryRequired", "inspectRecovery", RECOVERY_REQUIRED)
         };
     }
     if !owner
@@ -264,6 +288,9 @@ fn prepare_with_output(
     let wallet_id = crate::wallet_state::hex(&owner.wallet_id);
     let account_id = crate::wallet_state::hex(&recovery.account_id);
     if text {
+        if terminal_online == Some(true) {
+            show_verified_scan(&owner, recovery.account_id, account)?;
+        }
         return show_host_setup(&launcher, &wallet_id, &account_id);
     }
     let launcher = launcher.into_value();
@@ -314,6 +341,38 @@ fn prepare_with_output(
     ]))
 }
 
+fn show_verified_scan(
+    owner: &Owner<'_>,
+    account_id: [u8; 16],
+    mut account: SetupAccount,
+) -> Result<()> {
+    let deadline = Instant::now() + VERIFY_WAIT;
+    let network = match owner.layout.profile {
+        Profile::Mainnet => "Mainnet",
+        Profile::Chipnet => "Chipnet",
+    };
+    eprintln!("Checking the BCH {network} chain and scanning a full block…");
+    loop {
+        if account.scan_complete
+            && account.scan_height == Some(account.selected_height)
+            && (account.spend_ready || account.blocker == Some(Blocker::InsufficientFunds))
+        {
+            return output(
+                format!(
+                    "Verified {network} through block {}.\n",
+                    account.selected_height
+                )
+                .as_bytes(),
+            );
+        }
+        if Instant::now() >= deadline {
+            return output(format!("Olivine is still checking {network}. Synchronization will continue in the background.\n").as_bytes());
+        }
+        thread::sleep(Duration::from_millis(750));
+        account = owner.account(account_id)?;
+    }
+}
+
 fn show_host_setup(
     launcher: &connection::HostEntry,
     wallet_id: &str,
@@ -352,54 +411,50 @@ Reconnect if your host still uses old settings. Check that your host can read:
     )
 }
 
-fn guard_terminal(args: &[OsString]) -> Result<UnlockMaterial> {
+#[cfg(target_os = "linux")]
+pub(super) fn guard_terminal<T>(args: &[OsString]) -> Result<T> {
+    super::terminal_linux::start(args)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(super) fn guard_terminal<T>(_: &[OsString]) -> Result<T> {
+    Err(PRIVATE_INPUT)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn guard_terminal<T>(args: &[OsString]) -> Result<T> {
     // Replace the foreground PID so Ctrl-C cannot report completion while
     // the terminal restore is pending. The Rust child reads the passphrase
     // directly from the protected terminal. This guard handles no secret.
     let executable = env::current_exe().map_err(|_| PRIVATE_INPUT)?;
-    let (shell, options, line_mode) = if cfg!(target_os = "macos") {
-        ("/bin/zsh", "-dfc", "noncanonical")
-    } else {
-        ("/bin/sh", "-c", "canonical")
-    };
-    let _ = Process::new(shell)
+    let _ = Process::new("/bin/zsh")
         .env_remove("ENV")
         .env_remove("BASH_ENV")
         .env_remove("ZDOTDIR")
         .args([
-            options,
+            "-dfc",
             r#"
             stty=$1
-            line_mode=$2
-            shift 2
+            shift
             mode=$("$stty" -g) || exit 1
-            if [ "$line_mode" = noncanonical ]; then
-                zmodload zsh/system || exit 1
-            fi
+            zmodload zsh/system || exit 1
             restore_terminal() {
                 trap '' HUP INT QUIT TERM
-                if [ "$line_mode" = noncanonical ]; then
-                    # Discard queued input while it is still hidden. On Darwin,
-                    # returning to canonical mode can retype pending input.
-                    while sysread -t 0 -s 4096 -o 1 >/dev/null; do :; done
-                    "$stty" "$mode" -echo -echonl || return 1
-                    sysread -t 0 -s 4096 -o 1 >/dev/null
-                fi
+                # Discard queued input while it is still hidden. On Darwin,
+                # returning to canonical mode can retype pending input.
+                while sysread -t 0 -s 4096 -o 1 >/dev/null; do :; done
+                "$stty" "$mode" -echo -echonl || return 1
+                sysread -t 0 -s 4096 -o 1 >/dev/null
                 "$stty" "$mode"
             }
             trap 'restore_terminal || exit 1' 0
             trap 'exit 130' INT
             trap 'exit 1' HUP QUIT TERM
-            if [ "$line_mode" = noncanonical ]; then
-                "$stty" -icanon min 1 time 0 isig -echo -echonl -noflsh -istrip -parmrk || exit 1
-            else
-                "$stty" icanon isig -echo -echonl -noflsh -istrip -parmrk || exit 1
-            fi
+            "$stty" -icanon min 1 time 0 isig -echo -echonl -noflsh -istrip -parmrk || exit 1
             "$@"
             "#,
             "olivine-terminal-guard",
             STTY,
-            line_mode,
         ])
         .arg(executable)
         .args(["setup", TERMINAL_CHILD])
@@ -438,29 +493,10 @@ pub(super) fn check_guarded_terminal() -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn discard_terminal_input() -> Result<()> {
-    // A refused first line can leave a pasted confirmation queued. Consume
-    // it while input is still hidden, without waiting for more input.
-    let tty = io::stdin()
-        .as_fd()
-        .try_clone_to_owned()
-        .map_err(|_| PRIVATE_INPUT)?;
-    let mode = Process::new(STTY)
-        .args(["-icanon", "min", "0", "time", "0", "-echo", "-echonl"])
-        .env_clear()
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|_| PRIVATE_INPUT)?;
-    if !mode.success() {
-        return Err(PRIVATE_INPUT);
-    }
-    crate::local_client::discard_terminal_input(&mut File::from(tty)).map_err(|_| PRIVATE_INPUT)
-}
-
-fn read_private_terminal(creating: bool, terminal: TerminalInput<'_>) -> Result<UnlockMaterial> {
+pub(super) fn read_private_terminal(
+    creating: bool,
+    terminal: TerminalInput<'_>,
+) -> Result<UnlockMaterial> {
     if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
         return Err(PRIVATE_INPUT);
     }
@@ -482,7 +518,7 @@ fn read_private_terminal(creating: bool, terminal: TerminalInput<'_>) -> Result<
     Ok(material)
 }
 
-fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
+pub(super) fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
     let tty = io::stdin()
         .as_fd()
         .try_clone_to_owned()
@@ -501,8 +537,36 @@ fn authorize_wallet(
     directory: &Path,
     use_default: bool,
     terminal: TerminalInput<'_>,
+    onboard_route: Option<OnboardRoute>,
 ) -> Result<(ProcessState, &'static str)> {
     let layout = open_layout(directory)?;
+    let route = if layout.is_none() && matches!(onboard_route, Some(OnboardRoute::Saved)) {
+        if let TerminalInput::Unguarded(args) = terminal {
+            return guard_terminal(args);
+        }
+        network::read_choice()?
+    } else {
+        onboard_route.unwrap_or(OnboardRoute::Saved)
+    };
+    if let Some(layout) = &layout
+        && route.needs_public_peer(layout)?
+    {
+        let material = read_private_terminal(false, terminal)?;
+        let peer = network::attach_public_peer(layout, material.as_bytes())?;
+        if matches!(
+            lifecycle::ensure(layout, peer)?,
+            lifecycle::Selection::Reused(_)
+        ) {
+            return Err(
+                "The public peer is saved. Stop the running authority and run setup onboard to use the saved route.",
+            );
+        }
+        return Ok((unlock_with(layout, material)?.process_state, "configured"));
+    }
+    let mut peer = match &layout {
+        Some(layout) => route.existing_peer(layout)?,
+        None => OFFLINE,
+    };
     let (state, mut network) = match &layout {
         Some(layout)
             if matches!(terminal, TerminalInput::Unguarded(_))
@@ -514,11 +578,20 @@ fn authorize_wallet(
             if layout.endpoints_absent() {
                 (ProcessState::Locked, "unconfigured")
             } else {
+                if matches!(route, OnboardRoute::Offline | OnboardRoute::Peer(_)) {
+                    return Err(network::STOP_FIRST);
+                }
                 (lifecycle::check_running(layout)?, "unknown")
             }
         }
         Some(layout) => {
-            let (state, _, network) = authority(lifecycle::ensure(layout, OFFLINE)?, OFFLINE);
+            let selection = lifecycle::ensure(layout, peer)?;
+            if matches!(route, OnboardRoute::Offline | OnboardRoute::Peer(_))
+                && matches!(selection, lifecycle::Selection::Reused(_))
+            {
+                return Err(network::STOP_FIRST);
+            }
+            let (state, _, network) = authority(selection, peer);
             (state, network)
         }
         None => (ProcessState::Locked, "unconfigured"),
@@ -529,13 +602,33 @@ fn authorize_wallet(
             let layout = match layout {
                 Some(layout) => layout,
                 None => {
-                    let layout = create_layout(
+                    let selected = route.fresh_peer()?;
+                    peer = selected
+                        .as_ref()
+                        .map_or(OFFLINE, |selected| selected.address);
+                    let layout = create_layout_with(
                         directory.to_owned(),
                         Profile::Mainnet,
                         use_default,
-                        material.as_bytes(),
+                        |layout| {
+                            if let Some(selected) = selected {
+                                selected.save(layout)?;
+                            }
+                            Wallet::create_guided(
+                                &layout.wallet(),
+                                Profile::Mainnet,
+                                material.as_bytes(),
+                                peer.port() != 0,
+                            )
+                            .map_err(|_| INCOMPLETE_SETUP)?;
+                            Ok(())
+                        },
                     )?;
-                    (_, _, network) = authority(lifecycle::ensure(&layout, OFFLINE)?, OFFLINE);
+                    let selection = lifecycle::ensure(&layout, peer)?;
+                    if matches!(selection, lifecycle::Selection::Reused(_)) {
+                        return Err(network::STOP_FIRST);
+                    }
+                    (_, _, network) = authority(selection, peer);
                     layout
                 }
             };
@@ -551,7 +644,7 @@ pub(super) fn authorize(
     use_default: bool,
     terminal: TerminalInput<'_>,
 ) -> Result<()> {
-    let (state, network) = authorize_wallet(&directory, use_default, terminal)?;
+    let (state, network) = authorize_wallet(&directory, use_default, terminal, None)?;
     emit(object([
         ("schema_version", Value::Number("1".into())),
         (

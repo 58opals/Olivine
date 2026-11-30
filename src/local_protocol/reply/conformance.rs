@@ -22,6 +22,10 @@ fn setup_status_reads_scoped_legacy_and_current_peer_diagnostics() {
     };
     for (code, expected) in [
         ("networkUnreachable", PeerError::NetworkUnreachable),
+        (
+            "nativeConnectionRefused",
+            PeerError::NativeConnectionRefused,
+        ),
         ("httpsHelperMissing", PeerError::HttpsHelperMissing),
         (
             "httpsCertificateVerificationFailed",
@@ -33,6 +37,10 @@ fn setup_status_reads_scoped_legacy_and_current_peer_diagnostics() {
             PeerError::HttpsConnectionTimedOut,
         ),
         ("httpsProxyTimedOut", PeerError::HttpsProxyTimedOut),
+        (
+            "httpsSourceDisagreement",
+            PeerError::HttpsSourceDisagreement,
+        ),
     ] {
         let reply = || response(Some(string(code)));
         assert!(
@@ -52,6 +60,129 @@ fn setup_status_reads_scoped_legacy_and_current_peer_diagnostics() {
         response(Some(string("unrecognized")))
             .into_setup_peer_error(wallet, account, Profile::Chipnet)
             .is_err()
+    );
+}
+
+#[test]
+fn setup_status_requires_matching_recovery_scope_before_displaying_a_subtotal() {
+    let wallet = [1; 16];
+    let account = [2; 16];
+    let point = |height, hash| object([("height", string(height)), ("hash", hex(&[hash; 32]))]);
+    let response = |complete, scanned, ends, subtotal: Option<&str>| {
+        let mut fields = vec![
+            ("wallet_id".into(), hex(&wallet)),
+            ("account_id".into(), hex(&account)),
+            ("network".into(), profile_value(Profile::Chipnet)),
+            (
+                "view".into(),
+                object([
+                    ("selected_tip", point("115", 1)),
+                    ("scan_tip", scanned),
+                    ("observed_at_utc", Value::Null),
+                    ("scan_complete", Value::Bool(complete)),
+                    ("spend_ready", Value::Bool(false)),
+                    ("blocker", string("recoveryRequired")),
+                ]),
+            ),
+            ("confirmed_sat".into(), Value::Null),
+            ("immature_sat".into(), Value::Null),
+            ("reserved_sat".into(), Value::Null),
+            ("spendable_sat".into(), Value::Null),
+            ("unsupported_token_sat".into(), Value::Null),
+            ("unsupported_token_output_count".into(), Value::Null),
+        ];
+        if let Some((receive_end, change_end)) = ends {
+            fields.push((
+                "recovery_scan".into(),
+                object([
+                    ("first_block", point("10", 3)),
+                    ("receive_end_exclusive", string(receive_end)),
+                    ("change_end_exclusive", string(change_end)),
+                    (
+                        "confirmed_in_range_sat",
+                        subtotal.map_or(Value::Null, string),
+                    ),
+                ]),
+            ));
+        }
+        Reply {
+            id: CorrelationId::new("status").unwrap(),
+            outcome: Outcome::Success(Value::Object(fields)),
+        }
+    };
+    let inspect =
+        |reply: Reply| reply.into_setup_recovery_balance(wallet, account, Profile::Chipnet);
+    assert_eq!(inspect(response(false, Value::Null, None, None)), Ok(None));
+    assert_eq!(
+        inspect(response(false, point("114", 2), Some(("64", "64")), None)),
+        Ok(Some(SetupRecoveryBalance::Pending)),
+    );
+    let verified = || response(true, point("115", 1), Some(("64", "64")), Some("15781"));
+    assert_eq!(
+        inspect(verified()),
+        Ok(Some(SetupRecoveryBalance::Verified {
+            confirmed_sat: 15_781,
+            first_height: 10,
+            last_height: 115,
+            receive_end: 64,
+            change_end: 64,
+        })),
+    );
+    assert!(
+        verified()
+            .into_setup_recovery_balance(wallet, [0; 16], Profile::Chipnet)
+            .is_err()
+    );
+    assert!(
+        inspect(response(
+            true,
+            point("115", 2),
+            Some(("64", "64")),
+            Some("15781")
+        ))
+        .is_err()
+    );
+    assert!(
+        inspect(response(
+            true,
+            point("115", 1),
+            Some(("65536", "64")),
+            Some("15781")
+        ))
+        .is_err()
+    );
+    assert!(
+        inspect(response(
+            false,
+            point("114", 2),
+            Some(("64", "64")),
+            Some("15781")
+        ))
+        .is_err()
+    );
+    assert_eq!(
+        inspect(response(
+            false,
+            point("114", 2),
+            Some(("65536", "65536")),
+            None
+        )),
+        Ok(Some(SetupRecoveryBalance::Pending)),
+    );
+    assert_eq!(
+        inspect(response(
+            true,
+            point("115", 1),
+            Some(("65536", "65536")),
+            Some("15781")
+        )),
+        Ok(Some(SetupRecoveryBalance::Verified {
+            confirmed_sat: 15_781,
+            first_height: 10,
+            last_height: 115,
+            receive_end: 65_536,
+            change_end: 65_536,
+        })),
     );
 }
 

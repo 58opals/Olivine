@@ -50,6 +50,12 @@ pub(super) fn ensure(layout: &Layout, peer: SocketAddr) -> Result<Selection> {
     if !layout.endpoints_absent() {
         return check_running(layout).map(Selection::Reused);
     }
+    if let Err(error) = layout.require_idle_writers() {
+        if !layout.endpoints_absent() {
+            return check_running(layout).map(Selection::Reused);
+        }
+        return Err(error);
+    }
 
     let (mut authority, mut receipt) = spawn(layout, Some(peer))?;
     let ready = read_receipt(&mut receipt);

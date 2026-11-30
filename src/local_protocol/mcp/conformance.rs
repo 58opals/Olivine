@@ -2,7 +2,10 @@ use super::{Event, Output, RequestId, Session, read_payload};
 use crate::{
     contextual::Profile,
     json::{self, Limits, Value},
-    local_protocol::{Command, Reply, decode_reply, encode_request},
+    local_protocol::{
+        Command, CorrelationId, Reply, decode_reply, decode_request, encode_request,
+        request_from_params,
+    },
 };
 use std::{
     collections::VecDeque,
@@ -84,7 +87,7 @@ fn catalogue(references: &Value) -> Value {
     let Value::Array(mut catalogue) = member(references, "tool_catalogue").clone() else {
         panic!("expected independent catalogue")
     };
-    assert_eq!(catalogue.len(), 13);
+    assert_eq!(catalogue.len(), 14);
     for descriptor in &mut catalogue {
         let Value::Object(fields) = descriptor else {
             panic!("expected tool descriptor")
@@ -412,6 +415,177 @@ fn payment_recipient_must_match_the_session_profile() {
             panic!("wrong-network payment must fail before typed handoff")
         };
         assert_object(output_value(&output), &invalid, "wrong recipient network");
+    }
+}
+
+#[test]
+fn funding_address_has_the_same_receive_intent_with_closed_parameters() {
+    let arguments = r#""wallet_id":"000102030405060708090a0b0c0d0e0f","account_id":"101112131415161718191a1b1c1d1e1f","request_key":"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf""#;
+    let call = |method, extra| {
+        format!(
+            r#"{{"jsonrpc":"2.0","id":"funding","method":"tools/call","params":{{"name":"{method}","arguments":{{{arguments}{extra}}}}}}}"#
+        )
+    };
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        let Event::Call { request, .. } =
+            ready_session_for(profile).receive(call("request_funding_address", "").as_bytes())
+        else {
+            panic!("expected a typed funding address request")
+        };
+        let frame = encode_request(&request, profile).unwrap();
+        let decoded = decode_request(frame.as_bytes(), profile).unwrap();
+        let Command::FundingAddress(receive) = decoded.command else {
+            panic!("expected the funding address method in the local frame")
+        };
+        assert_eq!(receive.profile, profile);
+
+        let Event::Call { request: raw, .. } =
+            ready_session_for(profile).receive(call("create_receive_request", "").as_bytes())
+        else {
+            panic!("expected the existing receive request")
+        };
+        let bound = |command: &Command| {
+            command
+                .normalized()
+                .unwrap()
+                .unwrap()
+                .binding_digest(&[0x42; 16])
+                .unwrap()
+        };
+        assert_eq!(bound(&request.command), bound(&raw.command));
+    }
+
+    let invalid = parse(
+        br#"{"jsonrpc":"2.0","id":"funding","error":{"code":-32602,"message":"Invalid params"}}"#,
+    );
+    for extra in [
+        r#", "proof":"ab""#,
+        r#", "pairing_directory":"/tmp/pairing""#,
+    ] {
+        let Event::Reply(output) =
+            ready_session().receive(call("request_funding_address", extra).as_bytes())
+        else {
+            panic!("funding address arguments must reject caller-supplied evidence and paths")
+        };
+        assert_object(
+            output_value(&output),
+            &invalid,
+            "unexpected funding argument",
+        );
+    }
+
+    let internal_args = br#"{"wallet_id":"000102030405060708090a0b0c0d0e0f","account_id":"101112131415161718191a1b1c1d1e1f","operation_id":"202122232425262728292a2b2c2d2e2f"}"#;
+    assert!(
+        request_from_params(
+            CorrelationId::new("funding").unwrap(),
+            "funding_address_projection",
+            internal_args,
+            Profile::Mainnet,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn first_funding_address_is_a_closed_local_read_outside_mcp() {
+    use crate::wallet::ReadRequest;
+
+    const ARGUMENTS: &str = r#"{"wallet_id":"11111111111111111111111111111111","account_id":"22222222222222222222222222222222"}"#;
+    let local = |arguments: &str| {
+        request_from_params(
+            CorrelationId::new("first").unwrap(),
+            "get_first_funding_address",
+            arguments.as_bytes(),
+            Profile::Mainnet,
+        )
+    };
+    let request = local(ARGUMENTS).unwrap();
+    assert!(request.command.normalized().unwrap().is_none());
+    let frame = encode_request(&request, Profile::Mainnet).unwrap();
+    let decoded = decode_request(frame.as_bytes(), Profile::Mainnet).unwrap();
+    let Command::Read(ReadRequest::FirstFundingAddress {
+        wallet_id,
+        account_id,
+    }) = decoded.command
+    else {
+        panic!("expected the first funding address read");
+    };
+    assert_eq!(wallet_id, [0x11; 16]);
+    assert_eq!(account_id, [0x22; 16]);
+    for malformed in [
+        r#"{"wallet_id":"11111111111111111111111111111111"}"#,
+        r#"{"wallet_id":"11111111111111111111111111111111","account_id":"22222222222222222222222222222222","proof":"ab"}"#,
+    ] {
+        assert!(local(malformed).is_err());
+    }
+
+    let call = format!(
+        r#"{{"jsonrpc":"2.0","id":"first","method":"tools/call","params":{{"name":"get_first_funding_address","arguments":{ARGUMENTS}}}}}"#
+    );
+    let Event::Reply(output) = ready_session().receive(call.as_bytes()) else {
+        panic!("the MCP bridge must refuse the local read");
+    };
+    let invalid = parse(
+        br#"{"jsonrpc":"2.0","id":"first","error":{"code":-32602,"message":"Invalid params"}}"#,
+    );
+    assert_object(output_value(&output), &invalid, "local read through MCP");
+}
+
+#[test]
+fn payment_budget_fields_round_trip_as_optional_canonical_satoshis() {
+    const PREFIX: &str = r#"{"jsonrpc":"2.0","id":"budget","method":"tools/call","params":{"name":"prepare_payment","arguments":{"wallet_id":"000102030405060708090a0b0c0d0e0f","account_id":"101112131415161718191a1b1c1d1e1f","request_key":"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf","recipient":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a","amount_sat":"1000""#;
+    let call = |extra: &str| [PREFIX, extra, "}}}"].concat();
+    for (extra, fee, debit) in [
+        ("", None, None),
+        (r#","max_fee_sat":"0""#, Some(0), None),
+        (
+            r#","max_total_debit_sat":"2100000000000000""#,
+            None,
+            Some(2_100_000_000_000_000),
+        ),
+        (
+            r#","max_fee_sat":"219","max_total_debit_sat":"1219""#,
+            Some(219),
+            Some(1219),
+        ),
+    ] {
+        let Event::Call { request, .. } = ready_session().receive(call(extra).as_bytes()) else {
+            panic!("valid optional limits refused")
+        };
+        let Command::PreparePayment(payment) = &request.command else {
+            panic!("expected typed payment command")
+        };
+        assert_eq!(payment.limits.max_fee_sat, fee);
+        assert_eq!(payment.limits.max_total_debit_sat, debit);
+        let frame = encode_request(&request, Profile::Mainnet).unwrap();
+        let local = parse(frame.as_bytes());
+        let Value::Object(params) = member(&local, "params") else {
+            panic!("expected local payment parameters")
+        };
+        for (field, limit) in [("max_fee_sat", fee), ("max_total_debit_sat", debit)] {
+            assert_eq!(
+                params
+                    .iter()
+                    .find(|(name, _)| name == field)
+                    .map(|(_, v)| v),
+                limit
+                    .map(|amount| Value::String(amount.to_string()))
+                    .as_ref(),
+            );
+        }
+    }
+
+    let invalid = parse(
+        br#"{"jsonrpc":"2.0","id":"budget","error":{"code":-32602,"message":"Invalid params"}}"#,
+    );
+    for field in ["max_fee_sat", "max_total_debit_sat"] {
+        for value in ["null", "0", r#""-1""#, r#""01""#, r#""2100000000000001""#] {
+            let extra = format!(r#","{field}":{value}"#);
+            let Event::Reply(output) = ready_session().receive(call(&extra).as_bytes()) else {
+                panic!("noncanonical or out-of-range payment limit accepted")
+            };
+            assert_object(output_value(&output), &invalid, field);
+        }
     }
 }
 

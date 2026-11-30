@@ -247,9 +247,19 @@ impl FramedStream {
     }
 
     fn with_transport(stream: Transport, started: Instant) -> Result<Self, StreamError> {
-        let mut framing = Framing::new_at(started)?;
+        let auth_timeout = match &stream {
+            Transport::Unix(_) => AUTH_TIMEOUT,
+            // Both ends are owned by the embedded process and share its work budget.
+            Transport::InProcess(_) => FRAME_TIMEOUT,
+        };
+        let mut framing = Framing::new_at(started, auth_timeout)?;
         framing.check_time(Instant::now())?;
         Ok(Self { stream, framing })
+    }
+
+    /// The original transport cutoff, shared with authority admission.
+    pub(crate) const fn auth_deadline(&self) -> Instant {
+        self.framing.auth_deadline
     }
 
     /// Makes at most one underlying read; never consumes the following frame.
@@ -365,12 +375,12 @@ struct Framing {
 }
 
 impl Framing {
-    fn new_at(started: Instant) -> Result<Self, StreamError> {
+    fn new_at(started: Instant, auth_timeout: Duration) -> Result<Self, StreamError> {
         Ok(Self {
             phase: Phase::Authentication,
             health: Health::Open,
             auth_deadline: started
-                .checked_add(AUTH_TIMEOUT)
+                .checked_add(auth_timeout)
                 .ok_or(StreamError::Timeout)?,
             input: Input::empty(),
             output: None,

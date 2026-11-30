@@ -17,7 +17,7 @@ use crate::{
         self, AttemptKind, AuthorityState, BindingResult, EffectTag, Operation, OperationDetail,
         RequestBinding,
     },
-    bip32,
+    bip32, bip39,
     block::Block,
     cashaddr,
     chain::Chain,
@@ -60,6 +60,7 @@ pub use payments::{OperationRequest, PrepareRequest};
 #[cfg(test)]
 mod read_sync_conformance;
 mod reads;
+pub(crate) mod recovery_sweep;
 mod sync_operations;
 
 pub(crate) use auth::RuntimeContext;
@@ -272,9 +273,11 @@ struct Unlocked {
     header: Header,
     key: Key,
     proof: Option<Proof>,
+    https_receive_observation: Option<(ChainPoint, Sample)>,
     live_preparation: Option<([u8; 16], Sample)>,
     relay_wait: Option<payments::RelayWait>,
     watch_cache: Option<WatchCache>,
+    recovery_watch_build: Option<WatchCache>,
     receive_peer_status: crate::peer::observe::Status,
     receive_observation_gap: bool,
     receive_confirmed_source: Option<incoming::ConfirmedSourceStatus>,
@@ -282,6 +285,7 @@ struct Unlocked {
 
 /// Public scripts only. The containing unlocked owner supplies seed identity;
 /// publication drops this cache if that identity changes.
+#[derive(Default)]
 struct WatchCache {
     receive_watch_next: u32,
     change_watch_next: u32,
@@ -290,6 +294,26 @@ struct WatchCache {
 }
 
 impl WatchCache {
+    fn index(&mut self, expanded: bool) -> Result<()> {
+        // Derivation orders receive then change by child index. Capture the
+        // last valid change child before indexing by script.
+        self.last_change_child = self
+            .watches
+            .last()
+            .filter(|watch| watch.chain == DerivationChain::Change)
+            .map(|watch| watch.child_index);
+        self.watches.sort_unstable_by_key(|watch| watch.script);
+        if expanded
+            && self
+                .watches
+                .windows(2)
+                .any(|row| row[0].script == row[1].script)
+        {
+            return Err(Error::InvalidState);
+        }
+        Ok(())
+    }
+
     fn matches(&self, state: &State) -> bool {
         self.receive_watch_next == state.receive_watch_end()
             && self.change_watch_next == state.change_watch_end()
@@ -349,6 +373,24 @@ pub struct Wallet {
     authentication: auth::Authentication,
     sync_work_lease: std::sync::Weak<()>,
     sync_controller_lease: std::sync::Weak<()>,
+}
+
+#[derive(Clone, Copy)]
+enum Initialization<'a> {
+    Fresh {
+        policy: authority::Policy,
+        fast_start: bool,
+    },
+    RecoveryWords(&'a [u8; 32]),
+    #[cfg(test)]
+    LegacyFixture,
+}
+
+struct InitializedWallet {
+    wallet: Wallet,
+    wallet_id: [u8; 16],
+    generation: [u8; 16],
+    first_addresses: Option<[String; 2]>,
 }
 
 pub(crate) struct Secret<const N: usize>([u8; N]);
@@ -429,6 +471,131 @@ fn passphrase(bytes: &[u8]) -> Result<()> {
     }
     Ok(())
 }
+
+fn authenticate_recovery(
+    package: &[u8],
+    profile: Profile,
+    phrase: &[u8],
+) -> Result<(Header, Recovery)> {
+    let header = Header::parse(package, profile, Kind::Recovery)?;
+    let key = Key::derive(phrase, &header.salt)?;
+    let plaintext = Plaintext(key.open(&header, package)?);
+    let recovery = Recovery::decode(&plaintext.0, &header).map_err(|_| Error::InvalidState)?;
+    Ok((header, recovery))
+}
+
+fn match_saved_receive_address(
+    seed: &bip32::Seed,
+    profile: Profile,
+    receive_next: u32,
+    child_index: u32,
+    expected_address: &str,
+) -> Result<String> {
+    if child_index >= receive_next {
+        return Err(Error::AuthorityUnavailable);
+    }
+    let network = wallet_state::address_network(profile);
+    let expected =
+        cashaddr::decode(network, expected_address).map_err(|_| Error::AuthorityUnavailable)?;
+    // Check the exact child inside the issued range. Look-ahead and
+    // derivation that skips an invalid child cannot establish this match.
+    let hash = receive_child_hash(seed, profile, child_index)?;
+    if hash != expected {
+        return Err(Error::AuthorityUnavailable);
+    }
+    Ok(cashaddr::encode(network, &hash))
+}
+
+fn receive_child_hash(seed: &bip32::Seed, profile: Profile, child_index: u32) -> Result<[u8; 20]> {
+    let child = seed
+        .account(profile == Profile::Chipnet, false)
+        .and_then(|branch| branch.child(child_index))
+        .map_err(|_| Error::AuthorityUnavailable)?;
+    Ok(cashaddr::hash160(&child.public_key()))
+}
+
+/// Authenticate a saved encrypted recovery package and match a previously
+/// allocated receive child against independently supplied wallet details.
+/// The digest identifies the precise bytes checked. This read does not
+/// create a wallet or establish the backup's completeness or freshness.
+pub fn verify_recovery_file(
+    profile: Profile,
+    path: &Path,
+    recovery_phrase: &[u8],
+    wallet_id: [u8; 16],
+    account_id: [u8; 16],
+    child_index: u32,
+    expected_address: &str,
+) -> Result<[u8; 32]> {
+    passphrase(recovery_phrase)?;
+    let package = crate::local_client::read_recovery_package(path).map_err(Error::Storage)?;
+    authenticate_saved_receive(
+        &package,
+        profile,
+        recovery_phrase,
+        wallet_id,
+        account_id,
+        child_index,
+        expected_address,
+    )?;
+    Ok(sha256(&package))
+}
+
+fn authenticate_saved_receive(
+    package: &[u8],
+    profile: Profile,
+    recovery_phrase: &[u8],
+    wallet_id: [u8; 16],
+    account_id: [u8; 16],
+    child_index: u32,
+    expected_address: &str,
+) -> Result<Recovery> {
+    let (header, recovery) = authenticate_recovery(package, profile, recovery_phrase)?;
+    if header.wallet_id != wallet_id
+        || recovery.account != account_id
+        || !recovery.frontiers_complete
+    {
+        return Err(Error::AuthorityUnavailable);
+    }
+    match_saved_receive_address(
+        &recovery.seed,
+        profile,
+        recovery.receive_next,
+        child_index,
+        expected_address,
+    )?;
+    Ok(recovery)
+}
+
+/// Reconstruct the standard English words from an authenticated package and
+/// parse them through the same checksum path as a manual words-only restore.
+pub(crate) fn saved_receive_words(
+    package: &[u8],
+    profile: Profile,
+    recovery_phrase: &[u8],
+    wallet_id: [u8; 16],
+    account_id: [u8; 16],
+    child_index: u32,
+    expected_address: &str,
+) -> Result<Secret<32>> {
+    passphrase(recovery_phrase)?;
+    let recovery = authenticate_saved_receive(
+        package,
+        profile,
+        recovery_phrase,
+        wallet_id,
+        account_id,
+        child_index,
+        expected_address,
+    )?;
+    let bip32::Seed::Words(entropy) = &recovery.seed else {
+        return Err(Error::UnsupportedData);
+    };
+    let words = crate::bip39::mnemonic(entropy);
+    crate::bip39::parse(words.as_bytes())
+        .map(Secret::from_bytes)
+        .map_err(|_| Error::InvalidState)
+}
 fn bootstrap(directory: &Directory) -> Result<Secret<32>> {
     let mut bytes = Plaintext(directory.read(OWNER_FILE, 32).map_err(Error::Storage)?);
     let key = Secret(
@@ -487,7 +654,12 @@ fn ordinary_publish(
 
 fn watch_scripts(state: &State) -> Result<Vec<Watch>> {
     let candidates = u64::from(state.receive_watch_end()) + u64::from(state.change_watch_end());
-    if candidates > wallet_scan::MAX_WATCHES as u64 {
+    let limit = if state.has_full_recovery_scope() {
+        u64::from(wallet_scan::RECOVERY_BRANCH_LIMIT) * 2
+    } else {
+        wallet_scan::MAX_WATCHES as u64
+    };
+    if candidates > limit {
         return Err(Error::ResourceUnavailable);
     }
     let mut watches = Vec::new();
@@ -503,8 +675,85 @@ fn watch_scripts(state: &State) -> Result<Vec<Watch>> {
     Ok(watches)
 }
 
+const RECOVERY_ADDRESS_GAP: usize = 20;
+const CHANGE_WATCH_WINDOW: u32 = 64;
+
+fn recovery_receive_end(state: &State, start: u32, mut remaining: usize) -> Result<u32> {
+    let limit = (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.change_watch_end());
+    if start >= limit {
+        return Ok(start);
+    }
+    let branch = state
+        .seed
+        .account(state.profile == Profile::Chipnet, false)
+        .map_err(|_| Error::Derivation)?;
+    for index in start..limit {
+        match branch.child(index) {
+            Ok(_) => remaining -= 1,
+            Err(bip32::Error::InvalidChild) => continue,
+            Err(_) => return Err(Error::Derivation),
+        }
+        if remaining == 0 {
+            return Ok(index + 1);
+        }
+    }
+    Ok(limit)
+}
+
+fn extend_recovery_receive_watch(
+    state: &mut State,
+    watches: &[Watch],
+    last_used: u32,
+) -> Result<bool> {
+    let already_watched = watches
+        .iter()
+        .filter(|watch| watch.chain == DerivationChain::Receive && watch.child_index > last_used)
+        .take(RECOVERY_ADDRESS_GAP)
+        .count();
+    if already_watched == RECOVERY_ADDRESS_GAP {
+        return Ok(false);
+    }
+    let old_end = state.receive_watch_end();
+    let end = recovery_receive_end(state, old_end, RECOVERY_ADDRESS_GAP - already_watched)?;
+    if end == old_end {
+        return Ok(false);
+    }
+    state.receive_watch_next = Some(end);
+    Ok(true)
+}
+
+fn next_change_watch_end(state: &State) -> u32 {
+    let old_end = state.change_watch_end();
+    let maximum = (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.receive_watch_end());
+    old_end
+        .saturating_add(CHANGE_WATCH_WINDOW)
+        .min(maximum)
+        .max(old_end)
+}
+
+fn extend_recovery_watches(
+    state: &mut State,
+    watches: &WatchCache,
+    used: wallet_scan::AddressUse,
+) -> Result<bool> {
+    let mut widened = false;
+    if let Some(child) = used.receive {
+        widened = extend_recovery_receive_watch(state, &watches.watches, child)?;
+    }
+    // Ordinary change issuance is sequential. Refill only at the last valid
+    // watched child so up to a full window shares each historical replay.
+    if used.change.is_some() && used.change == watches.last_change_child {
+        let end = next_change_watch_end(state);
+        if end > state.change_watch_end() {
+            state.change_watch_next = Some(end);
+            widened = true;
+        }
+    }
+    Ok(widened)
+}
+
 fn append_watch_scripts(
-    seed: &[u8; 32],
+    seed: &bip32::Seed,
     profile: Profile,
     chain: DerivationChain,
     children: std::ops::Range<u32>,
@@ -513,12 +762,12 @@ fn append_watch_scripts(
     if children.is_empty() {
         return Ok(());
     }
-    let branch = bip32::account(
-        seed,
-        profile == Profile::Chipnet,
-        chain == DerivationChain::Change,
-    )
-    .map_err(|_| Error::Derivation)?;
+    let branch = seed
+        .account(
+            profile == Profile::Chipnet,
+            chain == DerivationChain::Change,
+        )
+        .map_err(|_| Error::Derivation)?;
     for child_index in children {
         let key = match branch.child(child_index) {
             Ok(key) => key,
@@ -1061,11 +1310,14 @@ fn freshness_context<'a>(
     Context {
         scan: &state.scan,
         discovery_complete: state.discovery_complete,
+        recovery_watch_scan: state.needs_recovery_watch_scan(),
         authority_complete: state.authority_complete,
         restricted: state.restricted,
         spending_gate_clear: payments::spending_gate_clear(state),
-        change_covered: state.change_watch_next.is_none()
-            || watch_cache.is_some_and(|cache| cache.change_covered(state)),
+        change_covered: match state.change_watch_next {
+            Some(_) => watch_cache.is_some_and(|cache| cache.change_covered(state)),
+            None => matches!(state.seed, bip32::Seed::Raw(_)),
+        },
         receive_next: state.receive_watch_end(),
         change_watch_next: state.change_watch_end(),
         last_effect: state.last_effect,
@@ -1080,8 +1332,28 @@ impl Wallet {
     /// never replaced or automatically repaired. The returned wallet is locked
     /// with owner approval required for payments.
     pub fn create(path: &Path, profile: Profile, passphrase: &[u8]) -> Result<Self> {
-        Self::create_with(path, profile, passphrase, &mut OsEntropy, system_clock())
+        Self::create_guided(path, profile, passphrase, false)
     }
+
+    pub(crate) fn create_guided(
+        path: &Path,
+        profile: Profile,
+        passphrase: &[u8],
+        fast_start: bool,
+    ) -> Result<Self> {
+        Self::create_with_policy(
+            path,
+            profile,
+            passphrase,
+            authority::Policy::ApprovalRequired,
+            fast_start,
+            &mut OsEntropy,
+            system_clock(),
+        )
+        .map(|(wallet, _, _)| wallet)
+    }
+
+    #[cfg(test)]
     fn create_with(
         path: &Path,
         profile: Profile,
@@ -1089,16 +1361,15 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         clock: Clock,
     ) -> Result<Self> {
-        Self::create_with_policy(
-            path,
+        Self::initialize_new(
+            || Ok(path),
             profile,
             phrase,
-            authority::Policy::ApprovalRequired,
-            false,
+            Initialization::LegacyFixture,
             entropy,
             clock,
         )
-        .map(|(wallet, _, _)| wallet)
+        .map(|initialized| initialized.wallet)
     }
 
     /// Create an empty wallet in autonomous mode for dedicated local setup.
@@ -1129,16 +1400,44 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         clock: Clock,
     ) -> Result<(Self, [u8; 16], [u8; 16])> {
+        let initialized = Self::initialize_new(
+            || Ok(path),
+            profile,
+            phrase,
+            Initialization::Fresh { policy, fast_start },
+            entropy,
+            clock,
+        )?;
+        Ok((
+            initialized.wallet,
+            initialized.wallet_id,
+            initialized.generation,
+        ))
+    }
+
+    fn initialize_new<P: AsRef<Path>>(
+        destination: impl FnOnce() -> io::Result<P>,
+        profile: Profile,
+        phrase: &[u8],
+        initialization: Initialization<'_>,
+        entropy: &mut dyn Entropy,
+        clock: Clock,
+    ) -> Result<InitializedWallet> {
         passphrase(phrase)?;
-        if fast_start && profile != Profile::Chipnet {
-            return Err(Error::ProfileMismatch);
-        }
+        let (policy, fast_start) = match initialization {
+            Initialization::Fresh { policy, fast_start } => (policy, fast_start),
+            _ => (authority::Policy::ApprovalRequired, false),
+        };
         let now = effect_time(clock, 0)?;
-        let seed = random::<32>(entropy)?;
-        bip32::account(&seed.0, profile == Profile::Chipnet, false)
-            .map_err(|_| Error::Derivation)?;
-        bip32::account(&seed.0, profile == Profile::Chipnet, true)
-            .map_err(|_| Error::Derivation)?;
+        let generated;
+        let material = match initialization {
+            Initialization::RecoveryWords(words) => words,
+            _ => {
+                generated = random::<32>(entropy)?;
+                generated.as_bytes()
+            }
+        };
+        let restricted = matches!(initialization, Initialization::RecoveryWords(_));
         let wallet_id = identity(entropy, |_| false)?;
         let generation = identity(entropy, |id| *id == wallet_id)?;
         let account = identity(entropy, |id| *id == wallet_id || *id == generation)?;
@@ -1167,28 +1466,59 @@ impl Wallet {
             generation,
             sequence: 1,
             account,
-            seed: seed.0,
+            seed: match initialization {
+                #[cfg(test)]
+                Initialization::LegacyFixture => bip32::Seed::Raw(*material),
+                _ => bip32::Seed::Words(*material),
+            },
             receive_next: 0,
             receive_watch_next: None,
             change_next: 0,
             change_watch_next: None,
-            discovery_complete: true,
-            authority_complete: true,
+            discovery_complete: !restricted,
+            authority_complete: !restricted,
             restore: None,
-            restricted: false,
+            restricted,
             default_policy: policy,
             policy_revision: authority.initial_policy_revision(),
             last_effect: now,
-            restriction_revision: 0,
+            restriction_revision: u64::from(restricted),
             owner_commitment: wallet_state::owner_commitment(&owner.0),
             allocations: Vec::new(),
             authority,
             scan,
+            recovery_sweeps: Vec::new(),
             observation: None,
             availability: Availability::Unavailable,
         };
-        let wallet = Self::initialize(|| Ok(path), state, header, phrase, &owner.0)?;
-        Ok((wallet, wallet_id, generation))
+        let chipnet = profile == Profile::Chipnet;
+        let receive = state
+            .seed
+            .account(chipnet, false)
+            .map_err(|_| Error::Derivation)?;
+        let change = state
+            .seed
+            .account(chipnet, true)
+            .map_err(|_| Error::Derivation)?;
+        let first_addresses = if restricted {
+            let address = |branch: bip32::Key| -> Result<String> {
+                let key = branch.child(0).map_err(|_| Error::Derivation)?;
+                Ok(cashaddr::encode(
+                    wallet_state::address_network(profile),
+                    &cashaddr::hash160(&key.public_key()),
+                ))
+            };
+            Some([address(receive)?, address(change)?])
+        } else {
+            None
+        };
+        let wallet = Self::initialize(destination, state, header, phrase, owner.as_bytes())?;
+        Ok(InitializedWallet {
+            wallet,
+            wallet_id,
+            generation,
+            first_addresses,
+        })
     }
     fn initialize<P: AsRef<Path>>(
         destination: impl FnOnce() -> io::Result<P>,
@@ -1279,13 +1609,7 @@ impl Wallet {
         self.unlock_with_chain(phrase, None, entropy, publish)
     }
 
-    fn unlock_with_chain(
-        &mut self,
-        phrase: &[u8],
-        chain: Option<&Chain>,
-        entropy: &mut dyn Entropy,
-        publish: Publisher,
-    ) -> Result<()> {
+    fn authenticate_locked_snapshot(&self, phrase: &[u8]) -> Result<(State, Header, Key)> {
         self.available()?;
         passphrase(phrase)?;
         if self.unlocked.is_some() {
@@ -1306,14 +1630,27 @@ impl Wallet {
         {
             return Err(Error::OwnerMismatch);
         }
+        Ok((state, header, key))
+    }
+
+    fn unlock_with_chain(
+        &mut self,
+        phrase: &[u8],
+        chain: Option<&Chain>,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+    ) -> Result<()> {
+        let (state, header, key) = self.authenticate_locked_snapshot(phrase)?;
         self.unlocked = Some(Unlocked {
             state,
             header,
             key,
             proof: None,
+            https_receive_observation: None,
             live_preparation: None,
             relay_wait: None,
             watch_cache: None,
+            recovery_watch_build: None,
             receive_peer_status: crate::peer::observe::Status::Unconfigured,
             receive_observation_gap: false,
             receive_confirmed_source: None,
@@ -1372,12 +1709,119 @@ impl Wallet {
         })
     }
 
+    /// Available only to the local owner of an authenticated word-based wallet.
+    pub(crate) fn recovery_words(&self) -> Result<bip39::Mnemonic> {
+        let state = &self.authority()?.state;
+        let bip32::Seed::Words(entropy) = &state.seed else {
+            return Err(Error::UnsupportedData);
+        };
+        if state.scan.start == wallet_scan::ScanStart::Pending {
+            return Err(Error::StaleState);
+        }
+        self.current_bytes()?;
+        Ok(bip39::mnemonic(entropy))
+    }
+
+    /// Authenticate a stopped wallet for an owner-requested network change.
+    /// This leaves its encrypted snapshot and authority history untouched.
+    pub(crate) fn verify_guided_connection(&self, phrase: &[u8]) -> Result<[u8; 32]> {
+        let (state, _, _) = self.authenticate_locked_snapshot(phrase)?;
+        if state.restricted || !state.authority_complete || !state.discovery_complete {
+            return Err(Error::Restricted);
+        }
+        self.current_bytes()?;
+        Ok(state.owner_commitment)
+    }
+
+    /// Compare the exact receive child in the authenticated restricted wallet
+    /// and the words the owner supplied, without opening an authority session.
+    pub(crate) fn verify_words_receive_address(
+        &self,
+        local_phrase: &[u8],
+        profile: Profile,
+        child_index: u32,
+        address_hash: &[u8; 20],
+        entropy: &[u8; 32],
+    ) -> Result<()> {
+        let (state, _, _) = self.authenticate_locked_snapshot(local_phrase)?;
+        if state.profile != profile
+            || !state.restricted
+            || state.authority_complete
+            || state.restore.is_some()
+            || !matches!(state.seed, bip32::Seed::Words(_))
+            || child_index >= bip32::EXHAUSTED
+            || receive_child_hash(&state.seed, profile, child_index)? != *address_hash
+        {
+            return Err(Error::AuthorityUnavailable);
+        }
+        let mut candidate = bip32::Seed::Words(*entropy);
+        let hash = receive_child_hash(&candidate, profile, child_index);
+        candidate.clear();
+        if hash? != *address_hash {
+            return Err(Error::AuthorityUnavailable);
+        }
+        self.current_bytes().map(drop)
+    }
+
     pub(crate) fn scan_first_point(&self) -> Result<Option<ChainPoint>> {
         Ok(self.authority()?.state.scan.first(self.profile))
     }
 
     pub(crate) fn scan_start_pending(&self) -> Result<bool> {
         Ok(self.authority()?.state.scan.start == wallet_scan::ScanStart::Pending)
+    }
+
+    pub(crate) fn allows_mainnet_https_first_receive(&self) -> Result<bool> {
+        const PAYMENT_CAPABILITIES: u32 = 8 | 16 | 32;
+        let state = &self.authority()?.state;
+        Ok(state.profile == Profile::Mainnet
+            && state.authority_complete
+            && !state.restricted
+            && state
+                .authority
+                .grants
+                .iter()
+                .all(|grant| grant.capabilities & PAYMENT_CAPABILITIES == 0))
+    }
+
+    pub(crate) fn record_https_receive_observation(
+        &mut self,
+        point: ChainPoint,
+        observed: &Sample,
+    ) -> Result<()> {
+        // The receive-only engine calls this after a post-scan tip recheck.
+        // Keep it process-local and separate from the spending proof.
+        let unlocked = self.unlocked.as_mut().ok_or(Error::Locked)?;
+        unlocked.https_receive_observation = Some((point, observed.clone()));
+        Ok(())
+    }
+
+    fn https_first_receive_current(&self, chain: &Chain, now: &Sample) -> Result<bool> {
+        let unlocked = self.authority()?;
+        let Some((point, observed)) = &unlocked.https_receive_observation else {
+            return Ok(false);
+        };
+        let state = &unlocked.state;
+        Ok(
+            matches!(state.scan.start, wallet_scan::ScanStart::Bound { .. })
+                && state.discovery_complete
+                && state.scan.scan_tip == Some(*point)
+                && state.scan.matches_selected_chain(chain)
+                && wallet_freshness::header_observation_current(chain, *point, observed, now)
+                && self.allows_mainnet_https_first_receive()?,
+        )
+    }
+
+    pub(crate) fn permits_chipnet_header_bootstrap(&self) -> Result<bool> {
+        let state = &self.authority()?.state;
+        Ok(state.profile == Profile::Chipnet
+            && matches!(state.seed, bip32::Seed::Words(_))
+            && !state.restricted
+            && state.scan.start == wallet_scan::ScanStart::Pending)
+    }
+
+    pub(crate) fn needs_recovery_watch_scan(&self) -> Result<bool> {
+        Ok(self.authority()?.state.needs_recovery_watch_scan())
     }
 
     pub fn scan_view(&self) -> Result<ScanView> {
@@ -1502,10 +1946,11 @@ impl Wallet {
     fn clear_proof(&mut self) {
         if let Some(unlocked) = &mut self.unlocked {
             unlocked.proof = None;
+            unlocked.https_receive_observation = None;
         }
     }
 
-    fn ensure_watch_cache(&mut self, state: &State) -> Result<&[Watch]> {
+    fn ensure_watch_cache(&mut self, state: &State) -> Result<&WatchCache> {
         let unlocked = self.authority()?;
         // Every production candidate belongs to this unlocked identity. Do
         // not reuse a same-sized script set from another wallet or seed.
@@ -1522,27 +1967,20 @@ impl Wallet {
             .as_ref()
             .is_none_or(|cache| !cache.matches(state))
         {
-            let mut watches = watch_scripts(state)?;
-            // Derivation orders receive then change by child index. Capture
-            // the last valid change child before indexing by script.
-            let last_change_child = watches
-                .last()
-                .filter(|watch| watch.chain == DerivationChain::Change)
-                .map(|watch| watch.child_index);
-            watches.sort_unstable_by_key(|watch| watch.script);
-            self.unlocked.as_mut().ok_or(Error::Locked)?.watch_cache = Some(WatchCache {
+            let mut cache = WatchCache {
                 receive_watch_next: state.receive_watch_end(),
                 change_watch_next: state.change_watch_end(),
-                last_change_child,
-                watches,
-            });
+                watches: watch_scripts(state)?,
+                last_change_child: None,
+            };
+            cache.index(state.has_full_recovery_scope())?;
+            self.unlocked.as_mut().ok_or(Error::Locked)?.watch_cache = Some(cache);
         }
-        Ok(&self
+        Ok(self
             .authority()?
             .watch_cache
             .as_ref()
-            .expect("a successful build retains its matching public scripts")
-            .watches)
+            .expect("a successful build retains its matching public scripts"))
     }
 
     fn sync_candidate(&mut self, chain: &Chain, sample: &Sample) -> Result<State> {
@@ -1556,6 +1994,69 @@ impl Wallet {
         state.last_effect = effect_time(Clock::Healthy(sample.utc()), state.last_effect)?;
         state.availability = Availability::CatchingUp;
         Ok(state)
+    }
+
+    pub(crate) fn recovery_expansion_due(&self) -> Result<bool> {
+        let state = &self.authority()?.state;
+        let existing = u64::from(state.receive_watch_end()) + u64::from(state.change_watch_end());
+        Ok(state.can_expand_recovery_scope()
+            && (state.scan.complete() || existing > wallet_scan::MAX_WATCHES as u64))
+    }
+
+    pub(crate) fn recovery_cache_pending(&self) -> Result<bool> {
+        let unlocked = self.authority()?;
+        Ok(unlocked.state.has_full_recovery_scope()
+            && unlocked
+                .watch_cache
+                .as_ref()
+                .is_none_or(|cache| !cache.matches(&unlocked.state)))
+    }
+
+    pub(crate) fn prepare_recovery_watches(&mut self, chain: &Chain, now: &Sample) -> Result<bool> {
+        let expand = self.recovery_expansion_due()?;
+        if !expand && !self.recovery_cache_pending()? {
+            return Ok(true);
+        }
+        // Keep the first covered subtotal readable while deriving in small
+        // steps. The wider scope and scan reset become durable together.
+        const BATCH: u32 = 256;
+        let limit = wallet_scan::RECOVERY_BRANCH_LIMIT;
+        let unlocked = self.unlocked.as_mut().ok_or(Error::Locked)?;
+        let mut build = unlocked.recovery_watch_build.take().unwrap_or_default();
+        let (branch, next) = if build.receive_watch_next < limit {
+            (DerivationChain::Receive, &mut build.receive_watch_next)
+        } else {
+            (DerivationChain::Change, &mut build.change_watch_next)
+        };
+        let end = (*next + BATCH).min(limit);
+        build
+            .watches
+            .try_reserve((end - *next) as usize)
+            .map_err(|_| Error::ResourceUnavailable)?;
+        append_watch_scripts(
+            &unlocked.state.seed,
+            unlocked.state.profile,
+            branch,
+            *next..end,
+            &mut build.watches,
+        )?;
+        *next = end;
+        if build.change_watch_next != limit {
+            unlocked.recovery_watch_build = Some(build);
+            return Ok(false);
+        }
+
+        build.index(true)?;
+        if expand {
+            let mut state = self.sync_candidate(chain, now)?;
+            state.receive_watch_next = Some(limit);
+            state.change_watch_next = Some(limit);
+            payments::invalidate_watch(&mut state)?;
+            state.scan.reset();
+            self.commit_scan(state, &mut OsEntropy, ordinary_publish)?;
+        }
+        self.unlocked.as_mut().ok_or(Error::Locked)?.watch_cache = Some(build);
+        Ok(true)
     }
 
     pub(crate) fn has_reconciliation_history(&self) -> Result<bool> {
@@ -1587,16 +2088,61 @@ impl Wallet {
     }
 
     fn begin_existing_watch_sync(&mut self, chain: &Chain, sample: &Sample) -> Result<()> {
-        let state = self.sync_candidate(chain, sample)?;
-        self.ensure_watch_cache(&state)?;
+        let state = &self.authority()?.state;
+        if matches!(state.seed, bip32::Seed::Words(_))
+            && !state.restricted
+            && state.change_watch_next.is_none()
+            && payments::spending_gate_clear(state)
+        {
+            // A direct block scan can precede the first network run. Backfill
+            // a bounded change scope before allowing new preparations.
+            return self.begin_sync(chain, sample);
+        }
+        let mut state = self.sync_candidate(chain, sample)?;
+        let watches = self.ensure_watch_cache(&state)?;
+        if state.needs_recovery_watch_scan() && !state.has_full_recovery_scope() {
+            // Older snapshots may have scanned a fixed range on either branch.
+            let used = state.scan.retained_address_use();
+            if extend_recovery_watches(&mut state, watches, used)? {
+                payments::invalidate_watch(&mut state)?;
+                state.scan.reset();
+                self.ensure_watch_cache(&state)?;
+            }
+        }
         self.commit_scan(state, &mut OsEntropy, ordinary_publish)
     }
 
     pub(crate) fn begin_sync(&mut self, chain: &Chain, sample: &Sample) -> Result<()> {
+        self.begin_sync_with_watches(chain, sample, true)
+    }
+
+    pub(crate) fn begin_recovery_sweep_sync(
+        &mut self,
+        chain: &Chain,
+        sample: &Sample,
+    ) -> Result<()> {
+        self.check_recovery_sweep_source()?;
+        self.begin_sync_with_watches(chain, sample, false)
+    }
+
+    fn begin_sync_with_watches(
+        &mut self,
+        chain: &Chain,
+        sample: &Sample,
+        eager: bool,
+    ) -> Result<()> {
         let mut state = self.sync_candidate(chain, sample)?;
         let old_receive_end = state.receive_watch_end();
         let old_end = state.change_watch_end();
-        if payments::active_id(&state).is_none()
+        if state.needs_recovery_watch_scan() {
+            if state.receive_watch_next.is_none() {
+                state.receive_watch_next = Some(recovery_receive_end(
+                    &state,
+                    old_receive_end,
+                    RECOVERY_ADDRESS_GAP,
+                )?);
+            }
+        } else if payments::active_id(&state).is_none()
             && (state.receive_watch_next.is_none() || state.receive_next == old_receive_end)
         {
             let maximum =
@@ -1613,10 +2159,7 @@ impl Wallet {
             // Refill outside any preparation lifetime. At the local limit,
             // continue synchronizing the existing scope without claiming that
             // another change candidate exists.
-            let maximum =
-                (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.receive_watch_end());
-            let end = old_end.saturating_add(64).min(maximum).max(old_end);
-            state.change_watch_next = Some(end);
+            state.change_watch_next = Some(next_change_watch_end(&state));
         }
         if state.change_watch_end() != old_end || state.receive_watch_end() != old_receive_end {
             payments::invalidate_watch(&mut state)?;
@@ -1624,7 +2167,9 @@ impl Wallet {
         }
         // Do derivation during ordinary work, before the controller's final
         // observation sample. The cache itself supplies no scan or peer proof.
-        self.ensure_watch_cache(&state)?;
+        if eager {
+            self.ensure_watch_cache(&state)?;
+        }
         self.commit_scan(state, &mut OsEntropy, ordinary_publish)
     }
 
@@ -1646,25 +2191,7 @@ impl Wallet {
         if !wallet_freshness::supports_next(chain) {
             return Err(Error::Freshness(Blocker::UnsupportedData));
         }
-        let detached = state.scan.reconcile(chain)?;
-        payments::reconcile_detached_observations(&mut state, detached)?;
-        payments::invalidate_chain(&mut state, chain)?;
-        let priors = payments::capture_block_priors(&state, block)?;
-        let watches = self.ensure_watch_cache(&state)?;
-        let detached = state.scan.apply(chain, block, watches)?;
-        payments::reconcile_detached_observations(&mut state, detached)?;
-        let hash = block.hash();
-        let height = chain
-            .tip(&hash)
-            .ok_or(wallet_scan::Error::MissingHeader)?
-            .height;
-        payments::attach_block_priors(
-            &mut state,
-            wallet_scan::ChainPoint { height, hash },
-            priors,
-        )?;
-        payments::invalidate_spent(&mut state, block)?;
-        payments::invalidate_chain(&mut state, chain)?;
+        self.apply_scanned_block(&mut state, chain, block)?;
         self.commit_scan(state, &mut OsEntropy, ordinary_publish)
     }
 
@@ -1753,7 +2280,7 @@ impl Wallet {
         payments::invalidate_chain(&mut state, chain)?;
         if evaluation.availability == Availability::Current {
             let watches = self.ensure_watch_cache(&state)?;
-            payments::settle_confirmed_at(&mut state, chain, watches, now)?;
+            payments::settle_confirmed_at(&mut state, chain, &watches.watches, now)?;
             if let Some(body) = body {
                 payments::settle_conflicts_at(&mut state, chain, body, now)?;
             }
@@ -1830,27 +2357,46 @@ impl Wallet {
         if chain.profile() != state.profile {
             return Err(Error::ProfileMismatch);
         }
+        self.apply_scanned_block(&mut state, chain, block)?;
+        self.commit_scan(state, entropy, publish)?;
+        self.scan_view()
+    }
+
+    fn apply_scanned_block(
+        &mut self,
+        state: &mut State,
+        chain: &Chain,
+        block: &Block<'_>,
+    ) -> Result<()> {
         let detached = state.scan.reconcile(chain)?;
-        payments::reconcile_detached_observations(&mut state, detached)?;
-        payments::invalidate_chain(&mut state, chain)?;
-        let priors = payments::capture_block_priors(&state, block)?;
-        let watches = self.ensure_watch_cache(&state)?;
-        let detached = state.scan.apply(chain, block, watches)?;
-        payments::reconcile_detached_observations(&mut state, detached)?;
+        payments::reconcile_detached_observations(state, detached)?;
+        payments::invalidate_chain(state, chain)?;
+        let priors = payments::capture_block_priors(state, block)?;
+        let watches = self.ensure_watch_cache(state)?;
+        let applied = if state.has_full_recovery_scope() {
+            state.scan.apply_recovery(chain, block, &watches.watches)?
+        } else {
+            state.scan.apply(chain, block, &watches.watches)?
+        };
+        payments::reconcile_detached_observations(state, applied.detached)?;
         let hash = block.hash();
         let height = chain
             .tip(&hash)
             .ok_or(wallet_scan::Error::MissingHeader)?
             .height;
-        payments::attach_block_priors(
-            &mut state,
-            wallet_scan::ChainPoint { height, hash },
-            priors,
-        )?;
-        payments::invalidate_spent(&mut state, block)?;
-        payments::invalidate_chain(&mut state, chain)?;
-        self.commit_scan(state, entropy, publish)?;
-        self.scan_view()
+        payments::attach_block_priors(state, wallet_scan::ChainPoint { height, hash }, priors)?;
+        payments::invalidate_spent(state, block)?;
+        payments::invalidate_chain(state, chain)?;
+        if state.needs_recovery_watch_scan()
+            && !state.has_full_recovery_scope()
+            && extend_recovery_watches(state, watches, applied.address_use)?
+        {
+            // The wider scope and cleared accounting are committed together.
+            // An earlier block can contain a match for a newly watched child.
+            payments::invalidate_watch(state)?;
+            state.scan.reset();
+        }
+        Ok(())
     }
 
     fn commit_scan(
@@ -2066,13 +2612,17 @@ impl Wallet {
             && unlocked.state.scan.start != wallet_scan::ScanStart::Checkpoint
         {
             let (chain, sample) = freshness.ok_or(Error::StaleState)?;
-            if self.scan_view_at(chain, Some(sample), None)?.availability != Availability::Current {
+            if self.scan_view_at(chain, Some(sample), None)?.availability != Availability::Current
+                && !self.https_first_receive_current(chain, sample)?
+            {
                 return Err(Error::StaleState);
             }
         }
         let now = effect_time(clock, unlocked.state.last_effect)?;
         let mut state = unlocked.state.clone();
-        let branch = bip32::account(&state.seed, self.profile == Profile::Chipnet, false)
+        let branch = state
+            .seed
+            .account(self.profile == Profile::Chipnet, false)
             .map_err(|_| Error::Derivation)?;
         let (child, index, next) = branch.next(state.receive_next).map_err(|e| {
             if e == bip32::Error::Exhausted {
@@ -2224,6 +2774,13 @@ impl Wallet {
         effect_time(clock, unlocked.state.last_effect)?;
         self.current_bytes()?;
         let state = &unlocked.state;
+        if state
+            .recovery_sweeps
+            .iter()
+            .any(|sweep| sweep.signed.is_some())
+        {
+            return Err(Error::Busy);
+        }
         if state.scan.start == wallet_scan::ScanStart::Pending {
             return Err(Error::StaleState);
         }
@@ -2328,6 +2885,31 @@ impl Wallet {
         )
     }
 
+    /// Recover from validated entropy into a new restricted wallet. The
+    /// returned receive and change addresses are checks at index zero, with
+    /// no allocation or promise of coverage or payment readiness.
+    pub(crate) fn recover_bip39_after_validation(
+        destination: impl FnOnce() -> io::Result<std::path::PathBuf>,
+        profile: Profile,
+        entropy: &[u8; 32],
+        new_phrase: &[u8],
+    ) -> Result<(Self, [String; 2])> {
+        let initialized = Self::initialize_new(
+            destination,
+            profile,
+            new_phrase,
+            Initialization::RecoveryWords(entropy),
+            &mut OsEntropy,
+            system_clock(),
+        )?;
+        Ok((
+            initialized.wallet,
+            initialized
+                .first_addresses
+                .expect("word restore verifies both branches"),
+        ))
+    }
+
     fn recover_with_destination<P: AsRef<Path>>(
         destination: impl FnOnce() -> io::Result<P>,
         profile: Profile,
@@ -2340,10 +2922,7 @@ impl Wallet {
         passphrase(recovery_phrase)?;
         passphrase(new_phrase)?;
         let now = effect_time(clock, 0)?;
-        let source = Header::parse(package, profile, Kind::Recovery)?;
-        let key = Key::derive(recovery_phrase, &source.salt)?;
-        let plaintext = Plaintext(key.open(&source, package)?);
-        let recovery = Recovery::decode(&plaintext.0, &source).map_err(|_| Error::InvalidState)?;
+        let (source, recovery) = authenticate_recovery(package, profile, recovery_phrase)?;
         let sequence = recovery
             .source_sequence
             .checked_add(1)
@@ -2388,6 +2967,7 @@ impl Wallet {
             allocations: Vec::new(),
             authority: AuthorityState::default(),
             scan: wallet_scan::ScanState::new(profile),
+            recovery_sweeps: Vec::new(),
             observation: None,
             availability: Availability::Unavailable,
         };
@@ -2577,6 +3157,7 @@ impl Wallet {
     ) -> Result<()> {
         let old = &self.authority()?.state;
         if !old.scan.start.preserves(state.scan.start)
+            || !recovery_sweep::preserves(&old.recovery_sweeps, &state.recovery_sweeps)
             || !preserves_payment_history(old, &state)
             || !preserves_owner_payment_bindings(old, &state)
             || !preserves_policy_history(old, &state)
@@ -2607,6 +3188,7 @@ impl Wallet {
             .expect("successful publication retains the owner");
         if !unchanged_identity {
             unlocked.relay_wait = None;
+            unlocked.recovery_watch_build = None;
         }
         if !unchanged_identity
             || unlocked
@@ -2835,19 +3417,28 @@ mod tests {
     }
 
     #[test]
-    fn new_chipnet_scan_start_precedes_any_key_export_and_is_never_restored() {
-        let scratch = Scratch::new();
+    fn new_scan_start_precedes_any_key_export_and_is_never_restored() {
+        let mainnet_block =
+            fixture_bytes(include_str!("../tests/fixtures/mainnet-970893.block.hex"));
+        check_new_scan_start(mainnet_chain(), mainnet_block[..80].try_into().unwrap());
+
         let context: Vec<[u8; 80]> =
             include_str!("../tests/fixtures/chipnet-325617-325627.headers.hex")
                 .lines()
                 .map(|line| fixture_bytes(line).try_into().unwrap())
                 .collect();
-        let mut chain = Chain::new(Profile::Chipnet, &context).unwrap();
+        let chain = Chain::new(Profile::Chipnet, &context).unwrap();
         let header: [u8; 80] = include_str!("../tests/fixtures/chipnet-325628-325635.headers.hex")
             .lines()
             .next()
             .map(|line| fixture_bytes(line).try_into().unwrap())
             .unwrap();
+        check_new_scan_start(chain, header);
+    }
+
+    fn check_new_scan_start(mut chain: Chain, header: [u8; 80]) {
+        let scratch = Scratch::new();
+        let profile = chain.profile();
         chain.replay_batch(&[header]).unwrap();
         let time = u64::from(u32::from_le_bytes(header[68..72].try_into().unwrap()));
         let now = Clock::Healthy(time);
@@ -2855,7 +3446,7 @@ mod tests {
         let path = scratch.path("dedicated");
         let (mut wallet, _, _) = Wallet::create_with_policy(
             &path,
-            Profile::Chipnet,
+            profile,
             PASS,
             authority::Policy::Autonomous,
             true,
@@ -2867,18 +3458,19 @@ mod tests {
         let pending = wallet.directory.snapshot().unwrap();
         let account = wallet.info().unwrap().account_id;
         assert!(matches!(
-            wallet.receive(account, Profile::Chipnet, [7; 32], now),
+            wallet.receive(account, profile, [7; 32], now),
             Err(Error::StaleState)
         ));
         assert!(matches!(
             wallet.export_recovery("too-early.oliv", RECOVERY, now),
             Err(Error::StaleState)
         ));
+        assert!(matches!(wallet.recovery_words(), Err(Error::StaleState)));
         assert!(!path.join("too-early.oliv").exists());
         assert_eq!(wallet.directory.snapshot().unwrap(), pending);
         drop(wallet);
 
-        let mut wallet = Wallet::open(&path, Profile::Chipnet).unwrap();
+        let mut wallet = Wallet::open(&path, profile).unwrap();
         wallet.unlock(PASS).unwrap();
         assert!(wallet.scan_start_pending().unwrap());
         let mono = std::time::Instant::now();
@@ -2899,17 +3491,18 @@ mod tests {
         assert_eq!(wallet.scan_first_point().unwrap(), Some(start));
         assert!(wallet.scan_view().unwrap().scan_tip.is_none());
         assert!(matches!(
-            wallet.receive(account, Profile::Chipnet, [7; 32], now),
+            wallet.receive(account, profile, [7; 32], now),
             Err(Error::StaleState)
         ));
         wallet
             .export_recovery("allowed.oliv", RECOVERY, now)
             .unwrap();
+        assert!(wallet.recovery_words().is_ok());
         drop(wallet);
 
         let mut restored = Wallet::recover_with(
             &scratch.path("restored"),
-            Profile::Chipnet,
+            profile,
             &fs::read(path.join("allowed.oliv")).unwrap(),
             RECOVERY,
             PASS,
@@ -2920,12 +3513,138 @@ mod tests {
         restored.unlock(PASS).unwrap();
         assert_eq!(
             restored.scan_first_point().unwrap(),
-            wallet_scan::ScanState::new(Profile::Chipnet).first(Profile::Chipnet)
+            wallet_scan::ScanState::new(profile).first(profile)
         );
-        let mut original = Wallet::open(&path, Profile::Chipnet).unwrap();
+        let mut original = Wallet::open(&path, profile).unwrap();
         original.unlock(PASS).unwrap();
         assert_eq!(original.info().unwrap().account_id, account);
         assert_eq!(original.scan_first_point().unwrap(), Some(start));
+    }
+
+    #[test]
+    fn word_restore_preserves_derived_checks_but_starts_without_history_or_authority() {
+        let scratch = Scratch::new();
+        let profile = Profile::Chipnet;
+        let entropy = [0; 32]; // Public BIP39 vector, never used as a live wallet.
+        assert!(matches!(
+            Wallet::recover_bip39_after_validation(
+                || panic!("invalid protection must not create a destination"),
+                profile,
+                &entropy,
+                b"short",
+            ),
+            Err(Error::InvalidPassphrase)
+        ));
+        let path = scratch.path("restored-words");
+        let (wallet, checks) =
+            Wallet::recover_bip39_after_validation(|| Ok(path.clone()), profile, &entropy, PASS)
+                .unwrap();
+        assert_eq!(
+            checks,
+            [
+                "bchtest:qqt6j5vyk6c43h9c64m0cxpdndl3gdmaqs77k7kzuj",
+                "bchtest:qqe4wrdwtvnnajtpnqmz7mdx4g95zw2gyvrdcf8xjc",
+            ]
+        );
+        assert!(matches!(wallet.recovery_words(), Err(Error::Locked)));
+        drop(wallet);
+
+        let mut wallet = Wallet::open(&path, profile).unwrap();
+        wallet.unlock(PASS).unwrap();
+        let words = wallet.recovery_words().unwrap();
+        assert!(words.as_bytes() == format!("{}art", "abandon ".repeat(23)).as_bytes());
+        let info = wallet.info().unwrap();
+        assert!(info.restricted && !info.discovery_complete && !info.authority_history_complete);
+        assert_eq!((info.receive_next, info.change_next), (0, 0));
+        assert_eq!(wallet.scan_view().unwrap().scan_tip, None);
+        let state = &wallet.authority().unwrap().state;
+        assert_eq!(state.default_policy, authority::Policy::ApprovalRequired);
+        assert!(state.authority.integrations.is_empty() && state.authority.operations.is_empty());
+        assert!(matches!(
+            wallet.receive(info.account_id, profile, [7; 32], system_clock()),
+            Err(Error::Restricted)
+        ));
+    }
+
+    #[test]
+    fn active_backup_retains_its_first_address_and_starts_bounded_hd_discovery() {
+        let scratch = Scratch::new();
+        let source = scratch.path("active-source");
+        let profile = Profile::Chipnet;
+        let mut entropy = FixtureEntropy(17);
+        let (mut original, _, _) = Wallet::create_with_policy(
+            &source,
+            profile,
+            PASS,
+            authority::Policy::Autonomous,
+            false,
+            &mut entropy,
+            Clock::Healthy(100),
+        )
+        .unwrap();
+        original.unlock(PASS).unwrap();
+        let first = receive(&mut original, 7, 101, &mut entropy);
+        let saved = original.info().unwrap();
+        assert!(saved.discovery_complete && saved.authority_history_complete && !saved.restricted);
+        let backup = original
+            .export_with("first.oliv", RECOVERY, Clock::Healthy(102), &mut entropy)
+            .unwrap();
+        drop(original);
+        let file = source.join("first.oliv");
+        assert_eq!(
+            verify_recovery_file(
+                profile,
+                &file,
+                RECOVERY,
+                saved.wallet_id,
+                saved.account_id,
+                0,
+                &first.address
+            )
+            .unwrap(),
+            backup.package_hash
+        );
+
+        let mut restored = Wallet::recover_with(
+            &scratch.path("restored"),
+            profile,
+            &fs::read(file).unwrap(),
+            RECOVERY,
+            PASS,
+            &mut entropy,
+            Clock::Healthy(103),
+        )
+        .unwrap();
+        restored.unlock(PASS).unwrap();
+        let info = restored.info().unwrap();
+        assert_eq!(
+            (info.wallet_id, info.account_id),
+            (saved.wallet_id, saved.account_id)
+        );
+        assert_ne!(info.recovery_generation, saved.recovery_generation);
+        assert!(info.discovery_complete && !info.authority_history_complete && info.restricted);
+        assert_eq!((info.receive_next, info.change_next), (1, 0));
+
+        let context: Vec<[u8; 80]> =
+            include_str!("../tests/fixtures/chipnet-325617-325627.headers.hex")
+                .lines()
+                .map(|line| fixture_bytes(line).try_into().unwrap())
+                .collect();
+        let chain = Chain::new(profile, &context).unwrap();
+        let time = std::time::Duration::from_secs(104);
+        let mono = std::time::Instant::now();
+        let mut clock =
+            crate::runtime_clock::ClockMonitor::start_at(103, Some(time), mono).unwrap();
+        let now = clock.sample_at(103, Some(time), mono).unwrap();
+        restored.begin_receive_sync(&chain, &now).unwrap();
+        let state = &restored.authority().unwrap().state;
+        assert_eq!(
+            (state.receive_watch_end(), state.change_watch_end()),
+            (21, 64)
+        );
+        assert_eq!((state.receive_next, state.change_next), (1, 0));
+        assert!(state.authority.integrations.is_empty() && state.authority.operations.is_empty());
+        assert!(state.scan.scan_tip.is_none());
     }
 
     fn exposed_wallet(path: &Path, table: &str, id: &str) -> (Wallet, Vec<u8>) {
@@ -3519,6 +4238,99 @@ mod tests {
     }
 
     #[test]
+    fn words_wallet_sdk_scan_reopens_into_bounded_receive_sync() {
+        use crate::runtime_clock::ClockMonitor;
+        use std::time::{Duration, Instant};
+
+        let scratch = Scratch::new();
+        let path = scratch.path("words-wallet");
+        let chain = mainnet_chain();
+        let profile = chain.profile();
+        let bytes = fixture_bytes(include_str!("../tests/fixtures/mainnet-970892.block.hex"));
+        let header = chain.header(&chain.selected_tip().hash).unwrap();
+        let block = Block::parse(&bytes, header, Default::default()).unwrap();
+        let utc = u64::from(u32::from_le_bytes(header[68..72].try_into().unwrap())) + 60;
+        let (mut wallet, _, _) = Wallet::create_with_policy(
+            &path,
+            profile,
+            PASS,
+            authority::Policy::Autonomous,
+            false,
+            &mut FixtureEntropy(1),
+            Clock::Healthy(utc),
+        )
+        .unwrap();
+        wallet.unlock(PASS).unwrap();
+        let initial = &wallet.authority().unwrap().state;
+        assert!(matches!(initial.seed, bip32::Seed::Words(_)));
+        assert!(initial.change_watch_next.is_none());
+        assert!(initial.scan.scan_tip.is_none());
+        let account = initial.account;
+        let request_key = [0x31; 32];
+        let receive = wallet
+            .receive(account, profile, request_key, Clock::Healthy(utc))
+            .unwrap();
+        let historical = wallet.scan_block(&chain, &block).unwrap();
+        assert!(historical.scan_complete && historical.discovery_complete);
+        assert_eq!(historical.scan_tip, Some(historical.selected_tip));
+        assert_eq!(historical.confirmed_sat, Some(0));
+        assert_eq!(historical.availability, ChainAvailability::Unavailable);
+        assert!(
+            wallet
+                .authority()
+                .unwrap()
+                .state
+                .change_watch_next
+                .is_none()
+        );
+        drop(wallet);
+
+        let mut wallet = Wallet::open(&path, profile).unwrap();
+        wallet.unlock(PASS).unwrap();
+        assert_eq!(wallet.scan_view().unwrap(), historical);
+        assert!(
+            wallet
+                .authority()
+                .unwrap()
+                .state
+                .change_watch_next
+                .is_none()
+        );
+        assert_eq!(
+            wallet
+                .receive(account, profile, request_key, Clock::Healthy(utc))
+                .unwrap(),
+            receive
+        );
+        let monotonic = Instant::now();
+        let timestamp = Some(Duration::from_secs(utc));
+        let sample = ClockMonitor::start_at(utc, timestamp, monotonic)
+            .unwrap()
+            .sample_at(utc, timestamp, monotonic)
+            .unwrap();
+        let missing_scope_was_covered =
+            freshness_context(&wallet.authority().unwrap().state, 0, None).change_covered;
+        wallet.begin_receive_sync(&chain, &sample).unwrap();
+        wallet.sync_reconcile(&chain, &sample).unwrap();
+        let state = &wallet.authority().unwrap().state;
+        assert!(
+            state
+                .change_watch_next
+                .is_some_and(|end| end > state.change_next),
+            "receive sync must establish a bounded change watch before accepting a fresh observation"
+        );
+        assert!(!missing_scope_was_covered);
+        assert!(wallet.scan_view().unwrap().scan_tip.is_none());
+        wallet.sync_scan_block(&chain, &block, &sample).unwrap();
+        wallet.complete_sync(&chain, &sample, &sample).unwrap();
+        let view = wallet.scan_view_at(&chain, Some(&sample), None).unwrap();
+        assert_eq!(view.scan_tip, historical.scan_tip);
+        assert_eq!(view.confirmed_sat, Some(0));
+        assert_eq!(view.availability, ChainAvailability::Current);
+        assert_eq!(view.blocker, Some(Blocker::InsufficientFunds));
+    }
+
+    #[test]
     fn checkpoint_scan_publication_is_atomic_idempotent_and_restarts_locked() {
         let scratch = Scratch::new();
         let path = scratch.path("scan");
@@ -4080,10 +4892,14 @@ mod tests {
         let recovered_path = scratch.path("recovered");
         let mut entropy = FixtureEntropy(1);
         let mut wallet = new_wallet(&path, &mut entropy);
+        assert!(matches!(
+            wallet.recovery_words(),
+            Err(Error::UnsupportedData)
+        ));
         receive(&mut wallet, 11, 100, &mut entropy);
         receive(&mut wallet, 12, 101, &mut entropy);
         let before = wallet.info().unwrap();
-        let seed = Secret(wallet.authority().unwrap().state.seed);
+        let seed = Secret(*wallet.authority().unwrap().state.seed.bytes());
         let old_header = wallet.authority().unwrap().header.clone();
         wallet
             .rotate_with(ROTATED, Clock::Healthy(102), &mut entropy, ordinary_publish)
@@ -4094,7 +4910,7 @@ mod tests {
         assert_eq!(after.recovery_generation, before.recovery_generation);
         assert_eq!(after.receive_next, before.receive_next);
         assert_eq!(after.change_next, before.change_next);
-        assert_eq!(wallet.authority().unwrap().state.seed, seed.0);
+        assert!(wallet.authority().unwrap().state.seed == bip32::Seed::Raw(seed.0));
         assert_eq!(after.sequence, before.sequence + 1);
         assert_ne!(wallet.authority().unwrap().header.salt, old_header.salt);
         assert_ne!(wallet.authority().unwrap().header.nonce, old_header.nonce);
@@ -4188,7 +5004,7 @@ mod tests {
         assert_eq!(info.receive_next, after.receive_next);
         assert_eq!(info.change_next, after.change_next);
         assert!(info.restricted && info.discovery_complete && !info.authority_history_complete);
-        assert_eq!(recovered.authority().unwrap().state.seed, seed.0);
+        assert!(recovered.authority().unwrap().state.seed == bip32::Seed::Raw(seed.0));
         assert!(recovered.authority().unwrap().state.allocations.is_empty());
         assert_ne!(
             fs::read(path.join(OWNER_FILE)).unwrap(),
@@ -4537,7 +5353,7 @@ mod tests {
             let state = &recovered.authority().unwrap().state;
             assert_eq!(state.authority, AuthorityState::default());
             assert_eq!(state.receive_next, 4);
-            assert_eq!(state.seed, std::array::from_fn(|i| i as u8));
+            assert!(state.seed == bip32::Seed::Raw(std::array::from_fn(|i| i as u8)));
             assert_ne!(state.generation, original_generation);
             assert!(!state.authority_complete && state.restricted);
             assert!(recovered.authority().unwrap().proof.is_none());

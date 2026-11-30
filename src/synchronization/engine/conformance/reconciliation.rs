@@ -586,6 +586,8 @@ fn actual_work_acquires_authentic_body_then_private_current_kernel_matches_condi
         dispatch: os_clock.sample(floor).unwrap(),
         floor,
         connection: None,
+        https_cancellation: None,
+        cache_recovery_body: false,
     };
     assert!(matches!(
         work.execute().outcome,

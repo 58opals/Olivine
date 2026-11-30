@@ -111,6 +111,31 @@ impl CredentialOutput {
         Ok(())
     }
 
+    fn verify_existing(
+        &self,
+        limit: usize,
+        validate: impl FnOnce(&[u8]) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        self.verify_current()?;
+        let path = self.destination();
+        let before = match fs::symlink_metadata(&path) {
+            Ok(before) => before,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.verify_current()?;
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        private_file(&before, self.owner)?;
+        read_checkpoint_with(&path, &before, limit, |file, bytes| {
+            validate(bytes)?;
+            file.sync_all()?;
+            self.directory.sync_all()?;
+            self.verify_current()
+        })?;
+        Ok(true)
+    }
+
     fn destination(&self) -> PathBuf {
         self.path.join(&self.name.0)
     }
@@ -148,6 +173,17 @@ impl CredentialOutput {
 /// Publish fixed setup metadata using the same private no-replace handoff.
 pub(crate) fn publish_private_new(path: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     CredentialOutput::open(None, path, CredentialName::new(name.to_owned())?)?.write_bytes(bytes)
+}
+
+/// Authenticate a previously published private record and complete an interrupted sync.
+pub(crate) fn verify_private_published(
+    path: &Path,
+    name: &str,
+    limit: usize,
+    validate: impl FnOnce(&[u8]) -> io::Result<()>,
+) -> io::Result<bool> {
+    CredentialOutput::open(None, path, CredentialName::new(name.to_owned())?)?
+        .verify_existing(limit, validate)
 }
 
 /// A held, checked owner-private destination outside the whole source setup.
@@ -189,24 +225,7 @@ impl CheckpointOutput {
         limit: usize,
         validate: impl FnOnce(&[u8]) -> io::Result<()>,
     ) -> io::Result<bool> {
-        self.0.verify_current()?;
-        let path = self.0.destination();
-        let before = match fs::symlink_metadata(&path) {
-            Ok(before) => before,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                self.0.verify_current()?;
-                return Ok(false);
-            }
-            Err(error) => return Err(error),
-        };
-        private_file(&before, self.0.owner)?;
-        read_checkpoint_with(&path, &before, limit, |file, bytes| {
-            validate(bytes)?;
-            file.sync_all()?;
-            self.0.directory.sync_all()?;
-            self.0.verify_current()
-        })?;
-        Ok(true)
+        self.0.verify_existing(limit, validate)
     }
 }
 

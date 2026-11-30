@@ -66,18 +66,35 @@ pub(crate) struct EmbeddedRuntime {
 
 impl EmbeddedRuntime {
     pub(crate) fn start(config: Config, receive_directory: Option<PathBuf>) -> Result<Self> {
-        Self::start_authority(Authority::open_with_directory(config, receive_directory)?)
+        Self::start_authority(
+            Authority::open_with_directory(config, receive_directory)?,
+            true,
+        )
     }
 
     pub(crate) fn start_https(
         config: Config,
         source: ChainSource,
-        broadcast: Endpoint,
+        broadcast: Option<Endpoint>,
     ) -> Result<Self> {
-        Self::start_authority(Authority::open_https(config, source, Some(broadcast))?)
+        let start_background_payments = broadcast.is_some();
+        Self::start_authority(
+            Authority::open_https(config, source, broadcast)?,
+            start_background_payments,
+        )
     }
 
-    fn start_authority(authority: Authority) -> Result<Self> {
+    pub(crate) fn start_native(
+        config: Config,
+        start_background_payments: bool,
+        public_receipt_fallback: bool,
+    ) -> Result<Self> {
+        let mut authority = Authority::open_with_directory(config, None)?;
+        authority.set_public_receipt_fallback(public_receipt_fallback);
+        Self::start_authority(authority, start_background_payments)
+    }
+
+    fn start_authority(authority: Authority, start_background_payments: bool) -> Result<Self> {
         let writer = authority.socket_free_writer()?;
         let (owner, owner_requests) = sync_channel(OWNER_CONNECTIONS);
         let (integration, integration_requests) = sync_channel(AGENT_CONNECTIONS);
@@ -87,7 +104,9 @@ impl EmbeddedRuntime {
             integration: integration_requests,
             abort: Arc::clone(&abort),
         };
-        let runtime = Runtime::with_authority(authority, Endpoints::Embedded { listener, writer });
+        let mut runtime =
+            Runtime::with_authority(authority, Endpoints::Embedded { listener, writer });
+        runtime.start_background_payments = start_background_payments;
         let worker = thread::Builder::new()
             .name("olivine-authority".into())
             .spawn(move || runtime.run())

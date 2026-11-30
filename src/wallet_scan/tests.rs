@@ -199,6 +199,42 @@ fn authenticated_checkpoint_matches_independent_ctor_token_history_and_fee_facts
     assert_eq!(cases, 3);
 }
 
+#[test]
+fn applied_block_reports_both_branches_and_includes_same_block_spends_once() {
+    let chain = mainnet_chain();
+    let raw = historical_bytes();
+    let block = Block::parse(&raw, raw[..80].try_into().unwrap(), Default::default()).unwrap();
+    for (spent, unspent, expected) in [
+        (DerivationChain::Receive, DerivationChain::Change, (1, 71)),
+        (DerivationChain::Change, DerivationChain::Receive, (71, 1)),
+    ] {
+        let watches = [
+            Watch {
+                chain: spent,
+                child_index: 1,
+                script: fixed("76a9144f0051452278eb5622c6b0172b369b03a145c81788ac"),
+            },
+            Watch {
+                chain: unspent,
+                child_index: 71,
+                script: fixed("76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac"),
+            },
+        ];
+        let mut state = ScanState::new(Profile::Mainnet);
+        let applied = state.apply(&chain, &block, &watches).unwrap();
+        assert_eq!(applied.address_use.receive, Some(expected.0));
+        assert_eq!(applied.address_use.change, Some(expected.1));
+        assert!(applied.detached.is_empty());
+        assert_eq!(state.utxos.len(), 1);
+        assert_eq!(state.utxos[0].chain, unspent);
+        assert!(state.undo[0].spent_utxos.is_empty());
+
+        let replayed = state.apply(&chain, &block, &watches).unwrap();
+        assert_eq!(replayed.address_use, AddressUse::default());
+        assert!(replayed.detached.is_empty());
+    }
+}
+
 fn synthetic() -> Value {
     json::parse(
         include_bytes!("../../tests/fixtures/scanner-synthetic-effects-v1.json"),
@@ -734,22 +770,28 @@ fn watch_budget_duplicate_scripts_and_profile_boundaries_are_refused_without_pru
     .unwrap();
     let chain = mainnet_chain();
     let mut watches = Vec::new();
-    for index in 0..=65_536_u32 {
+    for ordinal in 0..2 * RECOVERY_BRANCH_LIMIT {
         let mut script = [0; 25];
         script[..3].copy_from_slice(&[0x76, 0xa9, 0x14]);
-        script[3..7].copy_from_slice(&index.to_le_bytes());
+        script[3..7].copy_from_slice(&ordinal.to_le_bytes());
         script[23..].copy_from_slice(&[0x88, 0xac]);
         watches.push(Watch {
-            chain: DerivationChain::Receive,
-            child_index: index,
+            chain: if ordinal < RECOVERY_BRANCH_LIMIT {
+                DerivationChain::Receive
+            } else {
+                DerivationChain::Change
+            },
+            child_index: ordinal % RECOVERY_BRANCH_LIMIT,
             script,
         });
     }
     let mut exact = ScanState::new(Profile::Mainnet);
-    exact.apply(&chain, &block, &watches[..65_536]).unwrap();
+    exact
+        .apply(&chain, &block, &watches[..MAX_WATCHES])
+        .unwrap();
     assert!(exact.utxos.is_empty() && exact.transaction_history.is_empty());
     assert_eq!(
-        ScanState::new(Profile::Mainnet).apply(&chain, &block, &watches),
+        ScanState::new(Profile::Mainnet).apply(&chain, &block, &watches[..=MAX_WATCHES]),
         Err(Error::ResourceUnavailable)
     );
     assert_eq!(
@@ -760,6 +802,26 @@ fn watch_budget_duplicate_scripts_and_profile_boundaries_are_refused_without_pru
         ),
         Err(Error::InvalidState)
     );
+    watches.last_mut().unwrap().script =
+        fixed("76a9145c06fd04e637a6b0cd77da184ffb795bd243c50688ac");
+    watches.sort_unstable_by_key(|watch| watch.script);
+    let mut recovered = ScanState::new(Profile::Mainnet);
+    recovered.apply_recovery(&chain, &block, &watches).unwrap();
+    let [coin] = recovered.utxos.as_slice() else {
+        panic!("recovery matches the known checkpoint output");
+    };
+    assert_eq!(coin.chain, DerivationChain::Change);
+    assert_eq!(coin.child_index, RECOVERY_BRANCH_LIMIT - 1);
+    watches.push(Watch {
+        chain: DerivationChain::Change,
+        child_index: RECOVERY_BRANCH_LIMIT,
+        script: [0xff; 25],
+    });
+    assert_eq!(
+        ScanState::new(Profile::Mainnet).apply_recovery(&chain, &block, &watches),
+        Err(Error::ResourceUnavailable)
+    );
+
     let mut wrong_profile = ScanState::new(Profile::Chipnet);
     assert_eq!(
         wrong_profile.validate_structural(Profile::Mainnet),

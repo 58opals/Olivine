@@ -10,6 +10,14 @@ For a private rehearsal, obtain the exact local `.tar` archive from the preview 
 
 The local archive workflow requires an original, readable archive without macOS download quarantine. If macOS marked the archive as a download, keep quarantine in place and request the publisher's supported Developer ID-signed and notarized installer. Public installation from a download requires that distribution artifact, its verification instructions and successful testing of the actual download and Gatekeeper path. The local preview archive is for private rehearsal.
 
+## Use a verified local macOS executable
+
+Use this procedure for an Apple silicon executable built and supplied locally by a publisher you already trust. Before any execution, authenticate the publisher and obtain the expected build identity, platform, runtime version and executable SHA-256 through a trusted channel. Keep the executable at its final absolute path in an owner-private directory on local APFS, separate from wallet data. Keep ownership and execute permission with that account. Have an independently trusted verifier compare the file's SHA-256 at that path with the expected value.
+
+After verification, run the exact file with `--version` and compare the result with the expected version. Use that same path for [dedicated Chipnet setup over native BCH stdio](#run-a-dedicated-chipnet-wallet-over-stdio-and-a-bch-peer). The host supplies protected input through the private FIFO and registers the returned `host_launcher.command` and `host_launcher.args` exactly. It verifies the file again at that path immediately before each direct launch. Stop if the file, version, platform or registration differs from the expected one.
+
+Keep Gatekeeper and quarantine protections in place. If macOS marks the file as a download or blocks execution, stop and follow the publisher's supported [signed and notarized installation procedure](#install-from-the-repository-url). For a managed archive, follow the [archive installation procedure](#install-and-connect-to-a-local-host).
+
 ## Install a verified Linux executable
 
 Use a compatible x86-64 build supplied by a publisher you trust on Ubuntu 24.04 LTS. Run it under the Linux account that will own the wallet and run the local MCP host.
@@ -18,7 +26,7 @@ Use a compatible x86-64 build supplied by a publisher you trust on Ubuntu 24.04 
 
 If the publisher supplied the `olivine` executable directly, place it at its final absolute path in an owner-private directory. Obtain the expected executable SHA-256, platform and version through a trusted channel. Before running the file, use an independent trusted verifier to check its SHA-256 at that exact path. Give only the owning account permission to execute it, then run that file with `--version` and compare the result with the expected version. Use the same verified path for setup and MCP registration. Keep the wallet in a separate owner-private directory.
 
-The [native Chipnet stdio path](#run-a-dedicated-chipnet-wallet-over-stdio-and-a-bch-peer) uses that executable with the Linux loader and system libraries. The host provides protected input and permitted TCP access to the selected BCH peer. This path needs no archive extraction or shell launcher. Guided terminal setup and optional HTTPS have separate platform requirements.
+The [native BCH stdio path](#run-a-dedicated-chipnet-wallet-over-stdio-and-a-bch-peer) uses that executable with the Linux loader and system libraries. The host provides protected input and permitted TCP access to the selected BCH peer. This path needs no archive extraction or shell launcher. Guided terminal setup and optional HTTPS have separate platform requirements.
 
 ### Extract a verified Linux archive
 
@@ -73,12 +81,18 @@ Use the executable path in the JSON response. Repeating the operation verifies a
 The following steps use the verified local preview archive. Keep the installation, owner Terminal and local MCP host under the same macOS account.
 
 1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use that verified executable to run `setup install --archive ABS --sha256 HEX --format text`, replacing `ABS` with the quoted absolute archive path and `HEX` with the trusted digest. It prints your next command using the exact path of the managed executable. If you already have a trusted managed installation, use it to run `olivine setup onboard` directly.
-2. Run the printed `setup onboard` command in your own macOS Terminal. When prompted, privately enter your wallet passphrase and confirm it if you are creating a wallet. Input stays hidden. Use `--directory ABS` only if you chose a custom wallet location and `--client NAME` if you need a separately revocable receive connection. The default path needs no wallet location or client name.
+2. Run the printed `setup onboard` command in your own macOS Terminal. When creating a wallet, choose **Connect to public BCH Mainnet** or **Set up offline**. Press Return to choose offline. Privately enter your wallet passphrase and confirm it when creating a wallet. Input stays hidden. Use `--directory ABS` only if you chose a custom wallet location and `--client NAME` if you need a separately revocable receive connection. The default macOS path needs no wallet location or client name. On Linux, run `setup onboard --directory ABS` in your own terminal with an explicit wallet directory.
 3. In a compatible local host, choose **STDIO** and an available name. Use the printed executable path and enter each printed argument in order as a separate value. Leave environment and working directory empty. [Register and verify the connection](MCP.md#register-a-local-mcp-host)
 
-A fresh wallet starts on Mainnet with **Owner Approval** and no selected network peer. Onboarding preserves the wallet's current payment mode, prepares inspection and receive access, and reuses that grant on subsequent runs. [Payment access](#connect-a-client-for-owner-approved-payments) and [Yolo Mode](#enable-yolo-mode-for-a-dedicated-wallet) require separate owner actions. Keep passphrases and credentials out of host configuration, prompts and logs.
+A fresh guided wallet uses Mainnet and **Owner Approval**. The public connection option uses DNS and ordinary BCH connections to select a peer. Olivine verifies headers from its checkpoint and scans the full starting block at the verified tip of a newly created connected wallet. Setup reports the verified height if the scan finishes during onboarding. Otherwise synchronization continues in the background. To select a route directly when creating a wallet, add `--discover-peers`, `--offline`, or `--peer IP:PORT`.
 
-`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. For `setup onboard` and `setup authorize`, Olivine reads passphrases and checks the exact confirmation bytes in Rust. It uses macOS `/bin/zsh`, its system module and `/bin/stty`, or Linux `/bin/sh` and `/usr/bin/stty`, to keep input hidden and restore the terminal on exit. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `shasum` (which uses the system Perl), `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
+Repeat `setup onboard` with the same wallet directory and client name to reuse the saved choice and the original read-and-receive grant. The original scan history and payment mode are preserved. To use a different numeric peer or keep a saved connected wallet offline for one session, stop the authority before passing `--peer` or `--offline`. The next plain onboarding run after a stop uses the saved choice. [Funding readiness](#check-a-previously-issued-funding-address), [payment access](#connect-a-client-for-owner-approved-payments) and [Yolo Mode](#enable-yolo-mode-for-a-dedicated-wallet) require their own checks. Keep passphrases and credentials out of host configuration, prompts and logs.
+
+If you set up your Mainnet wallet offline and later want to connect it, stop its authority and run `setup onboard --discover-peers` in your Terminal with the same directory and client name. Enter the existing passphrase to authorize discovery. Olivine saves the peer and scans from the wallet’s original coverage, which can take longer than a new connected setup. Future plain onboarding runs use that saved peer. A wallet with a saved owner-selected node can keep using that node through plain onboarding.
+
+`setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `/sbin/sha256sum`, `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
+
+Olivine reads protected terminal input and checks confirmations in Rust. On Linux, direct terminal prompts use the base-system GNU `/usr/bin/env` with signal control options, `/usr/bin/stty` and `/proc/self/status` to keep input hidden and restore the terminal on exit. On macOS, they use `/bin/zsh`, its system module and `/bin/stty`. The documented protected pipe and FIFO inputs do not use these terminal helpers.
 
 ### Guided setup results
 
@@ -98,14 +112,14 @@ The `setup prepare`, `setup authorize` and `setup start` commands return one JSO
 | Blocked `authorityIncompatible` or `authorityUnverified` | Inspect the selected authority. Preserve its data and resolve the installed version, interrupted startup or recorded stale endpoints before starting another process. |
 | Blocked `recoveryRequired` or `clockUnavailable` | Keep the wallet and use its recovery or clock instructions. |
 
-Machine results distinguish `wallet_state`, `authority_state`, `local_grant`, `sync_coverage`, `spend_ready` and the host checks when the observations are available. A fresh default authority starts with `network_configuration: "unconfigured"`. A compatible reused authority can report `"unknown"` for its configured endpoint. The authenticated sync tools report the current coverage and spending blocker. Keep that distinction when reporting status.
+Machine results distinguish `wallet_state`, `authority_state`, `local_grant`, `sync_coverage`, `spend_ready` and the host checks when the observations are available. A new offline authority starts with `network_configuration: "unconfigured"`. A compatible reused authority can report `"unknown"` for its configured endpoint. The authenticated sync tools report the current coverage and spending blocker. Keep that distinction when reporting status.
 
 ### Stop, restart and reconnect
 
 `setup start` starts a managed authority locked and can reuse an authenticated, compatible authority for the same wallet. There is no login service. Keep the same explicit `--directory` when one was selected. For commands that take `--client`, keep the same client name.
 
 1. Run `setup stop` for the selected wallet. Wait for `setup status` to report offline. For an explicit foreground `setup serve` authority, also wait for its command to exit. If startup refuses stale endpoints after an abrupt exit, confirm the authority has stopped before running `setup recover-endpoints`. If shutdown or endpoint ownership is uncertain, preserve the files and follow [stale endpoint recovery](Runtime.md#explicit-stale-endpoint-recovery).
-2. Run `setup start` for a managed authority. If it used a selected numeric peer, pass the same `--peer IP:PORT`. For a guided receive client, run `setup onboard` in your Terminal with the same wallet and client. To unlock without enrolling or reusing a receive grant, use `setup authorize` privately in Terminal for the same directory. For existing foreground operation, run the same `setup serve` command and unlock in the owner Terminal. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
+2. For a guided receive client, run `setup onboard` in your Terminal with the same wallet and client. For a managed authority that you set up separately, run `setup start` and pass the same `--peer IP:PORT` if you selected one explicitly. To unlock without enrolling or reusing a receive grant, use `setup authorize` privately in Terminal for the same directory. For existing foreground operation, run the same `setup serve` command and unlock in the owner Terminal. [Clock and wake recovery](#restart-if-clock-is-unavailable-after-wake)
 3. Keep a responding bridge. If its transport closed, reconnect or open a fresh host session with the verified launch entry. Check the expected wallet and account with authenticated reads before replaying the original request with the same method, key and arguments. [Host reconnect](MCP.md#reconnect-revoke-and-stop)
 
 ### Managed updates and removal
@@ -153,7 +167,7 @@ Documents is an optional destination for owner-saved files, never the live-state
 
 Restore always requires an explicit, fresh `--directory` destination; it never replaces the default wallet or makes a restored wallet the default automatically. Keep a verified checkpoint copy in independent owner-controlled storage; a local Documents copy alone does not protect against losing this Mac. Finite-grant exercises and manually retained request receipts are walkthrough material, not extra folders required by normal operation. Keep any such material in one dedicated private test directory. MCP host configuration belongs to the host.
 
-Use short wallet paths because macOS limits local socket path length. If the default is too long for your account's home path, select a shorter absolute local `--directory`. Existing installations and wallets, including earlier `~/Olivine/` layouts, remain supported with explicit paths. No files are moved automatically. Continue using the old path until an intentional stop and recovery/migration procedure is complete; do not create a replacement wallet accidentally by omitting `--directory`. Remove an old installation by its exact `installs/NAME` path, never the whole Application Support or Documents directory. [Removal and data preservation](#remove-an-installation)
+The local Unix-socket authority requires a short wallet path. If `setup start` or `setup serve` reports that the path is too long, select a shorter absolute local `--directory` for that authority. Restoring a backup or recovery words, checking a recovery proof, and reopening through the socket-free authority can use longer owner-private directories. Existing installations and wallets, including earlier `~/Olivine/` layouts, remain supported with explicit paths. No files are moved automatically. Continue using the old path until an intentional stop and recovery/migration procedure is complete; do not create a replacement wallet accidentally by omitting `--directory`. Remove an old installation by its exact `installs/NAME` path, never the whole Application Support or Documents directory. [Removal and data preservation](#remove-an-installation)
 
 ## Owner walkthrough
 
@@ -161,7 +175,7 @@ This foreground rehearsal uses two Terminals. For everyday setup, follow [the ma
 
 1. [Verify and install the archive](#install-alongside-your-data). Match its SHA-256 against the separately supplied digest. Compare the installed `BUILD-INFO.txt` archive revision and executable SHA-256 with the supplied record, then check the executable's `--version`. A documentation revision can preserve the same runtime version. If macOS blocks launch, keep system protections enabled and stop.
 2. [Create the dedicated wallet and connect the host](#set-up-a-dedicated-wallet). Check that the authority starts locked before entering the passphrase in the owner Terminal. After unlock, expect an accepted clock and an active receive grant. In the host, call [the discovery and coverage methods](MCP.md#inspect-status-and-coverage). Expect the new wallet and account, incomplete coverage, unavailable balances and blocked spending.
-3. [Save and submit a receive request](MCP.md#request-a-receive-address). Retain the original method, IDs and request key privately before sending. Repeat with the exact inputs and check that the operation ID and address match. Use `get_operation` with the wallet ID and operation ID to check that the retained result is still accessible. Keep the original inputs for the restart.
+3. [Exercise a receive-only client offline](MCP.md#exercise-a-receive-only-client-offline). Retain the original method, IDs and request key privately before calling `create_receive_request`. Repeat with the exact inputs and check that the operation ID and raw address match. Use `get_operation` to check the retained result. Keep the original inputs for the restart and leave the address unfunded.
 4. [Observe a separate finite grant expire](#observe-a-finite-grant). Keep the guided receive grant and its bridge in service for the next step. The finite-grant check uses owner status.
 5. [Rehearse an orderly restart](#rehearse-an-orderly-restart). Record the stopped and locked refusals, then check for the same receive result after unlock. Check that the finite grant still shows its original expiry and is expired. If the host reports a closed transport, start a new host session as needed and record that separately. The [after-wake recovery steps](#restart-if-clock-is-unavailable-after-wake) describe manual stop, start and unlock when the clock guard refuses access.
 6. [Revoke the guided receive grant](MCP.md#reconnect-revoke-and-stop) while the host bridge still responds. Expect a structured `unavailable` response from both `list_wallets` and the saved receive replay. Then close the bridge and disable its host entry.
@@ -192,7 +206,7 @@ olivine_install() {
     builtin print -u2 'macOS marked this archive as a download. Keep quarantine in place. Ask the publisher for its supported Developer ID-signed and notarized macOS installer.'
     return 1
   fi
-  archive_hash=$(/usr/bin/shasum -a 256 < "$ARCHIVE") || return 1
+  archive_hash=$(/sbin/sha256sum < "$ARCHIVE") || return 1
   if [[ ${archive_hash%% *} != "$expected" ]]; then
     builtin print -u2 'The archive SHA-256 differs from the expected digest.'
     return 1
@@ -201,7 +215,7 @@ olivine_install() {
     /bin/mkdir -m 700 -- "$INSTALL_DIR" &&
     /usr/bin/tar -xf "$ARCHIVE" -C "$INSTALL_DIR" &&
     (cd -- "$INSTALL_DIR" &&
-      /usr/bin/shasum -a 256 -c FILE-SHA256SUMS &&
+      /sbin/sha256sum -c FILE-SHA256SUMS &&
       /bin/cat BUILD-INFO.txt) &&
     "$INSTALL_DIR/olivine" --version || return 1
   OLIVINE="$INSTALL_DIR/olivine"
@@ -233,7 +247,7 @@ Read the JSON `status` and `next_action` before continuing. At `hostRegistration
 
 ### Run a dedicated Chipnet wallet over stdio and a BCH peer
 
-When the host can connect directly to a Chipnet peer over TCP, select that peer and a private launch FIFO. The MCP host must support an executable plus an argument array. MCP and the wallet authority run inside one Olivine process, and Olivine uses its native Rust BCH peer transport for synchronization and relay.
+When the host can connect directly to a BCH peer over TCP, select that peer and a private launch FIFO. The MCP host must support an executable plus an argument array. MCP and the wallet authority run inside one Olivine process, and Olivine uses its native Rust BCH peer transport for synchronization and relay. The example selects Chipnet. For Mainnet, use `--profile mainnet` and select a Mainnet peer. Mainnet HTTPS remains receive-only.
 
 ```sh
 "$OLIVINE" setup dedicated --directory "$WALLET_DIR" --profile chipnet \
@@ -245,6 +259,31 @@ Use the [protected unlock procedure](#launch-a-socket-free-chipnet-receipt-autho
 To follow incoming payments in the terminal while using the socket-free authority, add `--follow-receipts` to that launcher’s arguments. Display or consume the process’s standard error stream for the human-readable receipt feed. Standard output remains MCP protocol traffic. The monitor uses the same authenticated wallet receipt feed as `list_incoming_payments` and closes when the stdio launcher exits.
 
 EOF on MCP stdin closes the launcher and its authority. Confirm it has exited before restarting or making owner changes. With the same directory, client, peer and launch FIFO, `setup launcher` returns the existing entry as JSON and `setup revoke` revokes the named client through the protected owner flow.
+
+### Discover a native peer for a new Mainnet wallet
+
+When the host permits ordinary DNS and outbound BCH connections to public nodes on TCP port 8333, it can opt into `--discover-peers` on dedicated Mainnet stdio setup. Use the same protected input as explicit-peer setup.
+
+```sh
+"$OLIVINE" setup dedicated --directory "$WALLET_DIR" --profile mainnet \
+  --client "$CLIENT" --stdio-unlock-fifo "$UNLOCK_FIFO" \
+  --discover-peers --scan-start current
+```
+
+Olivine uses the system resolver and the [published BCHN Mainnet seed list](https://github.com/bitcoin-cash-node/bitcoin-cash-node/blob/v29.2.0/src/chainparams.cpp#L190-L207) to find public candidates. It checks a candidate with the native protocol and a nonempty contextual header batch. The returned registration contains the selected numeric `--peer`. The wallet retains that peer for verification, block scanning and payment relay. Discovery refuses an existing wallet without a retained discovery result. If you selected your own peer, continue to use its explicit `--peer`, including on a private network.
+
+With the saved public discovery registration, a failed transaction announcement connection can trigger a bounded search for another public receipt peer. Olivine verifies Mainnet checkpoint descendants on that connection before counting it online. This leaves the registered peer in charge of chain acquisition and relay. The terminal receipt follower and authenticated incoming receipt monitor report the live receipt connection and any observation gap. For first funding, also verify the relevant owner recovery proof, current wallet scan and [independent matching tip](#corroborate-a-discovered-mainnet-tip).
+
+The launcher verifies the selected chain and scans the full block through ordinary synchronization. Before first funding, compare the selected and scanned tip against an independent Mainnet source, confirm coverage and verify the owner's paired recovery evidence. If the host cannot run or permit discovery, supply its approved numeric peer explicitly.
+
+If an enrolled discovery peer stops serving requests and the wallet cannot make progress, the trusted local host can close the original stdio process and retry discovery on the same wallet. Use this retry only when the host has retained the active discovery choice. Keep explicit peers and registrations of unknown origin pinned. Pass the saved discovery peer as `--retry-discovered-peer` together with `--discover-peers`, the same directory, client and launch FIFO. Supply the original vault passphrase through that FIFO. Olivine checks the original client and replaces the saved peer only after a distinct public candidate supplies a current, contextually verified Mainnet tip. Register the returned `host_launcher` and wait for ordinary verified block scanning and a live receipt monitor. Corroborate the new wallet peer’s tip independently before funding. The wallet history, receive requests and client grant carry forward.
+
+If the replacement reply is interrupted, use the same private FIFO for the existing-registration lookup. It checks the saved peer and active grant offline, then returns the command and argument array as JSON. This lookup uses the wallet’s normal unlock and shutdown bookkeeping. Provisioning and enrollment belong to dedicated setup.
+
+```sh
+"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client "$CLIENT" \
+  --stdio-unlock-fifo "$UNLOCK_FIFO" --discover-peers
+```
 
 ### Set up a dedicated Chipnet payment wallet over HTTPS
 
@@ -261,7 +300,23 @@ This enrolls the named payment client directly. In a new wallet, that client can
 
 Repeat setup with the same wallet directory, client and protected input to reuse the original grant. An existing read-and-receive grant retains its scope, and a revoked grant stays revoked. Use the [protected unlock procedure](#launch-a-socket-free-chipnet-receipt-authority) for FIFO ownership, permissions and process shutdown.
 
-On a new dedicated Chipnet stdio wallet with a native peer or payment-capable HTTPS route, `--scan-start current` opts into a shorter first scan. Olivine verifies headers from its bundled checkpoint, saves the selected live height and hash, and scans the entire first block. Wait for current coverage before requesting the first funding address. Recovery export becomes available once the starting point is saved. Repeat setup uses the wallet's saved coverage regardless of the option. Restoring keys from a backup scans from the bundled checkpoint.
+On a new dedicated stdio wallet, `--scan-start current` opts into a shorter first scan with a live BCH peer or HTTPS route. Olivine verifies headers from its bundled checkpoint, saves the selected live height and hash, and scans the entire first block. Wait for current coverage before requesting the first funding address over a payment route. A payment-capable authority can export recovery once the starting point is saved. Repeat setup uses the wallet's saved coverage regardless of the option. Restoring keys from a backup scans from the bundled checkpoint.
+
+## Monitor a Mainnet wallet over socket-free HTTPS
+
+Use a private unlock FIFO and the [Mainnet HTTPS routes](Synchronization.md#mainnet-over-https) on a system with a supported certificate policy. The tip and header hosts must be distinct. For an existing wallet, generate a registration for its original named client.
+
+```sh
+"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client "$CLIENT" --format json \
+  --stdio-unlock-fifo "$UNLOCK_FIFO" --https-tip "$TIP_URL" \
+  --https-binary-headers "$HEADER_ORIGIN" --https-block "$BLOCK_URL_TEMPLATE"
+```
+
+Stop the previous authority before starting the returned command and arguments. Supply the original unlock bytes through the FIFO. The registration keeps the existing connection and grant. Keep the original registration if you plan to reopen with its native BCH peer. Add `--follow-receipts` to display confirmed receipt updates on standard error alongside the MCP connection.
+
+For a new wallet, use `setup dedicated --profile mainnet` with the same directory, client, FIFO and three HTTPS options. This enrolls a read-and-receive client. By default the body scan starts at the Mainnet checkpoint. Add `--scan-start current` to start the body scan at the verified live tip. Olivine still checks every header from its checkpoint. After scanning the full starting block, it rechecks the tip before allowing the first receive request. This shorter HTTPS scan is available before the wallet has ever had a payment grant. For an existing wallet that needs a new read-and-receive client, use `setup connect --scope receive` with those options and the new client name.
+
+Use `get_sync_status` and `list_incoming_payments` to check verified coverage and connection status. Confirmed receipts describe the blocks already scanned. Spending stays unavailable even for an existing payment grant. `setup funding-readiness` with the same Mainnet HTTPS options returns `paymentRouteUnavailable` without an address.
 
 ## Launch a socket-free Chipnet receipt authority
 
@@ -368,7 +423,7 @@ From the owner Terminal after unlock, enroll the default receive client.
 
 Connect enrolls one account-scoped integration for inspection and receive requests. The grant lasts until revoked. Copy the printed `command` and `args` into a local stdio MCP server entry in your host. Start it under the same macOS account as the authority. The bridge reads its own protected credential file. The launch configuration needs no key or passphrase. Keep the credential, owner bootstrap and passphrase out of host configuration, prompts and logs. Run the same connect command again to show an existing launch configuration. If setup reports a consumed credential and a missing key file, revoke that client and explicitly choose a new client name with `setup connect --client NAME`. [MCP operation and payment scopes](MCP.md)
 
-Use the host’s tool interface to call `list_wallets` and verify authenticated access. Call `list_accounts` with the wallet ID. Use both IDs for `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable amounts and blocked spending. The offline exercise can still allocate a receive address and replay that request. Leave the exercise wallet unfunded. [First host tool calls](MCP.md#inspect-status-and-coverage) · [Receive and replay](MCP.md#request-a-receive-address)
+Use the host’s tool interface to call `list_wallets` and verify authenticated access. Call `list_accounts` with the wallet ID. Use both IDs for `get_sync_status` and `get_balance`. A fresh offline wallet has incomplete coverage, unavailable amounts and blocked spending. The read-and-receive grant can allocate and replay a raw address through `create_receive_request`. The qualified funding check withholds an address on this route. Leave the exercise wallet unfunded. [First host tool calls](MCP.md#inspect-status-and-coverage) · [Offline receive and replay](MCP.md#exercise-a-receive-only-client-offline)
 
 If the host exposes the bridge’s initialize response, check `serverInfo.version` for the version of the process that answered. A saved command path and a tool list can outlive a running connection. [Check the bridge version](MCP.md#identify-the-responding-bridge)
 
@@ -576,8 +631,10 @@ Seal retires the source. Record the printed recovery point of 64 hexadecimal dig
 
 ```zsh
 CHECKPOINT_COPY='/absolute/path/to/independent storage/wallet-final.oliv'
-/usr/bin/shasum -a 256 "$CHECKPOINT" "$CHECKPOINT_COPY"
+/sbin/sha256sum "$CHECKPOINT" "$CHECKPOINT_COPY"
 ```
+
+On Ubuntu, use `sha256sum "$CHECKPOINT" "$CHECKPOINT_COPY"` for the same comparison.
 
 Keep the original artifact and retired source. For a restore from the verified copy, set `CHECKPOINT="$CHECKPOINT_COPY"`. The recovery point identifies the captured wallet and header state. The owner must establish whether any other copy advanced past that point.
 
@@ -618,6 +675,112 @@ Activate only after confirming that every other copy capable of allocating addre
 
 Run `setup status --directory "$RESTORED_DIR" --client restored` and check that recovery is enabled and the new grant is active. In the offline exercise, the retained liability count stays at zero. Use the fresh launch configuration in your MCP host and verify access with `list_wallets`. The new owner can inspect retained operations and replay owner-origin requests. Old integration credentials are retired. Activation creates no live chain evidence or new payment permission. An admitted payment may still hold its inputs even if handoff is unknown or the peer reported nothing. A local handoff does not establish confirmation. Spending still requires current synchronization, confirmed eligible funds, resolution of held liabilities and applicable approval. [Recovery contract](Wallet.md#final-recovery-checkpoints) · [Payment lifecycle](Payments.md)
 
+## Back up and restore recovery words
+
+New wallets use 24 English BIP39 recovery words. To display them, stop the selected wallet's authority and run this command in your own local Terminal. Enter the wallet unlock passphrase at the hidden prompt. Write the words down privately and keep them out of chat, screenshots and session recordings. The words appear only on that terminal, and the usual setup and payment paths do not display or ask for them. Use an encrypted recovery package for an original raw-seed wallet.
+
+```sh
+"$OLIVINE" setup backup-words --directory "$WALLET_DIR"
+```
+
+If the installation uses raw vault unlock bytes that cannot be entered on one terminal line, use the installation's protected unlock provider to export an [encrypted recovery package](#export-and-restore-a-restricted-recovery-package). Restore the saved package on your own device with a new passphrase you can enter in Terminal. Use `setup backup-words` on that restricted restored wallet. Keep the original installation's unlock material in its existing custody.
+
+To recover the keys on a clean device, choose an absent setup directory and the original network. Enter the words in order at the hidden prompt, then choose and confirm a new local wallet unlock passphrase. The BIP39 passphrase is empty. It is separate from the passphrase used to encrypt the wallet on disk. Use `--profile mainnet` for the BCH mainnet account at `m/44'/145'/0'` and `--profile chipnet` for the Chipnet account at `m/44'/1'/0'`.
+
+```sh
+"$OLIVINE" setup restore-words --directory "$RESTORED_DIR" --profile mainnet
+```
+
+The restore shows the first derived receive and change addresses for comparison without allocating either address. In an independent BCH wallet, explicitly select the same account path and verify both addresses before relying on the restore. The restored store has new local identities, no grants or retained operations, and incomplete address discovery and authority history. It stays restricted. Possession of the words does not establish that another installation lost control or that its payment history is complete. Keep any earlier wallet and encrypted backups for their records.
+
+An owner-controlled local application can add `--passphrase-stdin` to that command and supply the words and a new local vault passphrase over a private pipe. This uses the [two-field protected restore format](LocalProtocol.md#owner-bootstrap-and-protected-unlock). Send the 24 lowercase English words separated by spaces as the first field and 16–1024 raw passphrase bytes as the second, then close the pipe. The command checks the complete input before creating the wallet and reports the same two derived addresses on stdout. Keep both fields inside the trusted owner device and pass them only through the private pipe. The terminal prompts remain available when the option is omitted.
+
+### Prove that recovery words reproduce a receive address
+
+On the issuing installation, use the unlocked original BIP39 wallet, the existing [authenticated pairing](Runtime.md#private-backup-handoff) and an already-published receive operation. Supply the original wallet and account identifiers, the current recovery generation, the receive operation identifier and its exact raw child index.
+
+For an eligible BIP39 receive, the authenticated owner read `get_words_receive_operation` accepts the wallet and operation identifiers and supplies `recovery_words_child_index`, which Olivine checks against `--child-index`.
+
+```sh
+"$OLIVINE" setup issue-recovery-words --directory "$WALLET_DIR" \
+  --pairing-directory "$PAIRING_DIR" --wallet-id "$WALLET_ID" \
+  --recovery-generation "$RECOVERY_GENERATION" --account-id "$ACCOUNT_ID" \
+  --operation-id "$OPERATION_ID" --child-index "$CHILD_INDEX"
+```
+
+For a socket-free installation, close the existing launcher first and supply its selected source options and [protected `--stdio-unlock-fifo`](#launch-a-socket-free-chipnet-receipt-authority). On success the issuer returns JSON with `schema_version` set to `1`, `status` set to `wordsRequestIssued`, and `invitation` and `signed_request` as hexadecimal strings. Retry with the same inputs to retrieve the original invitation and signed request. The command refuses a different receive binding in that pairing directory. Issuing the words request requires no encrypted export or recovery code.
+
+On the owner device, use the clean words-only restore in your own Terminal with the restored authority stopped. Supply the original opaque invitation independently of the signed request. Pass the `signed_request` value as returned by the issuer. It contains private receive details, so use your authenticated private channel and keep the recovery words and local passphrase out of the exchange.
+
+```sh
+"$OLIVINE" setup prove-recovery-words --directory "$RESTORED_DIR" \
+  --pairing-directory "$PAIRING_DIR" --invitation "$INVITATION_HEX" \
+  --signed-request "$SIGNED_REQUEST_HEX"
+```
+
+Enter the restored wallet's local unlock passphrase and the 24 recovery words at their hidden prompts. On success the command returns JSON with `schema_version` set to `1`, `status` set to `wordsVerified` and a hexadecimal `proof` field. Return the proof to the issuer through the paired channel. If the proof is lost, repeat the command with the same restore, pairing and request. The issuer can recheck a retained proof without another owner prompt.
+
+An authenticated application on the owner device can add `--passphrase-stdin` and supply the 24 English words followed by the restored wallet's existing local vault passphrase in the [same two-field private pipe format used for words restore](#back-up-and-restore-recovery-words). Close the pipe after both fields. The command checks the same request and pairing and returns the same signed proof format. Keep the words and passphrase inside the owner device.
+
+The issuing installation runs `olivine backup-handoff verify-words PAIRING_DIR`, supplying one JSON object on standard input followed by EOF. Supply `network`, `wallet_id`, `account_id`, `operation_id`, `child_index`, `address` and `proof` as strings. Use `mainnet` or `chipnet`, the original request's identifiers and canonical CashAddr, and its exact child index as a decimal string in its shortest form. On a match, verification returns `{"schema_version":1,"status":"wordsVerified"}`. A fresh process can verify the returned proof against the retained original request and the pinned owner.
+
+The proof attests only that the local restore derives the exact requested receive address on the authenticated network and child index. It creates no grant or spending permission and leaves all funding checks in effect. The saved-file acknowledgment remains a separate check of the reopened encrypted copy.
+
+### Reconstruct a words-only wallet from a saved paired backup
+
+A trusted application on the owner device can use the backup saved by `backup-handoff save` or `backup-handoff save-shared` to check that a fresh words-only wallet reproduces the original receive request. It needs the local owner pairing, the original invitation, the saved backup directory and a new wallet directory. Obtain the invitation independently of the saved files.
+
+```sh
+"$OLIVINE" setup restore-saved-words --directory "$RESTORED_DIR" \
+  --pairing-directory "$PAIRING_DIR" --backup-directory "$SAVED_BACKUP_DIR" \
+  --invitation "$INVITATION_HEX"
+```
+
+Supply the saved backup recovery code and a fresh local unlock passphrase, in that order, through the existing [two-field protected restore input pipe](LocalProtocol.md#owner-bootstrap-and-protected-unlock), then close the pipe. Keep both fields on the owner device. The command uses the network from the authenticated request and checks the exact saved file before creating the new store. It reconstructs the standard 24 English BIP39 words in memory, restores a fresh restricted wallet and reopens it to verify the requested receive child. It returns only the usual `wordsVerified` proof as JSON. The issuer checks it with `backup-handoff verify-words` against its original request. The saved-file acknowledgment remains a separate operation.
+
+This check works with the issuing installation offline. It requires no terminal and displays neither the recovery words nor an address. It proves reconstruction from the saved backup. To retain a separately usable copy of the words, use `setup backup-words` on the restored wallet in your own local Terminal. The restored wallet has no inherited grants or spending permission. Preserve any existing destination after an interrupted restore.
+
+### Show the first funding address in the owner Terminal
+
+Select the existing dedicated Mainnet wallet directory and its original named payment client. In the owner Terminal, run:
+
+```sh
+"$OLIVINE" setup funding-address --directory "$WALLET_DIR" --client "$CLIENT"
+```
+
+For an unlocked, separately managed authority, use the command as shown. For a socket-free installation, close the current launcher and add its existing `--stdio-unlock-fifo`. Olivine uses the original public peer saved by discovery. If the installation has an explicitly selected peer, add the same `--peer` from the original launcher. Use the trusted local unlock provider to supply the FIFO input.
+
+Olivine finds the first receive request already issued to the named client. It checks the active payment grant, live native receipt connection, verified scan, and the owner's retained recovery evidence for that exact request. While a check is pending, the command explains the reason and withholds the address. Finish the [paired recovery check](#check-a-previously-issued-funding-address) through the trusted issuing installation before retrying. The owner Terminal command needs only the wallet directory, client name and any original source and unlock options. It never allocates a request or enrolls a grant. Independently corroborate the displayed Mainnet block before funding. [Corroborate a discovered Mainnet tip](#corroborate-a-discovered-mainnet-tip)
+
+### Check a previously issued funding address
+
+On the issuing installation, use `setup funding-readiness` with the existing setup directory, network, named payment client, paired directory and receive operation ID. Supply a single JSON object on standard input and close the stream. For words verification, supply `{"proof":"HEX"}` using the returned owner proof. For a previously accepted encrypted backup acknowledgment, supply `{"backup_sha256":"HEX"}` using the expected fingerprint of the recovery file. Use the established paired channel to obtain either form of evidence.
+
+```sh
+olivine setup funding-readiness --directory "$WALLET_DIR" --profile mainnet \
+  --client "$CLIENT" --pairing-directory "$PAIRING_DIR" --operation-id "$OPERATION_ID" \
+  < "$EVIDENCE_JSON"
+```
+
+The command reads under the selected client's existing grant. A `fundingReady` reply includes the original address and the verified local tip. A `fundingNotReady` reply includes a reason and omits the address. The route, client payment grant and spend readiness are separate fields. A fully synchronized empty wallet can qualify to receive while reporting `insufficientFunds` for spending. Mainnet HTTPS supports receipt monitoring and cannot qualify as a payment route.
+
+Use the already unlocked authority, or close the original embedded session and add its existing `--peer` and `--stdio-unlock-fifo` to the command. The embedded check uses the same wallet and waits briefly for a current observation. It starts no background payment signing or relay. Both forms check an existing request without allocating a new address or grant. Where your funding procedure calls for independent chain observation, match its selected tip against that source before relying on the result.
+
+To make the verified owner evidence available to the normal MCP funding request, the trusted issuing installation adds `--retain-evidence yes` to the same command. Olivine verifies the active payment grant and the evidence for the original receive operation before retaining it in the wallet's protected local state. The owner reply includes `"evidence_retained": true` after the exact evidence has been saved, including on an authenticated replay of that save. This can accompany `fundingNotReady` while the peer is offline or the scan is pending. Wait for a qualified funding reply before using the address. Keep the paired installation's private directory in place. The evidence is bound to this wallet's current recovery generation and is rechecked by `request_funding_address` after a restart. Retry with the same receive request key. The MCP client supplies only the authenticated wallet and account identifiers and the request key. [First funding through MCP](MCP.md#request-a-receive-address)
+
+### Corroborate a discovered Mainnet tip
+
+For a dedicated Mainnet wallet enrolled with `--discover-peers`, a trusted local host can independently check the current tip over its permitted public BCH network. Take the numeric peer from the active native registration and the height and lowercase display-order block hash from the authenticated wallet's matching selected and scanned tip. The receipt monitor uses display order. The `get_sync_status` hashes are in wire order.
+
+```sh
+olivine setup corroborate-tip --directory "$WALLET_DIR" --peer "$PEER" \
+  --height "$HEIGHT" --hash "$BLOCK_HASH"
+```
+
+The command first checks the supplied primary peer against the saved discovery route. It uses the existing public Mainnet DNS seeds to find candidates and excludes the primary peer's IP address. It verifies a candidate's headers from the built-in checkpoint, selects by accumulated work and requires a live terminal response for the same current tip. It reads only the saved setup and public headers. It never starts a wallet authority or changes the registered route. For an explicit-node, offline or HTTPS registration, keep that route and use a separately permitted way to check the tip.
+
+Success exits zero and returns one JSON object with `schema_version: 1`, `status: "corroborated"`, `network: "mainnet"`, the witness `peer`, `observed_at_utc` in Unix seconds and `tip`. The tip contains integer `height`, display-order `hash` and `relative_work` as 64 lowercase hexadecimal digits measured from the built-in checkpoint. The same verified height and hash identify the same chain and its work from that checkpoint. A blocked reply exits one and omits the tip. Its `code` distinguishes unavailable discovery, a changed primary, no current witness and a current disagreement. A different IP establishes a separate endpoint. Establishing separate operators requires additional evidence. The host still checks current wallet coverage, payment route and the owner recovery proof before using an address.
+
 ## Export and restore a restricted recovery package
 
 With the original authority running and unlocked, select a new filename in the wallet directory. Use a separate package passphrase of 16–1024 bytes. The example creates `wallet/recovery.oliv` inside the setup directory.
@@ -629,19 +792,83 @@ olivine_passphrase "Recovery package passphrase (16–1024 bytes)" |
 
 Keep a protected copy of the encrypted package apart from the original state and keep its passphrase separately. If the export reply is lost, check the selected file before taking further action. The export preserves the original wallet and its payment records.
 
-To rehearse restore, select the same network as the package and a new, absent destination under an existing owner-controlled parent. Define [the two-phrase helper](#read-two-passphrases-in-terminal) first.
+For a socket-free installation, close the existing MCP launcher before exporting. Give `setup export-recovery` the same source options and protected `--stdio-unlock-fifo` as the launcher. The trusted local unlock provider supplies the original vault bytes through that FIFO. Provide the separate recovery package passphrase through protected standard input. Deliver the encrypted file through a private channel to the owner and keep its passphrase separate. [Protected unlock procedure](#launch-a-socket-free-chipnet-receipt-authority)
 
-```zsh
-RECOVERY_PACKAGE="$WALLET_DIR/wallet/recovery.oliv"
-RESTORED_DIR="$HOME/Library/Application Support/Olivine/wallets/restored"
-olivine_restore_input |
-  "$OLIVINE" setup restore --directory "$RESTORED_DIR" --profile mainnet \
-    --recovery-package "$RECOVERY_PACKAGE"
+Use [the offline file check](Runtime.md#verify-a-recovered-receive-address) to verify the saved package and a previously issued address before restoring. Supply the public wallet, account, network, raw child index and CashAddr from the owner's private backup record. A match returns the fingerprint of the file checked.
+
+### Save and verify a backup on macOS
+
+Open **Olivine Backup Handoff** from a trusted local installation. Choose **Pair with Installation** and select the installation's separately authenticated public-key document. The default private folder is `~/Library/Application Support/Olivine/Olivine Pairing`. To use a different parent folder on first setup, choose **Choose another folder…**, select that folder, then select the installation key. Olivine creates an **Olivine Pairing** subfolder and remembers it. Reopening or retrying uses the existing location and pairing.
+
+From **Public Pairing Documents** inside **Olivine Pairing**, return `owner-public-key.txt` and `owner-code-key.txt` through the independently authenticated pairing channel. Keep the other pairing files private.
+
+If the installation sends a public recovery-code check, choose **Confirm Recovery Code Path**. Select the signed offer and an existing owner-private folder for the result. Return only `code-check-confirmation.txt`. The check can run before transferring any wallet files. [Installation-side commands](Runtime.md#private-backup-handoff)
+
+Choose **Save Backup** and select the public invitation, the downloaded signed request and the downloaded encrypted file. Choose separate locations for **Olivine Backup** and **Olivine Recovery Code**. The app verifies the files and saves the encrypted backup and its recovery code in separate owner-private folders. Keep the code apart from the backup and retain it for a future restore. The invitation contains only the public request reference. Use a private delivery channel for the signed request and encrypted backup.
+
+Close the action after saving. Open the app again and choose **Verify Saved Backup**. Select the same invitation, choose the saved backup folder, then select `recovery-code.txt` from **Olivine Recovery Code**. The app verifies the reopened backup and records `acknowledgment.txt` on success. Send only that acknowledgment back to the originating installation. If you already had a pairing in a different location and Olivine asks for it, select that existing folder. [Installation-side commands](Runtime.md#private-backup-handoff)
+
+The macOS bundle uses Apple's built-in Automator picker actions and property-list reader. Olivine handles backup reads, file writes, validation and signing in Rust. Build the executable and bundle its metadata and declarative workflow resources:
+
+```sh
+cargo build --locked --offline --release --bin olivine-backup-handoff
+app="Olivine Backup Handoff.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+install -m 0755 target/release/olivine-backup-handoff "$app/Contents/MacOS/olivine-backup-handoff"
+install -m 0644 Packaging/macOS/BackupHandoff-Info.plist "$app/Contents/Info.plist"
+cp -R Packaging/macOS/BackupHandoff-Workflows "$app/Contents/Resources/"
+```
+
+For distribution, sign and notarize the resulting application through the ordinary macOS distribution process. The owner opens the graphical bundle in Finder without running these build steps.
+
+### Rehearse a restore
+
+In your local terminal, select the network in the backup and a new, absent destination under an existing owner-controlled parent. On macOS and Linux, Olivine prompts privately for the backup recovery code or passphrase, a new wallet passphrase, and its confirmation. Enter each at its prompt. Keep them out of the command and its arguments.
+
+```sh
+RECOVERY_PACKAGE='/absolute/path/to/saved recovery.oliv'
+RESTORED_DIR='/absolute/path/to/new Olivine wallet'
+"$OLIVINE" setup restore --directory "$RESTORED_DIR" --profile mainnet \
+  --recovery-package "$RECOVERY_PACKAGE"
 ```
 
 The restored wallet starts locked and restricted. It preserves the original keys, wallet identity, known address ranges and payment policy. It gets a new recovery generation and owner bootstrap. The package lacks grants, retained requests, payment liabilities and accounting history. Restoration creates no fresh proof. Preserve the original wallet for its payment and authorization history.
 
-For a local inspection, start the restored authority with `setup start --directory "$RESTORED_DIR"`. Unlock with the new wallet passphrase in the owner Terminal using the hidden-input helper and `setup unlock --directory "$RESTORED_DIR"`. Run `setup status`. The restricted copy remains unavailable for client enrollment and spending. If a restore is interrupted, keep the package and any files at the destination. The restore command requires an absent destination. [Recovery limits](Wallet.md#supported-state-and-recovery-limits)
+For local inspection with a Unix-socket authority, start the restored authority with `setup start --directory "$RESTORED_DIR"`. Enter the new wallet passphrase privately using `setup authorize --directory "$RESTORED_DIR"`, then run `setup status --directory "$RESTORED_DIR"`. A trusted application with a private unlock provider can instead run `setup status` with `--directory`, `--client`, `--peer` and `--stdio-unlock-fifo` to inspect the restored wallet through the socket-free authority, including at a long path. This owner read creates no client grant. The restricted copy stays unavailable for client enrollment and ordinary spending. If a restore is interrupted, keep the package and any files at the destination. The restore command requires an absent destination. [Recovery limits](Wallet.md#supported-state-and-recovery-limits)
+
+Trusted local hosts can still supply two length-prefixed raw phrases through the protected restore input pipe. Use this interface for a backup code containing bytes that cannot be entered on one terminal line.
+
+### Read the balance of a restricted restore
+
+After restoring a BIP39 wallet from words or an encrypted recovery package, start it with its intended chain source and unlock it. Olivine first checks the saved ranges and nearby confirmed address history. For a supported account it then checks raw receive and change indices 0 through 65,535, which can find payments to addresses beyond the first pass. Use `setup status` to see the subtotal and the ranges that produced it. During the wider block scan the subtotal is pending. Spending stays restricted because the restore has incomplete authority history. [Coverage and limits](ReadsAndSync.md#amounts-and-pages)
+
+The authenticated [owner `get_balance` command](Runtime.md#executable-grammar) reports the same scoped result. A restore with incomplete authority history leaves the full balance unavailable. `recovery_scan` includes the first block and the exclusive receive and change child bounds starting from index zero. Once `view.scan_complete` is true, `recovery_scan.confirmed_in_range_sat` gives the remaining confirmed value for those watches at `view.scan_tip`. Addresses beyond either bound can have activity outside that scan. [Coverage and amount fields](ReadsAndSync.md#amounts-and-pages)
+
+### Move recovered Mainnet BCH to a new wallet
+
+After losing an installation, use a confirmed recovery sweep to move the available BCH to a separate wallet you control. Stop the restored wallet's local authority. In your own terminal, choose a new owner-private directory on local storage and supply a trusted native BCH peer as a numeric IP address and port. The command prompts privately for the restored wallet passphrase and a separate destination passphrase. It creates an independent 24-word BIP39 wallet if the destination is new. Keep its keys off the lost runner.
+
+```sh
+"$OLIVINE" setup recovery-sweep --directory "$RESTORED_DIR" --peer "$BCH_PEER" \
+  --destination "$NEW_OWNER_DIR"
+```
+
+The sweep checks the verified selected chain from the saved scan start and reports the covered receive and change ranges. It offers one transaction for the confirmed, mature plain BCH it finds within that coverage. Immature funds and token outputs are excluded. If the available outputs require more than 100 inputs, the command withholds a quote. A long scan can take multiple runs. Repeat the command to resume saved progress.
+
+Save the destination's recovery words using `setup backup-words --directory "$NEW_OWNER_DIR"` and verify the destination before approving. Review the exact CashAddr, amount, miner fee and total debit. Copy the quote digest into `--approve` within five minutes. An expired unsigned quote can be replaced by running the preparation command again.
+
+```sh
+"$OLIVINE" setup recovery-sweep --directory "$RESTORED_DIR" --peer "$BCH_PEER" \
+  --approve "$QUOTE_DIGEST"
+"$OLIVINE" setup recovery-sweep --directory "$RESTORED_DIR" --peer "$BCH_PEER" \
+  --operation-id "$SWEEP_OPERATION_ID"
+```
+
+Keep the restored wallet files and the operation ID. Check its status if an approval reply was interrupted. Any repeat of that approval can relay only the original signed transaction, with at most three attempts. The wallet retains up to eight signed sweeps and withholds new quotes when its retained history is full. If another payment confirms first, review a new quote for the remaining eligible BCH.
+
+Only the funds moved by the confirmed sweep are protected by the new wallet's keys. A reorganization can remove that confirmation. Send future deposits to the new wallet. The original keys can still spend deposits sent to any old address. If this happens, use the same owner wallet when preparing another sweep. The restored source remains restricted for ordinary payments and client enrollment. Its retained sweep history is part of its encrypted live wallet state. Keep those files to reconcile an interrupted transfer.
+
+A trusted owner-local application can use `--passphrase-stdin --format json`. Preparation reads the restored and destination passphrases as two protected restore-input fields in that order. Approval and status read the restored passphrase as single protected FIFO input. The sweep is a local owner command.
 
 ## Disconnect, update and remove
 

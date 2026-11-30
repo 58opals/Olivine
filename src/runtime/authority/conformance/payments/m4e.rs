@@ -384,6 +384,7 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
         request_key: PREPARE_KEY,
         recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
         amount_sat: SEND,
+        limits: Default::default(),
     };
     let before = time.next(a);
     let work = a
@@ -658,6 +659,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         request_key: PREPARE_KEY,
         recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
         amount_sat: 1_700,
+        limits: Default::default(),
     };
     let work = a
         .start_prepare_with(&actor, prepare, Some(&prepare_at), &mut entropy)

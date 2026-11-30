@@ -14,6 +14,7 @@ mod receipts;
 pub(crate) use receipts::{IncomingReceipt, ReceiptBook, ReceiptEvidence};
 
 pub(crate) const MAX_WATCHES: usize = 65_536;
+pub(crate) const RECOVERY_BRANCH_LIMIT: u32 = MAX_WATCHES as u32;
 pub(crate) const MAX_RETAINED_RECORDS: usize = 65_536;
 pub(crate) const MAX_BLOCK_RECORDS: usize = 262_144;
 const MAX_OWNED_SCRIPT_BYTES: usize = 197;
@@ -115,6 +116,28 @@ pub(crate) enum PriorObservation {
 pub(crate) struct OperationObservation {
     pub(crate) operation_id: [u8; 16],
     pub(crate) prior: Option<PriorObservation>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct AppliedBlock {
+    pub(crate) detached: Vec<OperationObservation>,
+    pub(crate) address_use: AddressUse,
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct AddressUse {
+    pub(crate) receive: Option<u32>,
+    pub(crate) change: Option<u32>,
+}
+
+impl AddressUse {
+    fn record(&mut self, chain: DerivationChain, index: u32) {
+        let last = match chain {
+            DerivationChain::Receive => &mut self.receive,
+            DerivationChain::Change => &mut self.change,
+        };
+        *last = (*last).max(Some(index));
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -533,11 +556,46 @@ impl ScanState {
         chain: &Chain,
         block: &Block<'_>,
         watches: &[Watch],
-    ) -> Result<Vec<OperationObservation>> {
-        let observations = self.reconcile(chain)?;
+    ) -> Result<AppliedBlock> {
+        self.apply_selected(chain, block, watches, false)
+    }
+
+    /// The wallet validates and sorts the recovery watch set once before use.
+    pub(crate) fn apply_recovery(
+        &mut self,
+        chain: &Chain,
+        block: &Block<'_>,
+        watches: &[Watch],
+    ) -> Result<AppliedBlock> {
+        self.apply_selected(chain, block, watches, true)
+    }
+
+    fn apply_selected(
+        &mut self,
+        chain: &Chain,
+        block: &Block<'_>,
+        watches: &[Watch],
+        recovery: bool,
+    ) -> Result<AppliedBlock> {
+        let detached = self.reconcile(chain)?;
         let point = selected_block_point(chain, block, &chain.selected_path())?;
-        self.apply_validated(point, block, watches)?;
-        Ok(observations)
+        let address_use = self.apply_indexed(point, block, watches, None, recovery)?;
+        Ok(AppliedBlock {
+            detached,
+            address_use,
+        })
+    }
+
+    pub(crate) fn retained_address_use(&self) -> AddressUse {
+        let mut used = AddressUse::default();
+        for coin in self
+            .utxos
+            .iter()
+            .chain(self.undo.iter().flat_map(|undo| &undo.spent_utxos))
+        {
+            used.record(coin.chain, coin.child_index);
+        }
+        used
     }
 
     pub(crate) fn batch_index(&self) -> Result<BatchIndex> {
@@ -570,19 +628,20 @@ impl ScanState {
             return Err(Error::ChainMismatch);
         }
         let point = selected_block_point(chain, block, path)?;
-        self.apply_indexed(point, block, watches, Some(index))?;
+        self.apply_indexed(point, block, watches, Some(index), false)?;
         Ok(index.records)
     }
 
     /// Actual accounting transition. Its point is already selected/admitted by
     /// the production caller; private synthetic tests do not constitute PoW.
+    #[cfg(test)]
     fn apply_validated(
         &mut self,
         point: ChainPoint,
         block: &Block<'_>,
         watches: &[Watch],
-    ) -> Result<()> {
-        self.apply_indexed(point, block, watches, None)
+    ) -> Result<AddressUse> {
+        self.apply_indexed(point, block, watches, None, false)
     }
 
     fn apply_indexed(
@@ -591,14 +650,15 @@ impl ScanState {
         block: &Block<'_>,
         watches: &[Watch],
         mut index: Option<&mut BatchIndex>,
-    ) -> Result<()> {
+        recovery: bool,
+    ) -> Result<AddressUse> {
         if block.hash() != point.hash {
             return Err(Error::ChainMismatch);
         }
         if self.scan_tip.is_some_and(|tip| point.height <= tip.height)
             && self.undo.iter().any(|row| row.block == point)
         {
-            return Ok(());
+            return Ok(AddressUse::default());
         }
         if point.height > self.selected_tip.height
             || (point.height == self.selected_tip.height && point.hash != self.selected_tip.hash)
@@ -622,7 +682,7 @@ impl ScanState {
                 _ => return Err(Error::OutOfOrder),
             },
         }
-        let changes = account(self, block, point, watches, index.as_deref())?;
+        let changes = account(self, block, point, watches, index.as_deref(), recovery)?;
         let old_count = match index.as_ref() {
             Some(index) => index.records,
             None => self.record_count()?,
@@ -686,7 +746,7 @@ impl ScanState {
             operation_observations: Vec::new(),
         });
         self.scan_tip = Some(point);
-        Ok(())
+        Ok(changes.address_use)
     }
 
     pub(crate) fn validate_structural(&self, profile: Profile) -> Result<()> {
@@ -706,9 +766,6 @@ impl ScanState {
                 || activation > self.selected_tip.height
         }) {
             return Err(Error::InvalidState);
-        }
-        if self.start != ScanStart::Checkpoint && profile != Profile::Chipnet {
-            return Err(Error::ProfileMismatch);
         }
         if let ScanStart::Bound { original, first } = self.start
             && (original.height > i32::MAX as u32
@@ -880,6 +937,7 @@ impl ScanState {
 
 struct Changes {
     created: Vec<Utxo>,
+    address_use: AddressUse,
     spent_utxos: Vec<Utxo>,
     history: Vec<TransactionRecord>,
     total: u64,
@@ -914,8 +972,14 @@ fn account(
     point: ChainPoint,
     watches: &[Watch],
     index: Option<&BatchIndex>,
+    recovery: bool,
 ) -> Result<Changes> {
-    if watches.len() > MAX_WATCHES {
+    let max_watches = if recovery {
+        2 * RECOVERY_BRANCH_LIMIT as usize
+    } else {
+        MAX_WATCHES
+    };
+    if watches.len() > max_watches {
         return Err(Error::ResourceUnavailable);
     }
     let records = block_record_count(block)?;
@@ -923,13 +987,15 @@ fn account(
         return Err(Error::ResourceUnavailable);
     }
     let mut watched = Vec::new();
-    reserve(&mut watched, watches.len())?;
-    watched.extend(watches.iter());
-    watched.sort_unstable_by_key(|row| row.script);
-    if !strictly_sorted(&watched, |a, b| a.script.cmp(&b.script))
-        || watches.iter().any(|row| row.child_index >= 0x8000_0000)
-    {
-        return Err(Error::InvalidState);
+    if !recovery {
+        reserve(&mut watched, watches.len())?;
+        watched.extend(watches.iter());
+        watched.sort_unstable_by_key(|row| row.script);
+        if !strictly_sorted(&watched, |a, b| a.script.cmp(&b.script))
+            || watches.iter().any(|row| row.child_index >= 0x8000_0000)
+        {
+            return Err(Error::InvalidState);
+        }
     }
     let mut creations = Vec::new();
     reserve(&mut creations, records)?;
@@ -964,10 +1030,17 @@ fn account(
             {
                 return Err(Error::DuplicateOutpoint);
             }
-            let watch = watched
-                .binary_search_by(|row| row.script.as_slice().cmp(output.locking_script))
-                .ok()
-                .map(|index| watched[index]);
+            let watch = if recovery {
+                watches
+                    .binary_search_by(|row| row.script.as_slice().cmp(output.locking_script))
+                    .ok()
+                    .map(|index| &watches[index])
+            } else {
+                watched
+                    .binary_search_by(|row| row.script.as_slice().cmp(output.locking_script))
+                    .ok()
+                    .map(|index| watched[index])
+            };
             effects[tx_index].output_total =
                 amount_add(effects[tx_index].output_total, output.amount_sat)?;
             if watch.is_some() {
@@ -1027,6 +1100,7 @@ fn account(
         }
     }
     let mut created = Vec::new();
+    let mut address_use = AddressUse::default();
     let mut deposits = Vec::new();
     reserve(
         &mut created,
@@ -1057,6 +1131,8 @@ fn account(
                     child_index: watch.child_index,
                 });
             }
+            // Address use includes a creation spent within the same block.
+            address_use.record(watch.chain, watch.child_index);
             if spends
                 .binary_search_by_key(&row.outpoint, |spent| spent.0)
                 .is_ok()
@@ -1135,6 +1211,7 @@ fn account(
     };
     Ok(Changes {
         created,
+        address_use,
         spent_utxos,
         history,
         total,

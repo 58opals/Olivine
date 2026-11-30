@@ -132,6 +132,7 @@ pub(super) struct Authority {
     headers: Option<ChainStore>,
     clock: Option<ClockMonitor>,
     peer: SocketAddr,
+    public_receipt_fallback: bool,
     receive_directory: Option<PathBuf>,
     https: Option<(
         crate::chain_https::ChainSource,
@@ -209,6 +210,7 @@ impl Authority {
             headers: config.headers,
             clock: None,
             peer: config.peer,
+            public_receipt_fallback: false,
             receive_directory,
             https,
             spool: config.state_dir,
@@ -219,6 +221,10 @@ impl Authority {
             phase: ProcessState::Locked,
             failure: None,
         })
+    }
+
+    pub(super) fn set_public_receipt_fallback(&mut self, enabled: bool) {
+        self.public_receipt_fallback = enabled;
     }
 
     pub(super) fn bind_local_endpoints(&self) -> Result<LocalEndpoints> {
@@ -282,17 +288,23 @@ impl Authority {
         outcome.map_err(|_| BoundaryError::Unavailable)
     }
 
+    #[cfg(test)]
     pub(super) fn begin_auth(&mut self, role: AuthRole) -> BoundaryResult<AuthAttempt> {
+        self.begin_auth_before(role, Instant::now() + Duration::from_secs(5))
+    }
+
+    pub(super) fn begin_auth_before(
+        &mut self,
+        role: AuthRole,
+        deadline: Instant,
+    ) -> BoundaryResult<AuthAttempt> {
         self.sources()?;
         if self.phase == ProcessState::Stopping
             || (role == AuthRole::Integration && self.phase != ProcessState::Unlocked)
         {
             return Err(BoundaryError::Unavailable);
         }
-        let outcome = match role {
-            AuthRole::Owner => self.wallet.owner_auth_attempt(),
-            AuthRole::Integration => self.wallet.integration_auth_attempt(),
-        };
+        let outcome = self.wallet.runtime_auth_attempt_before(role, deadline);
         self.sdk(outcome)
     }
 
@@ -758,6 +770,9 @@ impl Authority {
                     }
                 }
             }
+            Command::FundingAddress(_) if !matches!(session, Session::Integration(_)) => {
+                refused(RefusalCode::Unavailable, None)
+            }
             Command::PreparePayment(command) if matches!(session, Session::Integration(_)) => {
                 let result = self.start_prepare_with(session, command, sample, entropy);
                 self.sources()?;
@@ -859,6 +874,12 @@ impl Authority {
             }
             command => {
                 let defers_signing = matches!(command, Command::ApprovePayment(_));
+                let (command, funding_account) = match command {
+                    Command::FundingAddress(receive) => {
+                        (Command::Receive(receive), Some(receive.account_id))
+                    }
+                    command => (command, None),
+                };
                 let outcome = self.wallet.runtime_effect(
                     session.actor(),
                     &command,
@@ -872,9 +893,17 @@ impl Authority {
                         wallet_id,
                         operation_id,
                     }) => {
-                        let request = ReadRequest::GetOperation {
-                            wallet_id,
-                            selector: OperationSelector::ById(operation_id),
+                        let request = if let Some(account_id) = funding_account {
+                            ReadRequest::FundingAddress {
+                                wallet_id,
+                                account_id,
+                                operation_id,
+                            }
+                        } else {
+                            ReadRequest::GetOperation {
+                                wallet_id,
+                                selector: OperationSelector::ById(operation_id),
+                            }
                         };
                         let outcome = self.wallet.runtime_read_begin(
                             session.actor(),
@@ -1336,6 +1365,7 @@ impl Authority {
             source,
             self.spool.clone(),
             SyncLimits::default(),
+            self.public_receipt_fallback,
         ) {
             Ok(controller) => {
                 self.controller = Some(controller);
@@ -1610,6 +1640,7 @@ fn receive_only_command(command: &Command) -> bool {
     match command {
         Command::Read(_)
         | Command::Receive(_)
+        | Command::FundingAddress(_)
         | Command::GetOwnerStatus
         | Command::GetRuntimeVersion
         | Command::GetClockStatus

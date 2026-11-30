@@ -84,7 +84,11 @@ pub(super) fn block(
     Ok(BlockPayload::from_bytes(bytes, header)?)
 }
 
-fn read_file(path: &Path, limit: usize, deadline: Instant) -> Result<Vec<u8>, AcquireError> {
+pub(super) fn read_file(
+    path: &Path,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Vec<u8>, AcquireError> {
     check_deadline(deadline)?;
     let before = fs::symlink_metadata(path).map_err(AcquireError::Storage)?;
     if !before.is_file() {

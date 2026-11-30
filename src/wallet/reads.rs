@@ -12,6 +12,7 @@ use crate::{
     },
     json::{self, Limits, Value},
     local_protocol::PeerError,
+    peer::observe::ConnectionFailure,
     runtime_clock::ClockMonitor,
     wallet_freshness::{Blocker as FreshnessBlocker, Evaluation},
 };
@@ -120,6 +121,19 @@ pub enum ReadRequest {
         wallet_id: [u8; 16],
         selector: OperationSelector,
     },
+    FundingAddress {
+        wallet_id: [u8; 16],
+        account_id: [u8; 16],
+        operation_id: [u8; 16],
+    },
+    FirstFundingAddress {
+        wallet_id: [u8; 16],
+        account_id: [u8; 16],
+    },
+    GetWordsReceiveOperation {
+        wallet_id: [u8; 16],
+        operation_id: [u8; 16],
+    },
     ListPayments {
         wallet_id: [u8; 16],
         cursor: Option<String>,
@@ -136,6 +150,12 @@ pub enum ReadRequest {
     },
     GetAllocationFrontiers {
         wallet_id: [u8; 16],
+    },
+    VerifyRecoveredReceiveAddress {
+        wallet_id: [u8; 16],
+        account_id: [u8; 16],
+        child_index: u32,
+        expected_address: String,
     },
     GetPaymentPolicy {
         wallet_id: [u8; 16],
@@ -394,7 +414,55 @@ impl Wallet {
                 selector,
             } => {
                 check_scope(state, wallet_id, None)?;
-                operation_json(self, session, store, context, selector)?
+                operation_json(self, session, store, context, selector, false)?
+            }
+            ReadRequest::FundingAddress {
+                wallet_id,
+                account_id,
+                operation_id,
+            } => {
+                check_scope(state, wallet_id, Some(account_id))?;
+                let store = store.ok_or(Error::AuthorityUnavailable)?;
+                self.funding_address(session, store, context, *operation_id)?
+            }
+            ReadRequest::FirstFundingAddress {
+                wallet_id,
+                account_id,
+            } => {
+                let ReadSession::Integration(_) = session else {
+                    return Err(Error::AuthorityUnavailable);
+                };
+                check_scope(state, wallet_id, Some(account_id))?;
+                let store = store.ok_or(Error::AuthorityUnavailable)?;
+                validate_session(self, session, Some(store), context.sample.as_ref(), 4)?;
+                match incoming::first_receive_request(state, session) {
+                    Some(operation_id) => {
+                        self.funding_address(session, store, context, operation_id)?
+                    }
+                    None => crate::funding::FundingStatus::default().reply(
+                        state.profile,
+                        None,
+                        Err("receiveRequestUnavailable"),
+                    ),
+                }
+            }
+            ReadRequest::GetWordsReceiveOperation {
+                wallet_id,
+                operation_id,
+            } => {
+                owner_only(session)?;
+                check_scope(state, wallet_id, None)?;
+                if state.restricted || !matches!(state.seed, crate::bip32::Seed::Words(_)) {
+                    return Err(Error::AuthorityUnavailable);
+                }
+                operation_json(
+                    self,
+                    session,
+                    store,
+                    context,
+                    &OperationSelector::ById(*operation_id),
+                    true,
+                )?
             }
             ReadRequest::ListPayments { wallet_id, cursor } => {
                 owner_only(session)?;
@@ -432,6 +500,32 @@ impl Wallet {
                     ("discovery_complete", Value::Bool(info.discovery_complete)),
                 ])
             }
+            ReadRequest::VerifyRecoveredReceiveAddress {
+                wallet_id,
+                account_id,
+                child_index,
+                expected_address,
+            } => {
+                owner_only(session)?;
+                check_scope(state, wallet_id, Some(account_id))?;
+                if !state.restricted || state.authority_complete || !state.discovery_complete {
+                    return Err(Error::AuthorityUnavailable);
+                }
+                let address = super::match_saved_receive_address(
+                    &state.seed,
+                    state.profile,
+                    state.receive_next,
+                    *child_index,
+                    expected_address,
+                )?;
+                object([
+                    ("wallet_id", hex(wallet_id)),
+                    ("account_id", hex(account_id)),
+                    ("network", network(state.profile)),
+                    ("child_index", uint(u64::from(*child_index))),
+                    ("address", string(&address)),
+                ])
+            }
             ReadRequest::GetPaymentPolicy { wallet_id } => {
                 owner_only(session)?;
                 check_scope(state, wallet_id, None)?;
@@ -465,7 +559,7 @@ impl Wallet {
                         account_id,
                     } => {
                         check_scope(state, wallet_id, Some(account_id))?;
-                        balance_json(state, &evaluation)?
+                        balance_json(state, &evaluation, matches!(session, ReadSession::Owner(_)))?
                     }
                     ReadRequest::ListTransactions {
                         wallet_id,
@@ -505,14 +599,7 @@ impl Wallet {
                         account_id,
                     } => {
                         check_scope(state, wallet_id, Some(account_id))?;
-                        let peer_error = match unlocked.receive_confirmed_source {
-                            Some(status) => status.failure.map(PeerError::from),
-                            None if unlocked.receive_peer_status.network_unreachable() => {
-                                Some(PeerError::NetworkUnreachable)
-                            }
-                            None => None,
-                        };
-                        identity_view(state, &evaluation, peer_error)
+                        identity_view(state, &evaluation, self.sync_peer_error()?)
                     }
                     _ => unreachable!("owner/operation requests handled above"),
                 }
@@ -522,6 +609,85 @@ impl Wallet {
             request: request.clone(),
             data,
         })
+    }
+
+    fn sync_peer_error(&self) -> Result<Option<PeerError>> {
+        let unlocked = self.authority()?;
+        Ok(match unlocked.receive_confirmed_source {
+            Some(status) => status.failure,
+            None => unlocked
+                .receive_peer_status
+                .connection_failure()
+                .map(|reason| match reason {
+                    ConnectionFailure::NetworkUnreachable => PeerError::NetworkUnreachable,
+                    ConnectionFailure::ConnectionRefused => PeerError::NativeConnectionRefused,
+                }),
+        })
+    }
+
+    fn funding_address(
+        &self,
+        session: ReadSession<'_>,
+        store: &ChainStore,
+        context: &ReadContext,
+        operation_id: [u8; 16],
+    ) -> Result<Value> {
+        use crate::{backup_handoff, funding::FundingStatus, local_protocol::FundingSync};
+        const PAYMENT_CAPABILITIES: u32 = 1 | 4 | 8 | 16 | 32;
+        if !matches!(session, ReadSession::Integration(_)) {
+            return Err(Error::AuthorityUnavailable);
+        }
+        let state = &self.authority()?.state;
+        let profile = state.profile;
+        let operation = operation_json(
+            self,
+            session,
+            Some(store),
+            context,
+            &OperationSelector::ById(operation_id),
+            false,
+        )?;
+        let address_hash = backup_handoff::operation_address_from_reply(
+            &object([("data", operation)]),
+            profile,
+            state.account,
+            operation_id,
+        )
+        .map_err(|_| Error::AuthorityUnavailable)?;
+
+        let sample = context.sample.as_ref();
+        let evaluation = evaluate(self, store, context)?;
+        let status = FundingStatus {
+            grant: Some(
+                validate_session(self, session, Some(store), sample, PAYMENT_CAPABILITIES).is_ok(),
+            ),
+            monitor: Some(incoming::monitor(self, state, store.chain())?),
+            sync: Some(FundingSync {
+                selected: (state.scan.selected_tip.height, state.scan.selected_tip.hash),
+                scanned: state.scan.scan_tip.map(|point| (point.height, point.hash)),
+                complete: state.scan.complete(),
+                spend_ready: evaluation.spend_ready,
+                spend_blocker: evaluation.blocker,
+                peer_error: self.sync_peer_error()?,
+            }),
+        };
+        let address = status.check(profile).and_then(|()| {
+            backup_handoff::verify_retained_funding_evidence(
+                &self.directory.path,
+                profile,
+                state.wallet_id,
+                state.account,
+                state.generation,
+                operation_id,
+                address_hash,
+            )
+            .map_err(|_| "ownerEvidenceUnverified")?;
+            Ok(crate::cashaddr::encode(
+                crate::wallet_state::address_network(profile),
+                &address_hash,
+            ))
+        });
+        Ok(status.reply(profile, Some(operation_id), address))
     }
 
     /// Final disclosure rechecks authority/time and reprojects the typed request.
@@ -652,7 +818,9 @@ impl Wallet {
             request,
             ReadRequest::ListIntegrations { .. }
                 | ReadRequest::GetRecoveryStatus { .. }
+                | ReadRequest::GetWordsReceiveOperation { .. }
                 | ReadRequest::GetAllocationFrontiers { .. }
+                | ReadRequest::VerifyRecoveredReceiveAddress { .. }
                 | ReadRequest::GetPaymentPolicy { .. }
                 | ReadRequest::ListPayments { .. }
                 | ReadRequest::GetPaymentRelayContext { .. }
@@ -745,6 +913,7 @@ fn operation_json(
     store: Option<&ChainStore>,
     context: &ReadContext,
     selector: &OperationSelector,
+    words_only: bool,
 ) -> Result<Value> {
     let state = &wallet.authority()?.state;
     let mut requested_capability = None;
@@ -798,6 +967,9 @@ fn operation_json(
     {
         return Err(Error::AuthorityUnavailable);
     }
+    if words_only && !matches!(operation.detail, OperationDetail::Receive { .. }) {
+        return Err(Error::AuthorityUnavailable);
+    }
     let capability = requested_capability.unwrap_or(match operation.detail {
         OperationDetail::Receive { .. } => 4,
         OperationDetail::Synchronize { .. } => 2,
@@ -827,7 +999,7 @@ fn operation_json(
                 .find(|allocation| allocation.id == *allocation_id)
                 .ok_or(Error::InvalidState)?;
             let receive = projection(state, allocation)?;
-            object([
+            let value = object([
                 ("operation_id", hex(&receive.operation_id)),
                 ("kind", string("receive")),
                 ("account_id", hex(&state.account)),
@@ -837,7 +1009,17 @@ fn operation_json(
                 ("address", string(&receive.address)),
                 ("script_hex", hex(&receive.script)),
                 ("allocation_id", hex(&receive.allocation_id)),
-            ])
+            ]);
+            if words_only {
+                return Ok(object([
+                    ("operation", value),
+                    (
+                        "recovery_words_child_index",
+                        uint(u64::from(allocation.index)),
+                    ),
+                ]));
+            }
+            value
         }
     };
     Ok(object([("operation", value)]))
@@ -1162,12 +1344,14 @@ fn account_json(state: &State, evaluation: &Evaluation, wallet: bool) -> Value {
         ("view", view_json(state, evaluation)),
     ])
 }
-fn balance_json(state: &State, evaluation: &Evaluation) -> Result<Value> {
-    let totals = if state.scan.complete() && state.discovery_complete {
+fn balance_json(state: &State, evaluation: &Evaluation, owner: bool) -> Result<Value> {
+    let limited = state.recovery_scan_is_limited();
+    let scanned_totals = if state.scan.complete() && (state.discovery_complete || limited) {
         Some(state.scan.totals().map_err(Error::from)?)
     } else {
         None
     };
+    let totals = scanned_totals.filter(|_| !limited);
     let spendable = totals.and_then(|totals| {
         if payments::active_id(state).is_some() {
             Some(0)
@@ -1182,7 +1366,7 @@ fn balance_json(state: &State, evaluation: &Evaluation) -> Result<Value> {
     } else {
         None
     };
-    Ok(object([
+    let mut fields = vec![
         ("wallet_id", hex(&state.wallet_id)),
         ("account_id", hex(&state.account)),
         ("network", network(state.profile)),
@@ -1205,7 +1389,36 @@ fn balance_json(state: &State, evaluation: &Evaluation) -> Result<Value> {
             "unsupported_token_output_count",
             optional_uint(totals.map(|row| u64::from(row.unsupported_token_output_count))),
         ),
-    ]))
+    ];
+    if limited && owner {
+        fields.push((
+            "recovery_scan",
+            object([
+                (
+                    "first_block",
+                    optional_point(state.scan.first(state.profile)),
+                ),
+                (
+                    "receive_end_exclusive",
+                    uint(state.receive_watch_end().into()),
+                ),
+                (
+                    "change_end_exclusive",
+                    uint(state.change_watch_end().into()),
+                ),
+                (
+                    "confirmed_in_range_sat",
+                    optional_uint(scanned_totals.map(|row| row.confirmed_sat)),
+                ),
+            ]),
+        ));
+    }
+    Ok(Value::Object(
+        fields
+            .into_iter()
+            .map(|(name, value)| (name.into(), value))
+            .collect(),
+    ))
 }
 fn confirmations(state: &State, creation: ChainPoint) -> Result<u64> {
     state

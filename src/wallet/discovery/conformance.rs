@@ -102,7 +102,7 @@ fn synthetic_discovery_preserves_creation_order_amount_token_and_coinbase() {
     for case in cases {
         let mut watches = Vec::new();
         append_watch_scripts(
-            &seed,
+            &bip32::Seed::Raw(seed),
             profile(case),
             branch(case),
             children(case),
@@ -118,6 +118,44 @@ fn synthetic_discovery_preserves_creation_order_amount_token_and_coinbase() {
             text_field(case, "id")
         );
     }
+}
+
+#[test]
+fn recovery_spends_match_exact_prevouts_and_include_same_block_creations() {
+    let reference = reference();
+    let row = field(&reference, "synthetic_block");
+    let body = bytes(text_field(row, "body_hex"));
+    let block = synthetic(row, &body);
+    let txids = array(field(row, "serialized_txids_raw_hex"));
+    let Value::String(parent) = &txids[2] else {
+        panic!("expected the frozen same-block parent transaction");
+    };
+    let txid = unhex(parent).unwrap();
+    let first = Outpoint { txid, index: 0 };
+    let second = Outpoint { txid, index: 1 };
+    let other = Outpoint { txid, index: 99 };
+    assert_eq!(
+        match_spends(&block, &[first, other], &[], 64).unwrap(),
+        [first]
+    );
+    assert!(match_spends(&block, &[other], &[], 64).unwrap().is_empty());
+
+    // The independent fixture lists both watched creations after their spender
+    // in serialized CTOR order.
+    let watches: Vec<_> = array(field(row, "match_cases"))
+        .iter()
+        .flat_map(expected_outputs)
+        .collect();
+    assert!(watches.iter().any(|row| row.outpoint == first));
+    assert!(watches.iter().any(|row| row.outpoint == second));
+    assert_eq!(
+        match_spends(&block, &[], &watches, 64).unwrap(),
+        [first, second]
+    );
+    assert!(matches!(
+        match_spends(&block, &[], &watches, 1),
+        Err(Error::UnsupportedData)
+    ));
 }
 
 #[test]

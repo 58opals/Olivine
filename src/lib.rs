@@ -5,7 +5,9 @@
 pub mod argon2id;
 pub mod asert;
 mod authority;
+pub mod backup_handoff;
 mod bip32;
+mod bip39;
 pub mod blake2b;
 pub mod block;
 pub mod block_download;
@@ -17,6 +19,7 @@ pub mod chain_store;
 pub mod chainwork;
 pub mod contextual;
 mod custody;
+mod funding;
 pub mod hash;
 pub mod header_download;
 pub mod hkdf;

@@ -21,6 +21,10 @@ pub(crate) enum RuntimeRequest {
         id: CorrelationId,
         request: RecoveryDiscoveryRequest,
     },
+    Coverage {
+        id: CorrelationId,
+        request: RecoveryCoverageRequest,
+    },
     InvalidDiscovery {
         id: CorrelationId,
     },
@@ -161,6 +165,7 @@ pub enum Command {
     Read(ReadRequest),
     Synchronize(SynchronizeRequest),
     Receive(ReceiveRequest),
+    FundingAddress(ReceiveRequest),
     PreparePayment(PrepareRequest),
     SubmitPayment(OperationRequest),
     CancelOperation(OperationRequest),
@@ -253,15 +258,22 @@ impl Command {
                 ReadRequest::ListIncomingPayments { .. } => "list_incoming_payments",
                 ReadRequest::GetSyncStatus { .. } => "get_sync_status",
                 ReadRequest::GetOperation { .. } => "get_operation",
+                ReadRequest::FundingAddress { .. } => "funding_address_projection",
+                ReadRequest::FirstFundingAddress { .. } => "get_first_funding_address",
+                ReadRequest::GetWordsReceiveOperation { .. } => "get_words_receive_operation",
                 ReadRequest::ListPayments { .. } => "list_payments",
                 ReadRequest::GetPaymentRelayContext { .. } => "get_payment_relay_context",
                 ReadRequest::ListIntegrations { .. } => "list_integrations",
                 ReadRequest::GetRecoveryStatus { .. } => "get_recovery_status",
                 ReadRequest::GetAllocationFrontiers { .. } => "get_allocation_frontiers",
+                ReadRequest::VerifyRecoveredReceiveAddress { .. } => {
+                    "verify_recovered_receive_address"
+                }
                 ReadRequest::GetPaymentPolicy { .. } => "get_payment_policy",
             },
             Self::Synchronize(_) => "synchronize_account",
             Self::Receive(_) => "create_receive_request",
+            Self::FundingAddress(_) => "request_funding_address",
             Self::PreparePayment(_) => "prepare_payment",
             Self::SubmitPayment(_) => "submit_payment",
             Self::CancelOperation(_) => "cancel_operation",
@@ -293,7 +305,7 @@ impl Command {
                 EffectTag::Synchronize,
                 authority::account_payload(&r.account_id, r.profile).to_vec(),
             ),
-            Self::Receive(r) => (
+            Self::Receive(r) | Self::FundingAddress(r) => (
                 r.wallet_id,
                 r.request_key,
                 EffectTag::Receive,
@@ -306,6 +318,9 @@ impl Command {
                 p.extend_from_slice(&r.amount_sat.to_le_bytes());
                 p.extend_from_slice(&1u64.to_le_bytes());
                 p.extend_from_slice(&300u32.to_le_bytes());
+                r.limits
+                    .append_to(&mut p)
+                    .map_err(|_| CodecError::InvalidArguments)?;
                 (r.wallet_id, r.request_key, EffectTag::Prepare, p)
             }
             Self::SubmitPayment(r) => (
@@ -445,6 +460,12 @@ pub(crate) fn decode_runtime_request(
             Err(_) => RuntimeRequest::InvalidDiscovery { id },
         });
     }
+    if method == discovery::COVERAGE_METHOD {
+        return Ok(match RecoveryCoverageRequest::decode(params) {
+            Ok(request) => RuntimeRequest::Coverage { id, request },
+            Err(_) => RuntimeRequest::InvalidDiscovery { id },
+        });
+    }
     decode_ordinary(id, &method, params, profile).map(RuntimeRequest::Ordinary)
 }
 
@@ -493,6 +514,15 @@ fn decode_ordinary(
 ) -> std::result::Result<Request, RequestError> {
     let command = parse_command(method, params, profile).map_err(|_| invalid(&id))?;
     Ok(Request { id, command })
+}
+
+pub(super) fn canonical_recovered_receive_address(
+    profile: Profile,
+    address: &str,
+) -> Result<String> {
+    let network = wallet_state::address_network(profile);
+    let hash = cashaddr::decode(network, address).map_err(|_| CodecError::InvalidArguments)?;
+    Ok(cashaddr::encode(network, &hash))
 }
 
 pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Result<Command> {
@@ -575,18 +605,33 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 selector,
             })
         }
+        "get_first_funding_address" => Command::Read(ReadRequest::FirstFundingAddress {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+            account_id: identifier(p.take("account_id")?)?,
+        }),
+        "get_words_receive_operation" => Command::Read(ReadRequest::GetWordsReceiveOperation {
+            wallet_id: identifier(p.take("wallet_id")?)?,
+            operation_id: identifier(p.take("operation_id")?)?,
+        }),
         "synchronize_account" => Command::Synchronize(SynchronizeRequest {
             wallet_id: identifier(p.take("wallet_id")?)?,
             account_id: identifier(p.take("account_id")?)?,
             profile,
             request_key: fixed_hex(p.take("request_key")?)?,
         }),
-        "create_receive_request" => Command::Receive(ReceiveRequest {
-            wallet_id: identifier(p.take("wallet_id")?)?,
-            account_id: identifier(p.take("account_id")?)?,
-            profile,
-            request_key: fixed_hex(p.take("request_key")?)?,
-        }),
+        "create_receive_request" | "request_funding_address" => {
+            let request = ReceiveRequest {
+                wallet_id: identifier(p.take("wallet_id")?)?,
+                account_id: identifier(p.take("account_id")?)?,
+                profile,
+                request_key: fixed_hex(p.take("request_key")?)?,
+            };
+            if method == "request_funding_address" {
+                Command::FundingAddress(request)
+            } else {
+                Command::Receive(request)
+            }
+        }
         "prepare_payment" => {
             let wallet_id = identifier(p.take("wallet_id")?)?;
             let account_id = identifier(p.take("account_id")?)?;
@@ -597,6 +642,17 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
             }
             let amount_sat = positive(p.take("amount_sat")?)?;
             if amount_sat > MAX_MONEY {
+                return Err(CodecError::InvalidArguments);
+            }
+            let limits = authority::PaymentLimits {
+                max_fee_sat: p.optional("max_fee_sat").map(decimal).transpose()?,
+                max_total_debit_sat: p.optional("max_total_debit_sat").map(decimal).transpose()?,
+            };
+            if [limits.max_fee_sat, limits.max_total_debit_sat]
+                .into_iter()
+                .flatten()
+                .any(|limit| limit > MAX_MONEY)
+            {
                 return Err(CodecError::InvalidArguments);
             }
             let address_network = match profile {
@@ -612,6 +668,7 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 request_key,
                 recipient_script: cashaddr::p2pkh_script(&hash),
                 amount_sat,
+                limits,
             })
         }
         "submit_payment" | "cancel_operation" => {
@@ -666,6 +723,21 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
         "get_allocation_frontiers" => Command::Read(ReadRequest::GetAllocationFrontiers {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),
+        "verify_recovered_receive_address" => {
+            let child_index = decimal(p.take("child_index")?)?;
+            if child_index >= 1 << 31 {
+                return Err(CodecError::InvalidArguments);
+            }
+            Command::Read(ReadRequest::VerifyRecoveredReceiveAddress {
+                wallet_id: identifier(p.take("wallet_id")?)?,
+                account_id: identifier(p.take("account_id")?)?,
+                child_index: child_index as u32,
+                expected_address: canonical_recovered_receive_address(
+                    profile,
+                    &text(p.take("expected_address")?)?,
+                )?,
+            })
+        }
         "get_payment_policy" => Command::Read(ReadRequest::GetPaymentPolicy {
             wallet_id: identifier(p.take("wallet_id")?)?,
         }),

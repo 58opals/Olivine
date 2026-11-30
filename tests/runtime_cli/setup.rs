@@ -115,6 +115,37 @@ pub(super) fn assert_no_shell_launcher(state: &Path, client: &str) {
     );
 }
 
+pub(super) fn check_native_launcher(
+    output: &[u8],
+    state: &Path,
+    client: &str,
+    entry: &Value,
+) -> PathBuf {
+    let text = std::str::from_utf8(output).unwrap();
+    let launch = PathBuf::from(text.strip_suffix('\n').unwrap());
+    let owner = state.canonicalize().unwrap().join("clients").join(client);
+    assert_eq!(launch.parent(), Some(owner.as_path()));
+    let stem = launch.file_name().unwrap().to_str().unwrap();
+    let digest = stem.strip_prefix("mcp-native-").unwrap();
+    assert_eq!(digest.len(), 32);
+    assert!(
+        digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+    assert_eq!(
+        fs::read_link(&launch).unwrap(),
+        fs::canonicalize(string(entry, "command")).unwrap()
+    );
+    let record = launch.with_extension("json");
+    let metadata = fs::symlink_metadata(&record).unwrap();
+    assert!(metadata.is_file());
+    assert_eq!(metadata.mode() & 0o7777, 0o600);
+    assert_eq!(metadata.uid(), fs::metadata(owner).unwrap().uid());
+    assert_eq!(super::mcp::object(&fs::read(record).unwrap()), *entry);
+    launch
+}
+
 pub(super) fn start(state: &Path) -> Process {
     let runtime = Process::spawn(setup(state, "serve", &["--peer", "127.0.0.1:0"]));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -313,13 +344,15 @@ fn dedicated_setup_refuses_an_existing_ordinary_wallet_before_starting_it() {
 fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
     let parent = Temporary::new();
     let state = parent.0.join("mainnet");
-    let mut source = vec![
+    let common = [
         "--https-tip",
         "https://tip.example.test/status",
-        "--https-headers",
-        "https://headers.example.test/headers",
         "--https-block",
         "https://blocks.example.test/{hash}/raw",
+    ];
+    let json = ["--https-headers", "https://headers.example.test/headers"];
+    let binary = ["--https-binary-headers", "https://headers.example.test"];
+    let broadcast = [
         "--https-broadcast",
         "https://relay.example.test/transaction",
     ];
@@ -329,42 +362,168 @@ fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
         &["--profile", "mainnet"],
         Some(PASS),
     ));
-    let refused = invoke(&state, "serve", &source, None);
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("Omit --https-broadcast"));
-    assert!(refused.stdout.is_empty());
-    assert!(!state.join("wallet/owner.sock").exists());
-    assert!(!state.join("wallet/agent.sock").exists());
+    let refuse = |source: &[&str], reason| {
+        let refused = invoke(&state, "serve", source, None);
+        assert!(!refused.status.success());
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(stderr.contains(reason), "{stderr}");
+        assert!(refused.stdout.is_empty());
+        assert!(!state.join("wallet/owner.sock").exists());
+        assert!(!state.join("wallet/agent.sock").exists());
+    };
+    refuse(
+        &[&common[..], &json, &binary].concat(),
+        "Choose one HTTPS header source.",
+    );
+    refuse(
+        &[
+            &common[..],
+            &["--https-binary-headers", "https://tip.example.test"],
+        ]
+        .concat(),
+        "Choose valid HTTPS routes",
+    );
 
-    source.truncate(6);
-    source.extend(["--peer", "127.0.0.1:0"]);
-    let mixed = invoke(&state, "serve", &source, None);
-    assert!(!mixed.status.success());
-    assert!(String::from_utf8_lossy(&mixed.stderr).contains("Invalid setup arguments"));
-    assert!(mixed.stdout.is_empty());
-    assert!(!state.join("wallet/owner.sock").exists());
-    assert!(!state.join("wallet/agent.sock").exists());
-
-    source.truncate(6);
-    let runtime = Process::spawn(setup(&state, "serve", &source));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !fs::symlink_metadata(state.join("wallet/agent.sock"))
-        .is_ok_and(|meta| meta.file_type().is_socket())
-    {
-        assert!(
-            Instant::now() < deadline,
-            "Mainnet HTTPS authority did not start"
+    for headers in [json, binary] {
+        let source = [&common[..], &headers].concat();
+        refuse(
+            &[source.as_slice(), &broadcast].concat(),
+            "Omit --https-broadcast",
         );
+        refuse(
+            &[source.as_slice(), &["--peer", "127.0.0.1:0"]].concat(),
+            "Invalid setup arguments",
+        );
+
+        let mut runtime = Process::spawn(setup(&state, "serve", &source));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !fs::symlink_metadata(state.join("wallet/agent.sock"))
+            .is_ok_and(|meta| meta.file_type().is_socket())
+        {
+            assert!(
+                runtime.child.try_wait().unwrap().is_none() && Instant::now() < deadline,
+                "Mainnet HTTPS authority did not start with {}",
+                headers[0]
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        success(invoke(&state, "stop", &[], None));
+        assert_output(
+            runtime.finish(),
+            0,
+            b"",
+            b"Olivine authority started locked. Use setup unlock in the owner Terminal.\n",
+            "receive-only Mainnet HTTPS authority",
+        );
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const MANAGED_OFFLINE_STATUS: &[u8] = b"Wallet authority is offline.";
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const MANAGED_STORE_BUSY_STATUS: &[u8] = b"Wallet stores are in use.";
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn wait_for_managed_offline(state: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "managed authority did not stop");
+        if !state.join("wallet/owner.sock").exists() && !state.join("wallet/agent.sock").exists() {
+            let status = invoke(state, "status", &[], None);
+            assert!(
+                status.status.success() && status.stderr.is_empty(),
+                "managed shutdown status failed, exit={:?}",
+                status.status.code(),
+            );
+            if status.stdout.starts_with(MANAGED_OFFLINE_STATUS) {
+                return;
+            }
+            assert!(
+                status.stdout.starts_with(MANAGED_STORE_BUSY_STATUS),
+                "managed shutdown did not report offline or in-use stores",
+            );
+        }
         thread::sleep(Duration::from_millis(5));
     }
-    success(invoke(&state, "stop", &[], None));
-    assert_output(
-        runtime.finish(),
-        0,
-        b"",
-        b"Olivine authority started locked. Use setup unlock in the owner Terminal.\n",
-        "receive-only Mainnet HTTPS authority",
-    );
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn managed_setup_reports_held_writers_before_restarting_the_same_wallet() {
+    use super::mcp::object;
+
+    let parent = Temporary::new();
+    let state = parent.0.join("managed writer handoff");
+    success(invoke(
+        &state,
+        "init",
+        &["--profile", "mainnet"],
+        Some(PASS),
+    ));
+    let wallet = state.join("wallet/wallet.oliv");
+    let headers = state.join("headers.dat");
+    let saved_wallet = fs::read(&wallet).unwrap();
+    let saved_headers = fs::read(&headers).unwrap();
+    wait_for_managed_offline(&state);
+
+    for (store, filename) in [
+        ("headers", "headers.dat.lock"),
+        ("wallet", "wallet/wallet.lock"),
+    ] {
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(state.join(filename))
+            .unwrap();
+        lock.try_lock().unwrap();
+        let status = invoke(&state, "status", &[], None);
+        assert!(
+            status.status.success() && status.stderr.is_empty(),
+            "held {store} writer status failed, exit={:?}",
+            status.status.code(),
+        );
+        assert!(
+            status.stdout.starts_with(MANAGED_STORE_BUSY_STATUS),
+            "held {store} writer was not reported in use",
+        );
+        let refused = invoke(&state, "prepare", &[], None);
+        drop(lock);
+        assert_eq!(
+            refused.status.code(),
+            Some(1),
+            "held {store} writer prepare exit"
+        );
+        assert!(
+            refused.stderr.is_empty(),
+            "held {store} writer prepare stderr"
+        );
+        let blocked = object(&refused.stdout);
+        assert_eq!(string(&blocked, "status"), "blocked");
+        assert_eq!(string(&blocked, "code"), "authorityPending");
+        assert_eq!(string(&blocked, "next_action"), "retryPrepare");
+        wait_for_managed_offline(&state);
+
+        let restarted = success(invoke(&state, "prepare", &[], None));
+        success(invoke(&state, "stop", &[], None));
+        wait_for_managed_offline(&state);
+        let ready = object(&restarted);
+        assert_eq!(string(&ready, "status"), "ownerInputRequired");
+        assert_eq!(string(&ready, "authority_state"), "locked");
+        assert!(
+            fs::read(&wallet).unwrap() == saved_wallet,
+            "wallet snapshot changed"
+        );
+        assert!(
+            fs::read(&headers).unwrap() == saved_headers,
+            "header snapshot changed"
+        );
+        assert!(
+            fs::read_dir(state.join("clients"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -372,12 +531,58 @@ fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
 fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() {
     use super::mcp::{Bridge, Value, call_tool, fixture, member, object, string};
 
-    fn wait_stopped(state: &Path) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while state.join("wallet/owner.sock").exists() || state.join("wallet/agent.sock").exists() {
-            assert!(Instant::now() < deadline, "managed authority did not stop");
-            thread::sleep(Duration::from_millis(5));
+    #[track_caller]
+    fn checked(stage: &str, action: &str, output: Output, require_empty_stderr: bool) -> Vec<u8> {
+        use std::os::unix::process::ExitStatusExt;
+        fn refusal(output: &Output) -> &'static str {
+            const PREFIX: &[u8] = b"{\"schema_version\":1,\"status\":\"blocked\",\"code\":\"";
+            const PENDING: &[u8] =
+                b"authorityPending\",\"next_action\":\"retryPrepare\",\"message\":\"";
+            let stderr = output.stderr.strip_suffix(b"\n");
+            if stderr == Some(b"Unlock could not be confirmed. Run setup status.") {
+                return "unlockUnconfirmed";
+            }
+            if stderr == Some(b"Could not confirm shutdown. Run setup status for the selected wallet before restarting.") {
+                return "shutdownUnconfirmed";
+            }
+            if let Some(reply) = output.stdout.strip_prefix(PREFIX) {
+                if reply == b"prepareRefused\",\"next_action\":\"inspectSetup\",\"message\":\"Owner authority is unavailable. Check setup status for the selected wallet. If startup refuses stale endpoints, confirm the authority stopped before running setup recover-endpoints.\"}\n" {
+                    return "prepareRefusedOwnerAuthorityUnavailable";
+                }
+                match reply.strip_prefix(PENDING) {
+                    Some(b"The authority is changing state. Wait for the action to finish, then retry.\"}\n") => return "authorityStateBusy",
+                    Some(b"Authority startup could not be confirmed. Check setup status before retrying. A starting authority may still finish.\"}\n") => return "authorityStartupPending",
+                    _ => {}
+                }
+                for code in [
+                    "authorityIncompatible",
+                    "authorityPending",
+                    "authorityUnverified",
+                    "prepareRefused",
+                    "startRefused",
+                    "recoveryRequired",
+                    "clockUnavailable",
+                ] {
+                    if reply
+                        .strip_prefix(code.as_bytes())
+                        .is_some_and(|tail| tail.starts_with(b"\","))
+                    {
+                        return code;
+                    }
+                }
+            }
+            "unclassified"
         }
+        assert!(
+            output.status.success() && (!require_empty_stderr || output.stderr.is_empty()),
+            "MANAGED_SETUP_DIAGNOSTIC stage={stage} action={action} exit={:?} signal={:?} stdout_bytes={} stderr_bytes={} refusal={}",
+            output.status.code(),
+            output.status.signal(),
+            output.stdout.len(),
+            output.stderr.len(),
+            refusal(&output),
+        );
+        output.stdout
     }
 
     struct StopOnDrop<'a>(&'a Path);
@@ -385,21 +590,36 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
         fn drop(&mut self) {
             let stopped = setup(self.0, "stop", &[]).output();
             if !thread::panicking() {
-                assert!(stopped.unwrap().status.success());
-                wait_stopped(self.0);
+                let output = stopped.unwrap_or_else(|error| {
+                    panic!(
+                        "MANAGED_SETUP_DIAGNOSTIC stage=cleanup-stop action=stop spawn_errno={:?}",
+                        error.raw_os_error(),
+                    )
+                });
+                checked("cleanup-stop", "stop", output, false);
+                wait_for_managed_offline(self.0);
             }
         }
     }
 
     let parent = Temporary::new();
     let state = parent.0.join("first '$(false)");
-    let check = |action, fields: &[&str]| {
-        let text = String::from_utf8(success(invoke(&state, action, &[], None))).unwrap();
+    let invocation = |stage, action, args: &[&str], input| {
+        checked(stage, action, invoke(&state, action, args, input), true)
+    };
+    let check = |stage, action, fields: &[&str]| {
+        let text = String::from_utf8(invocation(stage, action, &[], None)).unwrap_or_else(|_| {
+            panic!("MANAGED_SETUP_MARKER stage={stage} action={action} malformed_output")
+        });
         for field in fields {
-            assert!(text.contains(field), "{field} missing from {text}");
+            assert!(
+                text.contains(field),
+                "MANAGED_SETUP_MARKER stage={stage} action={action} expected_marker_missing",
+            );
         }
     };
     check(
+        "initial-prepare",
         "prepare",
         &[
             r#""status":"ownerInputRequired""#,
@@ -428,14 +648,10 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     assert!(String::from_utf8_lossy(&refused.stderr).contains("in an interactive terminal"));
     assert!(refused.stdout.is_empty());
     assert!(!state.exists());
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    invocation("init-wallet", "init", &["--profile", "mainnet"], Some(PASS));
     let guard = StopOnDrop(&state);
     check(
+        "fresh-start",
         "start",
         &[
             r#""authority_selection":"started""#,
@@ -445,6 +661,7 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     );
     let socket = fs::symlink_metadata(state.join("wallet/owner.sock")).unwrap();
     check(
+        "reused-start",
         "start",
         &[
             r#""authority_selection":"existing""#,
@@ -457,14 +674,16 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
         (same_socket.dev(), same_socket.ino())
     );
     check(
+        "prepare-locked",
         "prepare",
         &[
             r#""status":"ownerInputRequired""#,
             r#""authority_state":"locked""#,
         ],
     );
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    invocation("unlock-wallet", "unlock", &[], Some(PASS));
     check(
+        "prepare-enrollment",
         "prepare",
         &[
             r#""status":"hostRegistrationRequired""#,
@@ -477,25 +696,25 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     );
     let snapshot = fs::read(state.join("wallet/wallet.oliv")).unwrap();
     let binding = fs::read(state.join("clients/mcp/connection")).unwrap();
-    let prepared = object(&success(invoke(&state, "prepare", &[], None)));
+    let prepared = object(&invocation("prepare-readback", "prepare", &[], None));
     let host = member(&prepared, "host_launcher");
     let argv = registration_args(host, &state, "mcp");
     assert_eq!(argv.len(), 8);
     assert_eq!(member(&prepared, "launcher"), host);
     assert_eq!(
-        object(&success(invoke(&state, "connect", &[], None))),
+        object(&invocation("connect-reuse", "connect", &[], None)),
         *host
     );
-    let launcher_json = || {
-        object(&success(invoke(
-            &state,
+    let launcher_json = |stage| {
+        object(&invocation(
+            stage,
             "launcher",
             &["--client", "mcp", "--format", "json"],
             None,
-        )))
+        ))
     };
-    assert_eq!(launcher_json(), *host);
-    let reused = object(&success(invoke(&state, "prepare", &[], None)));
+    assert_eq!(launcher_json("launcher-json"), *host);
+    let reused = object(&invocation("prepare-reuse", "prepare", &[], None));
     assert_eq!(member(&reused, "host_launcher"), host);
     assert_no_shell_launcher(&state, "mcp");
     assert_eq!(
@@ -538,9 +757,34 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     authenticate(launch_with_other_home());
     authenticate(launch_with_other_home());
 
+    let launcher_text = || invoke(&state, "launcher", &["--client", "mcp"], None);
+    let launcher = checked("launcher-text", "launcher", launcher_text(), true);
+    let launch = check_native_launcher(&launcher, &state, "mcp", host);
+    let record = launch.with_extension("json");
+    let source = fs::read_link(&launch).unwrap();
+    let alias_inode = fs::symlink_metadata(&launch).unwrap().ino();
+    let record_inode = fs::metadata(&record).unwrap().ino();
+    assert_eq!(
+        checked("launcher-text-reuse", "launcher", launcher_text(), true),
+        launcher
+    );
+    assert_eq!(fs::symlink_metadata(&launch).unwrap().ino(), alias_inode);
+    assert_eq!(fs::metadata(&record).unwrap().ino(), record_inode);
+    assert_no_shell_launcher(&state, "mcp");
+    let native = || {
+        let mut command = Command::new(&launch);
+        command.env_clear().current_dir(&parent.0);
+        command
+    };
+    authenticate(native());
+    authenticate(native());
+    let extra = native().arg("--version").output().unwrap();
+    assert_eq!(extra.status.code(), Some(2));
+    assert!(extra.stdout.is_empty());
+
     // The selected connection does not follow another valid grant if its
     // local records are replaced underneath the registered launcher.
-    success(invoke(&state, "connect", &["--client", "other"], None));
+    invocation("connect-secondary", "connect", &["--client", "other"], None);
     let clients = state.join("clients");
     let records = ["enrollment", "connection", "credential"];
     let original = records.map(|leaf| fs::read(clients.join("mcp").join(leaf)).unwrap());
@@ -551,66 +795,127 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
         )
         .unwrap();
     }
-    let wrong_target = launch_with_other_home().output().unwrap();
-    assert_eq!(wrong_target.status.code(), Some(1));
-    assert!(wrong_target.stdout.is_empty());
-    assert!(
-        String::from_utf8_lossy(&wrong_target.stderr).contains("different wallet or client grant")
-    );
+    for mut command in [launch_with_other_home(), native()] {
+        let wrong_target = command.output().unwrap();
+        assert_eq!(wrong_target.status.code(), Some(1));
+        assert!(wrong_target.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&wrong_target.stderr)
+                .contains("different wallet or client grant")
+        );
+    }
     for (leaf, bytes) in records.into_iter().zip(original) {
         fs::write(clients.join("mcp").join(leaf), bytes).unwrap();
     }
 
-    // Explicit text mode still produces a reusable legacy wrapper. The JSON
-    // entry does not depend on that file.
-    let launcher_text = || invoke(&state, "launcher", &["--client", "mcp"], None);
-    let launcher = String::from_utf8(success(launcher_text())).unwrap();
-    let launch = Path::new(launcher.strip_suffix('\n').unwrap());
-    let client = state.canonicalize().unwrap().join("clients/mcp");
-    assert_eq!(launch.parent(), Some(client.as_path()));
-    let meta = fs::symlink_metadata(launch).unwrap();
-    assert!(meta.is_file());
-    assert_eq!(meta.mode() & 0o7777, 0o700);
-    assert_eq!(meta.uid(), fs::metadata(&state).unwrap().uid());
-    let script = fs::read(launch).unwrap();
-    assert_eq!(success(launcher_text()), launcher.as_bytes());
-    assert_eq!(fs::metadata(launch).unwrap().ino(), meta.ino());
-    let mut legacy = Command::new(launch);
-    legacy
-        .env_clear()
-        .current_dir(&parent.0)
-        .env("HOME", &parent.0);
-    authenticate(legacy);
+    // The old on-disk wrapper still authenticates and is preserved by a new
+    // launcher request. Quote the tested wallet path as the old wrapper did.
+    let shell_quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+    let connection = registration_arg(&argv, "--expected-connection");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$#" -ne 0 ]; then
+    printf '%s\n' 'Olivine MCP launcher takes no arguments.' >&2
+    exit 2
+fi
+exec {} setup mcp --directory {} --client 'mcp' --expected-connection {connection}
+"#,
+        shell_quote(string(host, "command")),
+        shell_quote(registration_arg(&argv, "--directory")),
+    );
+    let legacy = launch.parent().unwrap().join(format!(
+        "mcp-{}.sh",
+        super::initialize::hex(&olivine::hash::sha256(script.as_bytes())[..16]),
+    ));
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o700)
+        .open(&legacy)
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    let legacy_inode = fs::metadata(&legacy).unwrap().ino();
+    assert_eq!(
+        checked(
+            "launcher-text-legacy-compat",
+            "launcher",
+            launcher_text(),
+            true
+        ),
+        launcher
+    );
+    let mut legacy_command = Command::new(&legacy);
+    legacy_command.env_clear().current_dir(&parent.0);
+    authenticate(legacy_command);
+    assert_eq!(fs::metadata(&legacy).unwrap().ino(), legacy_inode);
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), script);
 
-    let mut edited = script.clone();
-    edited[0] = b'!';
-    fs::write(launch, &edited).unwrap();
+    // A byte change that preserves the parsed binding still breaks the named
+    // record; it cannot pass merely by authenticating the same wallet.
+    let saved = fs::read_to_string(&record).unwrap();
+    let edited = format!("{saved}\n");
+    fs::write(&record, &edited).unwrap();
+    let bad_launch = native().output().unwrap();
+    assert_eq!(bad_launch.status.code(), Some(1));
+    assert!(bad_launch.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad_launch.stderr).contains("private MCP launcher"));
     let refused = launcher_text();
     assert_eq!(refused.status.code(), Some(1));
     assert!(refused.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("private MCP launcher"));
-    assert_eq!(launcher_json(), *host);
+    assert_eq!(fs::read_to_string(&record).unwrap(), edited);
+    fs::write(&record, saved).unwrap();
+
+    // Refuse a substituted target even when it resolves to the same binary.
+    let alternate = parent
+        .0
+        .canonicalize()
+        .unwrap()
+        .join("alternate executable");
+    std::os::unix::fs::symlink(&source, &alternate).unwrap();
+    fs::remove_file(&launch).unwrap();
+    std::os::unix::fs::symlink(&alternate, &launch).unwrap();
+    let bad_launch = native().output().unwrap();
+    assert_eq!(bad_launch.status.code(), Some(1));
+    assert!(bad_launch.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad_launch.stderr).contains("private MCP launcher"));
+    let refused = launcher_text();
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert_eq!(fs::read_link(&launch).unwrap(), alternate);
+    fs::remove_file(&launch).unwrap();
+    std::os::unix::fs::symlink(source, &launch).unwrap();
+    assert_eq!(
+        checked(
+            "launcher-text-after-controls",
+            "launcher",
+            launcher_text(),
+            true
+        ),
+        launcher
+    );
+
+    assert_eq!(launcher_json("launcher-json-after-controls"), *host);
     assert_eq!(
         member(
-            &object(&success(invoke(&state, "prepare", &[], None))),
+            &object(&invocation("prepare-after-controls", "prepare", &[], None)),
             "host_launcher"
         ),
         host
     );
-    assert_eq!(fs::read(launch).unwrap(), edited);
-    assert_eq!(fs::metadata(launch).unwrap().ino(), meta.ino());
     assert_eq!(
         fs::read(state.join("clients/mcp/connection")).unwrap(),
         binding
     );
-    fs::write(launch, script).unwrap();
 
     check(
+        "stop-before-restart",
         "stop",
         &["Wait for setup status to report offline before restarting."],
     );
-    wait_stopped(&state);
+    wait_for_managed_offline(&state);
     check(
+        "prepare-after-restart",
         "prepare",
         &[
             r#""authority_state":"locked""#,

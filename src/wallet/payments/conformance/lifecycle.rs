@@ -164,6 +164,135 @@ fn start(f: &mut Fixture, prepared: bool, case: &str) -> (IntegrationSession, Fi
     (session, entropy)
 }
 
+#[test]
+fn payment_limits_close_an_over_budget_quote_and_survive_reopen() {
+    // The independent Mainnet change fixture quotes 360 satoshis for a
+    // 1,000-satoshi recipient output. Test each ceiling independently.
+    for (max_fee_sat, max_total_debit_sat, quoted) in
+        [(360, 1_360, true), (359, 1_360, false), (360, 1_359, false)]
+    {
+        let mut f = Fixture::new(Profile::Mainnet);
+        let limits = authority::PaymentLimits {
+            max_fee_sat: Some(max_fee_sat),
+            max_total_debit_sat: Some(max_total_debit_sat),
+        };
+        let command = PrepareRequest {
+            limits,
+            ..request(f.profile, "change")
+        };
+        let now = f.sample(1_000_000_000);
+        let session = agent(&mut f.wallet, &f.store, &now);
+        let mut entropy = FixedEntropy::new();
+        let PrepareAdmission::Planned(work) = f
+            .wallet
+            .prepare_start_with(
+                &session,
+                command,
+                &f.store,
+                &now,
+                &mut entropy,
+                ordinary_publish,
+            )
+            .unwrap()
+        else {
+            panic!("new bounded preparation")
+        };
+        let prior = Prior::capture(&f.wallet, OP);
+        let now = f.sample(2_000_000_000);
+        assert_eq!(
+            f.wallet
+                .finish_prepare_with(
+                    &session,
+                    work,
+                    &f.store,
+                    &now,
+                    &mut entropy,
+                    ordinary_publish,
+                )
+                .unwrap(),
+            OP
+        );
+        let state = persisted(&f);
+        let detail = payment(&state, OP);
+        assert!(state.authority.request_bindings.contains(&prior.binding));
+        assert!(detail.signed.is_none() && detail.attempts.is_empty());
+        if quoted {
+            assert_eq!(detail.state, PaymentState::Prepared);
+            let preview = detail.preview.as_ref().unwrap();
+            assert_eq!((preview.amount_sat, preview.fee_sat), (1_000, 360));
+            assert_eq!(active_id(&state), Some(OP));
+        } else {
+            assert_eq!(detail.state, PaymentState::ClosedUnsubmitted);
+            assert_eq!(
+                detail.closure_reason,
+                Some(ClosureReason::FailedUnsubmitted)
+            );
+            assert_eq!(
+                detail.blocker,
+                Some(BlockerCode::Error(PublicErrorCode::PaymentLimitExceeded))
+            );
+            assert!(detail.preview.is_none() && detail.preview_digest.is_none());
+            assert_eq!(state.change_next, prior.change_next);
+            assert_eq!(
+                state.allocations.iter().map(|a| a.id).collect::<Vec<_>>(),
+                prior.allocations
+            );
+            assert_eq!(active_id(&state), None);
+        }
+
+        let Fixture {
+            wallet,
+            store,
+            scratch,
+            profile,
+            ..
+        } = f;
+        drop(wallet);
+        let path = scratch.0.join("w");
+        let mut wallet = Wallet::open(&path, profile).unwrap();
+        wallet
+            .unlock_with(PASS, &mut entropy, ordinary_publish)
+            .unwrap();
+        let floor = wallet.effect_floor().unwrap();
+        let anchor = Instant::now();
+        let wall_time = Some(Duration::from_secs(floor));
+        let mut clock = ClockMonitor::start_at(floor, wall_time, anchor).unwrap();
+        let now = clock.sample_at(floor, wall_time, anchor).unwrap();
+        let session = agent(&mut wallet, &store, &now);
+        let before = fs::read(path.join("wallet.oliv")).unwrap();
+        assert!(matches!(
+            wallet.prepare_start_with(&session, command, &store, &now, &mut entropy, ordinary_publish),
+            Ok(PrepareAdmission::Retained(id)) if id == OP
+        ));
+        for widened in [
+            authority::PaymentLimits {
+                max_fee_sat: None,
+                ..limits
+            },
+            authority::PaymentLimits {
+                max_total_debit_sat: None,
+                ..limits
+            },
+        ] {
+            assert!(matches!(
+                wallet.prepare_start_with(
+                    &session,
+                    PrepareRequest {
+                        limits: widened,
+                        ..command
+                    },
+                    &store,
+                    &now,
+                    &mut entropy,
+                    ordinary_publish,
+                ),
+                Err(Error::RequestConflict)
+            ));
+        }
+        assert_eq!(fs::read(path.join("wallet.oliv")).unwrap(), before);
+    }
+}
+
 pub(super) fn secondary(
     f: &mut Fixture,
     capabilities: u32,

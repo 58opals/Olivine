@@ -60,6 +60,7 @@ pub(crate) struct Request {
     profile: crate::contextual::Profile,
     locators: Vec<Hash>,
     locator_points: Vec<ChainPoint>,
+    pub(crate) historic_locator: Option<&'static ChainPoint>,
     payload: Vec<u8>,
 }
 
@@ -99,6 +100,7 @@ impl Request {
             profile: chain.profile(),
             locators,
             locator_points,
+            historic_locator: None,
             payload,
         })
     }

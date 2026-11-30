@@ -104,7 +104,8 @@ mod ubuntu {
     }
 
     fn system_policy() -> io::Result<()> {
-        let release = read_owned(Path::new("/etc/os-release"), 8192)?;
+        let (release, release_owned_by_root) =
+            read_protected(Path::new("/etc/os-release"), 8192, false)?;
         let release = std::str::from_utf8(&release)
             .map_err(|_| unavailable("unsupported HTTPS certificate policy platform"))?;
         let field = |key| {
@@ -113,9 +114,12 @@ mod ubuntu {
                 .find_map(|line| line.strip_prefix(key))
                 .map(|value| value.trim_matches('"'))
         };
+        // An unprivileged Debian release hint can only narrow the exact
+        // digest required of the root-owned system configuration. Only an
+        // authenticated Debian identity permits the absent-config profile.
         let (config, optional) = match (field("ID="), field("VERSION_ID=")) {
-            (Some("ubuntu"), Some("24.04")) => (UBUNTU_CONFIG, false),
-            (Some("debian"), Some("13")) => (DEBIAN_CONFIG, true),
+            (Some("ubuntu"), Some("24.04")) if release_owned_by_root => (UBUNTU_CONFIG, false),
+            (Some("debian"), Some("13")) => (DEBIAN_CONFIG, release_owned_by_root),
             _ => return Err(unavailable("unsupported HTTPS certificate policy platform")),
         };
         if [
@@ -156,7 +160,7 @@ mod ubuntu {
         let bundle_metadata = fs::metadata(&bundle)?;
         let is_system_bundle = bundle == Path::new(BUNDLE)
             || fs::metadata(BUNDLE).is_ok_and(|standard| same_file(&standard, &bundle_metadata));
-        let active = read_protected(&bundle, MAX_BUNDLE, is_system_bundle)?;
+        let (active, _) = read_protected(&bundle, MAX_BUNDLE, is_system_bundle)?;
         let anchors = certificates(&active)?;
         let pins: BTreeSet<_> = anchors.iter().map(|der| sha256(der)).collect();
         let mut indexed = Vec::new();
@@ -201,7 +205,7 @@ mod ubuntu {
         let after = fs::metadata(directory)?;
         if !same_version(&metadata, &after)
             || certificate_bundle(|name| std::env::var_os(name))? != bundle
-            || read_protected(&bundle, MAX_BUNDLE, is_system_bundle)? != active
+            || read_protected(&bundle, MAX_BUNDLE, is_system_bundle)?.0 != active
             || !same_version(&bundle_metadata, &fs::metadata(&bundle)?)
         {
             return Err(unavailable(
@@ -251,10 +255,10 @@ mod ubuntu {
     }
 
     fn read_owned(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-        read_protected(path, limit, true)
+        read_protected(path, limit, true).map(|(bytes, _)| bytes)
     }
 
-    fn read_protected(path: &Path, limit: usize, root_owned: bool) -> io::Result<Vec<u8>> {
+    fn read_protected(path: &Path, limit: usize, root_owned: bool) -> io::Result<(Vec<u8>, bool)> {
         fn check(metadata: &fs::Metadata, limit: usize, root_owned: bool) -> io::Result<()> {
             if !metadata.is_file()
                 || (root_owned && metadata.uid() != 0)
@@ -279,7 +283,7 @@ mod ubuntu {
         if data.len() > limit || after.len() != opened.len() || !same_version(&opened, &after) {
             return Err(unavailable("HTTPS certificate policy changed during read"));
         }
-        Ok(data)
+        Ok((data, opened.uid() == 0))
     }
 
     #[derive(Debug, PartialEq, Eq)]

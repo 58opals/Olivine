@@ -8,6 +8,10 @@ use crate::{
 };
 use std::sync::Arc;
 
+// Leave time for a tip GET, two probes, two locator lookups and one
+// complete replacement header even if each GET uses its full allowance.
+const BINARY_HEADER_WORK_TIMEOUT: Duration = Duration::from_secs(220);
+
 pub enum Step {
     Acquire(Work),
     Waiting,
@@ -41,6 +45,8 @@ pub struct Work {
     dispatch: Sample,
     floor: u64,
     connection: Option<Connection>,
+    https_cancellation: Option<Arc<crate::https::Cancellation>>,
+    cache_recovery_body: bool,
 }
 
 /// Unforgeable safe-Rust result envelope, including the acquisition's failure.
@@ -55,8 +61,27 @@ pub struct Completion {
 impl Work {
     pub fn execute(mut self) -> Completion {
         let mut retained = None;
+        let mut cache_destination = None;
         let outcome = (|| {
-            let timeout = request_timeout(self.deadline)?;
+            let mut timeout = if matches!(
+                (&self.source, &self.request),
+                (Source::Https(source), Request::Headers(_)) if source.uses_binary_headers()
+            ) {
+                remaining(self.deadline)?.min(BINARY_HEADER_WORK_TIMEOUT)
+            } else {
+                request_timeout(self.deadline)?
+            };
+            if self.cache_recovery_body
+                && let Request::Block { header, spool, .. } = &self.request
+            {
+                let deadline = (Instant::now() + timeout).min(self.deadline);
+                if let Some(body) = recovery_blocks::load(spool, header, deadline) {
+                    retained = self.connection.take();
+                    return Ok(Acquired::Block(body));
+                }
+                timeout = remaining(deadline)?;
+                cache_destination = Some((spool.clone(), deadline));
+            }
             let peer = match self.source {
                 Source::Peer(peer) => peer,
                 Source::Directory(directory) => {
@@ -75,11 +100,11 @@ impl Work {
                 Source::Https(source) => {
                     return match self.request {
                         Request::Headers(request) => source
-                            .headers(&request, timeout)
+                            .headers(&request, timeout, self.https_cancellation.as_deref())
                             .map(Acquired::Headers)
                             .map_err(Into::into),
                         Request::Block { header, .. } => source
-                            .block(&header, timeout)
+                            .block(&header, timeout, self.https_cancellation.as_deref())
                             .map(Acquired::Block)
                             .map_err(Into::into),
                     };
@@ -125,6 +150,10 @@ impl Work {
         })();
         // Capture receipt here, not when a queued completion is later applied.
         let receipt = self.dispatch.refresh(self.floor);
+        if let (Ok(Acquired::Block(body)), Some((spool, deadline))) = (&outcome, cache_destination)
+        {
+            recovery_blocks::remember(&spool, body, deadline);
+        }
         Completion {
             marker: self.marker,
             number: self.number,
@@ -154,6 +183,15 @@ enum Expected {
 struct Flight {
     number: u64,
     expected: Expected,
+    https_cancellation: Option<Arc<crate::https::Cancellation>>,
+}
+
+impl Drop for Flight {
+    fn drop(&mut self) {
+        if let Some(cancellation) = &self.https_cancellation {
+            cancellation.stop();
+        }
+    }
 }
 
 /// One run purpose, with no saved credential or reconstructed caller request.
@@ -163,12 +201,13 @@ pub(crate) enum RunPurpose {
     Requested(Option<[u8; 16]>),
     Passive { resume: Option<[u8; 16]> },
     Receive,
+    RecoverySweep,
 }
 impl RunPurpose {
     pub(crate) fn operation(self) -> Option<[u8; 16]> {
         match self {
             Self::Requested(operation) => operation,
-            Self::Passive { .. } | Self::Receive => None,
+            Self::Passive { .. } | Self::Receive | Self::RecoverySweep => None,
         }
     }
 }
@@ -360,9 +399,10 @@ impl SyncRun {
                     {
                         return Err(Error::ProfileMismatch);
                     }
-                    if wallet.scan_start_pending()?
-                        && (store.chain().profile() != Profile::Chipnet
-                            || self.source.receive_only(store.chain().profile()))
+                    if self.source.receive_only(store.chain().profile())
+                        && wallet.scan_start_pending()?
+                        && !(matches!(self.source, Source::Https(_))
+                            && wallet.allows_mainnet_https_first_receive()?)
                     {
                         return Err(Error::InvalidView);
                     }
@@ -387,7 +427,10 @@ impl SyncRun {
                     store.verify_current()?;
                     let dispatch = self.sample_current(clock, wallet)?;
                     let cursor = store.download_tip().hash;
-                    let request = header_download::Request::prepare(store.chain(), &cursor)?;
+                    let mut request = header_download::Request::prepare(store.chain(), &cursor)?;
+                    request.historic_locator = self
+                        .chipnet_history(store, wallet)?
+                        .map(|history| &history.tip);
                     return self.dispatch(
                         Request::Headers(request),
                         Expected::Headers { cursor },
@@ -525,7 +568,10 @@ impl SyncRun {
         // The earlier operation selector is keyless. Actual target identity,
         // material and lifecycle are captured only at this accepted Start,
         // before reconciliation can change any of those facts.
-        if self.purpose != RunPurpose::Receive {
+        if !matches!(
+            self.purpose,
+            RunPurpose::Receive | RunPurpose::RecoverySweep
+        ) {
             self.relay_target = wallet.runtime_relay_run_target(self.relay_operation)?;
         }
         if self.directory_scan_complete(store, wallet)? {
@@ -535,6 +581,9 @@ impl SyncRun {
                 RunPurpose::Passive { .. } => wallet.begin_passive_sync(store.chain(), now)?,
                 RunPurpose::Receive => wallet.begin_receive_sync(store.chain(), now)?,
                 RunPurpose::Requested(_) => wallet.begin_sync(store.chain(), now)?,
+                RunPurpose::RecoverySweep => {
+                    wallet.begin_recovery_sweep_sync(store.chain(), now)?
+                }
             }
             store.verify_current()?;
             wallet.sync_reconcile(store.chain(), now)?;
@@ -542,6 +591,21 @@ impl SyncRun {
         self.started_at = Some(now.clone());
         self.phase = Phase::Headers;
         Ok(())
+    }
+
+    fn chipnet_history(
+        &self,
+        store: &ChainStore,
+        wallet: &Wallet,
+    ) -> Result<Option<&'static chipnet_history::History>, Error> {
+        if matches!(self.source, Source::Https(_))
+            && store.chain().header_count() == 0
+            && wallet.permits_chipnet_header_bootstrap()?
+        {
+            Ok(chipnet_history::checked())
+        } else {
+            Ok(None)
+        }
     }
 
     fn dispatch(
@@ -569,7 +633,16 @@ impl SyncRun {
         }
         let number = self.next_number;
         self.next_number = self.next_number.checked_add(1).ok_or(Error::InvalidWork)?;
-        self.flight = Some(Flight { number, expected });
+        let https_cancellation = matches!(self.source, Source::Https(_))
+            .then(|| Arc::new(crate::https::Cancellation::default()));
+        let cache_recovery_body = matches!(expected, Expected::Block { .. })
+            && !matches!(self.source, Source::Directory(_))
+            && wallet.needs_recovery_watch_scan()?;
+        self.flight = Some(Flight {
+            number,
+            expected,
+            https_cancellation: https_cancellation.clone(),
+        });
         Ok(Step::Acquire(Work {
             marker: self.marker.clone(),
             number,
@@ -579,6 +652,8 @@ impl SyncRun {
             dispatch,
             floor,
             connection: self.connection.take(),
+            https_cancellation,
+            cache_recovery_body,
         }))
     }
 
@@ -700,7 +775,22 @@ impl SyncRun {
                 Parsed::Headers(headers),
             ) => {
                 let probe = matches!(expected, Expected::Probe { .. });
-                let update = store.admit_download_batch(headers, Clock::Healthy(now.utc()))?;
+                let clock = Clock::Healthy(now.utc());
+                let history = if probe {
+                    None
+                } else {
+                    self.chipnet_history(store, wallet)?.filter(|history| {
+                        headers
+                            .first()
+                            .is_some_and(|header| header[4..36] == history.tip.hash)
+                    })
+                };
+                let update = match history {
+                    Some(history) => {
+                        store.admit_download_batch_with_history(history.headers, headers, clock)?
+                    }
+                    None => store.admit_download_batch(headers, clock)?,
+                };
                 store.verify_current()?;
                 if !self.directory_scan_complete(store, wallet)? {
                     wallet.sync_reconcile(store.chain(), now)?;
@@ -781,11 +871,21 @@ impl SyncRun {
         let view = wallet.scan_view()?;
         let profile = store.chain().profile();
         let caught_up = self.terminal.is_some() && view.scan_complete && view.discovery_complete;
-        if let Some((_, observed)) = self.live_terminal(profile).filter(|_| caught_up) {
+        if self.purpose == RunPurpose::RecoverySweep {
+            // The caller uses a current terminal observation for this
+            // restricted scan without installing ordinary spending proof.
+            wallet.interrupt_sync(Availability::CatchingUp)?;
+        } else if let Some((_, observed)) = self.live_terminal(profile).filter(|_| caught_up) {
             wallet.complete_sync(store.chain(), observed, now)?;
         } else if self.source.receive_only(profile) && caught_up {
             // Receive-only coverage can publish receipts without spending proof.
             wallet.interrupt_sync(Availability::Unavailable)?;
+            if matches!(self.source, Source::Https(_))
+                && self.https_terminal_rechecked
+                && let Some((point, observed)) = &self.terminal
+            {
+                wallet.record_https_receive_observation(*point, observed)?;
+            }
         } else {
             wallet.interrupt_sync(Availability::CatchingUp)?;
         }
@@ -868,6 +968,20 @@ impl SyncRun {
             Source::Https(_) if self.https_terminal_rechecked => self.terminal.as_ref(),
             _ => None,
         }
+    }
+
+    pub(super) fn recovery_tip(&self, profile: Profile) -> Option<super::RecoveryTip> {
+        if self.purpose != RunPurpose::RecoverySweep
+            || !matches!(self.phase, Phase::Done)
+            || !matches!(self.source, Source::Peer(_))
+        {
+            return None;
+        }
+        let (point, sample) = self.live_terminal(profile)?;
+        Some(super::RecoveryTip {
+            point: *point,
+            observed: sample.clone(),
+        })
     }
     fn fail(&mut self, error: Error, wallet: &mut Wallet) -> Error {
         self.reconciliation = None;

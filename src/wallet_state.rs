@@ -18,6 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 mod authority;
 mod payment;
 mod receipts;
+mod recovery_sweep;
+
+pub(crate) use recovery_sweep::{MAX_RECOVERY_SWEEP_ATTEMPTS, MAX_RECOVERY_SWEEPS, RecoverySweep};
 
 #[cfg(test)]
 pub(crate) mod approval_conformance;
@@ -146,7 +149,7 @@ pub(crate) struct State {
     pub generation: [u8; 16],
     pub sequence: u64,
     pub account: [u8; 16],
-    pub seed: [u8; 32],
+    pub seed: bip32::Seed,
     pub receive_next: u32,
     pub receive_watch_next: Option<u32>,
     pub change_next: u32,
@@ -162,13 +165,14 @@ pub(crate) struct State {
     pub owner_commitment: [u8; 32],
     pub allocations: Vec<Allocation>,
     pub authority: AuthorityState,
+    pub recovery_sweeps: Vec<RecoverySweep>,
     pub scan: ScanState,
     pub observation: Option<Observation>,
     pub availability: Availability,
 }
 impl Drop for State {
     fn drop(&mut self) {
-        self.seed.fill(0);
+        self.seed.clear();
     }
 }
 pub(crate) fn address_network(p: Profile) -> cashaddr::Network {
@@ -275,7 +279,39 @@ impl State {
         self.change_watch_next.unwrap_or(self.change_next)
     }
 
+    pub(crate) fn recovery_scan_is_limited(&self) -> bool {
+        self.restricted && !self.authority_complete
+    }
+
+    pub(crate) fn needs_recovery_watch_scan(&self) -> bool {
+        // An encrypted backup can know the frontiers at export without
+        // accounting for addresses issued by the source after that point.
+        self.recovery_scan_is_limited() && matches!(self.seed, bip32::Seed::Words(_))
+    }
+
+    pub(crate) fn has_full_recovery_scope(&self) -> bool {
+        self.needs_recovery_watch_scan()
+            && self.receive_watch_end() == crate::wallet_scan::RECOVERY_BRANCH_LIMIT
+            && self.change_watch_end() == crate::wallet_scan::RECOVERY_BRANCH_LIMIT
+    }
+
+    pub(crate) fn can_expand_recovery_scope(&self) -> bool {
+        let end = crate::wallet_scan::RECOVERY_BRANCH_LIMIT;
+        self.needs_recovery_watch_scan()
+            && self.receive_watch_end() <= end
+            && self.change_watch_end() <= end
+            && !self.has_full_recovery_scope()
+    }
+
     pub(crate) fn snapshot_schema(&self) -> u32 {
+        if self.recovery_sweeps.is_empty() {
+            self.snapshot_schema_without_recovery_sweeps()
+        } else {
+            9
+        }
+    }
+
+    fn snapshot_schema_without_recovery_sweeps(&self) -> u32 {
         if self.scan.start == ScanStart::Checkpoint {
             self.legacy_snapshot_schema()
         } else {
@@ -325,7 +361,6 @@ impl State {
     fn validate_scan_start(&self) -> Result<()> {
         match self.scan.start {
             ScanStart::Checkpoint => return Ok(()),
-            _ if self.profile != Profile::Chipnet => return Err(()),
             ScanStart::Pending => {
                 if self.restore.is_some()
                     || self.restricted
@@ -388,8 +423,8 @@ impl State {
         });
         let mut wallet = vec![
             ("account_id", hx(&self.account)),
-            ("seed", hx(&self.seed)),
-            ("derivation_profile", string("bip44-v1")),
+            ("seed", hx(self.seed.bytes())),
+            ("derivation_profile", string(self.seed.profile())),
             ("birthday", point(self.profile)),
             ("receive_next", uint(self.receive_next)),
             ("change_next", uint(self.change_next)),
@@ -612,6 +647,18 @@ impl State {
             };
             fields.push(("body_scan_start".into(), start));
         }
+        if !self.recovery_sweeps.is_empty() {
+            let Value::Object(fields) = &mut root else {
+                unreachable!("snapshot root is an object");
+            };
+            fields.push((
+                "recovery_sweeps".into(),
+                recovery_sweep::encode(
+                    self.snapshot_schema_without_recovery_sweeps(),
+                    &self.recovery_sweeps,
+                ),
+            ));
+        }
         let mut bytes = json::encode(&root, Limits::SNAPSHOT).map_err(|_| ())?;
         let payments =
             self.authority
@@ -716,17 +763,22 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=8) {
+        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=9) {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
         if root.take("schema_version")? != Value::Number(header.plaintext_schema.to_string()) {
             return Err(());
         }
-        let (wrapped_schema, scan_start) = if header.plaintext_schema == 8 {
+        let (snapshot_schema, recovery_sweeps) = if header.plaintext_schema == 9 {
+            recovery_sweep::decode(root.take("recovery_sweeps")?)?
+        } else {
+            (header.plaintext_schema, Vec::new())
+        };
+        let (wrapped_schema, scan_start) = if snapshot_schema == 8 {
             decode_scan_start(root.take("body_scan_start")?)?
         } else {
-            (header.plaintext_schema, ScanStart::Checkpoint)
+            (snapshot_schema, ScanStart::Checkpoint)
         };
         let (base_schema, receipt_history) = if wrapped_schema == 7 {
             let (base, book) = receipts::decode(root.take("incoming_receipts")?)?;
@@ -739,8 +791,7 @@ impl State {
         if account == [0; 16] {
             return Err(());
         }
-        let seed = w.id("seed")?;
-        w.exact("derivation_profile", string("bip44-v1"))?;
+        let seed = w.seed()?;
         w.exact("birthday", point(header.profile))?;
         let receive_next = w.u32("receive_next")?;
         let receive_watch_next = match base_schema {
@@ -853,10 +904,12 @@ impl State {
             (None, base_schema == 5)
         };
         let authority = authority::decode(&mut root, base_schema, approval_at_creation)?;
-        let branch =
-            bip32::account(&seed, header.profile == Profile::Chipnet, false).map_err(|_| ())?;
-        let change =
-            bip32::account(&seed, header.profile == Profile::Chipnet, true).map_err(|_| ())?;
+        let branch = seed
+            .account(header.profile == Profile::Chipnet, false)
+            .map_err(|_| ())?;
+        let change = seed
+            .account(header.profile == Profile::Chipnet, true)
+            .map_err(|_| ())?;
         let mut allocations = Vec::new();
         let mut indices = BTreeSet::new();
         let mut previous_allocation = None;
@@ -953,18 +1006,22 @@ impl State {
             owner_commitment,
             allocations,
             authority,
+            recovery_sweeps,
             scan,
             observation,
             availability,
         };
         if (wrapped_schema == 7 && state.base_snapshot_schema() != base_schema)
-            || (header.plaintext_schema == 8 && state.legacy_snapshot_schema() != wrapped_schema)
+            || (snapshot_schema == 8 && state.legacy_snapshot_schema() != wrapped_schema)
+            || (header.plaintext_schema == 9
+                && state.snapshot_schema_without_recovery_sweeps() != snapshot_schema)
         {
             return Err(());
         }
         state.validate_scan_start()?;
         authority::validate(&state, base_schema)?;
-        payment::validate(&state)?;
+        payment::validate(&state, &branch, &change)?;
+        recovery_sweep::validate(&state, &branch, &change)?;
         if liabilities != crate::wallet::payments::liability_ids(&state)
             || unsubmitted != crate::wallet::payments::active_id(&state)
             || reservations
@@ -1271,7 +1328,7 @@ fn validate_scan_paths(
 
 pub(crate) struct Recovery {
     pub account: [u8; 16],
-    pub seed: [u8; 32],
+    pub seed: bip32::Seed,
     pub receive_next: u32,
     pub receive_watch_next: Option<u32>,
     pub change_next: u32,
@@ -1284,7 +1341,7 @@ pub(crate) struct Recovery {
 }
 impl Drop for Recovery {
     fn drop(&mut self) {
-        self.seed.fill(0);
+        self.seed.clear();
     }
 }
 impl Recovery {
@@ -1318,8 +1375,8 @@ impl Recovery {
                 Value::Number(self.recovery_schema().to_string()),
             ),
             ("account_id", hx(&self.account)),
-            ("seed", hx(&self.seed)),
-            ("derivation_profile", string("bip44-v1")),
+            ("seed", hx(self.seed.bytes())),
+            ("derivation_profile", string(self.seed.profile())),
             ("birthday", point(profile)),
             ("receive_next", uint(self.receive_next)),
             ("change_next", uint(self.change_next)),
@@ -1368,11 +1425,10 @@ impl Recovery {
             Value::Number(header.plaintext_schema.to_string()),
         )?;
         let account = o.id("account_id")?;
-        let seed = o.id("seed")?;
+        let seed = o.seed()?;
         if account == [0; 16] {
             return Err(());
         }
-        o.exact("derivation_profile", string("bip44-v1"))?;
         o.exact("birthday", point(header.profile))?;
         let receive_next = o.u32("receive_next")?;
         let receive_watch_next = if header.plaintext_schema == 4 {
@@ -1417,7 +1473,8 @@ impl Recovery {
         if source_sequence != header.sequence {
             return Err(());
         }
-        bip32::account(&seed, header.profile == Profile::Chipnet, false).map_err(|_| ())?;
+        seed.account(header.profile == Profile::Chipnet, false)
+            .map_err(|_| ())?;
         Ok(Self {
             account,
             seed,
@@ -1493,6 +1550,10 @@ impl Object {
     }
     fn id<const N: usize>(&mut self, key: &str) -> Result<[u8; N]> {
         unhex(&self.text(key)?)
+    }
+    fn seed(&mut self) -> Result<bip32::Seed> {
+        let profile = self.text("derivation_profile")?;
+        bip32::Seed::from_profile(&profile, self.id("seed")?).ok_or(())
     }
     fn u64(&mut self, key: &str) -> Result<u64> {
         decode_uint(self.take(key)?)

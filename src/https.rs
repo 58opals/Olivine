@@ -10,7 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) use post::{Post, prepare_post};
+pub(crate) use native::resolve as resolve_host;
+pub(crate) use native::x25519;
+pub(crate) use post::{Cancellation, Post, prepare_post};
 
 const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE: usize = 32 * 1024 * 1024;
@@ -130,11 +132,30 @@ fn invalid_input(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-pub(crate) fn get(endpoint: &Endpoint, max_body: usize, deadline: Instant) -> io::Result<Vec<u8>> {
+pub(crate) fn get(
+    endpoint: &Endpoint,
+    max_body: usize,
+    deadline: Instant,
+    cancellation: Option<&Cancellation>,
+) -> io::Result<Vec<u8>> {
     native::get(
         endpoint,
         max_body,
         deadline.min(Instant::now() + MAX_TIMEOUT),
+        cancellation,
+    )
+}
+
+/// Read the Location of a single authenticated 301 without following it.
+pub(crate) fn get_header_redirect(
+    endpoint: &Endpoint,
+    deadline: Instant,
+    cancellation: &Cancellation,
+) -> io::Result<String> {
+    native::get_header_redirect(
+        endpoint,
+        deadline.min(Instant::now() + MAX_TIMEOUT),
+        cancellation,
     )
 }
 
@@ -170,7 +191,7 @@ mod tests {
     #[test]
     fn native_https_reads_require_a_supported_platform_trust_policy() {
         let endpoint = Endpoint::parse("https://example.test/tip").unwrap();
-        let error = get(&endpoint, 16, Instant::now() + Duration::from_secs(1)).unwrap_err();
+        let error = get(&endpoint, 16, Instant::now() + Duration::from_secs(1), None).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert_eq!(Failure::from_io(&error), Some(Failure::PlatformTrust));
     }

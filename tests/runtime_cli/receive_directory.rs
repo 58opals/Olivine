@@ -4,7 +4,8 @@ use super::{
     initialize::Temporary,
     mcp::{Bridge, Value, call_tool, fixture, member, object, string},
     setup::{
-        assert_no_shell_launcher, invoke, registration_arg, registration_args, setup, success,
+        assert_no_shell_launcher, check_native_launcher, invoke, registration_arg,
+        registration_args, setup, success,
     },
     *,
 };
@@ -127,6 +128,7 @@ fn mcp(state: &Path) -> Bridge {
     bridge
 }
 
+#[track_caller]
 fn tool(bridge: &mut Bridge, method: &str, arguments: &str) -> Value {
     let reply = call_tool(bridge, method, method, arguments);
     let response = member(member(&reply, "result"), "structuredContent");
@@ -211,6 +213,7 @@ fn write_unlock_fifo(fifo: &Path, phrase: &[u8]) -> Process {
     writer
 }
 
+#[track_caller]
 fn launch_stdio(mut launch: Command, fifo: &Path, frames: &Value) -> (Bridge, Process) {
     let writer = write_unlock_fifo(fifo, PASS);
     launch
@@ -221,14 +224,6 @@ fn launch_stdio(mut launch: Command, fifo: &Path, frames: &Value) -> (Bridge, Pr
     let mut bridge = Bridge::spawn(launch);
     bridge.initialize(frames);
     (bridge, writer)
-}
-
-fn launcher_pin(script: &str) -> &str {
-    let (_, args) = script.split_once(" --expected-connection ").unwrap();
-    let pin = args.split_ascii_whitespace().next().unwrap();
-    assert_eq!(pin.len(), 64);
-    assert!(pin.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    pin
 }
 
 const CHIPNET_MAGIC: [u8; 4] = [0xe2, 0xb7, 0xda, 0xaf];
@@ -409,24 +404,25 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
         registration_arg(&argv, "--stdio-unlock-fifo"),
         fifo.to_str().unwrap()
     );
-    assert_eq!(
-        object(&success(invoke(
-            &state,
-            "launcher",
-            &[
-                "--client",
-                "checkout",
-                "--format",
-                "json",
-                "--peer",
-                &address,
-                "--stdio-unlock-fifo",
-                fifo.to_str().unwrap(),
-            ],
-            None,
-        ))),
-        *launch
-    );
+    let peer_launcher = [
+        "--client",
+        "checkout",
+        "--peer",
+        &address,
+        "--stdio-unlock-fifo",
+        fifo.to_str().unwrap(),
+    ];
+    for format in [&[][..], &["--format", "json"][..]] {
+        assert_eq!(
+            object(&success(invoke(
+                &state,
+                "launcher",
+                &[peer_launcher.as_slice(), format].concat(),
+                None,
+            ))),
+            *launch
+        );
+    }
     assert_no_shell_launcher(&state, "checkout");
     let grants = state.join("clients");
     let grant_files = || {
@@ -586,6 +582,217 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
 }
 
 #[test]
+fn dedicated_mainnet_stdio_preserves_profile_and_pending_scan_on_reopen() {
+    let root = Temporary::new();
+    let root_path = root.0.canonicalize().unwrap();
+    let fifo = root_path.join("unlock.fifo");
+    unlock_fifo(&fifo);
+    let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = peer.local_addr().unwrap().to_string();
+    drop(peer); // No terminal header evidence or block bodies are available.
+    let route = [
+        "--client",
+        "checkout",
+        "--peer",
+        &address,
+        "--stdio-unlock-fifo",
+        fifo.to_str().unwrap(),
+    ];
+    let frames = fixture();
+    for (name, fast_start) in [("checkpoint", false), ("pending", true)] {
+        let state = root_path.join(name);
+        let mut args = [&["--profile", "mainnet"][..], &route].concat();
+        if fast_start {
+            args.extend(["--scan-start", "current"]);
+        }
+        let output = invoke(&state, "dedicated", &args, Some(PASS));
+        assert!(output.status.success(), "Mainnet {name} setup failed");
+        let prepared = object(&success(output));
+        assert_eq!(string(&prepared, "network_profile"), "mainnet");
+        assert_eq!(string(&prepared, "local_grant"), "activePayments");
+        let identity = member(&prepared, "expected_identity");
+        let wallet_id = string(identity, "wallet_id");
+        let account_id = string(identity, "account_id");
+        let entry = member(&prepared, "host_launcher");
+        let argv = registration_args(entry, &state, "checkout");
+        assert_eq!(registration_arg(&argv, "--peer"), address);
+        assert_eq!(
+            object(&success(invoke(&state, "launcher", &route, None))),
+            *entry
+        );
+        let no_sockets = || {
+            for name in ["owner.sock", "agent.sock"] {
+                assert!(
+                    fs::symlink_metadata(state.join("wallet").join(name))
+                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+                );
+            }
+        };
+        for _ in 0..2 {
+            let mut launch = Command::new(string(entry, "command"));
+            launch.args(&argv);
+            let (mut bridge, writer) = launch_stdio(launch, &fifo, member(&frames, "frames"));
+            success(writer.finish());
+            let wallets = tool(&mut bridge, "list_wallets", "{}");
+            let [wallet] = array(member(&wallets, "wallets")) else {
+                panic!("expected one authenticated Mainnet wallet");
+            };
+            assert_eq!(string(wallet, "wallet_id"), wallet_id);
+            assert_eq!(member(wallet, "network"), &Value::Number("1".into()));
+            assert_eq!(string(wallet, "policy"), "autonomous");
+            if fast_start {
+                let query = format!(r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}"}}"#);
+                let balance = tool(&mut bridge, "get_balance", &query);
+                assert_eq!(member(&balance, "confirmed_sat"), &Value::Null);
+                assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
+                let query = format!(
+                    r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}"}}"#,
+                    "b4".repeat(32)
+                );
+                let reply = call_tool(&mut bridge, "receive", "create_receive_request", &query);
+                let result = member(member(&reply, "result"), "structuredContent");
+                let error = member(result, "error");
+                assert_eq!(string(error, "code"), "staleState");
+                assert_eq!(member(error, "operation_id"), &Value::Null);
+            }
+            no_sockets();
+            bridge.close_input();
+            bridge.finish(0, b"");
+            no_sockets();
+        }
+        let snapshot = state.join("wallet/wallet.oliv");
+        let before = fs::read(&snapshot).unwrap();
+        let wrong = [&["--profile", "chipnet"][..], &route].concat();
+        let refused = invoke(&state, "dedicated", &wrong, None);
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(string(&object(&refused.stdout), "message").contains("not bound"));
+        assert!(
+            fs::read(&snapshot).unwrap() == before,
+            "wrong profile changed wallet"
+        );
+        let retry = [
+            "--profile",
+            "mainnet",
+            "--client",
+            "checkout",
+            "--stdio-unlock-fifo",
+            fifo.to_str().unwrap(),
+            "--discover-peers",
+            "--retry-discovered-peer",
+            &address,
+        ];
+        let refused = invoke(&state, "dedicated", &retry, None);
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(string(&object(&refused.stdout), "message").contains("no saved discovered peer"));
+        assert_eq!(fs::read(&snapshot).unwrap(), before);
+        let absent = root_path.join("retry-cannot-create");
+        let refused = invoke(&absent, "dedicated", &retry, None);
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(!absent.exists());
+        let witness = invoke(
+            &state,
+            "corroborate-tip",
+            &[
+                "--peer",
+                &address,
+                "--height",
+                "970893",
+                "--hash",
+                "0000000000000000002d7e2e530101deda516d7e0d85e0c3df7e28dac7b858ca",
+            ],
+            None,
+        );
+        assert_eq!(witness.status.code(), Some(1));
+        assert_eq!(
+            string(&object(&witness.stdout), "code"),
+            "publicDiscoveryNotConfigured"
+        );
+        no_sockets();
+    }
+}
+
+#[test]
+fn discovered_launcher_recovers_saved_route_without_reenrolling() {
+    let root = Temporary::new();
+    let directory = root.0.canonicalize().unwrap();
+    let state = directory.join("wallet");
+    let fifo = directory.join("unlock.fifo");
+    unlock_fifo(&fifo);
+    let fifo_arg = fifo.to_str().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let peer = listener.local_addr().unwrap().to_string();
+    drop(listener);
+    let named = ["--client", "checkout", "--stdio-unlock-fifo", fifo_arg];
+    let explicit = [&named[..], &["--peer", &peer]].concat();
+    let provision = [&explicit[..], &["--profile", "mainnet"]].concat();
+    let entry = object(&success(invoke(
+        &state,
+        "dedicated",
+        &provision,
+        Some(PASS),
+    )));
+    let entry = member(&entry, "host_launcher");
+    let discover = [&named[..], &["--discover-peers"]].concat();
+    for absent in [&state, &directory.join("missing")] {
+        let refused = invoke(absent, "launcher", &discover, None);
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(refused.stdout.is_empty());
+    }
+    assert!(!directory.join("missing").exists());
+
+    // The fixture models the route record after replacement, with the reply
+    // discarded. Looking it up must use the existing offline authority.
+    let selected = std::net::Ipv4Addr::new(8, 8, 8, 8);
+    let saved = state.join("discovered-mainnet-peer-v1");
+    let address = selected.to_ipv6_mapped().octets();
+    private_file(&saved, &address);
+    let client = state.join("clients/checkout");
+    let client_records = || {
+        let mut rows: Vec<_> = fs::read_dir(&client)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), fs::read(entry.path()).unwrap())
+            })
+            .collect();
+        rows.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        rows
+    };
+    let before = client_records();
+    let writer = write_unlock_fifo(&fifo, PASS);
+    let recovered = object(&success(invoke(&state, "launcher", &discover, None)));
+    success(writer.finish());
+    assert_eq!(member(&recovered, "command"), member(entry, "command"));
+    let old = registration_args(entry, &state, "checkout");
+    let new = registration_args(&recovered, &state, "checkout");
+    assert_eq!(registration_arg(&new, "--peer"), format!("{selected}:8333"));
+    assert_eq!(registration_arg(&new, "--stdio-unlock-fifo"), fifo_arg);
+    assert_eq!(
+        registration_arg(&new, "--expected-connection"),
+        registration_arg(&old, "--expected-connection")
+    );
+    assert!(
+        client_records() == before,
+        "lookup changed enrollment files"
+    );
+
+    let writer = write_unlock_fifo(&fifo, PASS);
+    success(invoke(&state, "revoke", &explicit, None));
+    success(writer.finish());
+    let after_revocation = client_records();
+    let writer = write_unlock_fifo(&fifo, PASS);
+    let revoked = invoke(&state, "launcher", &discover, None);
+    assert_eq!(revoked.status.code(), Some(1));
+    assert!(revoked.stdout.is_empty());
+    success(writer.finish());
+    assert!(
+        client_records() == after_revocation,
+        "revoked lookup changed client files"
+    );
+    assert_eq!(fs::read(&saved).unwrap(), address);
+}
+
+#[test]
 fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
     let root = Temporary::new();
     let root_path = root.0.canonicalize().unwrap();
@@ -600,21 +807,31 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
     publish_body(&source, COMMON, &common);
     publish(&source, "headers.bin", &common[..80]);
 
-    let prepared = invoke(
+    let options = [
+        "--profile",
+        "chipnet",
+        "--client",
+        "checkout",
+        "--stdio-unlock-fifo",
+        fifo.to_str().unwrap(),
+        "--receive-directory",
+        source.to_str().unwrap(),
+    ];
+    let refused = invoke(
         &state,
         "dedicated",
-        &[
-            "--profile",
-            "chipnet",
-            "--client",
-            "checkout",
-            "--stdio-unlock-fifo",
-            fifo.to_str().unwrap(),
-            "--receive-directory",
-            source.to_str().unwrap(),
-        ],
-        Some(PASS),
+        &[options.as_slice(), &["--scan-start", "current"]].concat(),
+        None,
     );
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(
+        String::from_utf8(refused.stderr)
+            .unwrap()
+            .contains("--scan-start current")
+    );
+    assert!(!state.exists());
+
+    let prepared = invoke(&state, "dedicated", &options, Some(PASS));
     assert!(
         prepared.status.success(),
         "dedicated setup failed: {}{}",
@@ -640,23 +857,28 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
         registration_arg(&argv, "--receive-directory"),
         source.to_str().unwrap()
     );
+    let launcher_args = [
+        "--client",
+        "checkout",
+        "--stdio-unlock-fifo",
+        fifo.to_str().unwrap(),
+        "--receive-directory",
+        source.to_str().unwrap(),
+    ];
     assert_eq!(
         object(&success(invoke(
             &state,
             "launcher",
-            &[
-                "--client",
-                "checkout",
-                "--format",
-                "json",
-                "--stdio-unlock-fifo",
-                fifo.to_str().unwrap(),
-                "--receive-directory",
-                source.to_str().unwrap(),
-            ],
+            &[launcher_args.as_slice(), &["--format", "json"]].concat(),
             None,
         ))),
         *launcher
+    );
+    let native = check_native_launcher(
+        &success(invoke(&state, "launcher", &launcher_args, None)),
+        &state,
+        "checkout",
+        launcher,
     );
     assert_no_shell_launcher(&state, "checkout");
     let no_socket_endpoints = || {
@@ -674,9 +896,8 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
     let filter = format!(r#""wallet_id":"{wallet_id}","account_id":"{account_id}""#);
     let frames = fixture();
     for _ in 0..2 {
-        let mut launch = Command::new(string(launcher, "command"));
-        launch.args(&argv);
-        let (mut bridge, writer) = launch_stdio(launch, &fifo, member(&frames, "frames"));
+        let (mut bridge, writer) =
+            launch_stdio(Command::new(&native), &fifo, member(&frames, "frames"));
         let accounts = tool(
             &mut bridge,
             "list_accounts",
@@ -782,7 +1003,11 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
         &["--profile", "mainnet"],
         Some(PASS),
     ));
-    refuse(&mainnet, &launcher_args, "requires a Chipnet wallet");
+    refuse(
+        &mainnet,
+        &launcher_args,
+        "Mainnet HTTPS is receive-only. Omit --https-broadcast.",
+    );
     assert!(!mainnet.join("clients/checkout").exists());
 
     let entry = object(&success(invoke(
@@ -808,14 +1033,19 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
         registration_arg(&argv, "--https-broadcast"),
         HTTPS_BROADCAST_ROUTE[1]
     );
+    let native = check_native_launcher(
+        &success(invoke(&state, "launcher", &launcher_args, None)),
+        &state,
+        "checkout",
+        &entry,
+    );
     assert_no_shell_launcher(&state, "checkout");
     assert_eq!(snapshot(), stored_binding);
 
     // Offline transport: the authenticated account and grant must remain usable
     // when the configured loopback HTTPS endpoint cannot provide chain data.
-    let mut command = Command::new(string(&entry, "command"));
-    command.args(&argv);
-    let (mut bridge, writer) = launch_stdio(command, &fifo, member(&fixture(), "frames"));
+    let (mut bridge, writer) =
+        launch_stdio(Command::new(&native), &fifo, member(&fixture(), "frames"));
     let accounts = tool(
         &mut bridge,
         "list_accounts",
@@ -861,18 +1091,163 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
     assert!(!state.join("wallet/agent.sock").exists());
     bridge.close_input();
     bridge.finish(0, b"");
-    let legacy =
-        String::from_utf8(success(invoke(&state, "launcher", &launcher_args, None))).unwrap();
-    let legacy = Path::new(legacy.strip_suffix('\n').unwrap());
-    assert_eq!(
-        legacy.parent(),
-        Some(state.join("clients/checkout").as_path())
+    let switched_routes = [
+        &binding[..],
+        &HTTPS_READ_ROUTES,
+        &["--https-broadcast", "https://127.0.0.1:1/alternate"],
+    ]
+    .concat();
+    let switched_entry = object(&success(invoke(
+        &state,
+        "launcher",
+        &[switched_routes.as_slice(), &["--format", "json"]].concat(),
+        None,
+    )));
+    let switched = check_native_launcher(
+        &success(invoke(&state, "launcher", &switched_routes, None)),
+        &state,
+        "checkout",
+        &switched_entry,
     );
+    assert_ne!(native, switched);
     assert_eq!(
-        launcher_pin(&fs::read_to_string(legacy).unwrap()),
+        registration_arg(
+            &registration_args(&switched_entry, &state, "checkout"),
+            "--expected-connection"
+        ),
         original_pin
     );
+    assert_eq!(
+        object(&fs::read(native.with_extension("json")).unwrap()),
+        entry
+    );
     assert_eq!(snapshot(), stored_binding);
+}
+
+#[test]
+fn dedicated_mainnet_stdio_https_registers_receive_only() {
+    let root = Temporary::new();
+    let root_path = root.0.canonicalize().unwrap();
+    let state = root_path.join("state");
+    let fifo = root_path.join("unlock.fifo");
+    unlock_fifo(&fifo);
+    let source = [
+        &[
+            "--client",
+            "checkout",
+            "--stdio-unlock-fifo",
+            fifo.to_str().unwrap(),
+        ][..],
+        &HTTPS_READ_ROUTES,
+    ]
+    .concat();
+    let dedicated = [&["--profile", "mainnet"][..], &source].concat();
+    let refused = invoke(
+        &state,
+        "dedicated",
+        &[dedicated.as_slice(), &HTTPS_BROADCAST_ROUTE].concat(),
+        None,
+    );
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(refused.stdout.is_empty());
+    assert!(
+        String::from_utf8(refused.stderr)
+            .unwrap()
+            .contains("Mainnet HTTPS is receive-only. Omit --https-broadcast.")
+    );
+    assert!(!state.exists());
+
+    let fast_start = [dedicated.as_slice(), &["--scan-start", "current"]].concat();
+    let initial = object(&success(invoke(
+        &state,
+        "dedicated",
+        &fast_start,
+        Some(PASS),
+    )));
+    assert_eq!(string(&initial, "network_profile"), "mainnet");
+    assert_eq!(string(&initial, "local_grant"), "activeReadReceive");
+    assert_eq!(member(&initial, "spend_ready"), &Value::Bool(false));
+    let launcher = member(&initial, "host_launcher");
+    let argv = registration_args(launcher, &state, "checkout");
+    for [flag, value] in source.as_chunks::<2>().0 {
+        assert_eq!(registration_arg(&argv, flag), *value);
+    }
+    assert!(!argv.contains(&"--https-broadcast"));
+    let repeated = object(&success(invoke(
+        &state,
+        "dedicated",
+        &fast_start,
+        Some(PASS),
+    )));
+    assert_eq!(string(&repeated, "local_grant"), "activeReadReceive");
+    assert_eq!(member(&repeated, "host_launcher"), launcher);
+    assert_eq!(
+        member(&repeated, "expected_identity"),
+        member(&initial, "expected_identity")
+    );
+    assert_eq!(
+        &object(&success(invoke(
+            &state,
+            "launcher",
+            &[&source[..], &["--format", "json"]].concat(),
+            None,
+        ))),
+        launcher
+    );
+
+    let pairing = root_path.join("unused-pairing");
+    let funding = [
+        "--pairing-directory",
+        pairing.to_str().unwrap(),
+        "--operation-id",
+        "00000000000000000000000000000001",
+    ];
+    let reply = object(&success(invoke(
+        &state,
+        "funding-readiness",
+        &[dedicated.as_slice(), &funding].concat(),
+        None,
+    )));
+    assert_eq!(string(&reply, "status"), "fundingNotReady");
+    assert_eq!(string(&reply, "reason"), "paymentRouteUnavailable");
+    let Value::Object(fields) = reply else {
+        panic!("expected funding result");
+    };
+    assert!(!fields.iter().any(|(field, _)| field == "address"));
+
+    let identity = member(&initial, "expected_identity");
+    let wallet_id = string(identity, "wallet_id");
+    let account_id = string(identity, "account_id");
+    let scope = format!(r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}"}}"#);
+    let mut command = Command::new(string(launcher, "command"));
+    command.args(&argv);
+    let (mut bridge, writer) = launch_stdio(command, &fifo, member(&fixture(), "frames"));
+    success(writer.finish());
+    let receipts = tool(&mut bridge, "list_incoming_payments", &scope);
+    assert_eq!(string(member(&receipts, "monitor"), "source"), "https");
+    assert!(rows(&receipts).is_empty());
+    let sync = tool(&mut bridge, "get_sync_status", &scope);
+    assert_eq!(
+        member(member(&sync, "view"), "spend_ready"),
+        &Value::Bool(false)
+    );
+    let balance = tool(&mut bridge, "get_balance", &scope);
+    assert_eq!(member(&balance, "confirmed_sat"), &Value::Null);
+    assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
+    let receive = format!(
+        r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}"}}"#,
+        "b4".repeat(32)
+    );
+    let reply = call_tool(&mut bridge, "receive", "create_receive_request", &receive);
+    let result = member(member(&reply, "result"), "structuredContent");
+    let error = member(result, "error");
+    assert_eq!(string(error, "code"), "staleState");
+    assert_eq!(member(error, "operation_id"), &Value::Null);
+    for name in ["owner.sock", "agent.sock"] {
+        assert!(!state.join("wallet").join(name).exists());
+    }
+    bridge.close_input();
+    bridge.finish(0, b"");
 }
 
 #[test]
@@ -892,7 +1267,6 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
     let https = [&without_relay[..], &HTTPS_BROADCAST_ROUTE].concat();
     let mixed = [&https[..], &["--peer", "127.0.0.1:1"]].concat();
     for (profile, options, reason) in [
-        ("mainnet", https.as_slice(), "Use a Chipnet profile"),
         ("chipnet", mixed.as_slice(), "Invalid setup arguments"),
         ("chipnet", without_relay.as_slice(), "--https-broadcast"),
     ] {
@@ -1117,11 +1491,61 @@ fn dedicated_stdio_https_payment_grant_reopens_and_revokes() {
     bridge.finish(0, b"");
 
     success(run("revoke", &payment_client, &[], PASS));
-    assert!(status(&payment_client).contains("Client payments: revoked"));
+    let first = run("status", &payment_client, &[], PASS);
+    let report = std::str::from_utf8(&first.stdout).unwrap_or("");
     let writer = write_unlock_fifo(&fifo, PASS);
     let mut revoked = Command::new(launcher);
     revoked.args(&argv).env_clear().stdin(Stdio::null());
-    fail(Process::spawn(revoked).finish(), "This client is revoked");
+    let reopened = Process::spawn(revoked).finish();
+    let error = std::str::from_utf8(&reopened.stderr).unwrap_or("");
+    let status_revoked = first.status.success()
+        && first.stderr.is_empty()
+        && report.contains("Client payments: revoked");
+    let launcher_revoked = !reopened.status.success()
+        && reopened.stdout.is_empty()
+        && error.contains("This client is revoked");
+    if !status_revoked || !launcher_revoked {
+        let grant = report
+            .lines()
+            .find_map(|line| line.strip_prefix("Client payments: "));
+        let status = match grant {
+            Some("revoked") => "revoked",
+            Some(label) if label.starts_with("active recorded grant.") => "active",
+            Some(label) if label.starts_with("unavailable. Owner authority is unavailable.") => {
+                "ownerRequestUnavailable"
+            }
+            Some(label)
+                if label.starts_with("unavailable. Could not inspect the selected grant.") =>
+            {
+                "grantReplyRefused"
+            }
+            Some(label) if label.starts_with("unavailable") => "unavailable",
+            None if report.starts_with("Wallet authority is offline.") => "offline",
+            None if !first.status.success() => "commandFailed",
+            None => "noGrantLine",
+            Some(_) => "otherGrant",
+        };
+        let refusal = match launcher_revoked {
+            true => "revoked",
+            false if reopened.status.success() => "acceptedEof",
+            false if error.starts_with("Owner authority is unavailable.") => {
+                "ownerRequestUnavailable"
+            }
+            false if error.starts_with("Could not inspect the selected grant.") => {
+                "grantReplyRefused"
+            }
+            false => "otherFailure",
+        };
+        eprintln!("REVOKED_CLIENT_DIAGNOSTIC first_status={status} old_launcher={refusal}");
+    }
+    assert!(
+        status_revoked,
+        "first status did not report the revoked grant"
+    );
+    assert!(
+        launcher_revoked,
+        "original launcher did not refuse the revoked client"
+    );
     success(writer.finish());
     let original = status(&read_client);
     assert!(

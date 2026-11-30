@@ -5,15 +5,16 @@ use std::{
 };
 
 use olivine::{
-    contextual::{Profile, Validator},
+    contextual::{Profile, Validator, checkpoint_context},
     hash::{Sha256, sha256},
 };
 
 const HELP: &str = "Usage: olivine verify-headers --profile mainnet|chipnet \
---context PATH --headers PATH [--format hex|raw|olivhdr1]
+--headers PATH [--context PATH] [--format hex|raw|olivhdr1]
 
 Read-only deterministic contextual replay from the profile's fixed checkpoint.
-Context is exactly eleven 80-byte headers, oldest first, encoded one hexadecimal
+Omit --context to use the profile's bundled context. An explicit context file
+must contain exactly eleven 80-byte headers, oldest first, one hexadecimal
 header per line. Descendants default to the same hex encoding. Raw input is
 consecutive 80-byte headers; olivhdr1 reads an existing mainnet snapshot.
 No peer connection, live-clock admission, file creation or replacement occurs.
@@ -28,7 +29,7 @@ enum Format {
 
 struct Arguments {
     profile: Profile,
-    context: PathBuf,
+    context: Option<PathBuf>,
     headers: PathBuf,
     format: Format,
 }
@@ -76,11 +77,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> io::Result<()> {
     }
     let args = Arguments {
         profile: profile.ok_or_else(|| input("--profile is required"))?,
-        context: context.ok_or_else(|| input("--context is required"))?,
+        context,
         headers: headers.ok_or_else(|| input("--headers is required"))?,
         format: format.unwrap_or(Format::Hex),
     };
-    let context = load_context(&args.context)?;
+    let context = match args.context.as_deref() {
+        Some(path) => load_context(path)?,
+        None => checkpoint_context(args.profile).map_err(invalid)?.to_vec(),
+    };
     let mut validator = Validator::new(args.profile, &context).map_err(invalid)?;
     let count = verify(&args, &mut validator)?;
     let mut displayed_hash = validator.tip_hash();

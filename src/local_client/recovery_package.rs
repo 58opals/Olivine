@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-const MAX_PACKAGE: usize = crate::custody::MAX_PLAINTEXT + 144;
+pub(crate) const MAX_PACKAGE: usize = crate::custody::MAX_PLAINTEXT + 144;
 
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid recovery package input")
@@ -31,18 +31,22 @@ fn bounded(reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
 
 /// Read one bounded regular encrypted recovery package without modifying it.
 pub fn read_recovery_package(path: &Path) -> io::Result<Vec<u8>> {
+    read_regular_bounded(path, MAX_PACKAGE)
+}
+
+pub(crate) fn read_regular_bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     let before = fs::symlink_metadata(path)?;
-    if !before.is_file() || before.len() > MAX_PACKAGE as u64 {
+    if !before.is_file() || before.len() > limit as u64 {
         return Err(invalid());
     }
     let file = File::open(path)?;
     let held = file.metadata()?;
-    if !same_file(&before, &held) || held.len() > MAX_PACKAGE as u64 {
+    if !same_file(&before, &held) || held.len() > limit as u64 {
         return Err(invalid());
     }
-    let bytes = bounded(&file, MAX_PACKAGE)?;
+    let bytes = bounded(&file, limit)?;
     let after = fs::symlink_metadata(path)?;
-    if !same_file(&held, &after) || after.len() > MAX_PACKAGE as u64 {
+    if !same_file(&held, &after) || after.len() > limit as u64 {
         return Err(invalid());
     }
     Ok(bytes)

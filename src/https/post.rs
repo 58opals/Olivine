@@ -43,7 +43,18 @@ enum Socket {
 }
 
 #[derive(Default)]
-pub(super) struct Cancellation(Mutex<Socket>);
+pub(crate) struct Cancellation(Mutex<Socket>);
+
+pub(super) struct SocketRegistration<'a>(&'a Cancellation);
+
+impl Drop for SocketRegistration<'_> {
+    fn drop(&mut self) {
+        let mut socket = self.0.socket();
+        if matches!(*socket, Socket::Connected(_)) {
+            *socket = Socket::Pending;
+        }
+    }
+}
 
 impl Cancellation {
     fn socket(&self) -> MutexGuard<'_, Socket> {
@@ -52,27 +63,34 @@ impl Cancellation {
 
     pub(super) fn check(&self) -> io::Result<()> {
         if matches!(*self.socket(), Socket::Stopped) {
-            return Err(transport_error());
+            return Err(cancelled());
         }
         Ok(())
     }
 
-    pub(super) fn register(&self, stream: &TcpStream) -> io::Result<()> {
+    pub(super) fn register(&self, stream: &TcpStream) -> io::Result<SocketRegistration<'_>> {
         let handle = stream.try_clone()?;
         let mut socket = self.socket();
-        if matches!(*socket, Socket::Stopped) {
-            return Err(transport_error());
+        match *socket {
+            Socket::Stopped => return Err(cancelled()),
+            Socket::Connected(_) => {
+                return Err(io::Error::other("HTTPS socket already registered"));
+            }
+            Socket::Pending => *socket = Socket::Connected(handle),
         }
-        *socket = Socket::Connected(handle);
-        Ok(())
+        Ok(SocketRegistration(self))
     }
 
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         let previous = mem::replace(&mut *self.socket(), Socket::Stopped);
         if let Socket::Connected(stream) = previous {
             let _ = stream.shutdown(Shutdown::Both);
         }
     }
+}
+
+fn cancelled() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "HTTPS request cancelled")
 }
 
 fn transport_error() -> io::Error {
@@ -212,10 +230,29 @@ mod tests {
             .unwrap();
 
         let cancellation = Cancellation::default();
-        cancellation.register(&connection).unwrap();
+        let registration = cancellation.register(&connection).unwrap();
         cancellation.stop();
         assert_eq!(remote.read(&mut [0]).unwrap(), 0);
+        drop(registration);
         assert!(cancellation.register(&connection).is_err());
+    }
+
+    #[test]
+    fn completed_read_releases_socket_without_stopping_next_read() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let cancellation = Cancellation::default();
+        for _ in 0..2 {
+            let connection = TcpStream::connect(address).unwrap();
+            let (mut remote, _) = listener.accept().unwrap();
+            remote
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let registration = cancellation.register(&connection).unwrap();
+            drop(connection);
+            drop(registration);
+            assert_eq!(remote.read(&mut [0]).unwrap(), 0);
+        }
     }
 
     #[test]

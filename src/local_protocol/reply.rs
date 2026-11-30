@@ -1,6 +1,7 @@
 //! Fixed local reply envelopes and typed owner data, without authority checks.
 use super::*;
 use crate::authority::{BlockerCode, ClosureReason, PaymentState, Policy};
+use crate::transaction::{MAX_MONEY, Outpoint};
 use crate::wallet::{
     Acknowledged, CheckpointProjection, CredentialIssue, CredentialKey, OwnerAcknowledged,
     ReadResponse, RecoveryProjection, RecoveryReceipt,
@@ -146,6 +147,7 @@ pub fn safe_message(code: RefusalCode) -> &'static str {
         RefusalCode::EntropyUnavailable => "Entropy is unavailable.",
         RefusalCode::InsufficientFunds => "Insufficient funds.",
         RefusalCode::FragmentedFunds => "Funds are too fragmented.",
+        RefusalCode::PaymentLimitExceeded => "Payment exceeds the supplied limit.",
         RefusalCode::AllocationExhausted => "Address allocation is exhausted.",
         RefusalCode::UnsupportedData => "Unsupported data.",
         RefusalCode::ScanIncomplete => "Scan is incomplete.",
@@ -184,6 +186,27 @@ pub(crate) struct SetupAccount {
     pub(crate) scan_complete: bool,
     pub(crate) spend_ready: bool,
     pub(crate) blocker: Option<Blocker>,
+}
+
+pub(crate) struct FundingSync {
+    pub(crate) selected: (u32, [u8; 32]),
+    pub(crate) scanned: Option<(u32, [u8; 32])>,
+    pub(crate) complete: bool,
+    pub(crate) spend_ready: bool,
+    pub(crate) spend_blocker: Option<Blocker>,
+    pub(crate) peer_error: Option<PeerError>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SetupRecoveryBalance {
+    Pending,
+    Verified {
+        confirmed_sat: u64,
+        first_height: u32,
+        last_height: u32,
+        receive_end: u64,
+        change_end: u64,
+    },
 }
 
 pub(crate) struct SetupPayment {
@@ -230,19 +253,19 @@ impl Reply {
     ) -> Result<()> {
         match &self.outcome {
             Outcome::Success(result) => discovery::validate_result(result, profile, request),
-            Outcome::Error(error)
-                if error.operation_id.is_none()
-                    && matches!(
-                        error.code,
-                        RefusalCode::InvalidArguments
-                            | RefusalCode::Unavailable
-                            | RefusalCode::Busy
-                            | RefusalCode::UnsupportedData
-                    ) =>
-            {
-                Ok(())
+            Outcome::Error(error) => validate_recovery_block_refusal(*error),
+        }
+    }
+    pub(crate) fn validate_recovery_coverage(
+        &self,
+        profile: Profile,
+        request: &RecoveryCoverageRequest,
+    ) -> Result<()> {
+        match &self.outcome {
+            Outcome::Success(result) => {
+                discovery::validate_coverage_result(result, profile, request)
             }
-            Outcome::Error(_) => Err(CodecError::InvalidArguments),
+            Outcome::Error(error) => validate_recovery_block_refusal(*error),
         }
     }
     /// Returns the existing SDK/MCP public-result representation, not a frame.
@@ -483,23 +506,7 @@ impl Reply {
         let observed_at_utc = optional_setup(view.take("observed_at_utc")?, decimal)?;
         let scan_complete = boolean(view.take("scan_complete")?)?;
         let spend_ready = boolean(view.take("spend_ready")?)?;
-        let blocker = optional_setup(view.take("blocker")?, |value| {
-            let code = text(value)?;
-            [
-                Blocker::Unavailable,
-                Blocker::ClockUncertain,
-                Blocker::UnsupportedData,
-                Blocker::StaleState,
-                Blocker::ScanIncomplete,
-                Blocker::RecoveryRequired,
-                Blocker::AccountRestricted,
-                Blocker::PendingReconciliation,
-                Blocker::InsufficientFunds,
-            ]
-            .into_iter()
-            .find(|blocker| blocker.as_str() == code)
-            .ok_or(CodecError::InvalidArguments)
-        })?;
+        let blocker = optional_setup(view.take("blocker")?, setup_blocker)?;
         view.finish()?;
         if spend_ready != blocker.is_none()
             || scan_height.is_some_and(|height| height > selected_height)
@@ -532,15 +539,118 @@ impl Reply {
             return Err(CodecError::InvalidArguments);
         }
         data.take("view")?;
-        let peer_error = match data.optional("peer_error") {
-            None => None,
-            Some(Value::String(code)) => {
-                Some(PeerError::parse(&code).ok_or(CodecError::InvalidArguments)?)
-            }
-            Some(_) => return Err(CodecError::InvalidArguments),
-        };
+        let peer_error = setup_peer_error(data.optional("peer_error"))?;
         data.finish()?;
         Ok(peer_error)
+    }
+
+    pub(crate) fn into_funding_sync(
+        self,
+        wallet: [u8; 16],
+        account: [u8; 16],
+        profile: Profile,
+    ) -> Result<FundingSync> {
+        let mut data = Obj::new(self.into_data()?)?;
+        if identifier(data.take("wallet_id")?)? != wallet
+            || identifier(data.take("account_id")?)? != account
+            || network(data.take("network")?)? != profile
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        let mut view = Obj::new(data.take("view")?)?;
+        let peer_error = setup_peer_error(data.optional("peer_error"))?;
+        data.finish()?;
+        let selected = setup_point(view.take("selected_tip")?)?;
+        let scanned = optional_setup(view.take("scan_tip")?, setup_point)?;
+        optional_setup(view.take("observed_at_utc")?, decimal)?;
+        let complete = boolean(view.take("scan_complete")?)?;
+        let spend_ready = boolean(view.take("spend_ready")?)?;
+        let spend_blocker = optional_setup(view.take("blocker")?, setup_blocker)?;
+        view.finish()?;
+        if spend_ready != spend_blocker.is_none() || (complete && scanned != Some(selected)) {
+            return Err(CodecError::InvalidArguments);
+        }
+        Ok(FundingSync {
+            selected,
+            scanned,
+            complete,
+            spend_ready,
+            spend_blocker,
+            peer_error,
+        })
+    }
+
+    pub(crate) fn into_setup_recovery_balance(
+        self,
+        expected_wallet: [u8; 16],
+        expected_account: [u8; 16],
+        profile: Profile,
+    ) -> Result<Option<SetupRecoveryBalance>> {
+        let mut data = Obj::new(self.into_data()?)?;
+        if identifier(data.take("wallet_id")?)? != expected_wallet
+            || identifier(data.take("account_id")?)? != expected_account
+            || network(data.take("network")?)? != profile
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        let Some(recovery) = data.optional("recovery_scan") else {
+            // Older authorities do not report the bounds needed for a subtotal.
+            return Ok(None);
+        };
+        for name in [
+            "confirmed_sat",
+            "immature_sat",
+            "reserved_sat",
+            "spendable_sat",
+            "unsupported_token_sat",
+            "unsupported_token_output_count",
+        ] {
+            if data.take(name)? != Value::Null {
+                return Err(CodecError::InvalidArguments);
+            }
+        }
+        let mut view = Obj::new(data.take("view")?)?;
+        data.finish()?;
+        let selected = setup_point(view.take("selected_tip")?)?;
+        let scanned = optional_setup(view.take("scan_tip")?, setup_point)?;
+        let complete = boolean(view.take("scan_complete")?)?;
+        if boolean(view.take("spend_ready")?)? || scanned.is_some_and(|point| point.0 > selected.0)
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        view.take("blocker")?;
+        view.take("observed_at_utc")?;
+        view.finish()?;
+
+        let mut scope = Obj::new(recovery)?;
+        let first = optional_setup(scope.take("first_block")?, setup_point)?;
+        let receive_end = decimal(scope.take("receive_end_exclusive")?)?;
+        let change_end = decimal(scope.take("change_end_exclusive")?)?;
+        let subtotal = optional_setup(scope.take("confirmed_in_range_sat")?, decimal)?;
+        scope.finish()?;
+        let recovery_end = u64::from(crate::wallet_scan::RECOVERY_BRANCH_LIMIT);
+        if receive_end.saturating_add(change_end) > crate::wallet_scan::MAX_WATCHES as u64
+            && (receive_end, change_end) != (recovery_end, recovery_end)
+        {
+            return Err(CodecError::InvalidArguments);
+        }
+        match (complete, subtotal, first) {
+            (false, None, _) => Ok(Some(SetupRecoveryBalance::Pending)),
+            (true, Some(confirmed_sat), Some(first))
+                if scanned == Some(selected)
+                    && (first.0 < selected.0 || first == selected)
+                    && confirmed_sat <= MAX_MONEY =>
+            {
+                Ok(Some(SetupRecoveryBalance::Verified {
+                    confirmed_sat,
+                    first_height: first.0,
+                    last_height: selected.0,
+                    receive_end,
+                    change_end,
+                }))
+            }
+            _ => Err(CodecError::InvalidArguments),
+        }
     }
 
     pub(crate) fn into_setup_grant(self, target: [u8; 16], generation: u64) -> Result<SetupGrant> {
@@ -609,13 +719,45 @@ fn boolean(value: Value) -> Result<bool> {
     }
 }
 
+fn setup_blocker(value: Value) -> Result<Blocker> {
+    let code = text(value)?;
+    [
+        Blocker::Unavailable,
+        Blocker::ClockUncertain,
+        Blocker::UnsupportedData,
+        Blocker::StaleState,
+        Blocker::ScanIncomplete,
+        Blocker::RecoveryRequired,
+        Blocker::AccountRestricted,
+        Blocker::PendingReconciliation,
+        Blocker::InsufficientFunds,
+    ]
+    .into_iter()
+    .find(|blocker| blocker.as_str() == code)
+    .ok_or(CodecError::InvalidArguments)
+}
+
+fn setup_peer_error(value: Option<Value>) -> Result<Option<PeerError>> {
+    match value {
+        None => Ok(None),
+        Some(Value::String(code)) => PeerError::parse(&code)
+            .map(Some)
+            .ok_or(CodecError::InvalidArguments),
+        Some(_) => Err(CodecError::InvalidArguments),
+    }
+}
+
 fn setup_height(value: Value) -> Result<u32> {
+    Ok(setup_point(value)?.0)
+}
+
+fn setup_point(value: Value) -> Result<(u32, [u8; 32])> {
     let mut point = Obj::new(value)?;
     let height =
         u32::try_from(decimal(point.take("height")?)?).map_err(|_| CodecError::InvalidArguments)?;
-    fixed_hex::<32>(point.take("hash")?)?;
+    let hash = fixed_hex::<32>(point.take("hash")?)?;
     point.finish()?;
-    Ok(height)
+    Ok((height, hash))
 }
 
 fn optional_setup<T>(value: Value, parse: impl FnOnce(Value) -> Result<T>) -> Result<Option<T>> {
@@ -728,6 +870,21 @@ fn recovery_data(value: Value) -> Result<RecoveryProjection> {
     Ok(projection)
 }
 
+fn validate_recovery_block_refusal(error: SafeError) -> Result<()> {
+    if error.operation_id.is_some()
+        || !matches!(
+            error.code,
+            RefusalCode::InvalidArguments
+                | RefusalCode::Unavailable
+                | RefusalCode::Busy
+                | RefusalCode::UnsupportedData
+        )
+    {
+        return Err(CodecError::InvalidArguments);
+    }
+    Ok(())
+}
+
 pub fn decode_reply(payload: &[u8]) -> Result<Reply> {
     let value = json::parse(payload, Limits::WIRE).map_err(|_| CodecError::InvalidArguments)?;
     let mut fields = Obj::new(value)?;
@@ -753,6 +910,13 @@ pub(crate) fn encode_recovery_discovery_reply(
     observation: crate::wallet::DiscoveryBlockObservation,
 ) -> Result<Frame> {
     encode_data_reply(id, discovery::result_value(observation)?)
+}
+pub(crate) fn encode_recovery_coverage_reply(
+    id: &CorrelationId,
+    observation: crate::wallet::DiscoveryBlockObservation,
+    spends: Vec<Outpoint>,
+) -> Result<Frame> {
+    encode_data_reply(id, discovery::coverage_result_value(observation, spends)?)
 }
 pub fn encode_owner_status_reply(id: &CorrelationId, status: OwnerStatus) -> Result<Frame> {
     encode_data_reply(id, status.value()?)

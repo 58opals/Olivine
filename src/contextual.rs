@@ -95,6 +95,28 @@ impl Profile {
     }
 }
 
+/// Decode the profile's bundled checkpoint and ten preceding headers, oldest first.
+pub fn checkpoint_context(profile: Profile) -> Result<[[u8; 80]; CONTEXT_HEADERS], &'static str> {
+    let text = match profile {
+        Profile::Mainnet => include_str!("../tests/fixtures/mainnet-970882-970892.headers.hex"),
+        Profile::Chipnet => include_str!("../tests/fixtures/chipnet-325617-325627.headers.hex"),
+    };
+    const ERROR: &str = "The built-in checkpoint context is invalid.";
+    let mut lines = text.lines();
+    let mut headers = [[0; 80]; CONTEXT_HEADERS];
+    for header in &mut headers {
+        let line = lines.next().filter(|line| line.len() == 160).ok_or(ERROR)?;
+        for (byte, pair) in header.iter_mut().zip(line.as_bytes().as_chunks::<2>().0) {
+            let hex = std::str::from_utf8(pair).map_err(|_| ERROR)?;
+            *byte = u8::from_str_radix(hex, 16).map_err(|_| ERROR)?;
+        }
+    }
+    if lines.next().is_some() {
+        return Err(ERROR);
+    }
+    Ok(headers)
+}
+
 /// Clock health is a caller prerequisite, never inferred from peer timestamps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clock {

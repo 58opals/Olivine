@@ -6,6 +6,8 @@ const HEADERS_LIMIT: usize = 8192;
 pub(super) const MAX_BODY: usize = 32 * 1024 * 1024;
 const MAX_CHUNKS: usize = 4096;
 const MAX_CHUNK_DIGITS: usize = 16;
+const LOCATION_LIMIT: usize = 2048;
+const REDIRECT_BODY_LIMIT: usize = 4096;
 
 #[derive(Clone, Copy)]
 enum Frame {
@@ -18,8 +20,14 @@ enum Frame {
     Done,
 }
 
+enum Status {
+    Ok,
+    Redirect(Option<String>),
+}
+
 pub(super) struct Response {
     frame: Frame,
+    status: Status,
     pending: Vec<u8>,
     pub(super) body: Vec<u8>,
     max_body: usize,
@@ -30,10 +38,25 @@ impl Response {
     pub(super) fn new(max_body: usize) -> Self {
         Self {
             frame: Frame::Headers,
+            status: Status::Ok,
             pending: Vec::new(),
             body: Vec::new(),
             max_body,
             chunks: 0,
+        }
+    }
+
+    pub(super) fn redirect() -> Self {
+        Self {
+            status: Status::Redirect(None),
+            ..Self::new(REDIRECT_BODY_LIMIT)
+        }
+    }
+
+    pub(super) fn into_location(self) -> Result<String> {
+        match (self.frame, self.status) {
+            (Frame::Done, Status::Redirect(Some(location))) => Ok(location),
+            _ => Err("HTTP redirect needs one Location".into()),
         }
     }
 
@@ -52,7 +75,7 @@ impl Response {
                     if end > HEADERS_LIMIT {
                         return Err("HTTP headers exceed the limit".into());
                     }
-                    let frame = headers(&input[..end], self.max_body)?;
+                    let frame = headers(&input[..end], self.max_body, &mut self.status)?;
                     input = &input[end + 4..];
                     frame
                 }
@@ -133,15 +156,19 @@ impl Response {
     }
 }
 
-fn headers(input: &[u8], max_body: usize) -> Result<Frame> {
+fn headers(input: &[u8], max_body: usize, expected: &mut Status) -> Result<Frame> {
     let mut lines = std::str::from_utf8(input)?.split("\r\n");
     let status = lines.next().ok_or("missing HTTP response status")?;
-    let is_success = status.strip_prefix("HTTP/1.1 200 ").is_some_and(|reason| {
+    let prefix = match expected {
+        Status::Ok => "HTTP/1.1 200 ",
+        Status::Redirect(_) => "HTTP/1.1 301 ",
+    };
+    let valid_status = status.strip_prefix(prefix).is_some_and(|reason| {
         reason
             .bytes()
             .all(|byte| matches!(byte, b'\t' | b' '..=b'~'))
     });
-    if !is_success {
+    if !valid_status {
         return Err("unexpected HTTP response status".into());
     }
     let mut length = None;
@@ -185,6 +212,21 @@ fn headers(input: &[u8], max_body: usize) -> Result<Frame> {
             }
             encoding = true;
         }
+        if field.eq_ignore_ascii_case("location")
+            && let Status::Redirect(location) = expected
+        {
+            if location.is_some()
+                || value.is_empty()
+                || value.len() > LOCATION_LIMIT
+                || !value.bytes().all(|byte| byte.is_ascii_graphic())
+            {
+                return Err("invalid or duplicate HTTP Location".into());
+            }
+            *location = Some(value.to_owned());
+        }
+    }
+    if matches!(expected, Status::Redirect(None)) {
+        return Err("HTTP redirect needs one Location".into());
     }
     match (length, chunked) {
         (Some(length), false) => Ok(Frame::Fixed(length)),
@@ -229,5 +271,40 @@ mod tests {
         ] {
             assert!(Response::new(32).push(input.as_bytes()).is_err(), "{input}");
         }
+    }
+
+    #[test]
+    fn accepts_one_redirect_location_across_fragmented_records() {
+        const INPUT: &[u8] = b"HTTP/1.1 301 Moved Permanently\r\nLoCation: /chipnet/header.bin\r\nContent-Length: 0\r\n\r\n";
+        for split in 1..INPUT.len() {
+            let mut response = Response::redirect();
+            assert!(!response.push(&INPUT[..split]).unwrap());
+            assert!(response.push(&INPUT[split..]).unwrap());
+            assert_eq!(response.into_location().unwrap(), "/chipnet/header.bin");
+        }
+        assert!(Response::new(16).push(INPUT).is_err());
+    }
+
+    #[test]
+    fn redirects_require_exact_status_single_location_and_bounded_frame() {
+        for bytes in [
+            "HTTP/1.1 302 Found\r\nLocation: /first\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nLocation: /first\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 301 Moved\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 301 Moved\r\nLocation: /first\r\nlocation: /second\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 301 Moved\r\nLocation: /first /second\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 301 Moved\r\nLocation: /first\r\nContent-Length: 0\r\n\r\nx",
+            "HTTP/1.1 301 Moved\r\nLocation: /first\r\nContent-Length: 4097\r\n\r\n",
+        ] {
+            assert!(
+                Response::redirect().push(bytes.as_bytes()).is_err(),
+                "{bytes}"
+            );
+        }
+        let oversized = format!(
+            "HTTP/1.1 301 Moved\r\nLocation: /{}\r\nContent-Length: 0\r\n\r\n",
+            "a".repeat(LOCATION_LIMIT)
+        );
+        assert!(Response::redirect().push(oversized.as_bytes()).is_err());
     }
 }

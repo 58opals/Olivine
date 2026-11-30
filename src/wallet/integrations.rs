@@ -713,7 +713,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let owner = bootstrap(&self.directory)?;
         if same_key(&key.0, &[0; 32])
-            || same_key(&key.0, &state.seed)
+            || same_key(&key.0, state.seed.bytes())
             || same_key(&key.0, &owner.0)
             || state.authority.integrations.iter().any(|integration| {
                 integration

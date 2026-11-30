@@ -153,3 +153,128 @@ fn fresh_receiver_acquires_and_scans_without_a_synchronize_operation() {
     release.send(()).unwrap();
     server.join().unwrap();
 }
+
+#[test]
+fn words_restore_catches_up_its_watches_in_bounded_background_runs() {
+    let scratch = fixtures::Scratch::new();
+    let (mut wallet, _) = Wallet::recover_bip39_after_validation(
+        || Ok(scratch.path("wallet")),
+        PROFILE,
+        &[0; 32],
+        fixtures::PASS,
+    )
+    .unwrap();
+    wallet.unlock(fixtures::PASS).unwrap();
+    let context: Vec<[u8; 80]> =
+        include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+            .lines()
+            .map(|line| fixtures::bytes(line).try_into().unwrap())
+            .collect();
+    let mut store = ChainStore::create(&scratch.path("headers"), PROFILE, &context).unwrap();
+    let second = fixtures::bytes(include_str!(
+        "../../../../tests/fixtures/chipnet-325628.block.hex"
+    ));
+    let second_header: [u8; 80] = second[..80].try_into().unwrap();
+    let second_hash = sha256d(&second_header);
+    store
+        .admit_download_batch(&[second_header], system_clock())
+        .unwrap();
+    let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = peer.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        for (hash, body) in [
+            (
+                PROFILE.checkpoint_hash(),
+                fixtures::bytes(include_str!(
+                    "../../../../tests/fixtures/chipnet-325627.block.hex"
+                )),
+            ),
+            (second_hash, second),
+        ] {
+            let (mut socket, _) = peer.accept().unwrap();
+            assert!(
+                !handshake(&mut socket),
+                "recovery must skip unconfirmed relay"
+            );
+            assert_eq!(read_frame(&mut socket).0, "getheaders");
+            send(&mut socket, "headers", &[0]);
+            assert_eq!(
+                read_frame(&mut socket),
+                ("getdata".into(), wire::getdata_payload(&hash).to_vec())
+            );
+            send(&mut socket, "block", &body);
+        }
+    });
+    let mut coordinator = RetainedSynchronizer::open(
+        &mut wallet,
+        address,
+        scratch.path("wallet"),
+        SyncLimits {
+            max_blocks: 1,
+            ..SyncLimits::default()
+        },
+    )
+    .unwrap();
+    let commitment = wallet.runtime_owner_commitment().unwrap();
+    let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
+    let mut scanned = Vec::new();
+    for _ in 0..8 {
+        coordinator
+            .poll_receiving(&mut wallet, &store, commitment)
+            .unwrap();
+        match coordinator
+            .next(&mut wallet, &mut store, &mut clock)
+            .unwrap()
+        {
+            RetainedSyncStep::Acquire(work) => {
+                coordinator
+                    .accept(work.execute(), &mut wallet, &mut store, &mut clock)
+                    .unwrap();
+            }
+            RetainedSyncStep::Idle => {
+                let view = wallet
+                    .sync_view_sampled(
+                        &store,
+                        &clock.sample(wallet.effect_floor().unwrap()).unwrap(),
+                    )
+                    .unwrap();
+                scanned.push((view.scan_tip.unwrap().hash, view.blocker));
+                if view.scan_complete {
+                    assert!(view.observed_at_utc.is_none() && !view.spend_ready);
+                    assert_eq!(
+                        coordinator.due_purpose(&wallet, Instant::now()).unwrap(),
+                        Some(RunPurpose::Receive)
+                    );
+                    assert!(matches!(
+                        coordinator
+                            .next(&mut wallet, &mut store, &mut clock)
+                            .unwrap(),
+                        RetainedSyncStep::Waiting
+                    ));
+                    assert!(wallet.scan_view().unwrap().scan_complete);
+                    break;
+                }
+                assert_eq!(
+                    coordinator.due_purpose(&wallet, Instant::now()).unwrap(),
+                    Some(RunPurpose::Receive)
+                );
+            }
+            step => panic!("unexpected recovery step: {step:?}"),
+        }
+    }
+    server.join().unwrap();
+    assert_eq!(
+        scanned,
+        [
+            (PROFILE.checkpoint_hash(), Some(Blocker::ScanIncomplete)),
+            (second_hash, Some(Blocker::RecoveryRequired)),
+        ],
+    );
+    let state = &wallet.authority().unwrap().state;
+    assert_eq!(
+        (state.receive_watch_end(), state.change_watch_end()),
+        (20, 64)
+    );
+    assert!(state.restricted && !state.authority_complete && !state.discovery_complete);
+    assert!(state.authority.grants.is_empty() && state.authority.operations.is_empty());
+}

@@ -13,6 +13,7 @@ use std::{
 
 use crate::contextual::Profile;
 
+pub(crate) mod discovery;
 pub(crate) mod observe;
 pub(crate) mod relay;
 pub(crate) mod wire;

@@ -90,6 +90,7 @@ impl Blocker {
 pub(crate) struct Context<'a> {
     pub(crate) scan: &'a ScanState,
     pub(crate) discovery_complete: bool,
+    pub(crate) recovery_watch_scan: bool,
     pub(crate) authority_complete: bool,
     pub(crate) restricted: bool,
     pub(crate) spending_gate_clear: bool,
@@ -269,6 +270,7 @@ fn evaluate_context(
         live,
         scan_complete: context.scan.complete(),
         discovery_complete: context.discovery_complete,
+        recovery_watch_scan: context.recovery_watch_scan,
         authority_complete: context.authority_complete,
         restricted: context.restricted,
         spending_gate_clear: context.spending_gate_clear,
@@ -348,6 +350,7 @@ struct Facts {
     live: Option<Live>,
     scan_complete: bool,
     discovery_complete: bool,
+    recovery_watch_scan: bool,
     authority_complete: bool,
     restricted: bool,
     spending_gate_clear: bool,
@@ -399,7 +402,12 @@ fn evaluate_policy(facts: Facts) -> Evaluation {
         );
     }
     if facts.availability == Availability::CatchingUp {
-        return blocked(Availability::CatchingUp, Blocker::ScanIncomplete);
+        let blocker = if facts.scan_complete && facts.recovery_watch_scan {
+            Blocker::RecoveryRequired
+        } else {
+            Blocker::ScanIncomplete
+        };
+        return blocked(Availability::CatchingUp, blocker);
     }
     if !facts.scan_complete {
         return blocked(Availability::CatchingUp, Blocker::ScanIncomplete);
@@ -476,6 +484,7 @@ mod tests {
                 }),
                 scan_complete: flag(12),
                 discovery_complete: flag(13),
+                recovery_watch_scan: false,
                 authority_complete: flag(14),
                 restricted: flag(15),
                 spending_gate_clear: flag(16),

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{
+    local_protocol::{ReceiptMonitor, ReceiptPoint},
     transaction::AssetKind,
     wallet_scan::{IncomingReceipt, ReceiptEvidence},
 };
@@ -92,53 +93,34 @@ pub(super) fn payments(
         .into_iter()
         .map(|(row, request)| receipt_json(row, request, confirmations))
         .collect();
-    let confirmed_source = wallet.authority()?.receive_confirmed_source;
-    let (source_status, last_checked) = match confirmed_source {
-        Some(source) => (source.status, source.checked_at),
-        None => (
-            wallet.receive_peer_status(),
-            state.observation.map(|row| row.observed_utc),
-        ),
-    };
-    let rebuilding = book.map_or(!state.scan.transaction_history.is_empty(), |book| {
-        book.rebuilding
-    });
     let subscription_scope = match session.actor() {
         Actor::Owner => Value::Null,
         Actor::Integration(principal, generation) => {
             hex(&runtime.subscription_scope(principal, generation))
         }
     };
-    let verified_tip = ChainPoint {
-        height: selected.height,
-        hash: selected.hash,
-    };
-    let monitor = [
-        ("peer", string(source_status.as_str())),
+    let monitor = monitor(wallet, state, chain)?;
+    let fields = [
+        ("peer", string(&monitor.peer)),
+        ("catching_up", Value::Bool(monitor.catching_up)),
+        ("rebuilding", Value::Bool(monitor.rebuilding)),
+        ("observation_gap", Value::Bool(monitor.observation_gap)),
+        ("last_checked_utc", optional_uint(monitor.last_checked_utc)),
+        ("verified_tip", monitor_point(&monitor.verified_tip)),
         (
-            "catching_up",
-            Value::Bool(
-                rebuilding || !state.scan.complete() || state.scan.scan_tip != Some(verified_tip),
-            ),
+            "scan_tip",
+            monitor.scan_tip.as_ref().map_or(Value::Null, monitor_point),
         ),
-        ("rebuilding", Value::Bool(rebuilding)),
-        (
-            "observation_gap",
-            Value::Bool(
-                confirmed_source.is_some()
-                    || wallet.receive_observation_gap()
-                    || book.is_some_and(|book| book.observation_gap),
-            ),
-        ),
-        ("last_checked_utc", optional_uint(last_checked)),
-        ("verified_tip", receipt_point(Some(verified_tip))),
-        ("scan_tip", receipt_point(state.scan.scan_tip)),
-    ];
-    let monitor = monitor
-        .into_iter()
-        .chain(confirmed_source.map(|status| ("source", string(status.source.as_str()))))
-        .map(|(key, value)| (key.to_owned(), value))
-        .collect();
+    ]
+    .into_iter()
+    .chain(
+        monitor
+            .source
+            .as_deref()
+            .map(|source| ("source", string(source))),
+    )
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect();
     Ok(object([
         ("wallet_id", hex(&state.wallet_id)),
         ("account_id", hex(&state.account)),
@@ -159,8 +141,64 @@ pub(super) fn payments(
             },
         ),
         ("next_cursor", next.unwrap_or(Value::Null)),
-        ("monitor", Value::Object(monitor)),
+        ("monitor", Value::Object(fields)),
     ]))
+}
+
+pub(super) fn monitor(wallet: &Wallet, state: &State, chain: &Chain) -> Result<ReceiptMonitor> {
+    let book = state.scan.receipts.as_ref();
+    let selected = chain.selected_tip();
+    let confirmed_source = wallet.authority()?.receive_confirmed_source;
+    let (source_status, last_checked) = match confirmed_source {
+        Some(source) => (source.status, source.checked_at),
+        None => (
+            wallet.receive_peer_status(),
+            state.observation.map(|row| row.observed_utc),
+        ),
+    };
+    let rebuilding = book.map_or(!state.scan.transaction_history.is_empty(), |book| {
+        book.rebuilding
+    });
+    let verified_tip = ChainPoint {
+        height: selected.height,
+        hash: selected.hash,
+    };
+    fn display(point: ChainPoint) -> ReceiptPoint {
+        let mut hash = point.hash;
+        hash.reverse();
+        ReceiptPoint {
+            height: point.height,
+            hash,
+        }
+    }
+
+    Ok(ReceiptMonitor {
+        peer: source_status.as_str().into(),
+        source: confirmed_source.map(|status| status.source.as_str().into()),
+        catching_up: rebuilding
+            || !state.scan.complete()
+            || state.scan.scan_tip != Some(verified_tip),
+        rebuilding,
+        observation_gap: confirmed_source.is_some()
+            || wallet.receive_observation_gap()
+            || book.is_some_and(|book| book.observation_gap),
+        last_checked_utc: last_checked,
+        verified_tip: display(verified_tip),
+        scan_tip: state.scan.scan_tip.map(display),
+    })
+}
+
+fn monitor_point(point: &ReceiptPoint) -> Value {
+    object([
+        ("height", uint(point.height.into())),
+        ("hash", hex(&point.hash)),
+    ])
+}
+
+pub(super) fn first_receive_request(state: &State, session: ReadSession<'_>) -> Option<[u8; 16]> {
+    visible_receive_requests(state, session)
+        .into_iter()
+        .find_map(|((chain, _), id)| (chain == DerivationChain::Receive).then_some(id))
 }
 
 fn visible_receive_requests(

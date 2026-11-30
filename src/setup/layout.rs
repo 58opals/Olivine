@@ -1,12 +1,10 @@
 //! Managed setup paths and the existing checked private-directory boundary.
 
 use super::Result;
+pub(super) use crate::contextual::checkpoint_context;
 use crate::{
-    contextual::{CONTEXT_HEADERS, Profile},
-    wallet_disk::{
-        ensure_private_executable, open_private_root, publish_private_new, read_private_fixed,
-        verify_directory,
-    },
+    contextual::Profile,
+    wallet_disk::{open_private_root, publish_private_new, read_private_fixed, verify_directory},
 };
 use std::{
     ffi::OsStr,
@@ -64,7 +62,6 @@ impl MacLocations {
         // Resolve the existing platform parent before creating any Olivine data.
         let support = setup_path(self.support.as_os_str())?;
         let directory = support.join("wallets/default");
-        check_socket_path(&directory)?;
         for parent in [&support, &support.join("wallets")] {
             match fs::symlink_metadata(parent) {
                 Ok(_) => {
@@ -191,9 +188,8 @@ impl PrivateDirectory {
         self.verify()
     }
 
-    pub(super) fn ensure_executable(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.verify()?;
-        ensure_private_executable(&self.path, name, bytes)?;
+    pub(super) fn sync(&self) -> io::Result<()> {
+        self.file.sync_all()?;
         self.verify()
     }
 
@@ -312,27 +308,6 @@ impl Layout {
             ),
         }
     }
-}
-
-pub(super) fn checkpoint_context(profile: Profile) -> Result<[[u8; 80]; CONTEXT_HEADERS]> {
-    let text = match profile {
-        Profile::Mainnet => include_str!("../../tests/fixtures/mainnet-970882-970892.headers.hex"),
-        Profile::Chipnet => include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex"),
-    };
-    const ERROR: &str = "The built-in checkpoint context is invalid.";
-    let mut lines = text.lines();
-    let mut headers = [[0; 80]; CONTEXT_HEADERS];
-    for header in &mut headers {
-        let line = lines.next().filter(|line| line.len() == 160).ok_or(ERROR)?;
-        for (byte, pair) in header.iter_mut().zip(line.as_bytes().as_chunks::<2>().0) {
-            let hex = std::str::from_utf8(pair).map_err(|_| ERROR)?;
-            *byte = u8::from_str_radix(hex, 16).map_err(|_| ERROR)?;
-        }
-    }
-    if lines.next().is_some() {
-        return Err(ERROR);
-    }
-    Ok(headers)
 }
 
 #[cfg(test)]

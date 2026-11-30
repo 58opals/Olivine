@@ -27,9 +27,15 @@ mod stream;
 pub use auth::*;
 pub(crate) use client_auth::{AuthenticatedOwner, answer_owner_inspection};
 pub use client_auth::{ExpectedServer, answer_challenge};
-pub(crate) use discovery::{MAX_RECOVERY_DISCOVERY_ROWS, encode_recovery_discovery_request};
-pub use discovery::{RecoveryDiscoveryRequest, recovery_discovery_from_params};
-pub(crate) use receipt_list::{ReceiptMonitor, ReceiptPage};
+pub(crate) use discovery::{
+    MAX_RECOVERY_DISCOVERY_ROWS, encode_recovery_coverage_request,
+    encode_recovery_discovery_request,
+};
+pub use discovery::{
+    RecoveryCoverageRequest, RecoveryDiscoveryRequest, recovery_coverage_from_params,
+    recovery_discovery_from_params,
+};
+pub(crate) use receipt_list::{ReceiptMonitor, ReceiptPage, ReceiptPoint};
 pub use reply::*;
 pub use request::*;
 pub use request_encode::{encode_request, export_filename_from_params, request_from_params};
@@ -58,33 +64,39 @@ type Result<T> = std::result::Result<T, CodecError>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PeerError {
     NetworkUnreachable,
+    NativeConnectionRefused,
     HttpsHelperMissing,
     HttpsCertificateVerificationFailed,
     HttpsTrustUnavailable,
     HttpsConnectionTimedOut,
     HttpsProxyTimedOut,
+    HttpsSourceDisagreement,
 }
 
 impl PeerError {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::NetworkUnreachable => "networkUnreachable",
+            Self::NativeConnectionRefused => "nativeConnectionRefused",
             Self::HttpsHelperMissing => "httpsHelperMissing",
             Self::HttpsCertificateVerificationFailed => "httpsCertificateVerificationFailed",
             Self::HttpsTrustUnavailable => "httpsTrustUnavailable",
             Self::HttpsConnectionTimedOut => "httpsConnectionTimedOut",
             Self::HttpsProxyTimedOut => "httpsProxyTimedOut",
+            Self::HttpsSourceDisagreement => "httpsSourceDisagreement",
         }
     }
 
     fn parse(code: &str) -> Option<Self> {
         [
             Self::NetworkUnreachable,
+            Self::NativeConnectionRefused,
             Self::HttpsHelperMissing,
             Self::HttpsCertificateVerificationFailed,
             Self::HttpsTrustUnavailable,
             Self::HttpsConnectionTimedOut,
             Self::HttpsProxyTimedOut,
+            Self::HttpsSourceDisagreement,
         ]
         .into_iter()
         .find(|reason| reason.as_str() == code)

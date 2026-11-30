@@ -2,7 +2,7 @@
 use crate::{custody::MAX_PLAINTEXT, hash::sha256};
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
-    fs::{self, DirBuilder, File, OpenOptions},
+    fs::{self, DirBuilder, File, OpenOptions, TryLockError},
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{
@@ -294,7 +294,12 @@ impl Directory {
             open_existing()?
         };
         private_file(&lock.metadata()?, owner)?;
-        lock.try_lock().map_err(io::Error::other)?;
+        lock.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => {
+                io::Error::new(io::ErrorKind::WouldBlock, "wallet writer is already in use")
+            }
+            TryLockError::Error(error) => error,
+        })?;
         let result = Self {
             path: path.to_owned(),
             owner,
@@ -713,56 +718,25 @@ pub(crate) fn read_private_fixed<const N: usize>(path: &Path, name: &str) -> io:
     read_private_key_with(path, name, || Ok(()), read_bootstrap_bytes)
 }
 
-pub(crate) use credential_output::publish_private_new;
+pub(crate) use credential_output::{publish_private_new, verify_private_published};
 
-/// Publish a complete owner-only executable without replacing an existing leaf.
-/// Reuse a leaf only after verifying its type, ownership, mode and exact bytes.
-pub(crate) fn ensure_private_executable(path: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
-    const MODE: u32 = 0o700;
+/// Read one bounded owner-only metadata file from the checked directory.
+pub(crate) fn read_private_bounded(path: &Path, name: &str, limit: usize) -> io::Result<Vec<u8>> {
     credential_output::CredentialName::new(name.to_owned())?;
     let (directory, owner) = open_private_root(path)?;
     let destination = path.join(name);
-    match fs::symlink_metadata(&destination) {
-        Ok(named) => {
-            private_file_mode(&named, owner, MODE)?;
-            if named.len() != bytes.len() as u64 {
-                return Err(invalid());
-            }
-            let held = File::open(&destination)?;
-            let mut contents = vec![0; bytes.len()];
-            if !same_read(&named, &held.metadata()?) {
-                return Err(invalid());
-            }
-            read_at_zero(&held, &mut contents)?;
-            if contents != bytes
-                || !same_read(&named, &held.metadata()?)
-                || !same_read(&named, &fs::symlink_metadata(&destination)?)
-            {
-                return Err(invalid());
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let mut stage = Temporary::create_with_mode(path, false, MODE)?;
-            stage.write(bytes)?;
-            let held = stage.file.as_ref().ok_or_else(invalid)?;
-            let metadata = held.metadata()?;
-            private_file_mode(&metadata, owner, MODE)?;
-            if metadata.len() != bytes.len() as u64
-                || !same_node(&stage.identity, &metadata)
-                || !same_read(&metadata, &fs::symlink_metadata(&stage.path)?)
-            {
-                return Err(invalid());
-            }
-            verify_directory(path, owner, &directory)?;
-            fs::hard_link(&stage.path, &destination)?;
-            directory.sync_all()?;
-            if !same_read(&held.metadata()?, &fs::symlink_metadata(&destination)?) {
-                return Err(invalid());
-            }
-        }
-        Err(error) => return Err(error),
+    let file = pin_existing(&destination, owner)?.ok_or(io::ErrorKind::NotFound)?;
+    let before = check_named_leaf(&destination, owner, &file)?;
+    if before.len() > limit as u64 {
+        return Err(invalid());
     }
-    verify_directory(path, owner, &directory)
+    let mut bytes = Vec::new();
+    (&file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit || !same_read(&before, &check_named_leaf(&destination, owner, &file)?) {
+        return Err(invalid());
+    }
+    verify_directory(path, owner, &directory)?;
+    Ok(bytes)
 }
 
 fn read_private_key_with<const N: usize>(

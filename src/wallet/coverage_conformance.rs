@@ -462,7 +462,7 @@ fn cache_has_exact_public_scope_and_never_creates_scan_or_peer_evidence() {
         let state = f.wallet.authority().unwrap().state.clone();
         let before = f.raw();
         let (backing, mut watches) = {
-            let watches = f.wallet.ensure_watch_cache(&state).unwrap();
+            let watches = &f.wallet.ensure_watch_cache(&state).unwrap().watches;
             (watches.as_ptr(), watches.to_vec())
         };
         watches.sort_unstable_by_key(|w| (w.chain, w.child_index));
@@ -494,14 +494,19 @@ fn cache_has_exact_public_scope_and_never_creates_scan_or_peer_evidence() {
         // pointer dereference. A storage refactor needs equivalent reuse proof;
         // this observation alone is not a derivation counter or timing claim.
         assert_eq!(
-            f.wallet.ensure_watch_cache(&state).unwrap().as_ptr(),
+            f.wallet
+                .ensure_watch_cache(&state)
+                .unwrap()
+                .watches
+                .as_ptr(),
             backing,
             "same-scope lookup retains the existing public-script allocation"
         );
         assert_eq!(f.raw(), before);
         assert!(f.wallet.authority().unwrap().proof.is_none());
         let mut wrong = state.clone();
-        wrong.seed = [0x42; 32];
+        wrong.seed.clear();
+        wrong.seed = bip32::Seed::Raw([0x42; 32]);
         assert!(matches!(
             f.wallet.ensure_watch_cache(&wrong),
             Err(Error::InvalidState)
@@ -898,6 +903,14 @@ fn failed_scope_publication_and_reopen_never_promote_cache_or_stored_currentness
     let header = Header::parse(&raw, profile, Kind::Snapshot).unwrap();
     assert_eq!(header.plaintext_schema, 3);
     let mut reopened = Wallet::open(&scratch.0.join("w"), profile).unwrap();
+    // A recovery-words check on this active wallet must leave the retained
+    // preparation for ordinary startup to reconcile.
+    assert!(matches!(
+        reopened.verify_words_receive_address(old::PASS, profile, 0, &[0; 20], &[0; 32]),
+        Err(Error::AuthorityUnavailable)
+    ));
+    assert!(reopened.is_locked());
+    assert_eq!(fs::read(scratch.0.join("w/wallet.oliv")).unwrap(), raw);
     reopened.unlock(old::PASS).unwrap();
     let state = &reopened.authority().unwrap().state;
     assert_eq!((state.change_next, state.change_watch_next), (1, Some(64)));

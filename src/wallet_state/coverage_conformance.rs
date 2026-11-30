@@ -218,6 +218,43 @@ fn independent_snapshot3_recovery2_and_input_literals_roundtrip_exactly() {
 }
 
 #[test]
+fn mnemonic_profile_roundtrips_in_authenticated_snapshot_and_recovery() {
+    const PROFILE: &str = "bip44-bip39-english-24-v1";
+    let network = Profile::Chipnet;
+    let authenticate = |value: &Value, header: &Header| {
+        let bytes = json::encode(value, Limits::SNAPSHOT).unwrap();
+        let key = crate::custody::Key::derive(b"public fixture passphrase", &header.salt).unwrap();
+        let sealed = key.seal(header, &bytes).unwrap();
+        let actual = Header::parse(&sealed, network, header.kind).unwrap();
+        let opened = key.open(&actual, &sealed).unwrap();
+        assert_eq!(opened, bytes);
+        (opened, actual)
+    };
+
+    let (mut snapshot, header) = snapshot(network, false);
+    put(at(&mut snapshot, "wallet"), "derivation_profile", PROFILE);
+    // A relabeled snapshot cannot reinterpret its retained raw-profile scripts.
+    assert!(decode(&snapshot, &header).is_err());
+    empty_restricted(&mut snapshot, 0, 64);
+    let (snapshot_bytes, header) = authenticate(&snapshot, &header);
+    let state = State::decode(&snapshot_bytes, &header).unwrap();
+    assert!(matches!(state.seed, bip32::Seed::Words(_)));
+    assert_eq!(state.encode().unwrap(), snapshot_bytes);
+
+    let (mut recovery, header) = recovery(network);
+    put(&mut recovery, "derivation_profile", PROFILE);
+    let (recovery_bytes, header) = authenticate(&recovery, &header);
+    let decoded = Recovery::decode(&recovery_bytes, &header).unwrap();
+    assert!(matches!(decoded.seed, bip32::Seed::Words(_)));
+    assert!(decoded.seed == state.seed);
+    assert_eq!(decoded.encode(network).unwrap(), recovery_bytes);
+
+    put(&mut recovery, "derivation_profile", "bip44-unrecognized");
+    let unknown = json::encode(&recovery, Limits::SNAPSHOT).unwrap();
+    assert!(Recovery::decode(&unknown, &header).is_err());
+}
+
+#[test]
 fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let mut count = 0;
@@ -376,7 +413,7 @@ fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds
                     assert!(h.encode(1).is_ok());
                     *at(&mut v, "schema_version") = Value::Number("6".into());
                     assert!(decode(&v, &h).is_err());
-                    h.plaintext_schema = 9;
+                    h.plaintext_schema = 10;
                     assert!(h.encode(1).is_err());
                     h.kind = Kind::Recovery;
                     h.plaintext_schema = 3;

@@ -370,6 +370,7 @@ pub(crate) fn request(profile: Profile, case: &str) -> PrepareRequest {
             .try_into()
             .unwrap(),
         amount_sat: str_field("amount_sat").parse().unwrap(),
+        limits: Default::default(),
     }
 }
 fn before(_: &Directory, _: &[u8], _: bool) -> std::result::Result<(), PublishError> {

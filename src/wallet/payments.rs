@@ -4,8 +4,8 @@ use crate::runtime_clock::ClockMonitor;
 use crate::{
     authority::{
         Approval, ApprovalStatus, Attempt, AttemptAuthority, AttemptKind, AttemptPhase,
-        BlockerCode, ClosureReason, PaymentChange, PaymentDetail, PaymentPreview, PaymentState,
-        PublicErrorCode, SelectedInput, SignedEvidence, TransportOutcome,
+        BlockerCode, ClosureReason, PaymentChange, PaymentDetail, PaymentLimits, PaymentPreview,
+        PaymentState, PublicErrorCode, SelectedInput, SignedEvidence, TransportOutcome,
     },
     payment_plan::{self, Plan},
     transaction::{self, AssetKind, Outpoint},
@@ -33,6 +33,7 @@ pub struct PrepareRequest {
     pub request_key: [u8; 32],
     pub recipient_script: [u8; 25],
     pub amount_sat: u64,
+    pub limits: PaymentLimits,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct OperationRequest {
@@ -95,7 +96,9 @@ pub(crate) fn next_watched_change(state: &State) -> Result<Option<(bip32::Key, u
     if state.change_next == end {
         return Ok(None);
     }
-    let branch = bip32::account(&state.seed, state.profile == Profile::Chipnet, true)
+    let branch = state
+        .seed
+        .account(state.profile == Profile::Chipnet, true)
         .map_err(|_| Error::Derivation)?;
     for index in state.change_next..end {
         match branch.child(index) {
@@ -550,8 +553,9 @@ pub(crate) fn invalidate_chain(state: &mut State, chain: &Chain) -> Result<bool>
     }
     Ok(changed)
 }
-fn matches_input(row: &Utxo, input: &SelectedInput) -> bool {
-    row.asset_kind == AssetKind::PlainBch
+pub(super) fn matches_input(row: &Utxo, input: &SelectedInput) -> bool {
+    row.outpoint == input.outpoint
+        && row.asset_kind == AssetKind::PlainBch
         && row.amount_sat == input.amount_sat
         && row.script == input.script
         && row.chain == input.chain
@@ -633,7 +637,7 @@ fn selected_inputs_current(state: &State, id: [u8; 16], chain: &Chain) -> Result
     Ok(())
 }
 
-fn sign_preview(
+pub(super) fn sign_preview(
     state: &State,
     preview: &PaymentPreview,
 ) -> std::result::Result<SignedEvidence, PublicErrorCode> {
@@ -645,9 +649,13 @@ fn sign_preview(
     {
         return Err(PublicErrorCode::Internal);
     }
-    let receive = bip32::account(&state.seed, state.profile == Profile::Chipnet, false)
+    let receive = state
+        .seed
+        .account(state.profile == Profile::Chipnet, false)
         .map_err(|_| PublicErrorCode::KeyUnavailable)?;
-    let change = bip32::account(&state.seed, state.profile == Profile::Chipnet, true)
+    let change = state
+        .seed
+        .account(state.profile == Profile::Chipnet, true)
         .map_err(|_| PublicErrorCode::KeyUnavailable)?;
     let mut signatures = Vec::with_capacity(preview.inputs.len());
     for (index, input) in preview.inputs.iter().enumerate() {
@@ -724,7 +732,9 @@ fn planning(
             })?
             .ok_or(PublicErrorCode::StaleState)?
     } else {
-        let branch = bip32::account(&state.seed, state.profile == Profile::Chipnet, true)
+        let branch = state
+            .seed
+            .account(state.profile == Profile::Chipnet, true)
             .map_err(|_| PublicErrorCode::KeyUnavailable)?;
         branch
             .next(state.change_next)
@@ -752,6 +762,9 @@ fn planning(
         payment_plan::Error::CandidateLimit => PublicErrorCode::Internal,
         _ => PublicErrorCode::InvalidArguments,
     })?;
+    if !command.limits.permits(command.amount_sat, plan.fee_sat()) {
+        return Err(PublicErrorCode::PaymentLimitExceeded);
+    }
     let inputs = plan
         .transaction()
         .inputs()

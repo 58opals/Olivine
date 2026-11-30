@@ -1,8 +1,15 @@
-//! Bounded observation of public announcements from one configured BCH peer.
+//! Bounded observation of public announcements over a BCH receipt connection.
 //! Scripts, account identity and transaction signing stay with the wallet.
 
-use super::{AcquireError, Connection, handshake_nonce, wire};
-use crate::{block, contextual::Profile, hash::sha256d};
+use super::{AcquireError, Connection, check_deadline, discovery, handshake_nonce, wire};
+use crate::{
+    block,
+    chain::Chain,
+    contextual::{Profile, checkpoint_context},
+    hash::sha256d,
+    header_download,
+    runtime_clock::ClockMonitor,
+};
 use std::{
     collections::VecDeque,
     io,
@@ -19,6 +26,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_POLL: Duration = Duration::from_millis(250);
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+const FALLBACK_INTERVAL: Duration = Duration::from_secs(60);
+const FALLBACK_ROUND: Duration = Duration::from_secs(12);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_PING: Duration = Duration::from_secs(30);
 const RECEIVE_BYTES: u64 = 32 * 1024 * 1024;
@@ -28,6 +37,12 @@ const RECENT_LIMIT: usize = 256;
 const MSG_TX: u32 = 1;
 const MSG_BLOCK: u32 = 2;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConnectionFailure {
+    NetworkUnreachable,
+    ConnectionRefused,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Status {
     #[default]
@@ -35,7 +50,7 @@ pub(crate) enum Status {
     Connecting,
     Online,
     Offline {
-        network_unreachable: bool,
+        reason: Option<ConnectionFailure>,
     },
 }
 
@@ -49,21 +64,23 @@ impl Status {
         }
     }
 
-    pub(crate) const fn network_unreachable(self) -> bool {
-        matches!(
-            self,
-            Self::Offline {
-                network_unreachable: true
-            }
-        )
+    pub(crate) const fn connection_failure(self) -> Option<ConnectionFailure> {
+        match self {
+            Self::Offline { reason } => reason,
+            _ => None,
+        }
     }
 
     fn after_connection_failure(tcp_connected: bool, error: &AcquireError) -> Self {
-        Self::Offline {
-            network_unreachable: !tcp_connected
-                && matches!(error, AcquireError::Network(error)
-                    if error.kind() == io::ErrorKind::NetworkUnreachable),
-        }
+        let reason = match (tcp_connected, error) {
+            (false, AcquireError::Network(error)) => match error.kind() {
+                io::ErrorKind::NetworkUnreachable => Some(ConnectionFailure::NetworkUnreachable),
+                io::ErrorKind::ConnectionRefused => Some(ConnectionFailure::ConnectionRefused),
+                _ => None,
+            },
+            _ => None,
+        };
+        Self::Offline { reason }
     }
 }
 
@@ -89,7 +106,14 @@ pub(crate) struct Poll {
 }
 
 impl Monitor {
-    pub(crate) fn start(peer: SocketAddr, profile: Profile) -> io::Result<Self> {
+    pub(crate) fn start(
+        peer: SocketAddr,
+        profile: Profile,
+        public_receipt_fallback: bool,
+    ) -> io::Result<Self> {
+        let public_receipt_fallback = public_receipt_fallback
+            && profile == Profile::Mainnet
+            && discovery::is_public_peer(peer);
         let signals = Arc::new(Mutex::new(Signals {
             status: Status::Connecting,
             stopped: false,
@@ -100,7 +124,13 @@ impl Monitor {
         let (send, transactions) = mpsc::sync_channel(QUEUE_LIMIT);
         let worker_signals = Arc::clone(&signals);
         let worker = thread::Builder::new().spawn(move || {
-            run(peer, profile, &worker_signals, &send);
+            run(
+                peer,
+                profile,
+                public_receipt_fallback,
+                &worker_signals,
+                &send,
+            );
         })?;
         Ok(Self {
             signals,
@@ -134,54 +164,131 @@ impl Drop for Monitor {
 fn run(
     peer: SocketAddr,
     profile: Profile,
+    public_receipt_fallback: bool,
     signals: &Mutex<Signals>,
     transactions: &SyncSender<Vec<u8>>,
 ) {
     let mut recent = VecDeque::with_capacity(RECENT_LIMIT);
-    while !signals.lock().expect("receive monitor signal lock").stopped {
-        let mut tcp_connected = false;
-        let connected = Connection::open_with(
+    let mut next_fallback = Instant::now();
+    while !stopped(signals) {
+        observe_peer(peer, profile, None, signals, transactions, &mut recent);
+        let now = Instant::now();
+        if public_receipt_fallback && now >= next_fallback && !stopped(signals) {
+            next_fallback = now + FALLBACK_INTERVAL;
+            let deadline = now + FALLBACK_ROUND;
+            let resolved = discovery::resolve_seeds(deadline, || stopped(signals));
+            for alternate in discovery::candidates(&resolved, Some(peer)) {
+                if stopped(signals) || Instant::now() >= deadline {
+                    break;
+                }
+                let attempt = deadline.min(Instant::now() + discovery::PROBE_TIMEOUT);
+                observe_peer(
+                    alternate,
+                    profile,
+                    Some(attempt),
+                    signals,
+                    transactions,
+                    &mut recent,
+                );
+            }
+        }
+        thread::park_timeout(RECONNECT_DELAY);
+    }
+}
+
+fn stopped(signals: &Mutex<Signals>) -> bool {
+    signals.lock().expect("receive monitor signal lock").stopped
+}
+
+fn observe_peer(
+    peer: SocketAddr,
+    profile: Profile,
+    alternate_deadline: Option<Instant>,
+    signals: &Mutex<Signals>,
+    transactions: &SyncSender<Vec<u8>>,
+    recent: &mut VecDeque<[u8; 32]>,
+) {
+    let mut tcp_connected = false;
+    let connected = open_receipt_connection(peer, profile, alternate_deadline, |socket| {
+        tcp_connected = true;
+        let mut current = signals.lock().expect("receive monitor signal lock");
+        if current.stopped {
+            return Err(AcquireError::Network(io::ErrorKind::Interrupted.into()));
+        }
+        current.socket = Some(socket.try_clone().map_err(AcquireError::Network)?);
+        Ok(())
+    });
+    let offline = match connected {
+        Ok(mut connection) => {
+            let mut current = signals.lock().expect("receive monitor signal lock");
+            if current.stopped {
+                return;
+            }
+            current.scan |= matches!(current.status, Status::Offline { .. });
+            current.gap |= alternate_deadline.is_some();
+            current.status = Status::Online;
+            drop(current);
+            let _ = observe(&mut connection, signals, transactions, recent);
+            Some(Status::Offline { reason: None })
+        }
+        Err(error) if alternate_deadline.is_none() => {
+            Some(Status::after_connection_failure(tcp_connected, &error))
+        }
+        Err(_) => None,
+    };
+    let mut current = signals.lock().expect("receive monitor signal lock");
+    current.socket = None;
+    if !current.stopped {
+        if let Some(offline) = offline {
+            current.status = offline;
+        }
+        current.gap = true;
+    }
+}
+
+fn open_receipt_connection(
+    peer: SocketAddr,
+    profile: Profile,
+    alternate_deadline: Option<Instant>,
+    connected: impl FnOnce(&TcpStream) -> Result<(), AcquireError>,
+) -> Result<Connection, AcquireError> {
+    let Some(deadline) = alternate_deadline else {
+        return Connection::open_with(
             peer,
             profile,
             HANDSHAKE_TIMEOUT,
             RECEIVE_BYTES,
             true,
-            |socket| {
-                tcp_connected = true;
-                let mut signals = signals.lock().expect("receive monitor signal lock");
-                if signals.stopped {
-                    return Err(AcquireError::Network(io::ErrorKind::Interrupted.into()));
-                }
-                signals.socket = Some(socket.try_clone().map_err(AcquireError::Network)?);
-                Ok(())
-            },
+            connected,
         );
-        let offline = match connected {
-            Ok(mut connection) => {
-                let mut current = signals.lock().expect("receive monitor signal lock");
-                if current.stopped {
-                    return;
-                }
-                current.scan |= matches!(current.status, Status::Offline { .. });
-                current.status = Status::Online;
-                drop(current);
-                let _ = observe(&mut connection, signals, transactions, &mut recent);
-                Status::Offline {
-                    network_unreachable: false,
-                }
-            }
-            Err(error) => Status::after_connection_failure(tcp_connected, &error),
-        };
-        let mut current = signals.lock().expect("receive monitor signal lock");
-        current.socket = None;
-        if current.stopped {
-            return;
-        }
-        current.status = offline;
-        current.gap = true;
-        drop(current);
-        thread::park_timeout(RECONNECT_DELAY);
+    };
+    let mut clock = ClockMonitor::new(0).map_err(|_| AcquireError::Clock)?;
+    let timeout = deadline.saturating_duration_since(Instant::now());
+    let mut connection = Connection::open_with(
+        peer,
+        profile,
+        timeout,
+        discovery::MAX_PROBE_BYTES,
+        true,
+        connected,
+    )?;
+    connection.limit_deadline(deadline);
+    let context = checkpoint_context(profile).map_err(AcquireError::Protocol)?;
+    let chain = Chain::new(profile, &context)
+        .map_err(|_| AcquireError::Protocol("invalid built-in checkpoint context"))?;
+    let request = header_download::Request::prepare(&chain, &chain.selected_tip().hash)?;
+    let headers = header_download::acquire_on(&mut connection, request)?;
+    let now = clock.sample(0).map_err(|_| AcquireError::Clock)?;
+    if !discovery::admits_checkpoint_descendants(&chain, &headers, now.utc()) {
+        return Err(AcquireError::Protocol(
+            "alternate peer did not prove Mainnet chain identity",
+        ));
     }
+    check_deadline(deadline)?;
+    // Start normal observation with the existing cumulative receive ceiling.
+    // The handshake and proof bytes already consumed still count toward it.
+    connection.remaining_received += RECEIVE_BYTES - discovery::MAX_PROBE_BYTES;
+    Ok(connection)
 }
 
 fn observe(

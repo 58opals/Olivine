@@ -175,8 +175,10 @@ impl From<block::Error> for Error {
     }
 }
 
+mod chipnet_history;
 mod engine;
 mod receive_directory;
+mod recovery_blocks;
 #[cfg(test)]
 pub(crate) use engine::conformance;
 pub use engine::{Completion, Step, SyncRun, Work};
@@ -192,11 +194,102 @@ pub fn synchronize(
     limits: SyncLimits,
 ) -> Result<SyncProgress, Error> {
     let mut run = SyncRun::new(peer, spool_directory.to_owned(), limits)?;
+    drive(&mut run, store, wallet, clock)
+}
+
+fn drive(
+    run: &mut SyncRun,
+    store: &mut ChainStore,
+    wallet: &mut Wallet,
+    clock: &mut ClockMonitor,
+) -> Result<SyncProgress, Error> {
     loop {
         match run.next(store, wallet, clock)? {
             Step::Acquire(work) => run.accept(work.execute(), store, wallet, clock)?,
             Step::Waiting => return Err(Error::InvalidWork),
             Step::Complete(progress) => return Ok(progress),
+        }
+    }
+}
+
+/// Process-local terminal evidence for a restricted recovery scan. This
+/// does not mint ordinary spend readiness or claim discovery beyond the watch.
+pub(crate) struct RecoveryTip {
+    point: crate::wallet_scan::ChainPoint,
+    observed: Sample,
+}
+
+impl RecoveryTip {
+    pub(crate) fn check(
+        &self,
+        store: &ChainStore,
+        now: &Sample,
+    ) -> Result<crate::wallet_scan::ChainPoint, Error> {
+        store.verify_current()?;
+        if !crate::wallet_freshness::header_observation_current(
+            store.chain(),
+            self.point,
+            &self.observed,
+            now,
+        ) {
+            return Err(Error::StaleWork);
+        }
+        Ok(self.point)
+    }
+}
+
+pub(crate) fn synchronize_recovery(
+    peer: SocketAddr,
+    store: &mut ChainStore,
+    wallet: &mut Wallet,
+    spool_directory: &Path,
+    clock: &mut ClockMonitor,
+) -> Result<Option<RecoveryTip>, Error> {
+    let limits = SyncLimits::default();
+    let mut deadline = Instant::now() + limits.timeout;
+    loop {
+        remaining(deadline)?;
+        if wallet.recovery_expansion_due()?
+            || (wallet.recovery_cache_pending()? && !wallet.scan_view()?.scan_complete)
+        {
+            // The local derivation is already bounded by the per-branch
+            // recovery range. Give acquisition its own deadline afterwards.
+            let started = Instant::now();
+            let floor = wallet.effect_floor()?;
+            while !wallet.prepare_recovery_watches(store.chain(), &clock.sample(floor)?)? {}
+            deadline = deadline
+                .checked_add(started.elapsed())
+                .ok_or(Error::InvalidLimits)?;
+        }
+        // A fully covered snapshot already contains verified accounting.
+        // Rebuilding all scripts is only necessary to scan another body.
+        let max_blocks = if wallet.recovery_cache_pending()? {
+            0
+        } else {
+            128
+        };
+        let mut run = SyncRun::for_purpose(
+            peer,
+            spool_directory.to_owned(),
+            SyncLimits {
+                max_blocks,
+                timeout: remaining(deadline)?,
+                ..limits
+            },
+            RunPurpose::RecoverySweep,
+            None,
+            None,
+        )?;
+        let progress = drive(&mut run, store, wallet, clock)?;
+        if progress.view.scan_complete && !wallet.recovery_expansion_due()? {
+            return Ok(run.recovery_tip(store.chain().profile()));
+        }
+        if progress.scanned_blocks == 0
+            && progress.admitted_headers == 0
+            && max_blocks != 0
+            && !wallet.recovery_expansion_due()?
+        {
+            return Ok(None);
         }
     }
 }
@@ -218,7 +311,7 @@ fn request_timeout(deadline: Instant) -> Result<Duration, Error> {
     Ok(remaining(deadline)?.min(Duration::from_secs(30)))
 }
 
-fn cursor_after_response(
+pub(crate) fn cursor_after_response(
     cursor: chain::Hash,
     selected: chain::Hash,
     tail: Option<chain::Hash>,

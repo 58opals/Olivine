@@ -189,6 +189,9 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
     use crate::wallet::{OperationSelector, ReadRequest};
     let id = |name| bytes(text_field(params, name));
     let wallet = match read {
+        ReadRequest::FundingAddress { .. } => {
+            panic!("internal funding projection must not decode from the wire")
+        }
         ReadRequest::ListWallets => {
             assert_eq!(*params, Value::Object(Vec::new()));
             return;
@@ -198,7 +201,22 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
         | ReadRequest::GetRecoveryStatus { wallet_id }
         | ReadRequest::GetAllocationFrontiers { wallet_id }
         | ReadRequest::GetPaymentPolicy { wallet_id } => wallet_id,
+        ReadRequest::VerifyRecoveredReceiveAddress {
+            wallet_id,
+            account_id,
+            child_index,
+            expected_address,
+        } => {
+            assert_eq!(account_id.as_slice(), id("account_id"));
+            assert_eq!(child_index.to_string(), text_field(params, "child_index"));
+            assert_eq!(expected_address, text_field(params, "expected_address"));
+            wallet_id
+        }
         ReadRequest::GetPaymentRelayContext {
+            wallet_id,
+            operation_id,
+        }
+        | ReadRequest::GetWordsReceiveOperation {
             wallet_id,
             operation_id,
         } => {
@@ -216,6 +234,10 @@ fn assert_read_params(read: &crate::wallet::ReadRequest, params: &Value) {
             account_id,
         }
         | ReadRequest::GetSyncStatus {
+            wallet_id,
+            account_id,
+        }
+        | ReadRequest::FirstFundingAddress {
             wallet_id,
             account_id,
         } => {
@@ -557,4 +579,97 @@ fn owner_frontier_request_schema_matches_independent_wire_bytes() {
     .replacen("\"cli\"", "\"owner-read\"", 1);
     let request = decode_request(other_correlation.as_bytes(), Profile::Mainnet).unwrap();
     assert_eq!(request.id.as_str(), "owner-read");
+}
+
+#[test]
+fn words_receive_operation_request_uses_only_the_explicit_wallet_and_operation() {
+    use crate::wallet::ReadRequest;
+    let wire = br#"{"version":1,"id":"owner","method":"get_words_receive_operation","params":{"wallet_id":"10101010101010101010101010101010","operation_id":"20202020202020202020202020202020"}}"#;
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        let request = decode_request(wire, profile).unwrap();
+        let Command::Read(ReadRequest::GetWordsReceiveOperation {
+            wallet_id,
+            operation_id,
+        }) = &request.command
+        else {
+            panic!("expected a words receive operation read");
+        };
+        assert_eq!(*wallet_id, [0x10; 16]);
+        assert_eq!(*operation_id, [0x20; 16]);
+        assert!(request.command.normalized().unwrap().is_none());
+        assert_eq!(encode_request(&request, profile).unwrap().as_bytes(), wire);
+
+        for params in [
+            br#"{"wallet_id":"10101010101010101010101010101010"}"#.as_slice(),
+            br#"{"wallet_id":"10101010101010101010101010101010","operation_id":"00000000000000000000000000000000"}"#,
+            br#"{"wallet_id":"10101010101010101010101010101010","operation_id":"20202020202020202020202020202020","effect_kind":"create_receive_request"}"#,
+        ] {
+            assert!(matches!(
+                request_from_params(
+                    CorrelationId::new("owner").unwrap(),
+                    "get_words_receive_operation",
+                    params,
+                    profile,
+                ),
+                Err(CodecError::InvalidArguments)
+            ));
+        }
+    }
+}
+
+#[test]
+fn recovered_receive_address_request_is_closed_and_profile_bound() {
+    use crate::wallet::ReadRequest;
+    const MAINNET: &str = "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a";
+    const CHIPNET: &str = "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap";
+    for (profile, address, other_profile) in [
+        (Profile::Mainnet, MAINNET, Profile::Chipnet),
+        (Profile::Chipnet, CHIPNET, Profile::Mainnet),
+    ] {
+        let canonical = format!(
+            concat!(
+                r#"{{"version":1,"id":"owner","method":"verify_recovered_receive_address","params":{{"#,
+                r#""wallet_id":"000102030405060708090a0b0c0d0e0f","account_id":"101112131415161718191a1b1c1d1e1f","#,
+                r#""child_index":"0","expected_address":"{}"}}}}"#
+            ),
+            address
+        );
+        let uppercase = canonical.replace(address, &address.to_ascii_uppercase());
+        for input in [&canonical, &uppercase] {
+            let request = decode_request(input.as_bytes(), profile).unwrap();
+            let Command::Read(read @ ReadRequest::VerifyRecoveredReceiveAddress { .. }) =
+                &request.command
+            else {
+                panic!("expected a recovered receive address read");
+            };
+            let parsed = json::parse(canonical.as_bytes(), Limits::WIRE).unwrap();
+            assert_read_params(read, field(&parsed, "params"));
+            assert!(request.command.normalized().unwrap().is_none());
+            assert_eq!(
+                encode_request(&request, profile).unwrap().as_bytes(),
+                canonical.as_bytes()
+            );
+        }
+        assert_recovered_address_request_refused(&canonical, other_profile);
+        for rejected in [
+            canonical.replace(r#""child_index":"0""#, r#""child_index":0"#),
+            canonical.replace(r#""child_index":"0""#, r#""child_index":"00""#),
+            canonical.replace(r#""child_index":"0""#, r#""child_index":"2147483648""#),
+            canonical.replace(r#""child_index":"0","#, ""),
+            canonical.replace(r#""child_index":"0""#, r#""child_index":"0","extra":null"#),
+            canonical.replace(address, address.split_once(':').unwrap().1),
+        ] {
+            assert_recovered_address_request_refused(&rejected, profile);
+        }
+    }
+}
+
+fn assert_recovered_address_request_refused(input: &str, profile: Profile) {
+    assert!(matches!(
+        decode_request(input.as_bytes(), profile),
+        Err(RequestError::Reply {
+            code: RefusalCode::InvalidArguments,
+            ..
+        })
+    ));
 }

@@ -53,13 +53,35 @@ fn intention(wallet: &[u8; 16], key: &[u8; 32]) -> Fields {
 pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
     let params = match &request.command {
         Command::Read(r) => match r {
+            ReadRequest::FundingAddress { .. } => return Err(CodecError::InvalidArguments),
             ReadRequest::ListWallets => vec![],
             ReadRequest::ListAccounts { wallet_id }
             | ReadRequest::ListIntegrations { wallet_id }
             | ReadRequest::GetRecoveryStatus { wallet_id }
             | ReadRequest::GetAllocationFrontiers { wallet_id }
             | ReadRequest::GetPaymentPolicy { wallet_id } => wallet_fields(wallet_id),
+            ReadRequest::VerifyRecoveredReceiveAddress {
+                wallet_id,
+                account_id,
+                child_index,
+                expected_address,
+            } => {
+                let mut fields = account_fields(wallet_id, account_id);
+                fields.push(("child_index", uint(u64::from(*child_index))));
+                fields.push((
+                    "expected_address",
+                    string(&request::canonical_recovered_receive_address(
+                        profile,
+                        expected_address,
+                    )?),
+                ));
+                fields
+            }
             ReadRequest::GetPaymentRelayContext {
+                wallet_id,
+                operation_id,
+            }
+            | ReadRequest::GetWordsReceiveOperation {
                 wallet_id,
                 operation_id,
             } => {
@@ -95,6 +117,10 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                 account_id,
             }
             | ReadRequest::GetSyncStatus {
+                wallet_id,
+                account_id,
+            }
+            | ReadRequest::FirstFundingAddress {
                 wallet_id,
                 account_id,
             } => account_fields(wallet_id, account_id),
@@ -137,7 +163,7 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             f.push(("account_id", hex(&r.account_id)));
             f
         }
-        Command::Receive(r) => {
+        Command::Receive(r) | Command::FundingAddress(r) => {
             let mut f = intention(&r.wallet_id, &r.request_key);
             f.push(("account_id", hex(&r.account_id)));
             f
@@ -161,6 +187,12 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                 ("recipient", string(cashaddr::encode(net, hash))),
                 ("amount_sat", uint(r.amount_sat)),
             ]);
+            if let Some(limit) = r.limits.max_fee_sat {
+                f.push(("max_fee_sat", uint(limit)));
+            }
+            if let Some(limit) = r.limits.max_total_debit_sat {
+                f.push(("max_total_debit_sat", uint(limit)));
+            }
             f
         }
         Command::SubmitPayment(r) | Command::CancelOperation(r) => {

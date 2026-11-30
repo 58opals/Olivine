@@ -10,7 +10,7 @@ mod post_handshake;
 mod proxy;
 mod schedule;
 mod wire;
-mod x25519;
+pub(crate) mod x25519;
 
 #[cfg(target_os = "linux")]
 pub(super) use cert::{Der, anchor_subject};
@@ -31,7 +31,7 @@ use crate::hash::sha256;
 
 use super::{
     Endpoint, Failure, Response,
-    post::{Body, Cancellation},
+    post::{Body, Cancellation, SocketRegistration},
 };
 use hello::{KeyShare, Suite};
 use post_handshake::{KEY_UPDATE_ACK, KeyUpdate, KeyUpdateError, PostHandshake};
@@ -141,7 +141,7 @@ fn resolver() -> io::Result<&'static SyncSender<Lookup>> {
         .map_err(|error| io::Error::new(error.kind(), "could not start HTTPS resolver"))
 }
 
-fn resolve(name: &str, port: u16, deadline: Instant) -> io::Result<Vec<SocketAddr>> {
+pub(crate) fn resolve(name: &str, port: u16, deadline: Instant) -> io::Result<Vec<SocketAddr>> {
     time_left(deadline)?;
     let (sender, receiver) = channel();
     resolver()?
@@ -172,15 +172,34 @@ enum ConnectError {
     Failed(io::Error),
 }
 
+#[derive(Clone, Copy)]
+enum Transfer<'a> {
+    Read(Option<&'a Cancellation>),
+    Submission(&'a Cancellation),
+}
+
+impl<'a> Transfer<'a> {
+    fn cancellation(self) -> Option<&'a Cancellation> {
+        match self {
+            Self::Read(cancellation) => cancellation,
+            Self::Submission(cancellation) => Some(cancellation),
+        }
+    }
+}
+
 fn connect_attempt(
     addresses: &[SocketAddr],
     deadline: Instant,
+    cancellation: Option<&Cancellation>,
 ) -> std::result::Result<TcpStream, ConnectError> {
     let mut last = io::Error::new(
         io::ErrorKind::NotFound,
         "HTTPS name resolved to no addresses",
     );
     for address in addresses {
+        if let Some(cancellation) = cancellation {
+            cancellation.check().map_err(ConnectError::Failed)?;
+        }
         let left = time_left(deadline).map_err(ConnectError::Failed)?;
         match TcpStream::connect_timeout(address, left) {
             Ok(stream) => return Ok(stream),
@@ -197,12 +216,12 @@ fn connect(
     name: &str,
     port: u16,
     deadline: Instant,
-    submission: Option<&Cancellation>,
+    transfer: Transfer<'_>,
 ) -> io::Result<TcpStream> {
     let setup_deadline = deadline.min(Instant::now() + CONNECT_TIMEOUT);
     let addresses = resolve(name, port, setup_deadline)?;
     time_left(setup_deadline)?;
-    if let Some(cancellation) = submission {
+    if let Transfer::Submission(cancellation) = transfer {
         cancellation.check()?;
         let address = addresses.first().ok_or_else(|| {
             io::Error::new(
@@ -212,9 +231,13 @@ fn connect(
         })?;
         return TcpStream::connect_timeout(address, time_left(setup_deadline)?);
     }
-    match connect_attempt(&addresses, setup_deadline) {
+    let cancellation = transfer.cancellation();
+    match connect_attempt(&addresses, setup_deadline, cancellation) {
         // A chain-data GET can retry a TCP timeout before any usable stream.
         Err(ConnectError::Timeout(address, _)) if deadline > Instant::now() => {
+            if let Some(cancellation) = cancellation {
+                cancellation.check()?;
+            }
             let left = time_left(deadline)?.min(CONNECT_TIMEOUT);
             TcpStream::connect_timeout(&address, left)
         }
@@ -223,7 +246,12 @@ fn connect(
     }
 }
 
-pub(super) fn get(endpoint: &Endpoint, max_body: usize, deadline: Instant) -> io::Result<Vec<u8>> {
+pub(super) fn get(
+    endpoint: &Endpoint,
+    max_body: usize,
+    deadline: Instant,
+    cancellation: Option<&Cancellation>,
+) -> io::Result<Vec<u8>> {
     time_left(deadline)?;
     if max_body > http::MAX_BODY {
         return Err(io::Error::new(
@@ -232,8 +260,22 @@ pub(super) fn get(endpoint: &Endpoint, max_body: usize, deadline: Instant) -> io
         ));
     }
     let request = Request::parse(endpoint)?;
-    authenticate(&request, deadline, None)?
-        .get(&request, max_body)
+    let (connection, _socket) = authenticate(&request, deadline, Transfer::Read(cancellation))?;
+    connection.get(&request, max_body).map_err(io_error)
+}
+
+pub(super) fn get_header_redirect(
+    endpoint: &Endpoint,
+    deadline: Instant,
+    cancellation: &Cancellation,
+) -> io::Result<String> {
+    let request = Request::parse(endpoint)?;
+    let (mut connection, _socket) =
+        authenticate(&request, deadline, Transfer::Read(Some(cancellation)))?;
+    connection.send_get(&request).map_err(io_error)?;
+    connection
+        .receive_response(http::Response::redirect())
+        .and_then(http::Response::into_location)
         .map_err(io_error)
 }
 
@@ -245,7 +287,8 @@ pub(super) fn post(
     await_body: impl FnOnce() -> io::Result<Body>,
 ) -> io::Result<Response> {
     let request = Request::parse(endpoint)?;
-    let connection = authenticate(&request, deadline, Some(cancellation))?;
+    let (connection, _socket) =
+        authenticate(&request, deadline, Transfer::Submission(cancellation))?;
     let body = await_body()?;
     cancellation.check()?;
     let body = connection
@@ -254,15 +297,16 @@ pub(super) fn post(
     Ok(Response { status: 200, body })
 }
 
-fn authenticate(
+fn authenticate<'a>(
     request: &Request<'_>,
     deadline: Instant,
-    submission: Option<&Cancellation>,
-) -> io::Result<Authenticated> {
+    transfer: Transfer<'a>,
+) -> io::Result<(Authenticated, Option<SocketRegistration<'a>>)> {
     time_left(deadline)?;
     let proxy = proxy::selected(request.name, |name| std::env::var_os(name))?;
     let roots = super::trust::load().map_err(|error| Failure::PlatformTrust.attach(error))?;
-    if let Some(cancellation) = submission {
+    let cancellation = transfer.cancellation();
+    if let Some(cancellation) = cancellation {
         cancellation.check()?;
     }
     let (name, port) = proxy
@@ -270,7 +314,7 @@ fn authenticate(
         .map_or((request.name, request.port), |proxy| {
             (&proxy.name, proxy.port)
         });
-    let mut stream = connect(name, port, deadline, submission).map_err(|error| {
+    let mut stream = connect(name, port, deadline, transfer).map_err(|error| {
         let reason = if proxy.is_some() {
             Failure::ProxyTimeout
         } else {
@@ -278,17 +322,18 @@ fn authenticate(
         };
         classify_timeout(error, reason, false)
     })?;
-    if let Some(cancellation) = submission {
-        cancellation.register(&stream)?;
-    }
+    let socket = cancellation
+        .map(|cancellation| cancellation.register(&stream))
+        .transpose()?;
     if proxy.is_some() {
         proxy::establish(&mut stream, request.name, request.port, deadline)
             .map_err(|error| classify_timeout(error, Failure::ProxyTimeout, true))?;
     }
-    negotiate(Wire::new(stream, deadline), request.name)
+    let connection = negotiate(Wire::new(stream, deadline), request.name)
         .and_then(|negotiated| negotiated.authenticate(request.name, &roots))
         .map_err(io_error)
-        .map_err(|error| classify_timeout(error, Failure::ConnectionTimeout, true))
+        .map_err(|error| classify_timeout(error, Failure::ConnectionTimeout, true))?;
+    Ok((connection, socket))
 }
 
 fn classify_timeout(error: io::Error, reason: Failure, blocking_socket: bool) -> io::Error {
@@ -448,14 +493,18 @@ impl Negotiated {
 
 impl Authenticated {
     fn get(mut self, request: &Request<'_>, max_body: usize) -> Result<Vec<u8>> {
+        self.send_get(request)?;
+        self.response(max_body)
+    }
+
+    fn send_get(&mut self, request: &Request<'_>) -> Result<()> {
         let authority = request.authority();
         let message = format!(
             "GET {} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {USER_AGENT}\r\nConnection: close\r\nAccept-Encoding: identity\r\nCache-Control: no-cache, no-store, max-age=0\r\n\r\n",
             request.target,
         );
         self.wire
-            .send_encrypted(&mut self.send, APPLICATION, message.as_bytes())?;
-        self.response(max_body)
+            .send_encrypted(&mut self.send, APPLICATION, message.as_bytes())
     }
 
     fn post(mut self, request: &Request<'_>, body: Body, max_body: usize) -> Result<Vec<u8>> {
@@ -475,8 +524,11 @@ impl Authenticated {
         self.response(max_body)
     }
 
-    fn response(mut self, max_body: usize) -> Result<Vec<u8>> {
-        let mut response = http::Response::new(max_body);
+    fn response(self, max_body: usize) -> Result<Vec<u8>> {
+        Ok(self.receive_response(http::Response::new(max_body))?.body)
+    }
+
+    fn receive_response(mut self, mut response: http::Response) -> Result<http::Response> {
         let mut post_handshake = PostHandshake::default();
         loop {
             let (kind, bytes) = self.wire.receive_encrypted_with_alert(
@@ -509,7 +561,7 @@ impl Authenticated {
             }
             if response.push(&bytes)? {
                 self.wire.check_deadline()?;
-                return Ok(response.body);
+                return Ok(response);
             }
         }
     }

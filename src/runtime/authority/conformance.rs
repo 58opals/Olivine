@@ -433,6 +433,7 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
             request_key: [0xa1; 32],
             recipient_script: script,
             amount_sat: 1000,
+            limits: Default::default(),
         };
         for (command, expected) in [
             (

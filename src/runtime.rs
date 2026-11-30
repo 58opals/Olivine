@@ -75,6 +75,7 @@ pub struct Runtime {
     endpoints: Endpoints,
     connections: [Option<Connection>; CONNECTIONS],
     next_ordinary: usize,
+    start_background_payments: bool,
 }
 
 enum Endpoints {
@@ -157,6 +158,7 @@ impl Runtime {
             endpoints,
             connections: std::array::from_fn(|_| None),
             next_ordinary: 0,
+            start_background_payments: true,
         }
     }
 
@@ -268,11 +270,12 @@ impl Runtime {
             // Signing must not delay a submit response or invalidate its
             // partially written projection. Existing descriptor deadlines and
             // disconnect retirement release this derived deferral naturally.
-            let signing_allowed = !self
-                .connections
-                .iter()
-                .flatten()
-                .any(Connection::defers_signing);
+            let signing_allowed = self.start_background_payments
+                && !self
+                    .connections
+                    .iter()
+                    .flatten()
+                    .any(Connection::defers_signing);
             progress |= self.authority.background_step(signing_allowed)?;
         }
         Ok(progress)

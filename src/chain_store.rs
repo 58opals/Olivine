@@ -158,6 +158,15 @@ impl ChainStore {
         })
     }
 
+    /// Hold the existing writer lease without opening or changing the header
+    /// snapshot.
+    pub(crate) fn hold_idle_writer(path: &Path) -> Result<WriterLock, Error> {
+        let lock_path = suffixed(path, ".lock");
+        let lock = acquire_lock(&lock_path, false)?;
+        check_lock(&lock_path, &lock)?;
+        Ok(lock)
+    }
+
     pub const fn chain(&self) -> &Chain {
         &self.chain
     }
@@ -273,8 +282,30 @@ impl ChainStore {
         headers: &[[u8; 80]],
         clock: impl Into<Clock>,
     ) -> Result<Update, Error> {
+        self.admit_download_batch_with_history(&[], headers, clock)
+    }
+
+    /// Replay corroborated history and admit the live continuation in one
+    /// publication. Neither a failing replay nor a failing live batch advances
+    /// the stored graph or its cursor.
+    pub(crate) fn admit_download_batch_with_history(
+        &mut self,
+        history: &[[u8; 80]],
+        headers: &[[u8; 80]],
+        clock: impl Into<Clock>,
+    ) -> Result<Update, Error> {
         self.ensure_writable()?;
+        if !history.is_empty() && (self.chain.header_count() != 0 || headers.is_empty()) {
+            return Err(Error::Invalid(
+                "historic bootstrap needs a fresh store and live headers",
+            ));
+        }
         let mut candidate = self.chain.clone();
+        for batch in history.chunks(MAX_BATCH) {
+            if candidate.replay_batch(batch)?.added != batch.len() {
+                return Err(Error::Invalid("duplicate historic bootstrap header"));
+            }
+        }
         let update = candidate.admit_batch(headers, clock)?;
         let cursor = headers
             .last()
@@ -705,7 +736,7 @@ fn exists_regular(path: &Path) -> Result<bool, Error> {
     }
 }
 
-struct WriterLock(File);
+pub(crate) struct WriterLock(File);
 
 impl WriterLock {
     fn try_acquire(file: File) -> Result<Self, TryLockError> {

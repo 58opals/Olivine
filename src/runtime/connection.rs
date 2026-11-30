@@ -67,7 +67,7 @@ impl Connection {
         role: AuthRole,
         authority: &mut Authority,
     ) -> Result<Self> {
-        let attempt = match authority.begin_auth(role) {
+        let attempt = match authority.begin_auth_before(role, stream.auth_deadline()) {
             Ok(attempt) => Some(attempt),
             Err(BoundaryError::Unavailable) => None,
             Err(BoundaryError::Fatal(error)) => return Err(error),
@@ -227,6 +227,9 @@ impl Connection {
             }
             RuntimeRequest::Discovery { id, request } => {
                 authority.start_discovery(&session, id, request)
+            }
+            RuntimeRequest::Coverage { id, request } => {
+                authority.start_coverage(&session, id, request)
             }
             RuntimeRequest::InvalidDiscovery { id } => discovery_schema_refusal(&id),
         };

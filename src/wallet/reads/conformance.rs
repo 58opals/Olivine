@@ -162,3 +162,58 @@ fn owner_inspection_is_credential_free_and_recovery_specific() {
         }
     }
 }
+
+#[test]
+fn owner_balance_reports_recovered_amount_only_with_its_completed_scan_range() {
+    let mut state = fixture(Profile::Chipnet);
+    let evaluation = Evaluation {
+        availability: Availability::Unavailable,
+        spend_ready: false,
+        blocker: Some(FreshnessBlocker::Unavailable),
+    };
+    let normal = balance_json(&state, &evaluation, true).unwrap();
+    assert_eq!(field(&normal, "confirmed_sat"), &uint(87_543));
+    assert_eq!(normal, balance_json(&state, &evaluation, false).unwrap());
+    state.restricted = true;
+    assert_eq!(normal, balance_json(&state, &evaluation, true).unwrap());
+
+    // Exercise both preserved-frontier and unknown-frontier restores over the
+    // same independent ledger. No artificial header is admitted by this test.
+    state.authority_complete = false;
+    state.receive_watch_next = Some(64);
+    state.change_watch_next = Some(128);
+    state.authority = AuthorityState::default();
+    for discovery_complete in [true, false] {
+        state.discovery_complete = discovery_complete;
+        let balance = balance_json(&state, &evaluation, true).unwrap();
+        for name in [
+            "confirmed_sat",
+            "immature_sat",
+            "reserved_sat",
+            "spendable_sat",
+            "unsupported_token_sat",
+            "unsupported_token_output_count",
+        ] {
+            assert_eq!(field(&balance, name), &Value::Null, "{name}");
+        }
+        let coverage = field(&balance, "recovery_scan");
+        assert_eq!(field(coverage, "confirmed_in_range_sat"), &uint(87_543));
+        assert_eq!(field(coverage, "receive_end_exclusive"), &uint(64));
+        assert_eq!(field(coverage, "change_end_exclusive"), &uint(128));
+        assert_eq!(
+            field(field(coverage, "first_block"), "height"),
+            &uint(325_627),
+        );
+    }
+
+    state.scan.reset();
+    let incomplete = balance_json(&state, &evaluation, true).unwrap();
+    assert_eq!(
+        field(
+            field(&incomplete, "recovery_scan"),
+            "confirmed_in_range_sat"
+        ),
+        &Value::Null,
+    );
+    assert_eq!(field(&incomplete, "confirmed_sat"), &Value::Null);
+}

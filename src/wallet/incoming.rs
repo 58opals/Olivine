@@ -1,6 +1,7 @@
 //! Receipt ingestion for the owner of the local receive monitor.
 
 use crate::block::ParsedTransaction;
+use crate::local_protocol::PeerError;
 
 use super::{Chain, Error, OsEntropy, Result, Sample, Wallet, ordinary_publish, payments};
 use crate::peer::observe::Status;
@@ -25,7 +26,7 @@ pub(super) struct ConfirmedSourceStatus {
     pub(super) source: ConfirmedSource,
     pub(super) status: Status,
     pub(super) checked_at: Option<u64>,
-    pub(super) failure: Option<crate::https::Failure>,
+    pub(super) failure: Option<PeerError>,
 }
 
 impl Wallet {
@@ -34,7 +35,7 @@ impl Wallet {
         source: ConfirmedSource,
         status: Status,
         checked_at: Option<u64>,
-        failure: Option<crate::https::Failure>,
+        failure: Option<PeerError>,
     ) -> Result<()> {
         self.available()?;
         let unlocked = self.unlocked.as_mut().ok_or(Error::Locked)?;

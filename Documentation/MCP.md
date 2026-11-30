@@ -1,6 +1,6 @@
 # Use Olivine from an MCP client
 
-Olivine connects a compatible local stdio MCP client to one dedicated Bitcoin Cash wallet. A wallet authority owns the wallet. The usual setup runs it as a separate process and exposes owner controls for unlocking, payment mode, exact-payment approval, revocation and shutdown. A socket-free Chipnet launcher owns its authority for the lifetime of one stdio process. The client uses a scoped integration credential in both modes. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md) · [Socket-free Chipnet setup with a BCH peer](Install.md#run-a-dedicated-chipnet-wallet-over-stdio-and-a-bch-peer)
+Olivine connects a compatible local stdio MCP client to one dedicated Bitcoin Cash wallet. A wallet authority owns the wallet. The usual setup runs it as a separate process and exposes owner controls for unlocking, payment mode, exact-payment approval, revocation and shutdown. A socket-free launcher owns its authority for the lifetime of one stdio process. The client uses a scoped integration credential in both modes. The local software custody boundary trusts the OS and processes running as the same user. [Operating profile and qualification](Product.md) · [Socket-free setup with a BCH peer](Install.md#run-a-dedicated-chipnet-wallet-over-stdio-and-a-bch-peer)
 
 For a first connection, install a verified executable. Guided onboarding prepares inspection and receive access. Use `setup dedicated` for a new wallet that you explicitly intend one named client to spend from. [macOS installation](Install.md#install-and-connect-to-a-local-host) · [Verified Linux installation](Install.md#install-a-verified-linux-executable) · [Dedicated payment setup](Install.md#provision-a-dedicated-payment-wallet)
 
@@ -10,9 +10,11 @@ Choose a host that can launch a local stdio process on the same computer and und
 
 For live Chipnet HTTPS over socket-free stdio, generate the launcher with the existing read-and-receive client, its private unlock FIFO and the selected HTTPS routes. [Connect the existing Chipnet client over HTTPS](Install.md#connect-the-existing-chipnet-client-over-https)
 
+For Mainnet HTTPS over socket-free stdio, register the existing named client with its private unlock FIFO and the Mainnet read routes. The monitor reports confirmed receipts and verified coverage. Payment calls and first-funding readiness require a send-capable route. [Monitor a Mainnet wallet over socket-free HTTPS](Install.md#monitor-a-mainnet-wallet-over-socket-free-https)
+
 Add a server with an available name and **STDIO** transport. Enter the returned command path without quotes and supply each argument as a separate value in order. Leave environment variables, environment passthrough and working directory blank. The host starts Olivine directly. Reuse an enabled entry only if its command and arguments match and its settings have no unexpected overrides or tool restrictions. If the name is taken by a different entry, leave it in place and choose another name. Use the host's reconnect or restart controls if saving an entry leaves the old process running.
 
-**Existing registrations.** An existing host entry can continue to run its pinned executable and args or its saved launcher script. Keep the original executable and script in place until you choose to replace the entry. For a host that accepts only a command path, the text form of `setup launcher --client NAME` still prepares the legacy shell launcher for socket-based configurations. The bridge reads its protected credential locally. Keep the credential, owner bootstrap and passphrase out of host settings.
+**Command-only hosts.** For a socket-based registration, a host that accepts only a command path can use the text form of `setup launcher --client NAME`. Register the exact printed absolute path with no arguments. The entry links to the original native executable and reads its paired argument record from the private client directory. Keep that executable, link and record in place. Hosts can continue to use an existing pinned executable and argument array or saved launcher script. The bridge reads its protected credential locally. Keep the credential, owner bootstrap and passphrase out of host settings.
 
 Verify live access in the intended connection. Call `list_wallets` and `list_accounts`, then compare the wallet and account IDs with `expected_identity` from `setup dedicated` or `setup prepare`, or with the IDs from onboarding or owner `setup status`. When the host exposes `initialize`, compare `serverInfo.version` with `--version` from the verified executable. Use `get_sync_status` and `get_balance` for coverage and funds. A fresh offline wallet has incomplete coverage, unavailable balances and blocked spending. [Check coverage and balances](#inspect-status-and-coverage)
 
@@ -113,7 +115,7 @@ For a direct stdio client, send one LF-terminated JSON object at a time. Wait fo
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 ```
 
-The bridge advertises thirteen tools. Each admitted tool call uses a fresh authenticated exchange with the authority. Discovery verifies the protocol and catalogue. A successful call verifies that the configured integration can perform that request under current authority. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
+The bridge advertises fourteen tools. Each admitted tool call uses a fresh authenticated exchange with the authority. Discovery verifies the protocol and catalogue. A successful call verifies that the configured integration can perform that request under current authority. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
 
 ## Inspect status and coverage
 
@@ -131,9 +133,19 @@ If a synchronization operation or `get_sync_status` view reports blocker `unsupp
 
 ## Request a receive address
 
-Use a client with receive permission. Generate and save a new request key with `olivine request-key`. Ask the host to call `create_receive_request` with the `wallet_id` and `account_id` from authenticated reads and that exact `request_key`. For a disposable offline exercise, leave the wallet unfunded.
+For first funding, use a named payment client. Generate and save a request key with `olivine request-key`. Call `request_funding_address` with the authenticated `wallet_id`, `account_id` and that `request_key`. Save the returned `operation_id`. Olivine allocates the request once, even if the first reply is lost.
 
-On success, retain the operation ID and CashAddr from the result. To verify replay, ask the host to repeat `create_receive_request` with the same three values, including the original key. The same operation ID and address should return. Generate a new key when you intend to allocate another address.
+A `fundingNotReady` result includes a reason and omits the address. The wallet needs the paired owner's verified recovery evidence for this operation, a live payment route and monitor, and a current verified scan. The trusted owner-side setup verifies and retains the proof separately. The MCP call takes no backup, pairing files or recovery material. Keep using `request_funding_address` with the original key while pending and after reconnecting. [Retain paired owner recovery evidence](Install.md#check-a-previously-issued-funding-address)
+
+A `fundingReady` result includes that operation's CashAddr and the selected tip. Match the tip against your independent mainnet observation before presenting the first funding address. A current empty wallet can report `spend_blocker` as `insufficientFunds` and still be ready to receive. [Corroborate a discovered Mainnet tip](Install.md#corroborate-a-discovered-mainnet-tip)
+
+`create_receive_request` and `get_operation` remain available for low-level workflows and can return a CashAddr without the funding check. Use the qualified request for first funding, including retries. An offline exercise can check the pending reply without funding the wallet.
+
+An owner can check the same first address from the existing dedicated Mainnet wallet in the [owner Terminal](Install.md#show-the-first-funding-address-in-the-owner-terminal).
+
+### Exercise a receive-only client offline
+
+Use a disposable, unfunded wallet for this exercise. Generate and retain a request key, then call `create_receive_request` with the authenticated wallet ID, account ID and key. This low-level tool returns a raw receive address and operation ID so you can compare them after replay. Use the same key to repeat the request. `get_operation` can also read the original result under the same grant. The address is for this offline exercise. First funding requires the qualified flow above.
 
 ## Request and approve a payment
 
@@ -142,6 +154,8 @@ Proceed only with eligible confirmed BCH and a spend-ready view. For Owner Appro
 In Yolo Mode (`autonomous`), the same tools prepare and submit without an Olivine per-payment decision. This is the initial policy for `setup dedicated`. The mode governs the whole wallet, including existing payment grants. Use `list_accounts` to inspect the current policy. The integration can read the policy and the owner can change it. Use `get_operation` to follow the retained result through confirmed accounting. [Dedicated payment setup](Install.md#provision-a-dedicated-payment-wallet)
 
 Call `prepare_payment` through the host. Supply `wallet_id`, `account_id`, a new saved `request_key`, the recipient CashAddr in `recipient`, and the amount in `amount_sat` as a decimal string of satoshis.
+
+To cap the fee or the amount plus fee, supply `max_fee_sat` or `max_total_debit_sat` as a decimal string of satoshis. Both limits are inclusive and each is optional. Save their exact values with the request and replay the same fields after an interruption. Changing, adding or removing a limit under the same key returns `requestConflict`. If the quote exceeds a supplied limit, the wallet retains a `closedUnsubmitted` result with the `paymentLimitExceeded` blocker and no preview.
 
 Keep the preview and operation ID from the prepare response. Under Owner Approval, call `submit_payment` with the wallet ID, that operation ID and a new submit request key. A successful submission intent returns the same operation as `pendingApproval` with `approvalNeeded`. The intention remains unsigned until the authority admits exact owner approval and separately rechecks signing prerequisites.
 
@@ -209,7 +223,7 @@ Use JSON-RPC only if you are driving the bridge directly. Initialize the session
 
 ```jsonl
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_sync_status","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>"}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_receive_request","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<saved-64-character-receive-key>"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"request_funding_address","arguments":{"wallet_id":"<wallet-id>","account_id":"<account-id>","request_key":"<saved-64-character-receive-key>"}}}
 ```
 
 A successful response has `structuredContent.ok` set to true and the result in `structuredContent.data`. Check `view.scan_complete`, `view.spend_ready` and `view.blocker` in the synchronization result. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
@@ -224,7 +238,7 @@ An unlocked authority with a configured peer monitors incoming BCH while clients
 olivine setup receipts --directory "$WALLET_DIR" --follow --receive-operation-id "$OPERATION_ID"
 ```
 
-Omit `--receive-operation-id` to view all incoming outputs, or omit `--follow` for a one-time snapshot. Ctrl-C closes the viewer. The view reports verified and scanned heights, the last successful peer check, and known observation gaps. An offline peer can leave recent unconfirmed payments unseen. Verified blocks can supply the first evidence of a deposit.
+Omit `--receive-operation-id` to view all incoming outputs, or omit `--follow` for a one-time snapshot. Ctrl-C closes the viewer. A temporary authority interruption displays a retry notice. The follower keeps its receipt position and displays fresh results only after another authenticated read succeeds. It exits if repeated reads remain unavailable. The view reports verified and scanned heights, the last successful peer check, and known observation gaps. An offline peer can leave recent unconfirmed payments unseen. Verified blocks can supply the first evidence of a deposit.
 
 In [Chipnet receive-directory mode](Synchronization.md#confirmed-blocks-from-a-local-directory), both views show the same verified receipts with confirmed-only coverage. MCP adds `monitor.source: "directory"`. For that source, `monitor.peer` carries the directory availability and `last_checked_utc` reports the last completed directory check in the current unlock session.
 

@@ -424,7 +424,7 @@ impl Wallet {
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Ok(None);
         };
-        let watches = self.ensure_watch_cache(&state)?.to_vec();
+        let watches = self.ensure_watch_cache(&state)?.watches.clone();
         let (
             wallet_id,
             account_id,

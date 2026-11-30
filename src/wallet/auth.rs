@@ -69,7 +69,19 @@ pub struct AuthAttempt {
     epoch: [u8; 32],
     context: u64,
     profile: Profile,
+    window: AuthWindow,
+}
+
+#[derive(Clone, Copy)]
+struct AuthWindow {
     started: Instant,
+    deadline: Instant,
+}
+
+impl AuthWindow {
+    fn contains(self, now: Instant) -> bool {
+        self.started <= now && now < self.deadline
+    }
 }
 
 /// Consumed by the completion method on either success or failure.
@@ -91,7 +103,7 @@ impl PendingChallenge {
         now: Instant,
     ) -> Result<Binding> {
         if self.binding != current
-            || !elapsed_ok(self.attempt.started, now)
+            || !self.attempt.window.contains(now)
             || !equal(&proof(key, b"client\0", &self.challenge), response)
         {
             return Err(Error::AuthorityUnavailable);
@@ -203,10 +215,6 @@ fn equal(a: &[u8; 32], b: &[u8; 32]) -> bool {
         .fold(0u8, |difference, (a, b)| difference | (a ^ b))
         == 0
 }
-fn elapsed_ok(started: Instant, now: Instant) -> bool {
-    now.checked_duration_since(started)
-        .is_some_and(|elapsed| elapsed < AUTH_TIMEOUT)
-}
 fn unavailable<T>(result: Result<T>) -> Result<T> {
     result.map_err(|_| Error::AuthorityUnavailable)
 }
@@ -247,7 +255,7 @@ impl AuthAttempt {
         if self.role != role
             || self.profile != wallet.profile
             || !wallet.authentication.matches(&self.epoch, self.context)
-            || !elapsed_ok(self.started, now)
+            || !self.window.contains(now)
         {
             return Err(Error::AuthorityUnavailable);
         }
@@ -780,6 +788,29 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         started: Instant,
     ) -> Result<AuthAttempt> {
+        let deadline = started
+            .checked_add(AUTH_TIMEOUT)
+            .ok_or(Error::AuthorityUnavailable)?;
+        self.auth_attempt_in(role, entropy, AuthWindow { started, deadline })
+    }
+    /// Keep the original connection's authentication deadline across wallet checks.
+    pub(crate) fn runtime_auth_attempt_before(
+        &mut self,
+        role: AuthRole,
+        deadline: Instant,
+    ) -> Result<AuthAttempt> {
+        let started = Instant::now();
+        if started >= deadline {
+            return Err(Error::AuthorityUnavailable);
+        }
+        self.auth_attempt_in(role, &mut OsEntropy, AuthWindow { started, deadline })
+    }
+    fn auth_attempt_in(
+        &mut self,
+        role: AuthRole,
+        entropy: &mut dyn Entropy,
+        window: AuthWindow,
+    ) -> Result<AuthAttempt> {
         unavailable(self.available())?;
         let context = self
             .authentication
@@ -791,7 +822,7 @@ impl Wallet {
             epoch,
             context,
             profile: self.profile,
-            started,
+            window,
         };
         attempt.check(self, role, Instant::now())?;
         Ok(attempt)
@@ -830,10 +861,10 @@ impl Wallet {
             .check(self, AuthRole::Owner, Instant::now())?;
         let key = owner_key(self)?;
         let current = owner_binding(self, &key.0)?;
-        let started = pending.attempt.started;
+        let window = pending.attempt.window;
         let binding = pending.verify_at(current, &key.0, &client_proof, Instant::now())?;
         let latest = owner_key(self)?;
-        if binding != owner_binding(self, &latest.0)? || !elapsed_ok(started, Instant::now()) {
+        if binding != owner_binding(self, &latest.0)? || !window.contains(Instant::now()) {
             return Err(Error::AuthorityUnavailable);
         }
         Ok(OwnerSession { binding })
@@ -909,7 +940,7 @@ impl Wallet {
         store: &ChainStore,
         clock: &mut ClockMonitor,
     ) -> Result<IntegrationSession> {
-        let started = pending.attempt.started;
+        let window = pending.attempt.window;
         let now = sample(self, clock)?;
         let session = self.authenticate_integration_with(
             pending,
@@ -922,7 +953,7 @@ impl Wallet {
         let latest = sample(self, clock)?;
         unavailable(self.maintain_expiry_with(&latest, &mut OsEntropy, ordinary_publish))?;
         validate_integration(self, store, &session, &latest, 0)?;
-        if !elapsed_ok(started, Instant::now()) {
+        if !window.contains(Instant::now()) {
             return Err(Error::AuthorityUnavailable);
         }
         Ok(session)
@@ -947,7 +978,7 @@ impl Wallet {
             pending.binding.credential_generation,
         )?;
         let principal_id = pending.binding.principal_id;
-        let started = pending.attempt.started;
+        let window = pending.attempt.window;
         let binding = pending.verify_at(
             current,
             integration_key(self, &principal_id)?.as_bytes(),
@@ -955,7 +986,7 @@ impl Wallet {
             Instant::now(),
         )?;
         validate_integration_binding(self, store, &binding, now, 0)?;
-        if !elapsed_ok(started, Instant::now()) {
+        if !window.contains(Instant::now()) {
             return Err(Error::AuthorityUnavailable);
         }
         Ok(IntegrationSession { binding })
@@ -1089,7 +1120,10 @@ mod tests {
                 epoch: challenge.runtime_epoch,
                 context: 1,
                 profile: challenge.profile,
-                started,
+                window: AuthWindow {
+                    started,
+                    deadline: started.checked_add(AUTH_TIMEOUT).unwrap(),
+                },
             };
             let mut pending = Some(PendingChallenge {
                 attempt,
@@ -1117,6 +1151,40 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 17);
+    }
+
+    #[test]
+    fn consumed_pending_proof_uses_the_transport_deadline() {
+        let original = row("original-published-integration");
+        let challenge = challenge(&original);
+        let current = binding(&challenge);
+        let key = hex(original[1]).try_into().unwrap();
+        let response = hex(original[13]).try_into().unwrap();
+        let started = Instant::now();
+        let early_deadline = started + Duration::from_secs(2);
+        let later_deadline = started + Duration::from_secs(8);
+        for (deadline, now, accepted) in [
+            (later_deadline, started - Duration::from_nanos(1), false),
+            (later_deadline, started + Duration::from_secs(6), true),
+            (later_deadline, later_deadline, false),
+            (early_deadline, started + Duration::from_secs(3), false),
+        ] {
+            let pending = PendingChallenge {
+                attempt: AuthAttempt {
+                    role: challenge.role,
+                    epoch: challenge.runtime_epoch,
+                    context: 1,
+                    profile: challenge.profile,
+                    window: AuthWindow { started, deadline },
+                },
+                binding: current,
+                challenge: challenge.clone(),
+            };
+            assert_eq!(
+                pending.verify_at(current, &key, &response, now).is_ok(),
+                accepted
+            );
+        }
     }
 
     #[test]

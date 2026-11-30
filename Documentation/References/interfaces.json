@@ -473,7 +473,7 @@
       "cursor_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f012a0000000000000028000000"
     }
   ],
-  "mcp_server_instructions": "Check access with list_wallets, then list_accounts. Check get_sync_status before payments. Null amounts are unavailable. For a new effect, save the method, payload and request_key (32 OS-random bytes as 64 lowercase hex characters) before sending. After a lost or uncertain reply, replay exactly or use get_operation. Ask the owner to check unavailable access. For pendingApproval, the owner reviews and approves the exact preview. Report confirmation only after confirmed chain accounting.",
+  "mcp_server_instructions": "Check access with list_wallets, then list_accounts. For first funding, use request_funding_address and retry with the saved key while pending. Check get_sync_status before payments. Null amounts are unavailable. Save each effect and its 32-byte random request key before sending. Replay exactly after a lost reply. Use get_operation for payment status. The owner reviews the exact pendingApproval preview. Report confirmation from verified chain accounting.",
   "tool_catalogue": [
     {
       "name": "list_wallets",
@@ -701,7 +701,41 @@
     },
     {
       "name": "create_receive_request",
-      "description": "Allocate or replay a receive address request. Keep the result. A new key requests another address. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
+      "description": "Allocate or replay a low-level receive request. This returns the address without checking first-funding readiness. Use request_funding_address for first funding. A new key requests another address. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wallet_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "minLength": 32,
+            "maxLength": 32
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "wallet_id",
+          "account_id",
+          "request_key"
+        ],
+        "additionalProperties": false
+      },
+      "result_contract": "ProtocolRecords.md#public-projections-and-results"
+    },
+    {
+      "name": "request_funding_address",
+      "description": "Allocate or replay the receive request for first funding. The address is returned only with verified paired owner recovery evidence and current payment readiness. Generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If pending or the reply is lost, retry this tool with the original request_key.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -735,7 +769,7 @@
     },
     {
       "name": "prepare_payment",
-      "description": "Prepare an exact unsigned payment preview for this recipient and amount in satoshis. Check spend readiness first. Keep the preview and operation ID. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
+      "description": "Prepare an exact unsigned payment preview for this recipient and amount in satoshis. Check spend readiness first. Optional max_fee_sat caps the fee. Optional max_total_debit_sat caps the amount plus fee. Keep the preview and operation ID. For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -765,6 +799,18 @@
           "amount_sat": {
             "type": "string",
             "pattern": "^[1-9][0-9]{0,15}$",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "max_fee_sat": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,15})$",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "max_total_debit_sat": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,15})$",
             "minLength": 1,
             "maxLength": 16
           }
@@ -816,7 +862,7 @@
     },
     {
       "name": "get_operation",
-      "description": "Read retained status by operation_id, or look up the retained result by effect_kind and the original request_key. For lookup, reuse the saved key of exactly 64 lowercase hexadecimal characters encoding the original 32 OS-random bytes. Track synchronization, payment approval and confirmation here.",
+      "description": "Read retained status by operation_id, or look up the retained result by effect_kind and the original request_key. For lookup, reuse the saved key of exactly 64 lowercase hexadecimal characters encoding the original 32 OS-random bytes. Track synchronization, payment approval and confirmation here. Receive results can include an address without checking first-funding readiness. Use request_funding_address for first funding.",
       "inputSchema": {
         "type": "object",
         "oneOf": [

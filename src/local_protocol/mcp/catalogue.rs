@@ -13,6 +13,8 @@ enum Field {
     ReceiveOperationId,
     Recipient,
     AmountSat,
+    MaxFeeSat,
+    MaxTotalDebitSat,
     Effect,
 }
 use Field::{AccountId, AmountSat, Cursor, Effect, OperationId, Recipient, RequestKey, WalletId};
@@ -22,6 +24,7 @@ enum InputSchema {
     Page,
     OperationLookup,
     Receipts,
+    PaymentPreparation,
 }
 use InputSchema::{OperationLookup, Page, Required};
 
@@ -30,7 +33,7 @@ const ACCOUNT_EFFECT: &[Field] = &[WalletId, AccountId, RequestKey];
 const OPERATION_EFFECT: &[Field] = &[WalletId, OperationId, RequestKey];
 const NEW_REQUEST_KEY: &str = "For a new intention, generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If the reply is lost or uncertain, reuse the original method, key and payload or use get_operation to look up the retained result.";
 
-const TOOLS: [(&str, &str, InputSchema); 13] = [
+const TOOLS: [(&str, &str, InputSchema); 14] = [
     (
         "list_wallets",
         "Check the connection with an authenticated wallet read. Use the returned wallet ID with list_accounts.",
@@ -73,13 +76,18 @@ const TOOLS: [(&str, &str, InputSchema); 13] = [
     ),
     (
         "create_receive_request",
-        "Allocate or replay a receive address request. Keep the result. A new key requests another address.",
+        "Allocate or replay a low-level receive request. This returns the address without checking first-funding readiness. Use request_funding_address for first funding. A new key requests another address.",
+        Required(ACCOUNT_EFFECT),
+    ),
+    (
+        "request_funding_address",
+        "Allocate or replay the receive request for first funding. The address is returned only with verified paired owner recovery evidence and current payment readiness. Generate request_key from 32 OS-random bytes encoded as exactly 64 lowercase hexadecimal characters. Save the method, key and payload before sending. If pending or the reply is lost, retry this tool with the original request_key.",
         Required(ACCOUNT_EFFECT),
     ),
     (
         "prepare_payment",
-        "Prepare an exact unsigned payment preview for this recipient and amount in satoshis. Check spend readiness first. Keep the preview and operation ID.",
-        Required(&[WalletId, AccountId, RequestKey, Recipient, AmountSat]),
+        "Prepare an exact unsigned payment preview for this recipient and amount in satoshis. Check spend readiness first. Optional max_fee_sat caps the fee. Optional max_total_debit_sat caps the amount plus fee. Keep the preview and operation ID.",
+        InputSchema::PaymentPreparation,
     ),
     (
         "submit_payment",
@@ -88,7 +96,7 @@ const TOOLS: [(&str, &str, InputSchema); 13] = [
     ),
     (
         "get_operation",
-        "Read retained status by operation_id, or look up the retained result by effect_kind and the original request_key. For lookup, reuse the saved key of exactly 64 lowercase hexadecimal characters encoding the original 32 OS-random bytes. Track synchronization, payment approval and confirmation here.",
+        "Read retained status by operation_id, or look up the retained result by effect_kind and the original request_key. For lookup, reuse the saved key of exactly 64 lowercase hexadecimal characters encoding the original 32 OS-random bytes. Track synchronization, payment approval and confirmation here. Receive results can include an address without checking first-funding readiness. Use request_funding_address for first funding.",
         OperationLookup,
     ),
     (
@@ -107,9 +115,13 @@ pub(super) fn list() -> Value {
         .iter()
         .map(|(name, description, schema)| {
             let description = match schema {
-                Required(fields) if fields.iter().any(|field| matches!(field, RequestKey)) => {
+                Required(fields)
+                    if *name != "request_funding_address"
+                        && fields.iter().any(|field| matches!(field, RequestKey)) =>
+                {
                     format!("{description} {NEW_REQUEST_KEY}")
                 }
+                InputSchema::PaymentPreparation => format!("{description} {NEW_REQUEST_KEY}"),
                 _ => (*description).into(),
             };
             object([
@@ -130,6 +142,10 @@ impl InputSchema {
             Self::Receipts => {
                 closed_schema(ACCOUNT, &[Field::ReceiveOperationId, Field::ReceiptCursor])
             }
+            Self::PaymentPreparation => closed_schema(
+                &[WalletId, AccountId, RequestKey, Recipient, AmountSat],
+                &[Field::MaxFeeSat, Field::MaxTotalDebitSat],
+            ),
             Self::OperationLookup => object([
                 ("type", string("object")),
                 (
@@ -170,6 +186,8 @@ impl Field {
             Self::ReceiveOperationId => "receive_operation_id",
             Recipient => "recipient",
             AmountSat => "amount_sat",
+            Self::MaxFeeSat => "max_fee_sat",
+            Self::MaxTotalDebitSat => "max_total_debit_sat",
             Effect => "effect_kind",
         }
     }
@@ -186,6 +204,9 @@ impl Field {
                 ("maxLength", number(128)),
             ]),
             AmountSat => patterned_string("^[1-9][0-9]{0,15}$", 1, 16),
+            Self::MaxFeeSat | Self::MaxTotalDebitSat => {
+                patterned_string("^(0|[1-9][0-9]{0,15})$", 1, 16)
+            }
             Effect => {
                 let kinds = [
                     EffectKind::SynchronizeAccount,

@@ -539,7 +539,7 @@ pub(super) fn decode_detail(row: &mut Object) -> Result<PaymentDetail> {
     }
     Ok(payment)
 }
-fn decode_preview(value: Value) -> Result<PaymentPreview> {
+pub(super) fn decode_preview(value: Value) -> Result<PaymentPreview> {
     let mut row = Object::new(value)?;
     let wallet_id = row.id("wallet_id")?;
     let account_id = row.id("account_id")?;
@@ -636,12 +636,8 @@ fn approval_binding_matches(
     })
 }
 
-pub(super) fn validate(state: &State) -> Result<()> {
+pub(super) fn validate(state: &State, receive: &bip32::Key, change: &bip32::Key) -> Result<()> {
     let mut active_count = 0;
-    let receive =
-        bip32::account(&state.seed, state.profile == Profile::Chipnet, false).map_err(|_| ())?;
-    let change =
-        bip32::account(&state.seed, state.profile == Profile::Chipnet, true).map_err(|_| ())?;
     for op in &state.authority.operations {
         let OperationDetail::Payment(p) = &op.detail else {
             continue;
@@ -936,6 +932,7 @@ pub(super) fn validate(state: &State) -> Result<()> {
                             PublicErrorCode::StaleState
                                 | PublicErrorCode::InsufficientFunds
                                 | PublicErrorCode::FragmentedFunds
+                                | PublicErrorCode::PaymentLimitExceeded
                                 | PublicErrorCode::AllocationExhausted
                                 | PublicErrorCode::InvalidArguments
                                 | PublicErrorCode::KeyUnavailable
@@ -1050,11 +1047,17 @@ pub(super) fn validate(state: &State) -> Result<()> {
             amount_sat,
             account_id,
             network,
+            limits,
         } = parse_payload(binding.effect_tag, &binding.canonical_payload).map_err(|_| ())?
         else {
             return Err(());
         };
         if account_id != state.account || network != state.profile {
+            return Err(());
+        }
+        if p.blocker == Some(BlockerCode::Error(PublicErrorCode::PaymentLimitExceeded))
+            && (limits == crate::authority::PaymentLimits::default() || p.preview.is_some())
+        {
             return Err(());
         }
         let Some(v) = &p.preview else { continue };
@@ -1070,6 +1073,7 @@ pub(super) fn validate(state: &State) -> Result<()> {
             || v.policy_revision != p.policy_revision
             || v.recipient_script != script
             || v.amount_sat != amount_sat
+            || !limits.permits(v.amount_sat, v.fee_sat)
             || Some(v.digest()?) != p.preview_digest
             || v.inputs.is_empty()
             || v.inputs.len() > 100
@@ -1090,8 +1094,8 @@ pub(super) fn validate(state: &State) -> Result<()> {
         for input in &v.inputs {
             let ordering = (input.amount_sat, input.outpoint.txid, input.outpoint.index);
             let (branch, frontier) = match input.chain {
-                DerivationChain::Receive => (&receive, state.receive_watch_end()),
-                DerivationChain::Change => (&change, state.change_watch_end()),
+                DerivationChain::Receive => (receive, state.receive_watch_end()),
+                DerivationChain::Change => (change, state.change_watch_end()),
             };
             if previous.is_some_and(|p| p >= ordering)
                 || !points.insert(input.outpoint)

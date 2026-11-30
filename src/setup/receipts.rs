@@ -17,6 +17,7 @@ use std::{
 };
 
 const FOLLOW_INTERVAL: Duration = Duration::from_millis(500);
+const FOLLOW_RETRIES: u8 = 3;
 
 pub(super) fn receive_operation_id(value: OsString) -> Result<[u8; 16]> {
     value
@@ -92,7 +93,7 @@ fn observe_feed(
     let mut cursor = None;
     let mut monitor: Option<ReceiptMonitor> = None;
     let mut displayed = BTreeMap::new();
-    let mut retried = false;
+    let mut retries = 0;
 
     while continuing(stop) {
         let received = read(cursor);
@@ -102,16 +103,16 @@ fn observe_feed(
                 .error()
                 .is_some_and(|error| error.code == RefusalCode::Unavailable),
         };
-        // The next poll authenticates the same owner and keeps the cursor.
-        // One retry also bounds an unavailable authority that stays down.
-        if follow && interrupted && !retried {
-            retried = true;
+        // Each retry authenticates the same owner and keeps the cursor.
+        // Report the interruption once and bound consecutive failed reads.
+        if follow && interrupted && retries < FOLLOW_RETRIES {
             if !continuing(stop)
-                || !emit(b"Receipt check interrupted. Retrying.\n")?
+                || (retries == 0 && !emit(b"Receipt check interrupted. Retrying.\n")?)
                 || !wait_for_poll(stop)
             {
                 return Ok(());
             }
+            retries += 1;
             continue;
         }
         let reply = received?;
@@ -130,7 +131,7 @@ fn observe_feed(
             }
         }
         let page = decode(reply)?;
-        retried = false;
+        retries = 0;
         let mut text = String::new();
         let verify_again = follow
             && cursor.is_some()
@@ -306,50 +307,72 @@ mod tests {
     }
 
     #[test]
-    fn follower_recovers_the_same_cursor_after_an_unavailable_read() {
-        let unavailable = decode_reply(
-            br#"{"version":1,"id":"setup","error":{
-                "code":"unavailable","message":"Unavailable.","operation_id":null}}"#,
+    fn follower_recovers_the_same_cursor_after_consecutive_unavailable_reads() {
+        let unavailable = || {
+            decode_reply(
+                br#"{"version":1,"id":"setup","error":{
+                    "code":"unavailable","message":"Unavailable.","operation_id":null}}"#,
+            )
+            .unwrap()
+        };
+        let mut replies = [
+            Ok(receipt_page(false)),
+            Err(AUTHORITY_UNAVAILABLE),
+            Ok(unavailable()),
+            Ok(receipt_page(false)),
+            Ok(unavailable()),
+            Err(AUTHORITY_UNAVAILABLE),
+            Ok(receipt_page(true)),
+        ]
+        .into_iter();
+        let mut cursors = Vec::new();
+        let output = RefCell::new(String::new());
+        observe_feed(
+            true,
+            None,
+            None,
+            |bytes| {
+                let text = std::str::from_utf8(bytes).unwrap();
+                output.borrow_mut().push_str(text);
+                Ok(!text.contains(VERIFIED_SCAN))
+            },
+            |cursor| {
+                cursors.push(cursor);
+                replies
+                    .next()
+                    .expect("bounded retries of the same receipt read")
+            },
+            decode_page,
         )
         .unwrap();
-        for interruption in [Err(AUTHORITY_UNAVAILABLE), Ok(unavailable)] {
-            let mut replies = [
-                Ok(receipt_page(false)),
-                interruption,
-                Ok(receipt_page(true)),
+        assert_eq!(
+            cursors,
+            [
+                None,
+                Some(CURSOR),
+                Some(CURSOR),
+                Some(CURSOR),
+                Some(CURSOR),
+                Some(CURSOR),
+                Some(CURSOR)
             ]
-            .into_iter();
-            let mut cursors = Vec::new();
-            let output = RefCell::new(String::new());
-            observe_feed(
-                true,
-                None,
-                None,
-                |bytes| {
-                    let text = std::str::from_utf8(bytes).unwrap();
-                    output.borrow_mut().push_str(text);
-                    Ok(!text.contains(VERIFIED_SCAN))
-                },
-                |cursor| {
-                    cursors.push(cursor);
-                    replies.next().expect("one retry of the same receipt read")
-                },
-                decode_page,
-            )
-            .unwrap();
-            assert_eq!(cursors, [None, Some(CURSOR), Some(CURSOR)]);
-            let transcript = output.into_inner();
-            assert_eq!(transcript.matches("Incoming payments\n").count(), 1);
-            assert!(transcript.contains("Catching up. Verified tip 325627."));
-            assert_eq!(transcript.matches("Receipt check interrupted.").count(), 1);
-            assert_eq!(transcript.matches(VERIFIED_SCAN).count(), 1);
-        }
+        );
+        let transcript = output.into_inner();
+        assert_eq!(transcript.matches("Incoming payments\n").count(), 1);
+        assert_eq!(
+            transcript
+                .matches("Catching up. Verified tip 325627.")
+                .count(),
+            1
+        );
+        assert_eq!(transcript.matches("Receipt check interrupted.").count(), 2);
+        assert_eq!(transcript.matches(VERIFIED_SCAN).count(), 1);
     }
 
     #[test]
-    fn follower_gives_up_after_one_retry_and_one_shot_still_refuses_immediately() {
+    fn follower_gives_up_after_bounded_retries_and_one_shot_still_refuses_immediately() {
         for (follow, error, expected_calls) in [
-            (true, AUTHORITY_UNAVAILABLE, 2),
+            (true, AUTHORITY_UNAVAILABLE, 4),
             (false, AUTHORITY_UNAVAILABLE, 1),
             (
                 true,

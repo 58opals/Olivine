@@ -257,6 +257,7 @@ fn main() -> Result<()> {
             request_key,
             recipient_script,
             amount_sat: 1000,
+            limits: Default::default(),
         };
         let started = Instant::now();
         let result =

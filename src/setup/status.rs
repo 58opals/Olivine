@@ -4,7 +4,8 @@ use super::{AUTHORITY_OFFLINE, Layout, Owner, OwnerContext, Result, connection, 
 use crate::{
     authority::Policy,
     contextual::Profile,
-    local_protocol::{Command, PeerError, ProcessState, Reply, SetupAccount},
+    local_protocol::{Command, PeerError, ProcessState, Reply, SetupAccount, SetupRecoveryBalance},
+    wallet::ReadRequest,
     wallet_freshness::Blocker,
     wallet_state::hex,
 };
@@ -16,6 +17,9 @@ pub(super) fn show(layout: &Layout, client: &str) -> Result<()> {
         Ok(status) => status,
         Err(AUTHORITY_OFFLINE) => {
             return output(b"Wallet authority is offline. Coverage, payment readiness and client permissions are unavailable.\nAuthority version: unknown.\nNext: Run setup start or use setup serve in the foreground. Use the intended peer if configured, then unlock. If this source was retired, use the checkpoint recovery procedure.\n");
+        }
+        Err(super::lifecycle::AUTHORITY_BUSY) if layout.embedded.is_none() => {
+            return output(b"Wallet stores are in use. Wait for setup status to report offline before restarting.\n");
         }
         Err(error) => return Err(error),
     };
@@ -120,6 +124,28 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
             "address discovery is incomplete"
         };
         let _ = writeln!(text, "Recovery: restricted because {missing}.");
+        if !recovery.authority_complete {
+            text.push_str("Full wallet balance unavailable. The recovery scan covers a bounded address range.\n");
+            if recovery.restricted {
+                let coverage = owner
+                    .call(Command::Read(ReadRequest::GetBalance {
+                        wallet_id: owner.wallet_id,
+                        account_id: recovery.account_id,
+                    }))
+                    .ok()
+                    .and_then(|reply| {
+                        reply
+                            .into_setup_recovery_balance(
+                                owner.wallet_id,
+                                recovery.account_id,
+                                layout.profile,
+                            )
+                            .ok()
+                            .flatten()
+                    });
+                write_recovery_balance(&mut text, account.as_ref().ok(), coverage);
+            }
+        }
         Some("Preserve the original state and consult recovery limits in the installation guide.")
     } else if recovery.restricted {
         text.push_str("Recovery: restricted.\n");
@@ -171,6 +197,35 @@ fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
     output(text.as_bytes())
 }
 
+fn write_recovery_balance(
+    text: &mut String,
+    account: Option<&SetupAccount>,
+    coverage: Option<SetupRecoveryBalance>,
+) {
+    // The scan can advance between the account and balance reads. Wait for a
+    // consistent status check before showing an amount beside the account view.
+    match coverage {
+        Some(SetupRecoveryBalance::Pending) if account.is_none_or(|view| !view.scan_complete) => {
+            text.push_str("Watched balance is pending while the recovery scan catches up.\n");
+        }
+        Some(SetupRecoveryBalance::Verified {
+            confirmed_sat,
+            first_height,
+            last_height,
+            receive_end,
+            change_end,
+        }) if account
+            .is_none_or(|view| view.scan_complete && view.selected_height == last_height) =>
+        {
+            let _ = writeln!(
+                text,
+                "Watched balance is {confirmed_sat} sat confirmed across blocks {first_height}–{last_height}, for receive indices below {receive_end} and change indices below {change_end}."
+            );
+        }
+        _ => {}
+    }
+}
+
 fn render_account(
     text: &mut String,
     account: &SetupAccount,
@@ -201,6 +256,10 @@ fn render_account(
         Some(PeerError::NetworkUnreachable) => {
             ("The network cannot reach the peer.", default_action)
         }
+        Some(PeerError::NativeConnectionRefused) => (
+            "The configured peer refused the connection.",
+            default_action,
+        ),
         Some(PeerError::HttpsHelperMissing) => (
             "The running authority reports that its HTTPS helper is missing.",
             "Make the local HTTPS helper available, then synchronize again.",
@@ -220,6 +279,10 @@ fn render_account(
         Some(PeerError::HttpsProxyTimedOut) => (
             "The connection through the HTTPS proxy timed out.",
             "Check the configured HTTPS proxy, then synchronize again.",
+        ),
+        Some(PeerError::HttpsSourceDisagreement) => (
+            "The HTTPS sources reported different chain tips.",
+            "Check the configured HTTPS sources before synchronizing again.",
         ),
         None => ("", default_action),
     };

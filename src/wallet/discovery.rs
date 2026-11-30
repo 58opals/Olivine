@@ -1,6 +1,6 @@
 //! Transient recovery observations over selected complete blocks.
 
-use std::ops::Range;
+use std::{collections::BTreeSet, ops::Range};
 
 use crate::{
     block::{Block, Limits},
@@ -36,6 +36,12 @@ pub struct DiscoveryBlockObservation {
     pub branch: DerivationChain,
     pub children: Range<u32>,
     pub outputs: Vec<DiscoveryOutputObservation>,
+}
+
+#[derive(Default)]
+struct ObservationScope {
+    max_matches: Option<usize>,
+    include_saved_frontiers: bool,
 }
 
 impl Wallet {
@@ -79,7 +85,14 @@ impl Wallet {
         branch: DerivationChain,
         children: Range<u32>,
     ) -> Result<Vec<DiscoveryBlockObservation>> {
-        self.inspect_recovery_discovery_window_inner(owner, chain, blocks, branch, children, None)
+        self.inspect_recovery_discovery_window_inner(
+            owner,
+            chain,
+            blocks,
+            branch,
+            children,
+            ObservationScope::default(),
+        )
     }
 
     /// Check the held owner binding after the runtime verifies its durable sources.
@@ -87,9 +100,14 @@ impl Wallet {
         &self,
         owner: &OwnerSession,
         wallet_id: [u8; 16],
+        include_saved_frontiers: bool,
     ) -> Result<[u8; 32]> {
         auth::current_session_time(self, ReadSession::Owner(owner), None)?;
-        if self.recovery_discovery_state()?.wallet_id != wallet_id {
+        if self
+            .recovery_discovery_state(include_saved_frontiers)?
+            .wallet_id
+            != wallet_id
+        {
             return Err(Error::AuthorityUnavailable);
         }
         Ok(self.disk_hash)
@@ -110,15 +128,53 @@ impl Wallet {
             std::slice::from_ref(block),
             branch,
             children,
-            Some(max_matches),
+            ObservationScope {
+                max_matches: Some(max_matches),
+                include_saved_frontiers: false,
+            },
         )?
         .pop()
         .ok_or(Error::InvalidState)
     }
 
-    fn recovery_discovery_state(&self) -> Result<&State> {
+    /// Observe creations and matched input prevouts on one admitted block.
+    /// Include same-block creations even when their spend precedes them in CTOR.
+    pub(crate) fn inspect_recovery_coverage_block(
+        &self,
+        owner: &OwnerSession,
+        chain: &Chain,
+        block: &Block<'_>,
+        watch: (DerivationChain, Range<u32>),
+        candidates: &[Outpoint],
+        max_matches: usize,
+    ) -> Result<(DiscoveryBlockObservation, Vec<Outpoint>)> {
+        let observation = self
+            .inspect_recovery_discovery_window_inner(
+                owner,
+                chain,
+                std::slice::from_ref(block),
+                watch.0,
+                watch.1,
+                ObservationScope {
+                    max_matches: Some(max_matches),
+                    include_saved_frontiers: true,
+                },
+            )?
+            .pop()
+            .ok_or(Error::InvalidState)?;
+        let spends = match_spends(block, candidates, &observation.outputs, max_matches)?;
+        auth::validate_owner(self, owner)?;
+        Ok((observation, spends))
+    }
+
+    fn recovery_discovery_state(&self, include_saved_frontiers: bool) -> Result<&State> {
         let state = &self.authority()?.state;
-        if !state.restricted || state.discovery_complete {
+        let ineligible = if include_saved_frontiers {
+            state.authority_complete
+        } else {
+            state.discovery_complete
+        };
+        if !state.restricted || ineligible {
             return Err(Error::AuthorityUnavailable);
         }
         Ok(state)
@@ -131,10 +187,10 @@ impl Wallet {
         blocks: &[Block<'_>],
         branch: DerivationChain,
         children: Range<u32>,
-        max_matches: Option<usize>,
+        scope: ObservationScope,
     ) -> Result<Vec<DiscoveryBlockObservation>> {
         auth::validate_owner(self, owner)?;
-        let state = self.recovery_discovery_state()?;
+        let state = self.recovery_discovery_state(scope.include_saved_frontiers)?;
         let count = candidate_count(&children)?;
         if chain.profile() != state.profile {
             return Err(Error::ProfileMismatch);
@@ -183,11 +239,35 @@ impl Wallet {
             blocks,
             &points,
             &watches,
-            max_matches,
+            scope.max_matches,
         )?;
         auth::validate_owner(self, owner)?;
         Ok(observations)
     }
+}
+
+fn match_spends(
+    block: &Block<'_>,
+    candidates: &[Outpoint],
+    creations: &[DiscoveryOutputObservation],
+    limit: usize,
+) -> Result<Vec<Outpoint>> {
+    let wanted: BTreeSet<_> = candidates
+        .iter()
+        .copied()
+        .chain(creations.iter().map(|row| row.outpoint))
+        .collect();
+    let mut spent = BTreeSet::new();
+    for tx in block.transactions().iter().filter(|tx| !tx.is_coinbase()) {
+        for input in tx.inputs() {
+            if wanted.contains(&input.previous_output)
+                && (!spent.insert(input.previous_output) || spent.len() > limit)
+            {
+                return Err(Error::UnsupportedData);
+            }
+        }
+    }
+    Ok(spent.into_iter().collect())
 }
 
 fn candidate_count(children: &Range<u32>) -> Result<usize> {

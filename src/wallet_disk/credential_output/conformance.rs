@@ -429,6 +429,13 @@ fn injected_partial_io_and_durability_failures_never_claim_complete_publication(
         let path = scratch.output().join("credential.raw");
         if failing == Cut::ParentSync {
             assert_eq!(fs::read(&path).unwrap(), RAW); // no final rollback
+            assert!(
+                verify_private_published(&scratch.output(), "credential.raw", RAW.len(), |bytes| {
+                    assert_eq!(bytes, RAW);
+                    Ok(())
+                })
+                .unwrap()
+            );
         } else {
             assert!(!path.exists(), "{id}");
         }

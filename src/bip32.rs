@@ -1,7 +1,60 @@
 //! Private derivation for the fixed wallet profile; no extended-key export.
-use crate::{hmac::hmac_sha512, secp256k1};
+use crate::{bip39, hmac::hmac_sha512, secp256k1, wallet::Secret};
+use std::hint::black_box;
 
 pub(crate) const EXHAUSTED: u32 = 1 << 31;
+
+/// The stored 32 bytes have meaning only under their recorded derivation profile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seed {
+    Raw([u8; 32]),
+    Words([u8; 32]),
+}
+
+impl Seed {
+    pub(crate) fn profile(&self) -> &'static str {
+        match self {
+            Self::Raw(_) => "bip44-v1",
+            Self::Words(_) => "bip44-bip39-english-24-v1",
+        }
+    }
+
+    pub(crate) fn from_profile(profile: &str, bytes: [u8; 32]) -> Option<Self> {
+        match profile {
+            "bip44-v1" => Some(Self::Raw(bytes)),
+            "bip44-bip39-english-24-v1" => Some(Self::Words(bytes)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        match self {
+            Self::Raw(bytes) | Self::Words(bytes) => bytes,
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        let bytes = match self {
+            Self::Raw(bytes) | Self::Words(bytes) => bytes,
+        };
+        bytes.fill(0);
+        black_box(bytes);
+    }
+
+    pub(crate) fn account(&self, chipnet: bool, change: bool) -> Result<Key, Error> {
+        match self {
+            Self::Raw(seed) => account(seed, chipnet, change),
+            Self::Words(entropy) => {
+                let mut seed = Secret::from_bytes(bip39::seed(entropy));
+                let result = account_from_seed(seed.as_bytes(), chipnet, change);
+                seed.as_mut_bytes().fill(0);
+                black_box(seed.as_bytes());
+                result
+            }
+        }
+    }
+}
+
 pub(crate) struct Key {
     secret: [u8; 32],
     chain_code: [u8; 32],
@@ -70,6 +123,10 @@ impl Key {
 }
 
 pub(crate) fn account(seed: &[u8; 32], chipnet: bool, change: bool) -> Result<Key, Error> {
+    account_from_seed(seed, chipnet, change)
+}
+
+fn account_from_seed(seed: &[u8], chipnet: bool, change: bool) -> Result<Key, Error> {
     let mut key = Key::master(seed)?;
     // These fixed nodes identify the profile. An invalid fixed path is refused,
     // never silently relabeled as a different purpose, coin type or account.
@@ -125,5 +182,54 @@ mod tests {
         let same = key.apply_digest(digest).unwrap();
         assert_eq!(same.secret, key.secret);
         assert!(matches!(key.next(EXHAUSTED), Err(Error::Exhausted)));
+    }
+
+    #[test]
+    fn fixed_mnemonic_profile_uses_the_entire_derived_seed() {
+        let mut seed = Seed::Words([0; 32]);
+        let tag = seed.profile();
+        assert_eq!(tag, "bip44-bip39-english-24-v1");
+        assert!(Seed::from_profile(tag, *seed.bytes()) == Some(seed));
+        assert!(Seed::from_profile("unknown", [0; 32]).is_none());
+
+        // Python PBKDF2, BIP32 and secp256k1 known answers for this empty
+        // passphrase sentence. These exercise both network and branch choices.
+        for (chipnet, change, compressed) in [
+            (
+                false,
+                false,
+                "02cd17a7a563def7aefb5249639e4d531cfc9c4e5badea1e59e2fcbe179fe49bcf",
+            ),
+            (
+                false,
+                true,
+                "038efbf51817487b9900bef408131f4beb545ea58ca397daaa416008331b8bb48e",
+            ),
+            (
+                true,
+                false,
+                "035a6f28253f35e2ff1ab0b086b8c87f731159661157e5be2ca98188369625dc32",
+            ),
+            (
+                true,
+                true,
+                "03c71cdd713224479fff24b56db524c2385acf09725605e7440de0c34272e2abf5",
+            ),
+        ] {
+            let derived = seed.account(chipnet, change).unwrap().child(0).unwrap();
+            assert_eq!(derived.public_key().as_slice(), hex(compressed));
+        }
+
+        let raw = Seed::Raw([1; 32]);
+        assert_eq!(raw.profile(), "bip44-v1");
+        assert!(Seed::from_profile(raw.profile(), *raw.bytes()) == Some(raw));
+        let legacy = account(raw.bytes(), false, false).unwrap();
+        assert_eq!(
+            raw.account(false, false).unwrap().public_key(),
+            legacy.public_key()
+        );
+        seed = Seed::Words([0xff; 32]);
+        seed.clear();
+        assert!(seed == Seed::Words([0; 32]));
     }
 }

@@ -237,8 +237,9 @@ pub fn read_unlock_stdin() -> Result<UnlockMaterial> {
 
 mod recovery_package;
 pub use recovery_package::read_recovery_package;
+pub(crate) use recovery_package::{MAX_PACKAGE, read_regular_bounded};
 
-/// Recover alone reads two length-prefixed raw phrases through exact FIFO EOF.
+/// Restore input reads two length-prefixed fields through exact FIFO EOF.
 /// The existing single-phrase input modes retain their raw-until-EOF format.
 pub fn read_recovery_stdin() -> Result<(UnlockMaterial, UnlockMaterial)> {
     read_recovery_file(stdin_file()?)

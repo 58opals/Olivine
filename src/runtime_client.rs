@@ -105,9 +105,58 @@ pub fn owner_recovery_discovery(
     if request.wallet_id != wallet_id {
         return Err(ClientError);
     }
+    let body = wire::encode_recovery_discovery_request(&id, &request).map_err(|_| ClientError)?;
+    let reply = recovery_block_reply(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        &id,
+        body,
+    )?;
+    reply
+        .validate_recovery_discovery(profile, &request)
+        .map_err(|_| ClientError)?;
+    Ok(reply)
+}
+
+/// Read selected block creations and spends through the pinned owner endpoint.
+pub fn owner_recovery_coverage(
+    directory: &Path,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    id: wire::CorrelationId,
+    request: wire::RecoveryCoverageRequest,
+) -> Result<Reply> {
+    if request.selection.wallet_id != wallet_id {
+        return Err(ClientError);
+    }
+    let body = wire::encode_recovery_coverage_request(&id, &request).map_err(|_| ClientError)?;
+    let reply = recovery_block_reply(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        &id,
+        body,
+    )?;
+    reply
+        .validate_recovery_coverage(profile, &request)
+        .map_err(|_| ClientError)?;
+    Ok(reply)
+}
+
+fn recovery_block_reply(
+    directory: &Path,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    id: &wire::CorrelationId,
+    body: wire::Frame,
+) -> Result<Reply> {
     wire::ExpectedServer::unlocked_owner(profile, wallet_id, recovery_generation)
         .map_err(|_| ClientError)?;
-    let body = wire::encode_recovery_discovery_request(&id, &request).map_err(|_| ClientError)?;
     let credentials = Credentials::Owner(
         local_client::read_owner_bootstrap(directory)?,
         OwnerContext::Unlocked {
@@ -123,11 +172,7 @@ pub fn owner_recovery_discovery(
         Some(DISCOVERY_REPLY_TIMEOUT),
         None,
     )?;
-    let reply = received_reply(&response, &id, None, None)?;
-    reply
-        .validate_recovery_discovery(profile, &request)
-        .map_err(|_| ClientError)?;
-    Ok(reply)
+    received_reply(&response, id, None, None)
 }
 
 /// Authenticate the selected owner-bootstrap key and inspect its current context.

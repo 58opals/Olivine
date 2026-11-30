@@ -123,9 +123,9 @@ mod tests {
                 key.open(&changed_header, &changed),
                 Err(Error::Authentication)
             );
-            for schema in 5u32..=8 {
+            for schema in 5u32..=9 {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
-                if kind == Kind::Snapshot && (schema <= 7 || profile == Profile::Chipnet) {
+                if kind == Kind::Snapshot {
                     let changed_header = Header::parse(&changed, profile, kind).unwrap();
                     assert_eq!(changed_header.plaintext_schema, schema);
                     assert_eq!(
@@ -139,7 +139,7 @@ mod tests {
                     ));
                 }
             }
-            for schema in [0u32, 9] {
+            for schema in [0u32, 10] {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
                 assert!(Header::parse(&changed, profile, kind).is_err());
             }
@@ -270,11 +270,10 @@ impl Header {
             || self.wallet_id == [0; 16]
             || self.recovery_generation == [0; 16]
             || !matches!(
-                (self.profile, self.kind, self.plaintext_schema),
-                (_, Kind::Snapshot, 1..=7)
-                    | (Profile::Chipnet, Kind::Snapshot, 8)
-                    | (_, Kind::Recovery, 1..=4)
-                    | (_, Kind::CheckpointStage | Kind::CheckpointReleased, 1)
+                (self.kind, self.plaintext_schema),
+                (Kind::Snapshot, 1..=9)
+                    | (Kind::Recovery, 1..=4)
+                    | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
             )
         {
             return Err(Error::Format);

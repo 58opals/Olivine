@@ -153,12 +153,13 @@ pub enum PublicErrorCode {
     EntropyUnavailable,
     InsufficientFunds,
     FragmentedFunds,
+    PaymentLimitExceeded,
     AllocationExhausted,
     UnsupportedData,
     ScanIncomplete,
 }
 impl PublicErrorCode {
-    const NAMES: [(Self, &'static str); 21] = [
+    const NAMES: [(Self, &'static str); 22] = [
         (Self::Unavailable, "unavailable"),
         (Self::WalletLocked, "walletLocked"),
         (Self::ClockUncertain, "clockUncertain"),
@@ -177,6 +178,7 @@ impl PublicErrorCode {
         (Self::EntropyUnavailable, "entropyUnavailable"),
         (Self::InsufficientFunds, "insufficientFunds"),
         (Self::FragmentedFunds, "fragmentedFunds"),
+        (Self::PaymentLimitExceeded, "paymentLimitExceeded"),
         (Self::AllocationExhausted, "allocationExhausted"),
         (Self::UnsupportedData, "unsupportedData"),
         (Self::ScanIncomplete, "scanIncomplete"),
@@ -896,6 +898,69 @@ impl TryFrom<&str> for Policy {
     }
 }
 
+/// Optional satoshi ceilings bound to a single payment preparation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PaymentLimits {
+    pub max_fee_sat: Option<u64>,
+    pub max_total_debit_sat: Option<u64>,
+}
+
+impl PaymentLimits {
+    fn values(self) -> [Option<u64>; 2] {
+        [self.max_fee_sat, self.max_total_debit_sat]
+    }
+
+    fn in_range(self) -> bool {
+        self.values()
+            .into_iter()
+            .flatten()
+            .all(|sat| sat <= MAX_MONEY)
+    }
+
+    pub(crate) fn append_to(self, payload: &mut Vec<u8>) -> Result<(), Error> {
+        if !self.in_range() {
+            return Err(Error::Payload);
+        }
+        // Preserve the original format-1 payload when no ceiling is supplied.
+        let mask = u8::from(self.max_fee_sat.is_some())
+            | (u8::from(self.max_total_debit_sat.is_some()) << 1);
+        if mask != 0 {
+            payload.push(mask);
+            for sat in self.values().into_iter().flatten() {
+                payload.extend_from_slice(&sat.to_le_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    fn parse(input: &mut Input<'_>) -> Result<Self, Error> {
+        if input.0.is_empty() {
+            return Ok(Self::default());
+        }
+        let [mask] = input.array()?;
+        if !(1..=3).contains(&mask) {
+            return Err(Error::Payload);
+        }
+        let limits = Self {
+            max_fee_sat: (mask & 1 != 0).then(|| input.u64()).transpose()?,
+            max_total_debit_sat: (mask & 2 != 0).then(|| input.u64()).transpose()?,
+        };
+        if !limits.in_range() {
+            return Err(Error::Payload);
+        }
+        Ok(limits)
+    }
+
+    pub(crate) fn permits(self, amount_sat: u64, fee_sat: u64) -> bool {
+        self.max_fee_sat.is_none_or(|cap| fee_sat <= cap)
+            && self.max_total_debit_sat.is_none_or(|cap| {
+                amount_sat
+                    .checked_add(fee_sat)
+                    .is_some_and(|debit| debit <= cap)
+            })
+    }
+}
+
 /// Fixed binary grammar only. Parsing a payment-related intention does not
 /// implement its effect, result, operation, authentication or authorization.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -909,6 +974,7 @@ pub(crate) enum Payload {
         network: Profile,
         script: [u8; 25],
         amount_sat: u64,
+        limits: PaymentLimits,
     },
     Operation {
         operation_id: Id,
@@ -996,6 +1062,7 @@ pub(crate) fn parse_payload(tag: EffectTag, payload: &[u8]) -> Result<Payload, E
                 network,
                 script,
                 amount_sat,
+                limits: PaymentLimits::parse(&mut input)?,
             }
         }
         EffectTag::Submit | EffectTag::Cancel => Payload::Operation {

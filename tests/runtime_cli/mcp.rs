@@ -214,23 +214,33 @@ impl Bridge {
             .unwrap();
     }
 
+    #[track_caller]
     fn line(&self) -> Vec<u8> {
-        self.frames
-            .as_ref()
-            .unwrap()
-            .0
-            .recv_timeout(WAIT)
-            .expect("bridge stdout frame")
+        self.reply("unspecified request")
     }
 
+    #[track_caller]
+    fn reply(&self, request: &str) -> Vec<u8> {
+        let started = Instant::now();
+        match self.frames.as_ref().unwrap().0.recv_timeout(WAIT) {
+            Ok(frame) => frame,
+            Err(error) => panic!(
+                "MCP reply to {request} after {:?}: {error}",
+                started.elapsed()
+            ),
+        }
+    }
+
+    #[track_caller]
     fn expect(&self, frame: &str) {
         assert_eq!(self.line(), frame.as_bytes(), "exact protocol stdout");
     }
 
+    #[track_caller]
     pub(super) fn initialize(&mut self, frames: &Value) {
         self.send(string(frames, "initialize"));
         assert_eq!(
-            self.line(),
+            self.reply("initialize"),
             initialize_reply(frames),
             "exact initialize stdout"
         );
@@ -511,7 +521,7 @@ fn assert_catalogue(frame: &[u8], frames: &Value) {
     let Value::Array(descriptors) = &mut expected else {
         panic!("expected frozen tool catalogue")
     };
-    assert_eq!(descriptors.len(), 13);
+    assert_eq!(descriptors.len(), 14);
     for descriptor in descriptors {
         let Value::Object(fields) = descriptor else {
             panic!("expected tool descriptor")
@@ -555,6 +565,7 @@ fn discovery_and_refusals_have_only_protocol_stdout_without_a_local_connection()
     for name in [
         "synchronize_account",
         "create_receive_request",
+        "request_funding_address",
         "prepare_payment",
         "submit_payment",
         "cancel_operation",
@@ -600,6 +611,10 @@ fn discovery_and_refusals_have_only_protocol_stdout_without_a_local_connection()
         for (method, scope) in [
             (
                 "create_receive_request",
+                format!(r#""account_id":"{ACCOUNT}""#),
+            ),
+            (
+                "request_funding_address",
                 format!(r#""account_id":"{ACCOUNT}""#),
             ),
             (
@@ -1063,11 +1078,12 @@ fn deny_tool(bridge: &mut Bridge, frames: &Value) {
     bridge.expect(string(frames, "unavailable_reply"));
 }
 
+#[track_caller]
 pub(super) fn call_tool(bridge: &mut Bridge, id: &str, name: &str, arguments: &str) -> Value {
     bridge.send(&format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":\"{id}\",\"method\":\"tools/call\",\"params\":{{\"name\":\"{name}\",\"arguments\":{arguments}}}}}\n"
     ));
-    let reply = object(&bridge.line());
+    let reply = object(&bridge.reply(name));
     assert_eq!(string(&reply, "id"), id);
     reply
 }

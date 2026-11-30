@@ -1,22 +1,19 @@
 //! One durable enrollment intent per named client and a secret-free launcher.
 
-use super::{Owner, Result, embedded, output, receipts, unlock_with};
+use super::{Owner, Result, embedded, launcher, output, receipts, unlock_with};
 use crate::{
     authority::Policy,
-    hash::{Sha256, sha256},
+    hash::Sha256,
     json::Value,
-    local_protocol::{Command, SetupGrant, SetupGrantStatus, mcp},
-    runtime_client::{CredentialName, CredentialOutput, IntegrationCredentialFile},
+    local_protocol::{Command, CorrelationId, Reply, Request, SetupGrant, SetupGrantStatus, mcp},
+    runtime_client::{
+        self, BridgeControl, ConnectionTarget, CredentialName, CredentialOutput,
+        IntegrationCredentialFile,
+    },
     wallet::{Enrollment, ReadRequest, Revocation, Secret, fresh_client_nonce},
     wallet_state::hex,
 };
-use std::{
-    env,
-    io::ErrorKind,
-    path::{Path, PathBuf},
-    sync::mpsc,
-    thread,
-};
+use std::{env, io::ErrorKind, path::Path, sync::mpsc, thread};
 
 use super::layout::{Layout, PrivateDirectory};
 
@@ -45,7 +42,10 @@ impl Scope {
     }
 
     fn check_embedded_source(self, options: Option<&embedded::Options>) -> Result<()> {
-        if self == Self::Payments && options.is_some_and(|settings| !settings.can_pay()) {
+        if self == Self::Payments
+            && options
+                .is_some_and(|settings| matches!(settings.source, embedded::Source::Directory(_)))
+        {
             return Err("An embedded receive directory requires a read-and-receive grant.");
         }
         Ok(())
@@ -266,10 +266,12 @@ fn source_arguments(options: &embedded::Options) -> Result<Vec<(&'static str, St
             let [tip, headers, block] = source.urls();
             args.extend([
                 ("--https-tip", tip.to_owned()),
-                ("--https-headers", headers.to_owned()),
+                (source.headers_argument(), headers.to_owned()),
                 ("--https-block", block.to_owned()),
-                ("--https-broadcast", broadcast.as_str().to_owned()),
             ]);
+            if let Some(broadcast) = broadcast {
+                args.push(("--https-broadcast", broadcast.as_str().to_owned()));
+            }
         }
         embedded::Source::Peer(peer) => args.push(("--peer", peer.to_string())),
     }
@@ -283,7 +285,16 @@ pub(super) fn host_entry(
 ) -> Result<HostEntry> {
     let mut client = enrolled_client(layout, name)?;
     client.lock()?;
-    let (intent, binding) = connection_records(&client)?;
+    host_entry_for(layout, name, options, &client)
+}
+
+fn host_entry_for(
+    layout: &Layout,
+    name: &str,
+    options: Option<&embedded::Options>,
+    client: &PrivateDirectory,
+) -> Result<HostEntry> {
+    let (intent, binding) = connection_records(client)?;
     intent.scope.check_embedded_source(options)?;
     let pin = hex(&connection_pin(name, intent, binding));
     let directory = layout
@@ -314,50 +325,6 @@ pub(super) fn host_entry(
     })
 }
 
-fn host_launcher_for(
-    layout: &Layout,
-    name: &str,
-    options: Option<&embedded::Options>,
-) -> Result<PathBuf> {
-    let mut client = enrolled_client(layout, name)?;
-    client.lock()?;
-    let (intent, binding) = connection_records(&client)?;
-    intent.scope.check_embedded_source(options)?;
-    let executable = shell_quote(&executable()?);
-    let directory = shell_quote(
-        layout
-            .root
-            .path()
-            .to_str()
-            .ok_or("Cannot represent the setup path for the client.")?,
-    );
-    let client_name = shell_quote(name);
-    let pin = hex(&connection_pin(name, intent, binding));
-    let mut flags = String::new();
-    if let Some(options) = options {
-        use std::fmt::Write as _;
-        for (flag, value) in source_arguments(options)? {
-            write!(flags, " {flag} {}", shell_quote(&value)).unwrap();
-        }
-    }
-    let script = format!(
-        r#"#!/bin/sh
-if [ "$#" -ne 0 ]; then
-    printf '%s\n' 'Olivine MCP launcher takes no arguments.' >&2
-    exit 2
-fi
-exec {executable} setup mcp --directory {directory} --client {client_name} --expected-connection {pin}{flags}
-"#
-    );
-    // An upgraded installation can live alongside the old launcher. A host
-    // already using that launcher keeps its original executable and target.
-    let leaf = format!("mcp-{}.sh", hex(&sha256(script.as_bytes())[..16]));
-    client.ensure_executable(&leaf, script.as_bytes()).map_err(|_| {
-        "Could not prepare the private MCP launcher. Keep the client files and inspect the launcher path and permissions."
-    })?;
-    Ok(client.child(&leaf))
-}
-
 pub(super) fn show_host_launcher(
     layout: &Layout,
     name: &str,
@@ -370,12 +337,11 @@ pub(super) fn show_host_launcher(
     if json || options.is_some_and(|options| matches!(options.source, embedded::Source::Peer(_))) {
         return super::first_run::emit(host_entry(layout, name, options)?.into_value());
     }
-    let launcher = host_launcher_for(layout, name, options)?;
-    let command = launcher
-        .to_str()
-        .filter(|path| !path.chars().any(char::is_control))
-        .ok_or("The launcher path cannot be displayed safely. Use the structured arguments from setup connect for this enrolled client.")?;
-    output(format!("{command}\n").as_bytes())
+    let mut client = enrolled_client(layout, name)?;
+    client.lock()?;
+    let entry = host_entry_for(layout, name, options, &client)?;
+    let path = launcher::prepare(&client, entry)?;
+    output(format!("{path}\n").as_bytes())
 }
 
 fn require_active(binding: Binding, owner: &Owner<'_>) -> Result<()> {
@@ -637,11 +603,93 @@ fn enrolled_client(layout: &Layout, name: &str) -> Result<PrivateDirectory> {
         .ok_or("Run setup connect to enroll this client first.")
 }
 
+pub(super) fn configured_scope(layout: &Layout, name: &str) -> Result<Scope> {
+    let client = enrolled_client(layout, name)?;
+    let (intent, _) = connection_records(&client)?;
+    Ok(intent.scope)
+}
+
 fn connection_records(client: &PrivateDirectory) -> Result<(Intent, Binding)> {
     let intent = Intent::read(client)?.ok_or(BAD_RECORD)?;
     let binding = Binding::read(client, Some(&intent))?
         .ok_or("Repeat setup connect to resolve this client's enrollment.")?;
     Ok((intent, binding))
+}
+
+fn credential_file(
+    client: &PrivateDirectory,
+    binding: Binding,
+) -> Result<IntegrationCredentialFile> {
+    let key_name = CredentialName::new(KEY.into()).map_err(|_| BAD_RECORD)?;
+    IntegrationCredentialFile::new(
+        client.path().to_owned(),
+        key_name,
+        binding.id,
+        binding.generation,
+    )
+    .map_err(|_| BAD_RECORD)
+}
+
+pub(super) struct FundingClient<'a> {
+    layout: &'a Layout,
+    intent: Intent,
+    binding: Binding,
+    credential: IntegrationCredentialFile,
+}
+
+impl<'a> FundingClient<'a> {
+    pub(super) fn open(owner: &Owner<'a>, account_id: [u8; 16], name: &str) -> Result<Self> {
+        CredentialName::new(name.into()).map_err(|_| BAD_RECORD)?;
+        let client = enrolled_client(owner.layout, name)?;
+        let (intent, binding) = connection_records(&client)?;
+        intent.check_owner(owner)?;
+        if intent.account_id != account_id {
+            return Err("This client belongs to a different account.");
+        }
+        Ok(Self {
+            layout: owner.layout,
+            intent,
+            binding,
+            credential: credential_file(&client, binding)?,
+        })
+    }
+
+    pub(super) fn read(&self, request: ReadRequest) -> Result<Reply> {
+        self.layout.root.verify().map_err(|_| BAD_RECORD)?;
+        let wallet = self.layout.wallet();
+        runtime_client::bridge_integration_with(
+            ConnectionTarget::for_wallet(&wallet, self.layout.embedded.as_ref()),
+            self.layout.profile,
+            self.intent.wallet_id,
+            self.intent.recovery_generation,
+            || self.credential.read(&wallet),
+            Request {
+                id: CorrelationId::new("setup-funding").expect("fixed ASCII ID"),
+                command: Command::Read(request),
+            },
+            BridgeControl {
+                stopped: &|| false,
+                claim_application: &|| true,
+            },
+        )
+        .map(|reply| reply.into_reply())
+        .map_err(|_| "Could not verify authenticated access for the selected client.")
+    }
+
+    pub(super) fn payment_granted(&self, owner: &Owner<'_>) -> Result<bool> {
+        if !std::ptr::eq(self.layout, owner.layout) {
+            return Err(BAD_RECORD);
+        }
+        self.intent.check_owner(owner)?;
+        if self.intent.scope != Scope::Payments {
+            return Ok(false);
+        }
+        let grant = self.binding.grant(owner)?;
+        Ok(grant.status == SetupGrantStatus::Active
+            && ["read", "receive", "prepare", "submit", "cancel"]
+                .iter()
+                .all(|required| grant.capabilities.iter().any(|enabled| enabled == required)))
+    }
 }
 
 pub(super) fn serve_stdio(
@@ -658,14 +706,7 @@ pub(super) fn serve_stdio(
             "This MCP launcher targets a different wallet or client grant. Prepare a new launcher for the intended connection.",
         );
     }
-    let key_name = CredentialName::new(KEY.into()).map_err(|_| BAD_RECORD)?;
-    let credential = IntegrationCredentialFile::new(
-        client.path().to_owned(),
-        key_name,
-        binding.id,
-        binding.generation,
-    )
-    .map_err(|_| BAD_RECORD)?;
+    let credential = credential_file(&client, binding)?;
     let run = |layout: &Layout| {
         mcp::run_stdio_with_credential_file_via(
             layout.wallet(),
@@ -681,7 +722,7 @@ pub(super) fn serve_stdio(
         return run(layout);
     };
     intent.scope.check_embedded_source(Some(options))?;
-    embedded::with_authority(layout, options, |layout| {
+    embedded::with_monitoring_authority(layout, options, expected.is_some(), |layout| {
         let owner = Owner::unlocked(layout, unlock_with(layout, options.unlock_material()?)?)?;
         intent.check_owner(&owner)?;
         require_active(binding, &owner)?;

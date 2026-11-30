@@ -24,6 +24,7 @@ const CHAIN_STORE_INITIALIZED: &[u8] =
     b"{\"ok\":true,\"data\":{\"chain_store_initialized\":true}}\n";
 const ENDPOINTS_RECOVERED: &[u8] = b"{\"ok\":true,\"data\":{\"endpoints_recovered\":true}}\n";
 const RECOVERY_DISCOVERY_METHOD: &str = "inspect_recovery_discovery_block";
+const RECOVERY_COVERAGE_METHOD: &str = "inspect_recovery_coverage_block";
 
 #[cfg(test)]
 mod export_conformance;
@@ -37,6 +38,7 @@ type Parsed<T> = Result<T, Usage>;
 enum OwnerBody {
     Request(Request),
     RecoveryDiscovery(wire::RecoveryDiscoveryRequest),
+    RecoveryCoverage(wire::RecoveryCoverageRequest),
     Unlock,
     RotatePassphrase,
     Export {
@@ -50,6 +52,7 @@ enum OwnerBody {
 }
 enum Action {
     Help,
+    VerifyRecoveryHelp,
     Initialize {
         profile: Profile,
         directory: PathBuf,
@@ -63,6 +66,14 @@ enum Action {
         profile: Profile,
         directory: PathBuf,
         package: PathBuf,
+    },
+    VerifyRecovery {
+        profile: Profile,
+        package: PathBuf,
+        wallet_id: [u8; 16],
+        account_id: [u8; 16],
+        child_index: u32,
+        expected_address: String,
     },
     RecoverEndpoints {
         profile: Profile,
@@ -155,6 +166,9 @@ fn agent_method(method: &str) -> bool {
 }
 fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
     let mut args = args.collect::<Vec<_>>();
+    if args == ["verify-recovery", "--help"] {
+        return Ok(Action::VerifyRecoveryHelp);
+    }
     if args == [OsString::from("--help")]
         || (args.len() == 2
             && matches!(
@@ -184,6 +198,7 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
         "initialize"
             | "initialize-chain-store"
             | "recover"
+            | "verify-recovery"
             | "recover-endpoints"
             | "serve"
             | "inspect-owner"
@@ -200,6 +215,14 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
         let allowed = matches!(flag.as_str(), "--profile" | "--state-dir")
             || match kind.as_str() {
                 "recover" => flag == "--recovery-package",
+                "verify-recovery" => matches!(
+                    flag.as_str(),
+                    "--recovery-package"
+                        | "--wallet-id"
+                        | "--account-id"
+                        | "--child-index"
+                        | "--expected-address"
+                ),
                 "initialize-chain-store" => matches!(flag.as_str(), "--chain-store" | "--context"),
                 "serve" => matches!(flag.as_str(), "--peer" | "--chain-store" | "--context"),
                 "owner" => matches!(
@@ -248,6 +271,30 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
             profile,
             store,
             context,
+        });
+    }
+    if kind == "verify-recovery" {
+        let package = path(required(&mut fields, "--recovery-package")?)?;
+        let wallet_id = identifier(required(&mut fields, "--wallet-id")?)?;
+        let account_id = identifier(required(&mut fields, "--account-id")?)?;
+        let index = text(required(&mut fields, "--child-index")?)?;
+        let child_index: u32 = index.parse().map_err(|_| Usage)?;
+        let expected_address = text(required(&mut fields, "--expected-address")?)?;
+        let network = match profile {
+            Profile::Mainnet => olivine::cashaddr::Network::Mainnet,
+            Profile::Chipnet => olivine::cashaddr::Network::Chipnet,
+        };
+        let hash = olivine::cashaddr::decode(network, &expected_address).map_err(|_| Usage)?;
+        if !fields.is_empty() || child_index >= 1 << 31 || child_index.to_string() != index {
+            return Err(Usage);
+        }
+        return Ok(Action::VerifyRecovery {
+            profile,
+            package,
+            wallet_id,
+            account_id,
+            child_index,
+            expected_address: olivine::cashaddr::encode(network, &hash),
         });
     }
     let directory = path(required(&mut fields, "--state-dir")?)?;
@@ -356,9 +403,12 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
                     | "list_payments"
                     | "get_payment_relay_context"
                     | "get_recovery_status"
+                    | "get_words_receive_operation"
                     | "get_allocation_frontiers"
+                    | "verify_recovered_receive_address"
                     | "get_payment_policy"
                     | RECOVERY_DISCOVERY_METHOD
+                    | RECOVERY_COVERAGE_METHOD
                     | "create_receive_request"
                     | "synchronize_account"
                     | "cancel_operation"
@@ -390,6 +440,11 @@ fn parse(args: impl Iterator<Item = OsString>) -> Parsed<Action> {
         } else if method == RECOVERY_DISCOVERY_METHOD {
             OwnerBody::RecoveryDiscovery(
                 wire::recovery_discovery_from_params(params.as_deref().unwrap_or("{}").as_bytes())
+                    .map_err(|_| Usage)?,
+            )
+        } else if method == RECOVERY_COVERAGE_METHOD {
+            OwnerBody::RecoveryCoverage(
+                wire::recovery_coverage_from_params(params.as_deref().unwrap_or("{}").as_bytes())
                     .map_err(|_| Usage)?,
             )
         } else if method == "export_recovery" {
@@ -498,18 +553,19 @@ fn client_with_fee_rate(
     }
     status
 }
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    bytes
+        .iter()
+        .flat_map(|&byte| {
+            [
+                DIGITS[(byte >> 4) as usize] as char,
+                DIGITS[(byte & 15) as usize] as char,
+            ]
+        })
+        .collect()
+}
 fn credential_metadata(issue: &olivine::wallet::CredentialIssue, delivery: &str) -> Vec<u8> {
-    fn hex(id: &[u8; 16]) -> String {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        id.iter()
-            .flat_map(|&byte| {
-                [
-                    DIGITS[(byte >> 4) as usize] as char,
-                    DIGITS[(byte & 15) as usize] as char,
-                ]
-            })
-            .collect()
-    }
     format!(
         "{{\"ok\":true,\"data\":{{\"integration_id\":\"{}\",\"grant_id\":\"{}\",\"credential_generation\":\"{}\",\"credential_delivery\":\"{}\"}}}}\n",
         hex(&issue.integration_id),
@@ -568,6 +624,13 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        Action::VerifyRecoveryHelp => {
+            if stdout(recovery::VERIFY_HELP.as_bytes()) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         Action::Initialize { profile, directory } => {
             let initialized = {
                 let material = match local_client::read_unlock_stdin() {
@@ -595,6 +658,21 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             directory,
             package,
         } => recovery::run(profile, &directory, &package),
+        Action::VerifyRecovery {
+            profile,
+            package,
+            wallet_id,
+            account_id,
+            child_index,
+            expected_address,
+        } => recovery::verify(
+            profile,
+            &package,
+            wallet_id,
+            account_id,
+            child_index,
+            &expected_address,
+        ),
         Action::InitializeChainStore {
             profile,
             store,
@@ -644,6 +722,23 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
                         return client(Err(local_client::ClientError));
                     };
                     return client(runtime_client::owner_recovery_discovery(
+                        &directory,
+                        profile,
+                        wallet_id,
+                        recovery_generation,
+                        CorrelationId::new("cli").expect("fixed ASCII id"),
+                        request,
+                    ));
+                }
+                OwnerBody::RecoveryCoverage(request) => {
+                    let OwnerContext::Unlocked {
+                        wallet_id,
+                        recovery_generation,
+                    } = context
+                    else {
+                        return client(Err(local_client::ClientError));
+                    };
+                    return client(runtime_client::owner_recovery_coverage(
                         &directory,
                         profile,
                         wallet_id,

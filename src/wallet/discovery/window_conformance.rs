@@ -75,7 +75,14 @@ fn matcher_composes_two_distinct_nonempty_groups_in_input_order() {
     .unwrap();
     let (profile, branch, children) = (profile(scope), branch(scope), children(scope));
     let mut watches = Vec::new();
-    append_watch_scripts(&seed, profile, branch, children.clone(), &mut watches).unwrap();
+    append_watch_scripts(
+        &bip32::Seed::Raw(seed),
+        profile,
+        branch,
+        children.clone(),
+        &mut watches,
+    )
+    .unwrap();
     prepare_watches(&mut watches).unwrap();
     let actual =
         observe_window(profile, branch, &children, &blocks, &points, &watches, None).unwrap();
