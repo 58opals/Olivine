@@ -3,20 +3,18 @@
 
 use olivine::{
     chain_store::ChainStore,
-    contextual::{Clock, Profile},
+    contextual::Clock,
     hash::sha256d,
-    local_protocol::{ExpectedServer, Hello, WireChallenge, answer_challenge},
     runtime_clock::ClockMonitor,
     synchronization::{SyncLimits, synchronize},
-    wallet::{ChainAvailability, OwnerSession, ReadRequest, ReadSession, Wallet},
+    wallet::{ChainAvailability, ReadRequest, ReadSession, Wallet},
 };
 use std::{
-    error::Error,
-    fs::{self, DirBuilder, OpenOptions},
+    fs::{self, DirBuilder},
     hint::black_box,
     io::{self, Read, Write},
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::DirBuilderExt,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -26,25 +24,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
-const PROFILE: Profile = Profile::Mainnet;
+mod common;
+use common::{PROFILE, Result, Scratch, bytes, context, descendants, install_fixture, owner};
 const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 const PHRASE: &[u8] = b"public benchmark recovery phrase";
 
 #[path = "foundation_bench/large_state.rs"]
 mod large_state;
-
-fn bytes(text: &str) -> Vec<u8> {
-    let compact: String = text.split_ascii_whitespace().collect();
-    assert_eq!(compact.len() % 2, 0);
-    compact
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
 
 fn row(text: &'static str, id: &str) -> Vec<&'static str> {
     text.lines()
@@ -52,45 +38,6 @@ fn row(text: &'static str, id: &str) -> Vec<&'static str> {
         .map(|line| line.split('\t').collect::<Vec<_>>())
         .find(|fields| fields[0] == id)
         .expect("packaged fixture row")
-}
-
-fn context() -> Vec<[u8; 80]> {
-    bytes(include_str!(
-        "../tests/fixtures/mainnet-970882-970892.headers.hex"
-    ))
-    .as_chunks::<80>()
-    .0
-    .to_vec()
-}
-
-fn descendants() -> Vec<[u8; 80]> {
-    bytes(include_str!("../tests/fixtures/mainnet-970893-970900.hex"))
-        .as_chunks::<80>()
-        .0
-        .to_vec()
-}
-
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> io::Result<Self> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "olivine-foundation-bench-{}-{nonce}",
-            std::process::id()
-        ));
-        DirBuilder::new().mode(0o700).create(&path)?;
-        Ok(Self(path))
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("benchmark scratch cleanup failed: {error}");
-        }
-    }
 }
 
 struct World {
@@ -106,22 +53,9 @@ impl World {
         Self::from_envelope(bytes(fixture[3]), bytes(fixture[11]))
     }
     fn from_envelope(phrase: Vec<u8>, envelope: Vec<u8>) -> Result<Self> {
-        let scratch = Scratch::new()?;
+        let scratch = Scratch::new("foundation")?;
         let wallet = scratch.0.join("wallet");
-        DirBuilder::new().mode(0o700).create(&wallet)?;
-        for (name, contents) in [
-            ("wallet.oliv", envelope),
-            ("owner.bootstrap", (0x60..0x80).collect()),
-            ("wallet.lock", Vec::new()),
-        ] {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(wallet.join(name))?;
-            file.write_all(&contents)?;
-            file.sync_all()?;
-        }
+        install_fixture(&wallet, &envelope)?;
         DirBuilder::new()
             .mode(0o700)
             .create(scratch.0.join("spool"))?;
@@ -398,27 +332,6 @@ fn sample(
         counts.requests
     );
     Ok(())
-}
-
-fn owner(wallet: &mut Wallet) -> Result<OwnerSession> {
-    let info = wallet.info()?;
-    let hello = Hello {
-        principal_id: [0; 16],
-        credential_generation: 1,
-        client_nonce: [0x55; 32],
-    };
-    let attempt = wallet.owner_auth_attempt()?;
-    let pending = wallet.owner_challenge(attempt, hello.client_nonce)?;
-    let expected =
-        ExpectedServer::unlocked_owner(PROFILE, info.wallet_id, info.recovery_generation)?;
-    let key = std::array::from_fn(|index| 0x60 + index as u8);
-    let proof = answer_challenge(
-        &key,
-        &hello,
-        &expected,
-        &WireChallenge::from(pending.challenge()),
-    )?;
-    Ok(wallet.authenticate_owner(pending, proof)?)
 }
 
 fn sync(

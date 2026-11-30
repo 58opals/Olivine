@@ -3,7 +3,6 @@
 
 use olivine::{
     chain_store::ChainStore,
-    contextual::Profile,
     local_protocol::{ExpectedServer, Hello, WireChallenge, answer_challenge},
     runtime_clock::ClockMonitor,
     wallet::{
@@ -11,85 +10,14 @@ use olivine::{
         OwnerSession, PrepareRequest, ReadRequest, ReadSession, Wallet,
     },
 };
-use std::{
-    error::Error,
-    fs::{self, DirBuilder, OpenOptions},
-    io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-    path::PathBuf,
-    time::{Instant, SystemTime, UNIX_EPOCH},
-};
+use std::{fs, time::Instant};
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
-const PROFILE: Profile = Profile::Mainnet;
+mod common;
+use common::{PROFILE, Result, Scratch, bytes, context, descendants, install_fixture, owner};
+
 const OPERATION: [u8; 16] = [
     0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
 ];
-
-fn bytes(text: &str) -> Vec<u8> {
-    let text: String = text.split_ascii_whitespace().collect();
-    assert_eq!(text.len() % 2, 0);
-    text.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
-
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> io::Result<Self> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "olivine-payment-gate-bench-{}-{nonce}",
-            std::process::id()
-        ));
-        DirBuilder::new().mode(0o700).create(&root)?;
-        Ok(Self(root))
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("benchmark scratch cleanup failed: {error}");
-        }
-    }
-}
-
-fn write_new(path: PathBuf, contents: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(contents)?;
-    file.sync_all()
-}
-
-fn owner(wallet: &mut Wallet) -> Result<OwnerSession> {
-    let info = wallet.info()?;
-    let hello = Hello {
-        principal_id: [0; 16],
-        credential_generation: 1,
-        client_nonce: [0x55; 32],
-    };
-    let attempt = wallet.owner_auth_attempt()?;
-    let pending = wallet.owner_challenge(attempt, hello.client_nonce)?;
-    let expected =
-        ExpectedServer::unlocked_owner(PROFILE, info.wallet_id, info.recovery_generation)?;
-    let key = std::array::from_fn(|index| 0x60 + index as u8);
-    let proof = answer_challenge(
-        &key,
-        &hello,
-        &expected,
-        &WireChallenge::from(pending.challenge()),
-    )?;
-    Ok(wallet.authenticate_owner(pending, proof)?)
-}
 
 fn operation(
     wallet: &mut Wallet,
@@ -157,31 +85,14 @@ fn main() -> Result<()> {
         plain,
     )?);
 
-    let scratch = Scratch::new()?;
+    let scratch = Scratch::new("payment-gate")?;
     let path = scratch.0.join("wallet");
-    DirBuilder::new().mode(0o700).create(&path)?;
-    write_new(path.join("wallet.oliv"), &envelope)?;
-    write_new(
-        path.join("owner.bootstrap"),
-        &(0x60..0x80).collect::<Vec<_>>(),
-    )?;
-    write_new(path.join("wallet.lock"), &[])?;
+    install_fixture(&path, &envelope)?;
     let mut wallet = Wallet::open(&path, PROFILE)?;
     wallet.unlock(&bytes(row[3]))?;
-    let context: Vec<[u8; 80]> = bytes(include_str!(
-        "../tests/fixtures/mainnet-970882-970892.headers.hex"
-    ))
-    .as_chunks::<80>()
-    .0
-    .to_vec();
-    let descendants: Vec<[u8; 80]> =
-        bytes(include_str!("../tests/fixtures/mainnet-970893-970900.hex"))
-            .as_chunks::<80>()
-            .0
-            .to_vec();
     let chain_path = scratch.0.join("chain");
-    let mut store = ChainStore::create(&chain_path, PROFILE, &context)?;
-    store.replay_batch(&descendants)?;
+    let mut store = ChainStore::create(&chain_path, PROFILE, &context())?;
+    store.replay_batch(&descendants())?;
     let owner = owner(&mut wallet)?;
     let info = wallet.info()?;
     let mut clock = ClockMonitor::new(0)?;
