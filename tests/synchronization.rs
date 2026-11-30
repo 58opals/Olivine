@@ -1,11 +1,12 @@
 //! Concrete loopback/store composition using exposed static custody fixtures.
 //! Actual historical headers/body prove as-of progress only, never live Current.
 use olivine::{
+    block_download::AcquireError::NotFound,
     chain_store::ChainStore,
     contextual::Profile,
     hash::sha256,
     runtime_clock::ClockMonitor,
-    synchronization::{self, SyncLimits, synchronize},
+    synchronization::{self, SyncLimits, SyncProgress, synchronize},
     wallet::{ChainAvailability, Wallet},
 };
 use std::{
@@ -147,6 +148,61 @@ impl Drop for Fixture {
     }
 }
 
+struct Session<'a> {
+    fixture: &'a Fixture,
+    wallet: Wallet,
+    store: ChainStore,
+    clock: ClockMonitor,
+}
+
+impl<'a> Session<'a> {
+    fn new(fixture: &'a Fixture, wallet: Wallet, store: ChainStore) -> Self {
+        Self {
+            fixture,
+            wallet,
+            store,
+            clock: ClockMonitor::new(0).unwrap(),
+        }
+    }
+
+    fn reopen(self) -> Self {
+        let fixture = self.fixture;
+        drop(self);
+        let store = fixture.reopen_store();
+        Self::new(fixture, fixture.unlock(), store)
+    }
+
+    fn run(
+        &mut self,
+        configuration: SyncLimits,
+        steps: Vec<Step>,
+    ) -> Result<SyncProgress, synchronization::Error> {
+        run(
+            self.fixture,
+            &mut self.store,
+            &mut self.wallet,
+            &mut self.clock,
+            configuration,
+            steps,
+        )
+    }
+
+    fn synchronize(
+        &mut self,
+        address: SocketAddr,
+        configuration: SyncLimits,
+    ) -> Result<SyncProgress, synchronization::Error> {
+        synchronize(
+            address,
+            &mut self.store,
+            &mut self.wallet,
+            &self.fixture.spool,
+            &mut self.clock,
+            configuration,
+        )
+    }
+}
+
 fn handshake(stream: &mut TcpStream, profile: Profile) {
     let frame = read_frame(stream, profile, 4096).unwrap();
     let nonce = assert_client_version(&frame, profile);
@@ -164,6 +220,11 @@ enum Step {
     Disconnect { request: Vec<u8>, partial: Vec<u8> },
     Closed,
 }
+
+fn headers_then_body(stage: &'static str, height: u32, present: bool) -> Vec<Step> {
+    vec![Step::Headers(stage, "empty"), Step::Body(height, present)]
+}
+
 fn server(profile: Profile, steps: Vec<Step>) -> (SocketAddr, thread::JoinHandle<()>) {
     let (address, handle, _) = counted_server(profile, steps);
     (address, handle)
@@ -292,13 +353,24 @@ fn run(
     clock: &mut ClockMonitor,
     configuration: SyncLimits,
     steps: Vec<Step>,
-) -> Result<synchronization::SyncProgress, synchronization::Error> {
+) -> Result<SyncProgress, synchronization::Error> {
     let (addr, peer) = server(f.profile, steps);
     let result = synchronize(addr, store, wallet, &f.spool, clock, configuration);
     peer.join().unwrap();
     f.no_spool();
     result
 }
+
+#[track_caller]
+fn assert_progress(progress: &SyncProgress, expected: (u32, u32, bool)) {
+    let actual = (
+        progress.admitted_headers,
+        progress.scanned_blocks,
+        progress.header_complete,
+    );
+    assert_eq!(actual, expected);
+}
+
 fn not_current(view: &olivine::wallet::ScanView) {
     assert_ne!(view.availability, ChainAvailability::Current);
     assert!(!view.spend_ready);
@@ -310,83 +382,42 @@ fn unavailable_peer() -> SocketAddr {
 #[test]
 fn checkpoint_scan_resumes_after_budget_and_both_stores_reopen_to_complete_asof_only() {
     let f = Fixture::new("mainnet-snapshot");
-    let mut store = f.store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
-    let before = wallet.info().unwrap();
-    let first = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(0),
-        vec![Step::Headers("checkpoint", "empty")],
-    )
-    .unwrap();
-    assert_eq!(
-        (
-            first.admitted_headers,
-            first.scanned_blocks,
-            first.header_complete
-        ),
-        (0, 0, true)
-    );
+    let store = f.store();
+    let mut session = Session::new(&f, f.unlock(), store);
+    let before = session.wallet.info().unwrap();
+    let first = session
+        .run(limit(0), vec![Step::Headers("checkpoint", "empty")])
+        .unwrap();
+    assert_progress(&first, (0, 0, true));
     assert!(!first.view.scan_complete);
     assert_eq!(first.view.confirmed_sat, None);
     not_current(&first.view);
-    assert_eq!(store.sequence(), 1);
-    drop(wallet);
-    drop(store);
-    let mut store = f.reopen_store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
-    let progress = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(1),
-        vec![
-            Step::Headers("checkpoint", "empty"),
-            Step::Body(970892, true),
-        ],
-    )
-    .unwrap();
-    assert_eq!(
-        (
-            progress.admitted_headers,
-            progress.scanned_blocks,
-            progress.header_complete
-        ),
-        (0, 1, true)
-    );
+    assert_eq!(session.store.sequence(), 1);
+    session = session.reopen();
+    let progress = session
+        .run(limit(1), headers_then_body("checkpoint", 970892, true))
+        .unwrap();
+    assert_progress(&progress, (0, 1, true));
     assert!(progress.view.scan_complete && progress.view.discovery_complete);
     assert_eq!(progress.view.scan_tip, Some(progress.view.selected_tip));
     assert_eq!(progress.view.selected_tip.height, 970892);
     assert_eq!(progress.view.confirmed_sat, Some(0));
     not_current(&progress.view);
-    assert_eq!(wallet.info().unwrap().receive_next, before.receive_next);
-    assert_eq!(wallet.info().unwrap().account_id, before.account_id);
-    let sequence = wallet.info().unwrap().sequence;
-    drop(wallet);
-    drop(store);
-    let mut store = f.reopen_store();
-    let mut wallet = f.unlock();
-    let view = wallet.sync_view(&store).unwrap();
+    assert_eq!(
+        session.wallet.info().unwrap().receive_next,
+        before.receive_next
+    );
+    assert_eq!(session.wallet.info().unwrap().account_id, before.account_id);
+    let sequence = session.wallet.info().unwrap().sequence;
+    session = session.reopen();
+    let view = session.wallet.sync_view(&session.store).unwrap();
     assert!(view.scan_complete);
     assert_eq!(view.confirmed_sat, Some(0));
     not_current(&view);
-    assert_eq!(wallet.info().unwrap().sequence, sequence);
-    let mut clock = ClockMonitor::new(0).unwrap();
-    let again = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(0),
-        vec![Step::Headers("checkpoint", "empty")],
-    )
-    .unwrap();
+    assert_eq!(session.wallet.info().unwrap().sequence, sequence);
+    let again = session
+        .run(limit(0), vec![Step::Headers("checkpoint", "empty")])
+        .unwrap();
     assert_eq!(again.scanned_blocks, 0);
     assert!(again.view.scan_complete);
     not_current(&again.view);
@@ -395,169 +426,86 @@ fn checkpoint_scan_resumes_after_budget_and_both_stores_reopen_to_complete_asof_
 #[test]
 fn durable_headers_ahead_of_missing_body_reopen_and_resume_exact_next_available_block() {
     let f = Fixture::new("mainnet-snapshot");
-    let mut store = f.store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
+    let store = f.store();
+    let mut session = Session::new(&f, f.unlock(), store);
     let mut header_limited = limit(0);
     header_limited.max_header_batches = 1;
-    let partial = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        header_limited,
-        vec![Step::Headers("checkpoint", "eight")],
-    )
-    .unwrap();
-    assert_eq!(
-        (
-            partial.admitted_headers,
-            partial.scanned_blocks,
-            partial.header_complete
-        ),
-        (8, 0, false)
-    );
+    let partial = session
+        .run(header_limited, vec![Step::Headers("checkpoint", "eight")])
+        .unwrap();
+    assert_progress(&partial, (8, 0, false));
     assert!(!partial.view.scan_complete);
     not_current(&partial.view);
-    let result = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(2),
-        vec![
-            Step::Headers("advanced8", "empty"),
-            Step::Body(970892, false),
-        ],
-    );
+    let result = session.run(limit(2), headers_then_body("advanced8", 970892, false));
     assert!(matches!(
         result,
-        Err(synchronization::Error::Acquire(
-            olivine::block_download::AcquireError::NotFound
-        ))
+        Err(synchronization::Error::Acquire(NotFound))
     ));
-    assert_eq!(store.chain().header_count(), 8);
-    assert_eq!(store.sequence(), 2);
-    let v = wallet.sync_view(&store).unwrap();
+    assert_eq!(session.store.chain().header_count(), 8);
+    assert_eq!(session.store.sequence(), 2);
+    let v = session.wallet.sync_view(&session.store).unwrap();
     assert_eq!(v.selected_tip.height, 970900);
     assert_eq!(v.scan_tip, None);
     assert_eq!(v.confirmed_sat, None);
     not_current(&v);
-    drop(wallet);
-    drop(store);
-    let mut store = f.reopen_store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
-    let second = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(1),
-        vec![
-            Step::Headers("advanced8", "empty"),
-            Step::Body(970892, true),
-        ],
-    )
-    .unwrap();
+    session = session.reopen();
+    let second = session
+        .run(limit(1), headers_then_body("advanced8", 970892, true))
+        .unwrap();
     assert_eq!((second.admitted_headers, second.scanned_blocks), (0, 1));
     assert_eq!(second.view.scan_tip.unwrap().height, 970892);
     assert!(!second.view.scan_complete);
     assert_eq!(second.view.confirmed_sat, None);
     not_current(&second.view);
-    drop(wallet);
-    drop(store);
-    let mut store = f.reopen_store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
-    let third = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(1),
-        vec![
-            Step::Headers("advanced8", "empty"),
-            Step::Body(970893, false),
-        ],
-    );
+    session = session.reopen();
+    let third = session.run(limit(1), headers_then_body("advanced8", 970893, false));
     assert!(matches!(
         third,
-        Err(synchronization::Error::Acquire(
-            olivine::block_download::AcquireError::NotFound
-        ))
+        Err(synchronization::Error::Acquire(NotFound))
     ));
-    let v = wallet.sync_view(&store).unwrap();
+    let v = session.wallet.sync_view(&session.store).unwrap();
     assert_eq!(v.selected_tip.height, 970900);
     assert_eq!(v.scan_tip.unwrap().height, 970892);
     not_current(&v);
-    assert_eq!(store.sequence(), 2);
+    assert_eq!(session.store.sequence(), 2);
     let bytes = fs::read(&f.chain).unwrap();
-    let no_progress = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(0),
-        vec![Step::Headers("advanced8", "eight")],
-    );
+    let no_progress = session.run(limit(0), vec![Step::Headers("advanced8", "eight")]);
     assert!(matches!(
         no_progress,
         Err(synchronization::Error::NoProgress)
     ));
     assert_eq!(fs::read(&f.chain).unwrap(), bytes);
-    not_current(&wallet.sync_view(&store).unwrap());
+    not_current(&session.wallet.sync_view(&session.store).unwrap());
 }
 
 #[test]
 fn body_integrity_failure_and_total_deadline_preserve_progress_then_retry_succeeds() {
     let f = Fixture::new("mainnet-snapshot");
-    let mut store = f.store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
+    let store = f.store();
+    let mut session = Session::new(&f, f.unlock(), store);
     let original = fs::read(&f.chain).unwrap();
-    let bad = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
+    let bad = session.run(
         limit(1),
         vec![Step::Headers("checkpoint", "empty"), Step::MalformedBody],
     );
     assert!(matches!(bad, Err(synchronization::Error::Body(_))));
     assert_eq!(fs::read(&f.chain).unwrap(), original);
-    assert_eq!(wallet.scan_view().unwrap().scan_tip, None);
-    not_current(&wallet.sync_view(&store).unwrap());
+    assert_eq!(session.wallet.scan_view().unwrap().scan_tip, None);
+    not_current(&session.wallet.sync_view(&session.store).unwrap());
     let mut short = limit(1);
     short.timeout = Duration::from_secs(2);
     let started = Instant::now();
-    let timed = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        short,
-        vec![Step::DelayedHeaders, Step::DelayedBody],
-    );
+    let timed = session.run(short, vec![Step::DelayedHeaders, Step::DelayedBody]);
     assert!(
         matches!(&timed, Err(synchronization::Error::Timeout))
             || matches!(&timed,Err(synchronization::Error::Acquire(olivine::header_download::AcquireError::Network(e)))if e.kind()==io::ErrorKind::TimedOut)
     );
     assert!(started.elapsed() < Duration::from_secs(5));
-    not_current(&wallet.sync_view(&store).unwrap());
-    assert_eq!(wallet.scan_view().unwrap().scan_tip, None);
-    let good = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        limit(1),
-        vec![
-            Step::Headers("checkpoint", "empty"),
-            Step::Body(970892, true),
-        ],
-    )
-    .unwrap();
+    not_current(&session.wallet.sync_view(&session.store).unwrap());
+    assert_eq!(session.wallet.scan_view().unwrap().scan_tip, None);
+    let good = session
+        .run(limit(1), headers_then_body("checkpoint", 970892, true))
+        .unwrap();
     assert_eq!(good.scanned_blocks, 1);
     assert!(good.view.scan_complete);
     not_current(&good.view);
@@ -678,57 +626,33 @@ fn known_only_header_cursor_publishes_and_reopens_across_a_one_batch_limit() {
         "fixtures/sync-contextual-mainnet-known-cursor2-v2.hex"
     ));
     fs::write(&f.chain, &literal).unwrap();
-    let mut store = f.reopen_store();
+    let store = f.reopen_store();
     assert_eq!(store.sequence(), 3);
     assert_eq!(store.chain().selected_tip().height, 970900);
     let selected = store.chain().selected_tip();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
+    let mut session = Session::new(&f, f.unlock(), store);
     let configuration = SyncLimits {
         max_header_batches: 1,
         ..limit(0)
     };
-    let first = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        configuration,
-        vec![Step::Headers("cursor2", "eight")],
-    )
-    .unwrap();
+    let first = session
+        .run(configuration, vec![Step::Headers("cursor2", "eight")])
+        .unwrap();
+    assert_progress(&first, (0, 0, false));
+    assert_eq!(session.store.chain().selected_tip(), selected);
     assert_eq!(
-        (
-            first.admitted_headers,
-            first.scanned_blocks,
-            first.header_complete
-        ),
-        (0, 0, false)
-    );
-    assert_eq!(store.chain().selected_tip(), selected);
-    assert_eq!(
-        store.sequence(),
+        session.store.sequence(),
         4,
         "known-only advancement must publish its cursor"
     );
     let snapshot = fs::read(&f.chain).unwrap();
     assert_eq!(&snapshot[72..104], bytes(block_request(970900)[2]));
     not_current(&first.view);
-    drop(wallet);
-    drop(store);
-    let mut store = f.reopen_store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
-    assert_eq!(store.sequence(), 4);
-    let second = run(
-        &f,
-        &mut store,
-        &mut wallet,
-        &mut clock,
-        configuration,
-        vec![Step::Headers("advanced8", "empty")],
-    )
-    .unwrap();
+    session = session.reopen();
+    assert_eq!(session.store.sequence(), 4);
+    let second = session
+        .run(configuration, vec![Step::Headers("advanced8", "empty")])
+        .unwrap();
     assert!(
         second.header_complete,
         "restart must use the acknowledged cursor rather than repeat known prefix"
@@ -736,7 +660,7 @@ fn known_only_header_cursor_publishes_and_reopens_across_a_one_batch_limit() {
     assert_eq!((second.admitted_headers, second.scanned_blocks), (0, 0));
     assert!(!second.view.scan_complete);
     not_current(&second.view);
-    assert_eq!(store.chain().selected_tip(), selected);
+    assert_eq!(session.store.chain().selected_tip(), selected);
 }
 
 #[test]
@@ -752,36 +676,17 @@ fn stored_current_cold_open_loses_live_proof_and_future_floor_survives_clock_ref
     drop(wallet);
     drop(store);
     let f = Fixture::new("mainnet-future-effect-floor");
-    let mut store = f.store();
-    let mut wallet = f.unlock();
-    let mut clock = ClockMonitor::new(0).unwrap();
-    let result = synchronize(
-        unavailable_peer(),
-        &mut store,
-        &mut wallet,
-        &f.spool,
-        &mut clock,
-        limit(0),
-    );
+    let store = f.store();
+    let mut session = Session::new(&f, f.unlock(), store);
+    let result = session.synchronize(unavailable_peer(), limit(0));
     assert!(matches!(result, Err(synchronization::Error::Clock(_))));
-    not_current(&wallet.sync_view(&store).unwrap());
-    let sequence = wallet.info().unwrap().sequence;
-    drop(wallet);
-    drop(store);
-    let mut store = f.reopen_store();
-    let mut wallet = f.unlock();
-    assert_eq!(wallet.info().unwrap().sequence, sequence);
-    let mut clock = ClockMonitor::new(0).unwrap();
+    not_current(&session.wallet.sync_view(&session.store).unwrap());
+    let sequence = session.wallet.info().unwrap().sequence;
+    session = session.reopen();
+    assert_eq!(session.wallet.info().unwrap().sequence, sequence);
     assert!(matches!(
-        synchronize(
-            unavailable_peer(),
-            &mut store,
-            &mut wallet,
-            &f.spool,
-            &mut clock,
-            limit(0)
-        ),
+        session.synchronize(unavailable_peer(), limit(0)),
         Err(synchronization::Error::Clock(_))
     ));
-    not_current(&wallet.sync_view(&store).unwrap());
+    not_current(&session.wallet.sync_view(&session.store).unwrap());
 }

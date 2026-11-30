@@ -76,11 +76,15 @@ fn one_admitted_connection_serves_headers_and_three_blocks_with_ping_and_fragmen
     fixture.no_spool();
 }
 
+#[track_caller]
+fn assert_checkpoint_scan(wallet: &Wallet) {
+    assert_eq!(wallet.scan_view().unwrap().scan_tip.unwrap().height, 970892);
+}
+
 #[test]
 fn interrupted_reused_connection_preserves_committed_body_and_reopens_at_next_block() {
     let fixture = Fixture::new("mainnet-snapshot");
-    let mut wallet = fixture.unlock();
-    let mut store = fixture.store();
+    let mut session = Session::new(&fixture, fixture.unlock(), fixture.store());
     let mut steps = initial_headers();
     steps.extend([
         body_step(970892),
@@ -94,31 +98,13 @@ fn interrupted_reused_connection_preserves_committed_body_and_reopens_at_next_bl
         Step::Closed,
     ]);
     let (address, peer, connections) = counted_server(Profile::Mainnet, steps);
-    let result = synchronize(
-        address,
-        &mut store,
-        &mut wallet,
-        &fixture.spool,
-        &mut ClockMonitor::new(0).unwrap(),
-        limit(3),
-    );
+    let result = session.synchronize(address, limit(3));
     assert!(matches!(result, Err(synchronization::Error::Acquire(_))));
-    assert_eq!(wallet.scan_view().unwrap().scan_tip.unwrap().height, 970892);
+    assert_checkpoint_scan(&session.wallet);
     fixture.no_spool();
-    drop(wallet);
-    drop(store);
-    let mut wallet = fixture.unlock();
-    let mut store = fixture.reopen_store();
-    assert_eq!(wallet.scan_view().unwrap().scan_tip.unwrap().height, 970892);
-    let progress = synchronize(
-        address,
-        &mut store,
-        &mut wallet,
-        &fixture.spool,
-        &mut ClockMonitor::new(0).unwrap(),
-        limit(2),
-    )
-    .unwrap();
+    session = session.reopen();
+    assert_checkpoint_scan(&session.wallet);
+    let progress = session.synchronize(address, limit(2)).unwrap();
     peer.join().unwrap();
     assert_eq!(connections.load(Ordering::Relaxed), 2);
     assert_eq!(progress.scanned_blocks, 2);
@@ -132,8 +118,7 @@ fn interrupted_reused_connection_preserves_committed_body_and_reopens_at_next_bl
 fn invalid_reply_discards_reused_session_before_a_new_bounded_invocation() {
     for invalid in ["checksum", "header", "handshake", "body"] {
         let fixture = Fixture::new("mainnet-snapshot");
-        let mut wallet = fixture.unlock();
-        let mut store = fixture.store();
+        let mut session = Session::new(&fixture, fixture.unlock(), fixture.store());
         let mut reply = frame(Profile::Mainnet, "block", &mainnet_body(970893));
         match invalid {
             "checksum" => reply[20] ^= 1,
@@ -162,14 +147,7 @@ fn invalid_reply_discards_reused_session_before_a_new_bounded_invocation() {
             Step::Closed,
         ]);
         let (address, peer, connections) = counted_server(Profile::Mainnet, steps);
-        let result = synchronize(
-            address,
-            &mut store,
-            &mut wallet,
-            &fixture.spool,
-            &mut ClockMonitor::new(0).unwrap(),
-            limit(3),
-        );
+        let result = session.synchronize(address, limit(3));
         if invalid == "body" {
             assert!(matches!(result, Err(synchronization::Error::Body(_))));
         } else {
@@ -178,16 +156,9 @@ fn invalid_reply_discards_reused_session_before_a_new_bounded_invocation() {
                 "{invalid}"
             );
         }
-        assert_eq!(wallet.scan_view().unwrap().scan_tip.unwrap().height, 970892);
-        let progress = synchronize(
-            address,
-            &mut store,
-            &mut wallet,
-            &fixture.spool,
-            &mut ClockMonitor::new(0).unwrap(),
-            limit(2),
-        )
-        .unwrap();
+        assert_checkpoint_scan(&session.wallet);
+        session.clock = ClockMonitor::new(0).unwrap();
+        let progress = session.synchronize(address, limit(2)).unwrap();
         peer.join().unwrap();
         assert_eq!(connections.load(Ordering::Relaxed), 2, "{invalid}");
         assert_eq!(progress.scanned_blocks, 2);
