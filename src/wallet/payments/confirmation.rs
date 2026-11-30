@@ -210,15 +210,7 @@ pub(super) fn invalidate_all_support(state: &mut State) -> Result<bool> {
     }
     Ok(!ids.is_empty())
 }
-/// Caller evaluates this exact candidate with its newly minted Current proof.
-/// This helper owns accounting/transition/capacity, and never publishes or grants
-/// spending authority. An optional resolution that cannot fit leaves liability.
-pub(crate) fn settle_confirmed_at(
-    state: &mut State,
-    chain: &Chain,
-    watches: &[Watch],
-    now: &Sample,
-) -> Result<bool> {
+pub(super) fn check_settlement_view(state: &State, chain: &Chain, now: &Sample) -> Result<()> {
     let selected = chain.selected_tip();
     if chain.profile() != state.profile
         || !state.scan.complete()
@@ -231,13 +223,82 @@ pub(crate) fn settle_confirmed_at(
     {
         return Err(Error::StaleState);
     }
-    let mut ids: Vec<_> = state.authority.operations.iter().filter_map(|operation| {
-        matches!(&operation.detail, OperationDetail::Payment(payment) if payment.liability_held())
-            .then_some(operation.operation_id)
-    }).collect();
-    ids.sort_unstable();
+    Ok(())
+}
+
+pub(super) fn resolution_has_capacity(state: &State, payment: &PaymentDetail) -> Result<bool> {
+    Ok(
+        payment.resolution_history.len() < crate::json::Limits::SNAPSHOT.array
+            && state.scan.record_count().map_err(|_| Error::InvalidState)?
+                < wallet_scan::MAX_RETAINED_RECORDS,
+    )
+}
+
+/// Stage the resolution and its undo anchor together. Capacity failure leaves
+/// the caller's candidate and its liability intact.
+pub(super) fn try_settle_resolution(
+    state: &mut State,
+    id: [u8; 16],
+    kind: ResolutionKind,
+    point: ChainPoint,
+    transaction_id: [u8; 32],
+    now: &Sample,
+) -> Result<bool> {
+    let mut candidate = state.clone();
+    let view = candidate.scan.selected_tip;
+    let payment = detail_mut(&mut candidate, id)?;
+    payment.resolution_history.push(Resolution {
+        kind,
+        supporting_point: point,
+        transaction_id,
+        account_scan_tip: view,
+        observed_at_utc: now.utc(),
+        invalidated_at_view: None,
+    });
+    payment.state = match kind {
+        ResolutionKind::Confirmed => PaymentState::Confirmed,
+        ResolutionKind::Conflicted(_) => PaymentState::Conflicted,
+    };
+    payment.blocker = None;
+    let undo = candidate
+        .scan
+        .undo
+        .iter_mut()
+        .find(|undo| undo.block == view)
+        .ok_or(Error::InvalidState)?;
+    if undo
+        .operation_observations
+        .iter()
+        .any(|entry| entry.operation_id == id)
+    {
+        return Err(Error::InvalidState);
+    }
+    undo.operation_observations.push(OperationObservation {
+        operation_id: id,
+        prior: None,
+    });
+    undo.operation_observations
+        .sort_unstable_by_key(|entry| entry.operation_id);
+    candidate.last_effect = candidate.last_effect.max(now.utc());
+    if bump(&mut candidate).is_err() || !candidate.payment_publication_fits() {
+        return Ok(false);
+    }
+    *state = candidate;
+    Ok(true)
+}
+
+/// Caller evaluates this exact candidate with its newly minted Current proof.
+/// This helper owns accounting/transition/capacity, and never publishes or grants
+/// spending authority. An optional resolution that cannot fit leaves liability.
+pub(crate) fn settle_confirmed_at(
+    state: &mut State,
+    chain: &Chain,
+    watches: &[Watch],
+    now: &Sample,
+) -> Result<bool> {
+    check_settlement_view(state, chain, now)?;
     let mut changed = false;
-    for id in ids {
+    for id in liability_ids(state) {
         let OperationDetail::Payment(payment) = &state
             .authority
             .operations
@@ -281,52 +342,11 @@ pub(crate) fn settle_confirmed_at(
                 .checked_add(change.amount_sat)
                 .ok_or(Error::InvalidState)?;
         }
-        if incoming != row.incoming_sat
-            || payment.resolution_history.len() >= crate::json::Limits::SNAPSHOT.array
-            || state.scan.record_count().map_err(|_| Error::InvalidState)?
-                >= wallet_scan::MAX_RETAINED_RECORDS
-        {
+        if incoming != row.incoming_sat || !resolution_has_capacity(state, payment)? {
             continue;
         }
-        let mut candidate = state.clone();
-        let view = candidate.scan.selected_tip;
         let txid = signed.txid;
-        let payment = detail_mut(&mut candidate, id)?;
-        payment.resolution_history.push(Resolution {
-            kind: ResolutionKind::Confirmed,
-            supporting_point: point,
-            transaction_id: txid,
-            account_scan_tip: view,
-            observed_at_utc: now.utc(),
-            invalidated_at_view: None,
-        });
-        payment.state = PaymentState::Confirmed;
-        payment.blocker = None;
-        let undo = candidate
-            .scan
-            .undo
-            .iter_mut()
-            .find(|undo| undo.block == view)
-            .ok_or(Error::InvalidState)?;
-        if undo
-            .operation_observations
-            .iter()
-            .any(|entry| entry.operation_id == id)
-        {
-            return Err(Error::InvalidState);
-        }
-        undo.operation_observations.push(OperationObservation {
-            operation_id: id,
-            prior: None,
-        });
-        undo.operation_observations
-            .sort_unstable_by_key(|entry| entry.operation_id);
-        candidate.last_effect = candidate.last_effect.max(now.utc());
-        if bump(&mut candidate).is_err() || !candidate.payment_publication_fits() {
-            continue;
-        }
-        *state = candidate;
-        changed = true;
+        changed |= try_settle_resolution(state, id, ResolutionKind::Confirmed, point, txid, now)?;
     }
     Ok(changed)
 }
