@@ -364,6 +364,30 @@ fn receive_command(wallet: &Wallet, key: [u8; 32]) -> ReceiveRequest {
         request_key: key,
     }
 }
+fn receive_intent(
+    wallet: &mut Wallet,
+    session: &auth::IntegrationSession,
+    command: ReceiveRequest,
+    store: &ChainStore,
+    sample: &Sample,
+    entropy: &mut FixtureEntropy,
+) -> Result<Receive> {
+    wallet.receive_authenticated_with(session, command, store, sample, entropy, ordinary_publish)
+}
+
+#[track_caller]
+fn retained_operation(wallet: &Wallet, operation_id: [u8; 16]) -> &crate::authority::Operation {
+    wallet
+        .authority()
+        .unwrap()
+        .state
+        .authority
+        .operations
+        .iter()
+        .find(|row| row.operation_id == operation_id)
+        .expect("receive operation must be retained")
+}
+
 fn accepted_receive(
     wallet: &mut Wallet,
     session: &auth::IntegrationSession,
@@ -372,9 +396,7 @@ fn accepted_receive(
     sample: &Sample,
     entropy: &mut FixtureEntropy,
 ) -> Receive {
-    let result = wallet
-        .receive_authenticated_with(session, command, store, sample, entropy, ordinary_publish)
-        .unwrap();
+    let result = receive_intent(wallet, session, command, store, sample, entropy).unwrap();
     wallet
         .finish_receive_disclosure(session, store, sample, entropy, ordinary_publish)
         .unwrap();
@@ -484,6 +506,19 @@ fn delivered(
         .maintain_expiry_with(sample, entropy, ordinary_publish)
         .unwrap();
     wallet.final_issue(owner, issue, Some(sample)).unwrap()
+}
+
+#[track_caller]
+fn assert_keyless_enrollment(
+    wallet: &mut Wallet,
+    owner: &auth::OwnerSession,
+    command: integrations::Enrollment,
+    entropy: &mut FixtureEntropy,
+) {
+    let receipt = wallet
+        .enroll_integration_with(owner, command, None, entropy, ordinary_publish)
+        .unwrap();
+    assert!(receipt.credential_key.is_none());
 }
 
 #[test]
@@ -602,16 +637,8 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             .unwrap();
         assert_eq!(receive_index(&wallet, &owner_new), 4);
         assert_receive_literal(profile, 4, &owner_new);
-        let held_replay = wallet
-            .receive_authenticated_with(
-                &c,
-                request,
-                &store,
-                &now,
-                &mut receive_entropy,
-                ordinary_publish,
-            )
-            .unwrap();
+        let held_replay =
+            receive_intent(&mut wallet, &c, request, &store, &now, &mut receive_entropy).unwrap();
         let rotation = integrations::Rotation {
             wallet_id: command.wallet_id,
             request_key: [2; 32],
@@ -643,26 +670,10 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             ),
             true,
         );
-        assert!(
-            wallet
-                .authority()
-                .unwrap()
-                .state
-                .authority
-                .operations
-                .iter()
-                .any(|row| row.operation_id == held_replay.operation_id)
-        );
+        retained_operation(&wallet, held_replay.operation_id);
 
         assert!(matches!(
-            wallet.receive_authenticated_with(
-                &c,
-                request,
-                &store,
-                &now,
-                &mut receive_entropy,
-                ordinary_publish
-            ),
+            receive_intent(&mut wallet, &c, request, &store, &now, &mut receive_entropy),
             Err(Error::AuthorityUnavailable)
         ));
         let sequence = wallet.authority().unwrap().state.sequence;
@@ -693,69 +704,47 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         );
         assert_eq!(replay.operation_id, cr.operation_id);
         assert_eq!(replay.allocation_id, cr.allocation_id);
-        let stored = wallet
-            .authority()
-            .unwrap()
-            .state
-            .authority
-            .operations
-            .iter()
-            .find(|row| row.operation_id == cr.operation_id)
-            .unwrap();
+        let stored = retained_operation(&wallet, cr.operation_id);
         assert_eq!(stored.origin_credential_generation, 1);
-        let held = wallet
-            .receive_authenticated_with(
-                &c2,
-                request,
-                &store,
-                &now,
-                &mut receive_entropy,
-                ordinary_publish,
-            )
-            .unwrap();
-        let source = raw(&wallet);
-        let mut corrupted = source.clone();
-        *corrupted.last_mut().unwrap() ^= 1;
-        fs::write(path.join("wallet.oliv"), &corrupted).unwrap();
-        no_disclosure(
-            "receive-wallet-source-change",
-            wallet.finish_receive_disclosure(
-                &c2,
-                &store,
-                &now,
-                &mut receive_entropy,
-                ordinary_publish,
+        let held = receive_intent(
+            &mut wallet,
+            &c2,
+            request,
+            &store,
+            &now,
+            &mut receive_entropy,
+        )
+        .unwrap();
+        for (case, source_path, source) in [
+            (
+                "receive-wallet-source-change",
+                path.join("wallet.oliv"),
+                raw(&wallet),
             ),
-            true,
-        );
-        assert_eq!(fs::read(path.join("wallet.oliv")).unwrap(), corrupted);
-        fs::write(path.join("wallet.oliv"), source).unwrap();
-        let source = fs::read(scratch.path("headers")).unwrap();
-        let mut corrupted = source.clone();
-        *corrupted.last_mut().unwrap() ^= 1;
-        fs::write(scratch.path("headers"), &corrupted).unwrap();
-        no_disclosure(
-            "receive-header-source-change",
-            wallet.finish_receive_disclosure(
-                &c2,
-                &store,
-                &now,
-                &mut receive_entropy,
-                ordinary_publish,
+            (
+                "receive-header-source-change",
+                scratch.path("headers"),
+                fs::read(scratch.path("headers")).unwrap(),
             ),
-            true,
-        );
-        fs::write(scratch.path("headers"), source).unwrap();
-        assert!(
-            wallet
-                .authority()
-                .unwrap()
-                .state
-                .authority
-                .operations
-                .iter()
-                .any(|row| row.operation_id == held.operation_id)
-        );
+        ] {
+            let mut corrupted = source.clone();
+            *corrupted.last_mut().unwrap() ^= 1;
+            fs::write(&source_path, &corrupted).unwrap();
+            no_disclosure(
+                case,
+                wallet.finish_receive_disclosure(
+                    &c2,
+                    &store,
+                    &now,
+                    &mut receive_entropy,
+                    ordinary_publish,
+                ),
+                true,
+            );
+            assert_eq!(fs::read(&source_path).unwrap(), corrupted, "{case}");
+            fs::write(source_path, source).unwrap();
+        }
+        retained_operation(&wallet, held.operation_id);
         let revoke = integrations::Revocation {
             wallet_id: command.wallet_id,
             request_key: [3; 32],
@@ -776,13 +765,13 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         assert_command_digest(&wallet, "revoke-c");
         assert_eq!(wallet.authority().unwrap().state.last_effect, BASE_UTC);
         assert!(matches!(
-            wallet.receive_authenticated_with(
+            receive_intent(
+                &mut wallet,
                 &c2,
                 request,
                 &store,
                 &now,
-                &mut receive_entropy,
-                ordinary_publish
+                &mut receive_entropy
             ),
             Err(Error::AuthorityUnavailable)
         ));
@@ -923,16 +912,15 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         );
         let before = observed(&mut clock, start, 19);
         let erequest = receive_command(&wallet, [9; 32]);
-        let retained = wallet
-            .receive_authenticated_with(
-                &e,
-                erequest,
-                &store,
-                &before,
-                &mut receive_entropy,
-                ordinary_publish,
-            )
-            .unwrap();
+        let retained = receive_intent(
+            &mut wallet,
+            &e,
+            erequest,
+            &store,
+            &before,
+            &mut receive_entropy,
+        )
+        .unwrap();
         assert_eq!(receive_index(&wallet, &retained), 5);
         assert_receive_literal(profile, 5, &retained);
         let at = observed(&mut clock, start, 20);
@@ -941,26 +929,10 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             wallet.finish_receive_disclosure(&e, &store, &at, &mut entropy, ordinary_publish),
             true,
         );
-        assert!(
-            wallet
-                .authority()
-                .unwrap()
-                .state
-                .authority
-                .operations
-                .iter()
-                .any(|row| row.operation_id == retained.operation_id)
-        );
+        retained_operation(&wallet, retained.operation_id);
         assert_eq!(wallet.authority().unwrap().state.receive_next, 6);
         assert!(matches!(
-            wallet.receive_authenticated_with(
-                &e,
-                erequest,
-                &store,
-                &at,
-                &mut receive_entropy,
-                ordinary_publish
-            ),
+            receive_intent(&mut wallet, &e, erequest, &store, &at, &mut receive_entropy),
             Err(Error::AuthorityUnavailable)
         ));
         let fcommand = enrollment(&wallet, 10, Some(BASE_UTC + 30));
@@ -976,13 +948,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             wallet.final_issue(&owner, issue, Some(&at)),
             true,
         );
-        assert!(
-            wallet
-                .enroll_integration_with(&owner, fcommand, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none()
-        );
+        assert_keyless_enrollment(&mut wallet, &owner, fcommand, &mut entropy);
         let gcommand = enrollment(&wallet, 11, None);
         let issue = wallet
             .enroll_integration_with(&owner, gcommand, Some(&at), &mut entropy, ordinary_publish)
@@ -992,13 +958,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             wallet.final_issue(&owner, issue, None),
             true,
         );
-        assert!(
-            wallet
-                .enroll_integration_with(&owner, gcommand, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none()
-        );
+        assert_keyless_enrollment(&mut wallet, &owner, gcommand, &mut entropy);
         let hcommand = integrations::Enrollment {
             capabilities: 1,
             ..enrollment(&wallet, 12, None)
@@ -1017,13 +977,13 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         let source = raw(&wallet);
         let command_h = receive_command(&wallet, shared);
         assert!(matches!(
-            wallet.receive_authenticated_with(
+            receive_intent(
+                &mut wallet,
                 &h,
                 command_h,
                 &store,
                 &at,
-                &mut receive_entropy,
-                ordinary_publish
+                &mut receive_entropy
             ),
             Err(Error::AuthorityUnavailable)
         ));
@@ -1083,13 +1043,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         assert!(wallet.authority().unwrap().proof.is_none());
         assert_eq!(raw(&wallet), snapshot);
         let owner = owner_session(&mut wallet, &mut auth_entropy);
-        assert!(
-            wallet
-                .enroll_integration_with(&owner, command, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none()
-        );
+        assert_keyless_enrollment(&mut wallet, &owner, command, &mut entropy);
         assert!(
             wallet
                 .rotate_integration_with(&owner, rotation, None, &mut entropy, ordinary_publish)
@@ -1112,13 +1066,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             wallet.authority().unwrap().state.authority,
             retained_authority
         );
-        assert!(
-            wallet
-                .enroll_integration_with(&owner, command, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none()
-        );
+        assert_keyless_enrollment(&mut wallet, &owner, command, &mut entropy);
         let receipt = wallet
             .export_with(
                 "public-recovery.oliv",
