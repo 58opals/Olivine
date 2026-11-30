@@ -8,6 +8,7 @@ use std::fmt;
 use crate::{
     contextual::Profile,
     hash::Sha256,
+    json::{Value, object, string},
     transaction::{MAX_MONEY, Outpoint},
     wallet_scan::{ChainPoint, DerivationChain},
 };
@@ -405,48 +406,22 @@ impl PaymentPreview {
         }
         Transaction::new(inputs, outputs)
     }
-    pub(crate) fn value(&self) -> crate::json::Value {
-        use crate::{json::Value, wallet_state::hex};
-        fn object<const N: usize>(rows: [(&str, Value); N]) -> Value {
-            Value::Object(rows.into_iter().map(|(k, v)| (k.into(), v)).collect())
-        }
-        fn hx(b: &[u8]) -> Value {
-            Value::String(hex(b))
-        }
-        fn num(n: u64) -> Value {
-            Value::String(n.to_string())
-        }
-        fn point(p: ChainPoint) -> Value {
-            object([("height", num(p.height as u64)), ("hash", hx(&p.hash))])
-        }
+    pub(crate) fn value(&self) -> Value {
         let inputs = self
             .inputs
             .iter()
-            .map(|r| {
-                object([
-                    (
-                        "outpoint",
-                        object([
-                            ("txid", hx(&r.outpoint.txid)),
-                            ("index", num(r.outpoint.index as u64)),
-                        ]),
-                    ),
-                    ("amount_sat", num(r.amount_sat)),
-                    ("script_hex", hx(&r.script)),
-                    (
-                        "chain",
-                        Value::String(
-                            match r.chain {
-                                DerivationChain::Receive => "receive",
-                                DerivationChain::Change => "change",
-                            }
-                            .into(),
-                        ),
-                    ),
-                    ("child_index", num(r.child_index as u64)),
-                    ("creation_point", point(r.creation_point)),
-                    ("coinbase", Value::Bool(r.coinbase)),
-                ])
+            .map(|input| {
+                let chain = match input.chain {
+                    DerivationChain::Receive => "receive",
+                    DerivationChain::Change => "change",
+                };
+                preview_input(
+                    input,
+                    [
+                        ("chain", string(chain)),
+                        ("child_index", decimal(u64::from(input.child_index))),
+                    ],
+                )
             })
             .collect();
         let change = self
@@ -454,46 +429,60 @@ impl PaymentPreview {
             .as_ref()
             .map(|r| {
                 object([
-                    ("allocation_id", hx(&r.allocation_id)),
-                    ("child_index", num(r.child_index as u64)),
-                    ("public_key", hx(&r.public_key)),
-                    ("script_hex", hx(&r.script)),
-                    ("amount_sat", num(r.amount_sat)),
+                    ("allocation_id", value_hex(&r.allocation_id)),
+                    ("child_index", decimal(r.child_index as u64)),
+                    ("public_key", value_hex(&r.public_key)),
+                    ("script_hex", value_hex(&r.script)),
+                    ("amount_sat", decimal(r.amount_sat)),
                 ])
             })
             .unwrap_or(Value::Null);
+        self.value_with_projections(inputs, change)
+    }
+
+    /// The authenticated public projection contains no input derivation paths
+    /// or change allocation metadata.
+    pub(crate) fn public_value(&self) -> Value {
+        let inputs = self
+            .inputs
+            .iter()
+            .map(|input| preview_input(input, []))
+            .collect();
+        let change = self.change.as_ref().map_or(Value::Null, |change| {
+            object([
+                ("script_hex", value_hex(&change.script)),
+                ("amount_sat", decimal(change.amount_sat)),
+            ])
+        });
+        self.value_with_projections(inputs, change)
+    }
+
+    fn value_with_projections(&self, inputs: Vec<Value>, change: Value) -> Value {
         object([
-            ("wallet_id", hx(&self.wallet_id)),
-            ("account_id", hx(&self.account_id)),
-            ("operation_id", hx(&self.operation_id)),
+            ("wallet_id", value_hex(&self.wallet_id)),
+            ("account_id", value_hex(&self.account_id)),
+            ("operation_id", value_hex(&self.operation_id)),
             (
                 "network",
-                Value::Number(
-                    if self.network == Profile::Mainnet {
-                        "1"
-                    } else {
-                        "2"
-                    }
-                    .into(),
-                ),
+                Value::Number(crate::custody::network(self.network).to_string()),
             ),
-            ("origin_principal_id", hx(&self.origin_principal_id)),
+            ("origin_principal_id", value_hex(&self.origin_principal_id)),
             (
                 "origin_credential_generation",
-                num(self.origin_credential_generation),
+                decimal(self.origin_credential_generation),
             ),
-            ("recovery_generation", hx(&self.recovery_generation)),
-            ("recipient", Value::String(self.recipient.clone())),
-            ("recipient_script_hex", hx(&self.recipient_script)),
-            ("amount_sat", num(self.amount_sat)),
+            ("recovery_generation", value_hex(&self.recovery_generation)),
+            ("recipient", string(&self.recipient)),
+            ("recipient_script_hex", value_hex(&self.recipient_script)),
+            ("amount_sat", decimal(self.amount_sat)),
             ("inputs", Value::Array(inputs)),
             ("change", change),
-            ("fee_sat", num(self.fee_sat)),
-            ("serialized_size", num(self.serialized_size as u64)),
-            ("target_fee_rate_sat_per_byte", num(1)),
-            ("created_at_utc", num(self.created_at_utc)),
-            ("expires_at_utc", num(self.expires_at_utc)),
-            ("policy_revision", num(self.policy_revision)),
+            ("fee_sat", decimal(self.fee_sat)),
+            ("serialized_size", decimal(self.serialized_size as u64)),
+            ("target_fee_rate_sat_per_byte", decimal(1)),
+            ("created_at_utc", decimal(self.created_at_utc)),
+            ("expires_at_utc", decimal(self.expires_at_utc)),
+            ("policy_revision", decimal(self.policy_revision)),
         ])
     }
     pub(crate) fn canonical_bytes(&self) -> Result<Vec<u8>, ()> {
@@ -506,6 +495,42 @@ impl PaymentPreview {
         Ok(engine.finalize())
     }
 }
+fn value_hex(bytes: &[u8]) -> Value {
+    string(crate::wallet_state::hex(bytes))
+}
+
+fn decimal(value: u64) -> Value {
+    string(value.to_string())
+}
+
+fn preview_input<const N: usize>(input: &SelectedInput, derivation: [(&str, Value); N]) -> Value {
+    object(
+        [
+            (
+                "outpoint",
+                object([
+                    ("txid", value_hex(&input.outpoint.txid)),
+                    ("index", decimal(u64::from(input.outpoint.index))),
+                ]),
+            ),
+            ("amount_sat", decimal(input.amount_sat)),
+            ("script_hex", value_hex(&input.script)),
+        ]
+        .into_iter()
+        .chain(derivation)
+        .chain([
+            (
+                "creation_point",
+                object([
+                    ("height", decimal(u64::from(input.creation_point.height))),
+                    ("hash", value_hex(&input.creation_point.hash)),
+                ]),
+            ),
+            ("coinbase", Value::Bool(input.coinbase)),
+        ]),
+    )
+}
+
 /// Authority-private fixed signed bytes. No adapter receives this record.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SignedEvidence {

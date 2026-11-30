@@ -7,9 +7,7 @@
 
 use super::*;
 use crate::{
-    authority::{
-        BlockerCode, PaymentDetail, PaymentPreview, PaymentState, PublicErrorCode, SyncState,
-    },
+    authority::{BlockerCode, PaymentDetail, PaymentState, PublicErrorCode, SyncState},
     json::{self, Limits, Value},
     local_protocol::PeerError,
     peer::observe::ConnectionFailure,
@@ -1136,7 +1134,7 @@ fn payment_json(
             detail
                 .preview
                 .as_ref()
-                .map_or(Value::Null, |preview| public_preview(preview)),
+                .map_or(Value::Null, |preview| preview.public_value()),
         ),
         (
             "preview_digest",
@@ -1228,57 +1226,6 @@ impl Wallet {
         fields.push(("attempt_id".into(), hex(&receipt.attempt_id)));
         Ok(response)
     }
-}
-
-fn public_preview(preview: &PaymentPreview) -> Value {
-    let inputs = preview
-        .inputs
-        .iter()
-        .map(|input| {
-            object([
-                (
-                    "outpoint",
-                    object([
-                        ("txid", hex(&input.outpoint.txid)),
-                        ("index", uint(u64::from(input.outpoint.index))),
-                    ]),
-                ),
-                ("amount_sat", uint(input.amount_sat)),
-                ("script_hex", hex(&input.script)),
-                ("creation_point", optional_point(Some(input.creation_point))),
-                ("coinbase", Value::Bool(input.coinbase)),
-            ])
-        })
-        .collect();
-    let change = preview.change.as_ref().map_or(Value::Null, |change| {
-        object([
-            ("script_hex", hex(&change.script)),
-            ("amount_sat", uint(change.amount_sat)),
-        ])
-    });
-    object([
-        ("wallet_id", hex(&preview.wallet_id)),
-        ("account_id", hex(&preview.account_id)),
-        ("operation_id", hex(&preview.operation_id)),
-        ("network", network(preview.network)),
-        ("origin_principal_id", hex(&preview.origin_principal_id)),
-        (
-            "origin_credential_generation",
-            uint(preview.origin_credential_generation),
-        ),
-        ("recovery_generation", hex(&preview.recovery_generation)),
-        ("recipient", string(&preview.recipient)),
-        ("recipient_script_hex", hex(&preview.recipient_script)),
-        ("amount_sat", uint(preview.amount_sat)),
-        ("inputs", Value::Array(inputs)),
-        ("change", change),
-        ("fee_sat", uint(preview.fee_sat)),
-        ("serialized_size", uint(u64::from(preview.serialized_size))),
-        ("target_fee_rate_sat_per_byte", uint(1u64)),
-        ("created_at_utc", uint(preview.created_at_utc)),
-        ("expires_at_utc", uint(preview.expires_at_utc)),
-        ("policy_revision", uint(preview.policy_revision)),
-    ])
 }
 
 fn sync_json(view: &SyncOperationView) -> Value {
