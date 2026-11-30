@@ -1,5 +1,8 @@
 //! Explicit no-prior-pin inspection with owned descriptors and exposed fixtures.
-use super::*;
+use super::{
+    initialize::protected_input::{assert_no_owner_connection, bind_arguments, owner_listener},
+    *,
+};
 use std::os::fd::AsFd;
 #[path = "inspect_cases.rs"]
 #[allow(
@@ -53,9 +56,7 @@ fn inspection_executable_argv_refuses_before_endpoint_io_and_never_consumes_stdi
         fs::DirBuilder::new().mode(0o700).create(path).unwrap();
     }
     private_file(&state.join("owner.bootstrap"), &OWNER);
-    let listener = UnixListener::bind(state.join("owner.sock")).unwrap();
-    fs::set_permissions(state.join("owner.sock"), fs::Permissions::from_mode(0o600)).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let listener = owner_listener(&state);
     let before = export::tree(&state);
     let parent_before = export::tree(&root.0);
     let mut counts = [0; 3];
@@ -65,15 +66,10 @@ fn inspection_executable_argv_refuses_before_endpoint_io_and_never_consumes_stdi
         } else {
             &state
         };
-        let arguments = case
-            .arguments
-            .iter()
-            .map(|arg| match arg.as_slice() {
-                b"$STATE" => selected.as_os_str().to_owned(),
-                b"$STATE-\xff" => opaque.as_os_str().to_owned(),
-                _ => OsString::from_vec(arg.clone()),
-            })
-            .collect::<Vec<_>>();
+        let arguments = bind_arguments(
+            &case.arguments,
+            &[(b"$STATE", selected), (b"$STATE-\xff", &opaque)],
+        );
         let mut cmd = command(&arguments);
         cmd.current_dir(&root.0);
         let output = with_unread_stdin(cmd);
@@ -92,11 +88,7 @@ fn inspection_executable_argv_refuses_before_endpoint_io_and_never_consumes_stdi
             }
             _ => panic!("closed native case"),
         }
-        assert!(
-            matches!(listener.accept(),Err(e) if e.kind() == io::ErrorKind::WouldBlock),
-            "{}: no unexpected endpoint use",
-            case.id
-        );
+        assert_no_owner_connection(&listener, &case.id);
         assert_eq!(
             export::tree(&state),
             before,

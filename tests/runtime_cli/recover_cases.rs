@@ -1,4 +1,8 @@
 //! Native test transcription; library parity checks bind it to frozen JSON.
+#[path = "help_fixtures.rs"]
+mod help_fixtures;
+pub(crate) use help_fixtures::bytes;
+
 pub(crate) const HELP: &[u8] = include_bytes!("../fixtures/runtime-recover-help-v1.txt");
 pub(crate) const QUALIFICATIONS: &str =
     include_str!("../fixtures/runtime-recover-help-current-qualifications-v1.tsv");
@@ -208,15 +212,6 @@ pub(crate) fn cases() -> Vec<Case> {
     cases
 }
 
-pub(crate) fn bytes(value: &str) -> Vec<u8> {
-    value
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-        .collect()
-}
 pub(crate) fn pair(recovery: &[u8], new: &[u8]) -> Vec<u8> {
     let mut out = (recovery.len() as u16).to_le_bytes().to_vec();
     out.extend(recovery);
@@ -441,37 +436,8 @@ pub(crate) fn state_cases() -> Vec<StateCase> {
 pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> Vec<u8> {
     assert_eq!(historical.len(), 6);
     assert_eq!(historical[1], "help");
-    let rows = QUALIFICATIONS
-        .lines()
-        .skip(1)
-        .map(|s| s.split('\t').collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-    let expected = [
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-runtime"),
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-serve"),
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-owner"),
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-agent"),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-runtime",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-serve",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-owner",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-agent",
-        ),
-    ];
-    assert_eq!(rows.len(), expected.len());
-    for (row, expected) in rows.iter().zip(expected) {
-        assert_eq!(row.len(), 8);
-        assert_eq!((row[0], row[1]), expected);
+    let rows = help_fixtures::legacy_rows(QUALIFICATIONS, 8);
+    for row in &rows {
         assert_eq!(
             row[3],
             format!(
@@ -501,16 +467,9 @@ pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> V
 }
 
 pub(crate) fn initialize_help(historical: &[&str], prior: &[u8]) -> Vec<u8> {
-    assert_eq!(historical.len(), 7);
-    assert_eq!(&historical[..3], ["initialize-help", "help", "help-no-io"]);
-    assert_eq!(
-        historical[3],
-        "72756e74696d651f696e697469616c697a651f2d2d68656c70"
-    );
-    assert_eq!((historical[5], historical[6]), ("", "0"));
-    assert_eq!(
-        bytes(historical[4]),
-        include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt")
+    help_fixtures::assert_initialize_help(
+        historical,
+        include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt"),
     );
     assert_eq!(
         prior,

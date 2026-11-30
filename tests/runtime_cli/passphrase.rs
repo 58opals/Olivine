@@ -1,11 +1,15 @@
 //! Real executable pre-input refusal ordering. No successful rotation is mocked.
-use super::*;
+use super::{
+    initialize::protected_input::{
+        assert_owner_syntax, assert_preserved_owner, owner_arguments, owner_listener, piped_input,
+    },
+    *,
+};
 #[path = "passphrase_cases.rs"]
 mod cases;
 const HELP: &[u8] = include_bytes!("../fixtures/runtime-owner-passphrase-help-v1.txt");
 const QUALIFICATIONS: &str =
     include_str!("../fixtures/runtime-owner-passphrase-help-current-qualifications-v1.tsv");
-const USAGE: &[u8] = b"invalid runtime arguments; use 'olivine runtime --help'\n";
 
 pub(super) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> Vec<u8> {
     super::export::cases::legacy_help(
@@ -18,36 +22,23 @@ pub(super) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> V
     )
 }
 pub(super) fn initialize_help(historical: &[&str], prior: &[u8]) -> Vec<u8> {
-    assert_eq!(historical.len(), 7);
-    assert_eq!(&historical[..3], &["initialize-help", "help", "help-no-io"]);
-    assert_eq!(
-        historical[3],
-        "72756e74696d651f696e697469616c697a651f2d2d68656c70"
-    );
-    assert_eq!(
-        bytes(historical[4]),
-        include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt")
-    );
-    assert_eq!((historical[5], historical[6]), ("", "0"));
     assert_eq!(
         prior,
         include_bytes!("../fixtures/runtime-owner-export-help-v1.txt")
     );
-    HELP.to_vec()
+    super::export::cases::initialize_help(
+        historical,
+        include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt"),
+        HELP,
+    )
 }
 fn arguments(case: &cases::Case, fixture: &Fixture) -> Vec<OsString> {
-    case.arguments
-        .iter()
-        .map(|arg| match arg.as_slice() {
-            b"$STATE" => fixture.directory.as_os_str().to_owned(),
-            b"$STATE-\xff" => fixture
-                .directory
-                .join(OsString::from_vec(b"passphrase-\xff".to_vec()))
-                .into_os_string(),
-            b"$OUT" => fixture.directory.join("uncreated-output").into_os_string(),
-            _ => OsString::from_vec(arg.clone()),
-        })
-        .collect()
+    owner_arguments(
+        &case.arguments,
+        &fixture.directory,
+        b"$STATE-\xff",
+        b"passphrase-\xff",
+    )
 }
 #[test]
 fn passphrase_executable_syntax_and_input_denials_precede_connection_and_preserve_nodes() {
@@ -64,13 +55,7 @@ fn passphrase_executable_syntax_and_input_denials_precede_connection_and_preserv
         assert_eq!(olivine::hash::sha256(data).as_slice(), bytes(hash));
     }
     let fixture = Fixture::new(Profile::Mainnet);
-    let listener = UnixListener::bind(fixture.directory.join("owner.sock")).unwrap();
-    fs::set_permissions(
-        fixture.directory.join("owner.sock"),
-        fs::Permissions::from_mode(0o600),
-    )
-    .unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let listener = owner_listener(&fixture.directory);
     let public_input = fixture.directory.join("public-phrase-input");
     private_file(&public_input, b"permanently exposed public phrase");
     let original = super::export::tree(&fixture.directory);
@@ -78,31 +63,13 @@ fn passphrase_executable_syntax_and_input_denials_precede_connection_and_preserv
     assert_eq!(rows.len(), 36);
     let mut accepted = 0;
     for row in &rows {
-        let mut cmd = command(&arguments(row, &fixture));
         if let Some(expected) = &row.expected {
             accepted += 1;
             assert_eq!(row.arguments[5], expected.directory);
             assert!(matches!(expected.profile, "mainnet" | "chipnet"));
-            // Default null stdin is not FIFO; valid syntax must reach input denial.
-        } else {
-            // Hold EOF open. Reading protected input on a syntax error would stall.
-            cmd.stdin(Stdio::piped());
         }
-        let output = Process::spawn(cmd).finish();
-        if row.expected.is_some() {
-            assert_output(output, 1, UNAVAILABLE, b"", &row.id);
-        } else {
-            assert_output(output, 2, b"", USAGE, &row.id);
-        }
-        assert_eq!(
-            super::export::tree(&fixture.directory),
-            original,
-            "{}",
-            row.id
-        );
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
-        );
+        assert_owner_syntax(&arguments(row, &fixture), row.expected.is_some(), &row.id);
+        assert_preserved_owner(&fixture.directory, &original, &listener, &row.id);
     }
     assert_eq!(accepted, 5);
     let args = arguments(&rows[0], &fixture);
@@ -116,30 +83,15 @@ fn passphrase_executable_syntax_and_input_denials_precede_connection_and_preserv
         "regular stdin",
     );
     for (length, eof) in [(0, true), (15, true), (1025, false)] {
-        let mut cmd = command(&args);
-        cmd.stdin(Stdio::piped());
-        let mut process = Process::spawn(cmd);
-        process
-            .child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(&vec![0x41; length])
-            .unwrap();
-        if eof {
-            drop(process.child.stdin.take());
-        }
+        let label = "rotation raw input bound";
         assert_output(
-            process.finish(),
+            piped_input(command(&args), &vec![0x41; length], eof),
             1,
             UNAVAILABLE,
             b"",
-            "rotation raw input bound",
+            label,
         );
-        assert_eq!(super::export::tree(&fixture.directory), original);
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
-        );
+        assert_preserved_owner(&fixture.directory, &original, &listener, label);
     }
     fixture.assert_no_peer_connection();
 }

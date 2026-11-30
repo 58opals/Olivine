@@ -3,7 +3,14 @@
 
 use super::*;
 use olivine::wallet::{Error as WalletError, Wallet};
-use std::{io::Seek, os::fd::OwnedFd};
+use std::io::Seek;
+
+#[path = "help_fixtures.rs"]
+mod help_fixtures;
+
+#[path = "protected_input.rs"]
+pub(super) mod protected_input;
+use protected_input::{closed_stdout as run_with_closed_stdout, piped_input, write_input};
 
 const ARGV: &str = include_str!("../fixtures/runtime-cli-initialize-argv-v1.tsv");
 const HELP: &[u8] = include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt");
@@ -38,34 +45,9 @@ const OPAQUE_REFUSAL: [&str; 7] = [
 pub(super) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> Vec<u8> {
     assert_eq!(historical.len(), 6);
     assert_eq!(historical[1], "help");
-    let qualifications = rows(QUALIFICATIONS).collect::<Vec<_>>();
-    let expected = [
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-runtime"),
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-serve"),
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-owner"),
-        ("tests/fixtures/runtime-cli-cases-v1.tsv", "help-agent"),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-runtime",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-serve",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-owner",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-agent",
-        ),
-    ];
-    assert_eq!(qualifications.len(), expected.len());
-    for (row, expected) in qualifications.iter().zip(expected) {
-        assert_eq!(row.len(), 9);
-        assert_eq!((row[0], row[1]), expected);
-        let pointer = if row[0] == "tests/fixtures/runtime-cli-cases-v1.tsv" {
+    let qualifications = help_fixtures::legacy_rows(QUALIFICATIONS, 9);
+    for row in &qualifications {
+        let pointer = if row[0] == help_fixtures::CLI_CORPUS {
             format!(
                 "tests/fixtures/runtime-cli-credential-help-current-qualifications-v1.tsv#{}",
                 row[1]
@@ -241,12 +223,6 @@ fn exact_output(output: Output, row: &[&str]) {
     assert!(output.stderr == bytes(row[5]), "initializer stderr");
 }
 
-fn feed(process: &mut Process, material: &[u8]) {
-    let mut input = process.child.stdin.take().unwrap();
-    input.write_all(material).unwrap();
-    drop(input);
-}
-
 #[derive(PartialEq, Eq)]
 struct Node {
     relative: PathBuf,
@@ -348,7 +324,7 @@ fn initialize_argv_and_input_refusals_precede_creation() {
         };
         let mut process = Process::spawn(cmd);
         if let Some(input) = input {
-            feed(&mut process, &input);
+            write_input(&mut process, &input, true);
         }
         // Syntax/help cases deliberately keep the FIFO writer open without
         // EOF: reading it would prevent this bounded child from completing.
@@ -485,12 +461,11 @@ fn inspect_created(parent: &Path, state: &Path, profile: Profile, material: &[u8
 }
 
 fn initialize(row: &[&str], state: &Path, material: &[u8]) -> Output {
-    let args = arguments(row, state, state, state);
-    let mut cmd = command(&args);
-    cmd.stdin(Stdio::piped());
-    let mut process = Process::spawn(cmd);
-    feed(&mut process, material);
-    process.finish()
+    piped_input(
+        command(&arguments(row, state, state, state)),
+        material,
+        true,
+    )
 }
 
 fn preserve(parent: &Path, state: &Path) {
@@ -609,7 +584,7 @@ impl Store<'_> {
         }
         let mut process = Process::spawn(cmd);
         if let Some(input) = input {
-            feed(&mut process, input);
+            write_input(&mut process, input, true);
         }
         process.finish()
     }
@@ -752,23 +727,7 @@ fn lifecycle(state: &Path, profile: Profile, material: &[u8], ids: Ids) {
 }
 
 fn closed_stdout(row: &[&str], state: &Path, material: &[u8]) -> Output {
-    let (writer, receiver) = UnixStream::pair().unwrap();
-    drop(receiver); // No receiver exists even before the actual child starts.
-    let mut cmd = command(&arguments(row, state, state, state));
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::from(OwnedFd::from(writer)))
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().unwrap();
-    drop(cmd);
-    let stderr = collect(child.stderr.take().unwrap());
-    let mut process = Process {
-        child,
-        stdout: Some(collect(io::empty())),
-        stderr: Some(stderr),
-        exited: false,
-    };
-    feed(&mut process, material);
-    process.finish()
+    run_with_closed_stdout(command(&arguments(row, state, state, state)), material)
 }
 
 #[test]

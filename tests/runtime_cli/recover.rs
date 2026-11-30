@@ -1,6 +1,11 @@
 //! Actual creator/public restart compositions over independent exposed packages.
 //! Hidden-state/seed/watch-policy correctness retains authenticated SDK conformance.
-use super::*;
+use super::{
+    initialize::protected_input::{
+        USAGE, bind_arguments, closed_stdout, piped_input, syntax_output,
+    },
+    *,
+};
 #[path = "recover_cases.rs"]
 #[allow(
     dead_code,
@@ -10,7 +15,6 @@ pub(super) mod cases;
 use super::initialize::{Store, Temporary, control};
 
 const RECOVERED: &[u8] = b"{\"ok\":true,\"data\":{\"recovered\":true}}\n";
-const USAGE: &[u8] = b"invalid runtime arguments; use 'olivine runtime --help'\n";
 
 fn arguments(state: &Path, package: &Path, profile: &str) -> Vec<OsString> {
     vec![
@@ -24,21 +28,12 @@ fn arguments(state: &Path, package: &Path, profile: &str) -> Vec<OsString> {
         package.as_os_str().to_owned(),
     ]
 }
-fn feed(process: &mut Process, material: &[u8]) {
-    process
-        .child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(material)
-        .unwrap();
-}
 fn recover(state: &Path, package: &Path, case: &cases::StateCase, new: &[u8]) -> Output {
-    let mut cmd = command(&arguments(state, package, case.profile));
-    cmd.stdin(Stdio::piped());
-    let mut process = Process::spawn(cmd);
-    feed(&mut process, &cases::pair(&case.recovery_phrase, new));
-    process.finish()
+    piped_input(
+        command(&arguments(state, package, case.profile)),
+        &cases::pair(&case.recovery_phrase, new),
+        true,
+    )
 }
 
 #[test]
@@ -46,33 +41,23 @@ fn recover_executable_argv_and_pair_denials_precede_package_and_target_work() {
     let root = Temporary::new();
     let target = root.0.join("new");
     let package = root.0.join("package");
+    let opaque_state = root.0.join(OsString::from_vec(b"state-\xff".to_vec()));
+    let opaque_package = root.0.join(OsString::from_vec(b"package-\xff".to_vec()));
     let selected = cases::state_cases();
     private_file(&package, &selected[0].package);
     let before = export::tree(&root.0);
     let mut counts = [0; 3];
     for case in cases::cases() {
-        let args = case
-            .arguments
-            .iter()
-            .map(|a| match a.as_slice() {
-                b"$STATE" => target.as_os_str().to_owned(),
-                b"$PACKAGE" => package.as_os_str().to_owned(),
-                b"$STATE-\xff" => root
-                    .0
-                    .join(OsString::from_vec(b"state-\xff".to_vec()))
-                    .into_os_string(),
-                b"$PACKAGE-\xff" => root
-                    .0
-                    .join(OsString::from_vec(b"package-\xff".to_vec()))
-                    .into_os_string(),
-                _ => OsString::from_vec(a.clone()),
-            })
-            .collect::<Vec<_>>();
-        let mut cmd = command(&args);
-        if case.parse_expected != "recover" {
-            cmd.stdin(Stdio::piped());
-        }
-        let output = Process::spawn(cmd).finish();
+        let args = bind_arguments(
+            &case.arguments,
+            &[
+                (b"$STATE", &target),
+                (b"$PACKAGE", &package),
+                (b"$STATE-\xff", &opaque_state),
+                (b"$PACKAGE-\xff", &opaque_package),
+            ],
+        );
+        let output = syntax_output(&args, case.parse_expected == "recover");
         match case.parse_expected {
             "recover" => {
                 assert_output(output, 1, UNAVAILABLE, b"", &case.id);
@@ -119,21 +104,8 @@ fn recover_executable_argv_and_pair_denials_precede_package_and_target_work() {
             frame
         },
     ] {
-        let mut cmd = command(&args);
-        cmd.stdin(Stdio::piped());
-        let mut process = Process::spawn(cmd);
-        process
-            .child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(&frame)
-            .unwrap();
-        if frame.len() <= 2052 {
-            drop(process.child.stdin.take());
-        }
         assert_output(
-            process.finish(),
+            piped_input(command(&args), &frame, frame.len() <= 2052),
             1,
             UNAVAILABLE,
             b"",
@@ -367,11 +339,17 @@ fn recover_authentication_and_occupied_destination_failures_preserve_sources_and
         let source = root.0.join(id);
         private_file(&source, &input);
         let target = root.0.join(format!("{id}-target"));
-        let mut cmd = command(&arguments(&target, &source, profile));
-        cmd.stdin(Stdio::piped());
-        let mut process = Process::spawn(cmd);
-        feed(&mut process, &cases::pair(&phrase, &new));
-        assert_output(process.finish(), 1, UNAVAILABLE, b"", id);
+        assert_output(
+            piped_input(
+                command(&arguments(&target, &source, profile)),
+                &cases::pair(&phrase, &new),
+                true,
+            ),
+            1,
+            UNAVAILABLE,
+            b"",
+            id,
+        );
         assert!(!target.exists());
         assert_eq!(fs::read(source).unwrap(), input);
     }
@@ -398,30 +376,17 @@ fn recover_authentication_and_occupied_destination_failures_preserve_sources_and
 
 #[test]
 fn recover_closed_stdout_preserves_the_completed_store_and_releases_its_writer() {
-    use std::os::fd::OwnedFd;
     let root = Temporary::new();
     let case = cases::state_cases().remove(0);
     let new = cases::new_phrase(false);
     let package = root.0.join("package");
     private_file(&package, &case.package);
     let state = root.0.join("state");
-    let (writer, receiver) = UnixStream::pair().unwrap();
-    drop(receiver);
-    let mut cmd = command(&arguments(&state, &package, case.profile));
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::from(OwnedFd::from(writer)))
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().unwrap();
-    drop(cmd);
-    let stderr = collect(child.stderr.take().unwrap());
-    let mut process = Process {
-        child,
-        stdout: Some(collect(io::empty())),
-        stderr: Some(stderr),
-        exited: false,
-    };
-    feed(&mut process, &cases::pair(&case.recovery_phrase, &new));
-    assert_output(process.finish(), 1, b"", b"", "closed recovery ACK output");
+    let output = closed_stdout(
+        command(&arguments(&state, &package, case.profile)),
+        &cases::pair(&case.recovery_phrase, &new),
+    );
+    assert_output(output, 1, b"", b"", "closed recovery ACK output");
     inspect(&state, &case, &new);
     assert_eq!(fs::read(package).unwrap(), case.package);
 }

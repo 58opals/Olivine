@@ -1,4 +1,7 @@
 //! Native test carriers; library conformance binds every field to frozen JSON.
+#[path = "help_fixtures.rs"]
+mod help_fixtures;
+
 pub(crate) const HELP: &[u8] = include_bytes!("../fixtures/runtime-owner-inspect-help-v1.txt");
 pub(crate) const PRIOR_HELP: &[u8] = include_bytes!("../fixtures/runtime-recover-help-v1.txt");
 pub(crate) const QUALIFICATIONS: &str =
@@ -187,14 +190,6 @@ pub(crate) fn cases() -> Vec<Case> {
     cases
 }
 
-pub(crate) fn bytes(text: &str) -> Vec<u8> {
-    text.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
 fn successor(prior: &[u8]) -> &'static [u8] {
     assert_eq!(prior, PRIOR_HELP, "exact independently frozen predecessor");
     HELP
@@ -207,57 +202,15 @@ pub(crate) fn mcp_help(prior: &[u8]) -> &'static [u8] {
 pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> Vec<u8> {
     assert_eq!(historical.len(), 6);
     assert_eq!(historical[1], "help");
-    let rows = QUALIFICATIONS
-        .lines()
-        .skip(1)
-        .map(|line| line.split('\t').collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-    let expected = [
-        (
-            "tests/fixtures/runtime-cli-cases-v1.tsv",
-            "help-runtime",
-            "72756e74696d651f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-cases-v1.tsv",
-            "help-serve",
-            "72756e74696d651f73657276651f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-cases-v1.tsv",
-            "help-owner",
-            "72756e74696d651f6f776e65721f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-cases-v1.tsv",
-            "help-agent",
-            "72756e74696d651f6167656e741f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-runtime",
-            "72756e74696d651f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-serve",
-            "72756e74696d651f73657276651f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-owner",
-            "72756e74696d651f6f776e65721f2d2d68656c70",
-        ),
-        (
-            "tests/fixtures/runtime-cli-credential-argv-v1.tsv",
-            "current-help-agent",
-            "72756e74696d651f6167656e741f2d2d68656c70",
-        ),
+    let rows = help_fixtures::legacy_rows(QUALIFICATIONS, 8);
+    let expected_argv = [
+        "72756e74696d651f2d2d68656c70",
+        "72756e74696d651f73657276651f2d2d68656c70",
+        "72756e74696d651f6f776e65721f2d2d68656c70",
+        "72756e74696d651f6167656e741f2d2d68656c70",
     ];
-    assert_eq!(rows.len(), expected.len());
-    for (row, expected) in rows.iter().zip(expected) {
-        assert_eq!(row.len(), 8);
-        assert_eq!((row[0], row[1], row[2]), expected);
+    for (row, argv) in rows.iter().zip(expected_argv.into_iter().cycle()) {
+        assert_eq!(row[2], argv);
         assert_eq!(
             row[3],
             format!(
@@ -280,21 +233,10 @@ pub(crate) fn current_help(corpus: &str, historical: &[&str], prior: &[u8]) -> V
     mcp_help(successor(prior)).to_vec()
 }
 pub(crate) fn initialize_help(historical: &[&str], prior: &[u8]) -> Vec<u8> {
-    assert_eq!(historical.len(), 7);
-    assert_eq!(
-        &historical[..4],
-        [
-            "initialize-help",
-            "help",
-            "help-no-io",
-            "72756e74696d651f696e697469616c697a651f2d2d68656c70"
-        ]
+    help_fixtures::assert_initialize_help(
+        historical,
+        include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt"),
     );
-    assert_eq!(
-        bytes(historical[4]),
-        include_bytes!("../fixtures/runtime-cli-initialize-help-v1.txt")
-    );
-    assert_eq!((historical[5], historical[6]), ("", "0"));
     mcp_help(successor(prior)).to_vec()
 }
 pub(crate) fn recover_help(id: &str, arguments: &[Vec<u8>], prior: &[u8]) -> Vec<u8> {

@@ -1,13 +1,17 @@
 //! Export parser/input precedence and exact compatibility overlays. Actual
 //! random publication has separately frozen state and independent-hash proof.
-use super::*;
+use super::{
+    initialize::protected_input::{
+        assert_owner_syntax, assert_preserved_owner, owner_arguments, owner_listener, piped_input,
+    },
+    *,
+};
 
 #[path = "export_cases.rs"]
 pub(super) mod cases;
 const HELP: &[u8] = include_bytes!("../fixtures/runtime-owner-export-help-v1.txt");
 const QUALIFICATIONS: &str =
     include_str!("../fixtures/runtime-owner-export-help-current-qualifications-v1.tsv");
-const USAGE: &[u8] = b"invalid runtime arguments; use 'olivine runtime --help'\n";
 
 fn references() {
     for (data, hash) in [
@@ -79,86 +83,48 @@ pub(super) fn tree(path: &Path) -> Vec<Entry> {
     entries
 }
 fn bound_arguments(case: &cases::Case, fixture: &Fixture) -> Vec<OsString> {
-    case.arguments
-        .iter()
-        .map(|arg| match arg.as_slice() {
-            b"$STATE" => fixture.directory.as_os_str().to_owned(),
-            b"/tmp/public-export-\xff" => fixture
-                .directory
-                .join(OsString::from_vec(b"export-\xff".to_vec()))
-                .into_os_string(),
-            b"$OUT" => fixture.directory.join("uncreated-output").into_os_string(),
-            _ => OsString::from_vec(arg.clone()),
-        })
-        .collect()
+    owner_arguments(
+        &case.arguments,
+        &fixture.directory,
+        b"/tmp/public-export-\xff",
+        b"export-\xff",
+    )
 }
 
 #[test]
 fn export_executable_syntax_precedes_fifo_and_all_pre_effect_failures_preserve_nodes() {
     references();
     let fixture = Fixture::new(Profile::Mainnet);
-    let listener = UnixListener::bind(fixture.directory.join("owner.sock")).unwrap();
-    fs::set_permissions(
-        fixture.directory.join("owner.sock"),
-        fs::Permissions::from_mode(0o600),
-    )
-    .unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let listener = owner_listener(&fixture.directory);
     let original = tree(&fixture.directory);
     let rows = cases::cases();
     assert_eq!(rows.len(), 52);
     let mut positive_syntax = 0;
     for case in &rows {
         let args = bound_arguments(case, &fixture);
-        let mut cmd = command(&args);
         let label = if let Some(expected) = &case.expected {
             positive_syntax += 1;
             assert_eq!(case.arguments[5], expected.directory);
             format!("{}/{}/{}", case.id, expected.profile, expected.filename)
         } else {
-            // Keep its FIFO writer open: a syntax path that reads stdin stalls.
-            cmd.stdin(Stdio::piped());
             case.id.clone()
         };
-        let output = Process::spawn(cmd).finish();
-        if case.expected.is_some() {
-            assert_output(output, 1, UNAVAILABLE, b"", &label);
-        } else {
-            assert_output(output, 2, b"", USAGE, &label);
-        }
-        assert_eq!(tree(&fixture.directory), original, "{label}");
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
-        );
+        assert_owner_syntax(&args, case.expected.is_some(), &label);
+        assert_preserved_owner(&fixture.directory, &original, &listener, &label);
     }
     assert_eq!(positive_syntax, 6);
 
     let args = bound_arguments(&rows[0], &fixture);
     for (length, eof) in [(15, true), (1025, false)] {
-        let mut cmd = command(&args);
-        cmd.stdin(Stdio::piped());
-        let mut process = Process::spawn(cmd);
-        process
-            .child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(&vec![0x41; length])
-            .unwrap();
-        if eof {
-            drop(process.child.stdin.take());
-        }
+        let label = "export protected input bound";
         assert_output(
-            process.finish(),
+            piped_input(command(&args), &vec![0x41; length], eof),
             1,
             UNAVAILABLE,
             b"",
-            "export protected input bound",
+            label,
         );
-        assert_eq!(tree(&fixture.directory), original);
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
-        );
+        assert_preserved_owner(&fixture.directory, &original, &listener, label);
     }
     fixture.assert_no_peer_connection();
 }
