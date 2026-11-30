@@ -1,13 +1,12 @@
 //! Exact owner decisions through the real runtime and owned local sockets.
 //! Accepted samples are conditional clocks; no public peer or valuable state.
-use super::relay::{eof, handshake_peer, no_bytes};
+use super::relay::{attach_ready, eof, handoff_first_byte, no_bytes};
 use super::*;
 use crate::{
     authority::{ApprovalStatus, AttemptPhase, PaymentState, TransportOutcome},
-    peer::{self, relay::Step},
     runtime::authority::relay::RelaySlot,
     synchronization::conformance::retry::completion,
-    wallet::payments::{RelayCheckpoint, RelayWriteStage},
+    wallet::payments::RelayWriteStage,
     wallet_state::{approval_conformance::reference_case, fixture_support::reference_blob},
 };
 use std::{io::Read, net::TcpStream};
@@ -206,23 +205,7 @@ impl Fixture {
             .runtime_relay_candidate(a.headers.as_ref().unwrap(), now)
             .unwrap()
             .unwrap();
-        let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-        let context = a.wallet.capture_runtime_context().unwrap();
-        let (address, server) = handshake_peer(a.profile());
-        let connection = peer::Connection::open(
-            address,
-            a.profile(),
-            Duration::from_secs(3),
-            2 * 1024 * 1024,
-        )
-        .unwrap();
-        let remote = server.join().unwrap();
-        a.relay = Some(RelaySlot::Ready {
-            candidate,
-            context,
-            sender: connection.into_relay(frame).unwrap(),
-        });
-        remote
+        attach_ready(a, candidate, Duration::from_secs(3)).0
     }
     fn admitted(&mut self) -> (TcpStream, Sample) {
         self.signed();
@@ -344,43 +327,19 @@ fn required_continuation_rejection_preserves_actual_prefix_and_one_transport_err
         let mut f = Fixture::pending(profile);
         let (mut remote, now) = f.admitted();
         let a = &mut f.runtime.authority;
-        let Some(RelaySlot::Sending { ticket, mut sender }) = a.relay.take() else {
+        let prefix = handoff_first_byte(a, &mut remote, &now, &mut f.entropy);
+        let Some(RelaySlot::Sending { ticket, sender }) = &a.relay else {
             panic!("admitted sender")
         };
         a.wallet
             .runtime_relay_guard(
-                &ticket,
-                &sender.identity(),
-                a.headers.as_ref().unwrap().chain(),
-                &now,
-                RelayWriteStage::FirstByte,
-            )
-            .unwrap();
-        assert!(matches!(
-            sender.write_prefix_once_for_conformance(1),
-            Step::Progress
-        ));
-        assert!(sender.has_emitted());
-        let mut prefix = [0; 1];
-        remote.read_exact(&mut prefix).unwrap();
-        a.wallet
-            .runtime_relay_checkpoint(
-                &ticket,
-                RelayCheckpoint::HandedOff,
-                Some(&now),
-                &mut f.entropy,
-            )
-            .unwrap();
-        a.wallet
-            .runtime_relay_guard(
-                &ticket,
+                ticket,
                 &sender.identity(),
                 a.headers.as_ref().unwrap().chain(),
                 &now,
                 RelayWriteStage::Continuation,
             )
             .unwrap();
-        a.relay = Some(RelaySlot::Sending { ticket, sender });
         let before = saved(a);
         assert_eq!(payment(&before).attempts[0].phase, AttemptPhase::HandedOff);
         let reject = f.at(8);
@@ -577,18 +536,7 @@ fn required_retry_uses_current_generation_or_policy_and_auto_captures_none_witho
             .runtime_retry_relay_candidate(evidence, a.headers.as_ref().unwrap(), &now)
             .unwrap()
             .unwrap();
-        let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-        let context = a.wallet.capture_runtime_context().unwrap();
-        let (address, server) = handshake_peer(profile);
-        let connection =
-            peer::Connection::open(address, profile, Duration::from_secs(3), 2 * 1024 * 1024)
-                .unwrap();
-        let mut remote = server.join().unwrap();
-        a.relay = Some(RelaySlot::Ready {
-            candidate,
-            context,
-            sender: connection.into_relay(frame).unwrap(),
-        });
+        let (mut remote, _) = attach_ready(a, candidate, Duration::from_secs(3));
         no_bytes(&mut remote);
         a.admit_relay_with(Some(&now), &mut f.entropy).unwrap();
         no_bytes(&mut remote);

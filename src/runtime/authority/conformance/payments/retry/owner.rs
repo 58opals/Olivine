@@ -1,5 +1,6 @@
 //! Owner-only additions to the existing real retry/socket fixture. Accepted
 //! historical Samples qualify these kernels, not present OS clock or network.
+use super::super::relay::handoff_first_byte;
 use super::*;
 use crate::{
     authority::{AttemptKind, EffectTag},
@@ -364,34 +365,7 @@ fn origin_only_rotation_preserves_owner_ready_and_revocation_preserves_zero_or_p
             let mut actual = Vec::new();
             if prefix {
                 let a = &mut f.runtime.authority;
-                let Some(RelaySlot::Sending { ticket, mut sender }) = a.relay.take() else {
-                    panic!("owner sender")
-                };
-                a.wallet
-                    .runtime_relay_guard(
-                        &ticket,
-                        &sender.identity(),
-                        a.headers.as_ref().unwrap().chain(),
-                        &now,
-                        crate::wallet::payments::RelayWriteStage::FirstByte,
-                    )
-                    .unwrap();
-                assert!(matches!(
-                    sender.write_prefix_once_for_conformance(1),
-                    crate::peer::relay::Step::Progress
-                ));
-                let mut byte = [0];
-                remote.read_exact(&mut byte).unwrap();
-                actual.extend(byte);
-                a.wallet
-                    .runtime_relay_checkpoint(
-                        &ticket,
-                        crate::wallet::payments::RelayCheckpoint::HandedOff,
-                        Some(&now),
-                        &mut f.entropy,
-                    )
-                    .unwrap();
-                a.relay = Some(RelaySlot::Sending { ticket, sender });
+                actual.extend(handoff_first_byte(a, &mut remote, &now, &mut f.entropy));
             }
             let revoke_at = f.at(12_000_000_000);
             let a = &mut f.runtime.authority;
@@ -452,34 +426,7 @@ fn real_owner_policy_invalidation_stops_zero_or_positive_prefix_and_keeps_one_hi
         let mut observed = Vec::new();
         let a = &mut f.runtime.authority;
         if prefix {
-            let Some(RelaySlot::Sending { ticket, mut sender }) = a.relay.take() else {
-                panic!("owner sender")
-            };
-            a.wallet
-                .runtime_relay_guard(
-                    &ticket,
-                    &sender.identity(),
-                    a.headers.as_ref().unwrap().chain(),
-                    &now,
-                    crate::wallet::payments::RelayWriteStage::FirstByte,
-                )
-                .unwrap();
-            assert!(matches!(
-                sender.write_prefix_once_for_conformance(1),
-                crate::peer::relay::Step::Progress
-            ));
-            let mut byte = [0];
-            remote.read_exact(&mut byte).unwrap();
-            observed.extend(byte);
-            a.wallet
-                .runtime_relay_checkpoint(
-                    &ticket,
-                    crate::wallet::payments::RelayCheckpoint::HandedOff,
-                    Some(&now),
-                    &mut f.entropy,
-                )
-                .unwrap();
-            a.relay = Some(RelaySlot::Sending { ticket, sender });
+            observed.extend(handoff_first_byte(a, &mut remote, &now, &mut f.entropy));
         }
         let reduce_at = f.at(12_000_000_000);
         let a = &mut f.runtime.authority;

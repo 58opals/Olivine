@@ -105,21 +105,9 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
             .runtime_owner_relay_candidate(evidence, a.headers.as_ref().unwrap(), &finished)
             .unwrap()
             .unwrap();
-        let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-        let context = a.wallet.capture_runtime_context().unwrap();
-        let (address, server) = handshake_peer(profile);
         // Admission and approval reduction both persist before continuation.
         // Use the production relay budget so those writes can run under the full suite.
-        let connection =
-            peer::Connection::open(address, profile, Duration::from_secs(30), 2 * 1024 * 1024)
-                .unwrap();
-        let original_deadline = connection.deadline();
-        let mut remote = server.join().unwrap();
-        a.relay = Some(RelaySlot::Ready {
-            candidate,
-            context,
-            sender: connection.into_relay(frame).unwrap(),
-        });
+        let (mut remote, original_deadline) = attach_ready(a, candidate, Duration::from_secs(30));
         let admitted_at = f.at(32);
         let a = &mut f.runtime.authority;
         let owner = owner_session(a, Some(&admitted_at));
@@ -137,33 +125,7 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
         assert!(!recipe.defers_signing());
         let admitted_snapshot = fs::read(a.spool.join("wallet.oliv")).unwrap();
         no_bytes(&mut remote);
-        let Some(RelaySlot::Sending { ticket, mut sender }) = a.relay.take() else {
-            panic!("owner sender")
-        };
-        a.wallet
-            .runtime_relay_guard(
-                &ticket,
-                &sender.identity(),
-                a.headers.as_ref().unwrap().chain(),
-                &admitted_at,
-                RelayWriteStage::FirstByte,
-            )
-            .unwrap();
-        assert!(matches!(
-            sender.write_prefix_once_for_conformance(1),
-            Step::Progress
-        ));
-        let mut prefix = [0];
-        remote.read_exact(&mut prefix).unwrap();
-        a.wallet
-            .runtime_relay_checkpoint(
-                &ticket,
-                RelayCheckpoint::HandedOff,
-                Some(&admitted_at),
-                &mut f.entropy,
-            )
-            .unwrap();
-        a.relay = Some(RelaySlot::Sending { ticket, sender });
+        let prefix = handoff_first_byte(a, &mut remote, &admitted_at, &mut f.entropy);
         let reduce_at = f.at(33);
         let a = &mut f.runtime.authority;
         let before_reduction_snapshot = fs::read(a.spool.join("wallet.oliv")).unwrap();

@@ -5,6 +5,7 @@ use crate::{
     authority::{AttemptPhase, PaymentDetail, PaymentState, TransportOutcome},
     peer,
     runtime::authority::relay::RelaySlot,
+    wallet::payments::{RelayCandidate, RelayCheckpoint, RelayWriteStage},
 };
 use std::{
     io::Read,
@@ -95,18 +96,7 @@ impl Fixture {
             .runtime_relay_candidate(a.headers.as_ref().unwrap(), &now)
             .unwrap()
             .unwrap();
-        let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-        let context = a.wallet.capture_runtime_context().unwrap();
-        let (address, server) = handshake_peer(a.profile());
-        let connection =
-            peer::Connection::open(address, a.profile(), timeout, 2 * 1024 * 1024).unwrap();
-        let remote = server.join().unwrap();
-        a.relay = Some(RelaySlot::Ready {
-            candidate,
-            context,
-            sender: connection.into_relay(frame).unwrap(),
-        });
-        remote
+        attach_ready(a, candidate, timeout).0
     }
     fn admit(&mut self) {
         let now = self.at(5_000_000_000);
@@ -118,6 +108,62 @@ impl Fixture {
     fn payment(&self) -> PaymentDetail {
         payment(&saved(&self.runtime.authority)).clone()
     }
+}
+
+/// Install an already-qualified candidate with a real loopback connection.
+/// Preserve the original deadline for cases that observe the remaining budget.
+pub(super) fn attach_ready(
+    a: &mut Authority,
+    candidate: RelayCandidate,
+    timeout: Duration,
+) -> (TcpStream, Instant) {
+    let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
+    let context = a.wallet.capture_runtime_context().unwrap();
+    let profile = a.profile();
+    let (address, server) = handshake_peer(profile);
+    let connection = peer::Connection::open(address, profile, timeout, 2 * 1024 * 1024).unwrap();
+    let deadline = connection.deadline();
+    let remote = server.join().unwrap();
+    a.relay = Some(RelaySlot::Ready {
+        candidate,
+        context,
+        sender: connection.into_relay(frame).unwrap(),
+    });
+    (remote, deadline)
+}
+
+/// Exercise one real socket byte and persist HandedOff before the test changes
+/// policy or credentials. Keep the original sender and its budget for later use.
+pub(super) fn handoff_first_byte(
+    a: &mut Authority,
+    remote: &mut TcpStream,
+    now: &Sample,
+    entropy: &mut dyn Entropy,
+) -> [u8; 1] {
+    let Some(RelaySlot::Sending { ticket, mut sender }) = a.relay.take() else {
+        panic!("admitted sender")
+    };
+    a.wallet
+        .runtime_relay_guard(
+            &ticket,
+            &sender.identity(),
+            a.headers.as_ref().unwrap().chain(),
+            now,
+            RelayWriteStage::FirstByte,
+        )
+        .unwrap();
+    assert!(matches!(
+        sender.write_prefix_once_for_conformance(1),
+        peer::relay::Step::Progress
+    ));
+    assert!(sender.has_emitted());
+    let mut prefix = [0];
+    remote.read_exact(&mut prefix).unwrap();
+    a.wallet
+        .runtime_relay_checkpoint(&ticket, RelayCheckpoint::HandedOff, Some(now), entropy)
+        .unwrap();
+    a.relay = Some(RelaySlot::Sending { ticket, sender });
+    prefix
 }
 
 pub(super) fn handshake_peer(

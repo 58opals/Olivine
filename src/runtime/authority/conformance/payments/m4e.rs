@@ -10,7 +10,6 @@ use crate::{
     custody::Key,
     hash::sha256d,
     local_protocol::{PaymentPolicy, PolicyRequest},
-    peer,
     synchronization::conformance::m4e::run_loopback,
     transaction::{AssetKind, Outpoint},
     wallet::{
@@ -224,24 +223,32 @@ fn funding_bodies() -> Vec<Vec<u8>> {
     .collect()
 }
 
+fn funding_context() -> Vec<[u8; 80]> {
+    include_str!("../../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
+        .lines()
+        .map(|line| bytes(line).try_into().unwrap())
+        .collect()
+}
+
+fn scan_funding(
+    wallet: &mut Wallet,
+    chain: &crate::chain::Chain,
+    bodies: &[Vec<u8>],
+    headers: &[[u8; 80]],
+) {
+    for (body, header) in bodies.iter().zip(headers) {
+        let block = Block::parse(body, header, BlockLimits::default()).unwrap();
+        wallet.scan_block(chain, &block).unwrap();
+    }
+}
+
 fn relay_peer(a: &mut Authority, at: &Sample) -> TcpStream {
     let candidate = a
         .wallet
         .runtime_relay_candidate(a.headers.as_ref().unwrap(), at)
         .unwrap()
         .unwrap();
-    let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-    let context = a.wallet.capture_runtime_context().unwrap();
-    let (address, server) = relay::handshake_peer(CHIPNET);
-    let connection =
-        peer::Connection::open(address, CHIPNET, Duration::from_secs(3), 2 * 1024 * 1024).unwrap();
-    let remote = server.join().unwrap();
-    a.relay = Some(RelaySlot::Ready {
-        candidate,
-        context,
-        sender: connection.into_relay(frame).unwrap(),
-    });
-    remote
+    relay::attach_ready(a, candidate, Duration::from_secs(3)).0
 }
 
 fn transmit(
@@ -275,10 +282,7 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     let funding = funding_bodies();
     let headers = funding.iter().map(|raw| header(raw)).collect::<Vec<_>>();
     let mature = point(325_728, funding.last().unwrap());
-    let context = include_str!("../../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-        .lines()
-        .map(|line| bytes(line).try_into().unwrap())
-        .collect::<Vec<[u8; 80]>>();
+    let context = funding_context();
     let scratch = Scratch::new();
     let wallet_path = scratch.path("w");
     pc::create_m4e_wallet(&wallet_path, BEFORE_RECEIPT);
@@ -362,10 +366,7 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     let store = a.headers.as_mut().unwrap();
     a.wallet.begin_sync(store.chain(), &begin).unwrap();
     store.admit_batch(&headers[1..], UTC).unwrap();
-    for (body, header) in funding.iter().zip(&headers) {
-        let block = Block::parse(body, header, BlockLimits::default()).unwrap();
-        a.wallet.scan_block(store.chain(), &block).unwrap();
-    }
+    scan_funding(&mut a.wallet, store.chain(), &funding, &headers);
     let mature_samples = time.sync(a);
     let complete = run_loopback(
         &mut a.wallet,
@@ -571,10 +572,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     ];
     let history = [coin_history(&coins[1]), coin_history(&coins[0])];
 
-    let context = include_str!("../../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-        .lines()
-        .map(|line| bytes(line).try_into().unwrap())
-        .collect::<Vec<[u8; 80]>>();
+    let context = funding_context();
     let scratch = Scratch::new();
     let wallet_path = scratch.path("w");
     let store_path = scratch.path("headers");
@@ -619,10 +617,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     assert_scope(&saved(a));
     let store = a.headers.as_mut().unwrap();
     store.admit_batch(&headers[1..101], UTC).unwrap();
-    for (body, header) in funding[..101].iter().zip(&headers) {
-        let block = Block::parse(body, header, BlockLimits::default()).unwrap();
-        a.wallet.scan_block(store.chain(), &block).unwrap();
-    }
+    scan_funding(&mut a.wallet, store.chain(), &funding[..101], &headers);
     assert_totals(&a.wallet.scan_view().unwrap(), near_mature, 5_005, 5_005, 0);
     store.admit_batch(&headers[101..], UTC).unwrap();
     let last = Block::parse(&funding[101], &headers[101], BlockLimits::default()).unwrap();

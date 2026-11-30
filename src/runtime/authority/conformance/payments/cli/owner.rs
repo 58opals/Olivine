@@ -5,7 +5,6 @@ use super::*;
 use crate::{
     authority::{ApprovalStatus, AttemptKind, AttemptPhase, Policy, TransportOutcome},
     local_protocol::{PaymentPolicy, PolicyRequest},
-    peer,
     runtime::authority::relay::RelaySlot,
     runtime_client::OwnerContext,
     setup::payment::{Decision, decide_with},
@@ -1217,19 +1216,8 @@ fn actual_owner_cli_consumes_fresh_run_bound_ready_once_with_original_history() 
             .runtime_owner_relay_candidate(evidence, a.headers.as_ref().unwrap(), &finished)
             .unwrap()
             .unwrap();
-        let frame = a.wallet.runtime_relay_frame(&candidate).unwrap();
-        let context = a.wallet.capture_runtime_context().unwrap();
-        let (address, server) = super::super::relay::handshake_peer(profile);
-        let connection =
-            peer::Connection::open(address, profile, Duration::from_secs(3), 2 * 1024 * 1024)
-                .unwrap();
-        let original_deadline = connection.deadline();
-        let mut remote = server.join().unwrap();
-        a.relay = Some(RelaySlot::Ready {
-            candidate,
-            context,
-            sender: connection.into_relay(frame).unwrap(),
-        });
+        let (mut remote, original_deadline) =
+            super::super::relay::attach_ready(a, candidate, Duration::from_secs(3));
         super::super::relay::no_bytes(&mut remote);
         assert!(original_deadline > Instant::now());
         let prepared = saved(a);
