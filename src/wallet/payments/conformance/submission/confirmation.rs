@@ -395,10 +395,25 @@ fn prepared_sender(
         worker.join().unwrap(),
     )
 }
-#[test]
-fn confirmation_real_admission_ticket_and_owned_descriptor_stop_before_tx_egress() {
+fn assert_resolved_ticket_checkpoint(
+    expected_state: PaymentState,
+    handoff_ns: u64,
+    settle: impl Fn(&mut Fixture, &mut FixedEntropy),
+) {
     use std::io::Read;
-    for publish in [ordinary_publish as Publisher, before as Publisher] {
+    for (name, publish, expected_phase) in [
+        (
+            "published",
+            ordinary_publish as Publisher,
+            AttemptPhase::Ended,
+        ),
+        (
+            "pre-write storage fault",
+            before as Publisher,
+            AttemptPhase::Admitted,
+        ),
+    ] {
+        let label = format!("{expected_state:?}, {name}");
         let (mut f, _session, mut entropy, candidate, frame) =
             super::relay::ready(Profile::Mainnet);
         let (sender, mut remote) = prepared_sender(f.profile, frame);
@@ -414,25 +429,8 @@ fn confirmation_real_admission_ticket_and_owned_descriptor_stop_before_tx_egress
                 ordinary_publish,
             )
             .unwrap();
-        // Explicit conditional premise: stage only the independently authored
-        // complete accounting view. The actual ticket/attempt/bytes remain the
-        // real producer's; this does not claim a mined block or actor replay.
-        let sealed = state("mainnet-inclusion-held");
-        let mut conditional = f.wallet.authority().unwrap().state.clone();
-        conditional.scan = sealed.scan.clone();
-        conditional.observation = sealed.observation;
-        conditional.availability = sealed.availability;
-        conditional.last_effect = sealed.last_effect;
-        f.wallet
-            .commit_payment_candidate(conditional, None, &mut entropy, ordinary_publish)
-            .unwrap();
-        complete(&mut f, 8, &mut entropy, ordinary_publish).unwrap();
-        assert_exact_bytes(
-            &disk(&f.scratch, f.profile).1,
-            &snapshot_bytes(&case("mainnet-confirmed-pending-admitted")),
-            "live pending confirmation",
-        );
-        let now = f.sample(8_000_000_000);
+        settle(&mut f, &mut entropy);
+        let now = f.sample(handoff_ns);
         assert!(
             f.wallet
                 .check_relay_handoff_at(
@@ -442,17 +440,19 @@ fn confirmation_real_admission_ticket_and_owned_descriptor_stop_before_tx_egress
                     &now,
                     RelayWriteStage::FirstByte
                 )
-                .is_err()
+                .is_err(),
+            "{label}"
         );
         let outcome = sender.disarm();
-        assert_eq!(outcome, TransportOutcome::NoHandoffProven);
+        assert_eq!(outcome, TransportOutcome::NoHandoffProven, "{label}");
         assert_eq!(
             remote.read(&mut [0u8; 1]).unwrap(),
             0,
-            "closed owned descriptor emitted no transaction bytes"
+            "{label} emitted transaction bytes"
         );
         let history = payment(&f.wallet).resolution_history.clone();
-        let disk_before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
+        let path = f.scratch.0.join("w/wallet.oliv");
+        let disk_before = fs::read(&path).unwrap();
         let result = f.wallet.checkpoint_relay_with(
             &ticket,
             RelayCheckpoint::Ended(outcome),
@@ -460,26 +460,53 @@ fn confirmation_real_admission_ticket_and_owned_descriptor_stop_before_tx_egress
             &mut entropy,
             publish,
         );
-        if std::ptr::fn_addr_eq(publish, before as Publisher) {
-            assert!(matches!(result, Err(Error::Storage(_))));
-            assert_exact_bytes(
-                &fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(),
-                &disk_before,
-                "protected publication bytes unchanged",
-            );
-            assert_eq!(payment(&f.wallet).attempts[0].phase, AttemptPhase::Admitted);
-        } else {
-            result.unwrap();
-            assert_eq!(
-                payment(&f.wallet).attempts[0].transport_outcome,
-                TransportOutcome::NoHandoffProven
-            );
+        match (result, expected_phase) {
+            (Ok(()), AttemptPhase::Ended) => {
+                assert_eq!(
+                    payment(&f.wallet).attempts[0].transport_outcome,
+                    outcome,
+                    "{label}"
+                );
+            }
+            (Err(Error::Storage(_)), AttemptPhase::Admitted) => {
+                assert_exact_bytes(&fs::read(&path).unwrap(), &disk_before, &label);
+            }
+            (other, _) => panic!("{label}: unexpected checkpoint result {other:?}"),
         }
-        assert_eq!(payment(&f.wallet).state, PaymentState::Confirmed);
-        assert_eq!(payment(&f.wallet).resolution_history, history);
-        assert!(payment(&f.wallet).ordinary_eligibility_retired());
-        assert!(!payment(&f.wallet).liability_held());
+        let payment = payment(&f.wallet);
+        assert_eq!(payment.attempts[0].phase, expected_phase, "{label}");
+        assert_eq!(payment.state, expected_state, "{label}");
+        assert_eq!(payment.resolution_history, history, "{label}");
+        assert!(payment.ordinary_eligibility_retired(), "{label}");
+        assert!(!payment.liability_held(), "{label}");
+        assert!(
+            payment.next_ordinary_relay_at_utc().unwrap().is_none(),
+            "{label}"
+        );
     }
+}
+
+#[test]
+fn confirmation_real_admission_ticket_and_owned_descriptor_stop_before_tx_egress() {
+    assert_resolved_ticket_checkpoint(PaymentState::Confirmed, 8_000_000_000, |f, entropy| {
+        // Stage only the independently authored complete accounting view. The
+        // actual ticket, attempt and bytes remain the real producer's.
+        let sealed = state("mainnet-inclusion-held");
+        let mut conditional = f.wallet.authority().unwrap().state.clone();
+        conditional.scan = sealed.scan.clone();
+        conditional.observation = sealed.observation;
+        conditional.availability = sealed.availability;
+        conditional.last_effect = sealed.last_effect;
+        f.wallet
+            .commit_payment_candidate(conditional, None, entropy, ordinary_publish)
+            .unwrap();
+        complete(f, 8, entropy, ordinary_publish).unwrap();
+        assert_exact_bytes(
+            &disk(&f.scratch, f.profile).1,
+            &snapshot_bytes(&case("mainnet-confirmed-pending-admitted")),
+            "live pending confirmation",
+        );
+    });
 }
 
 #[test]
@@ -779,31 +806,14 @@ fn confirmation_freshness_and_exact_accounting_block_release_without_inventing_n
 
 #[test]
 fn conflict_actual_admission_ticket_checkpoints_without_releasing_resolution_or_rearming() {
-    use std::io::Read;
-    for publish in [ordinary_publish as Publisher, before as Publisher] {
-        let (mut f, _session, mut entropy, candidate, frame) =
-            super::relay::ready(Profile::Mainnet);
-        let (sender, mut remote) = prepared_sender(f.profile, frame);
-        let now = f.sample(5_000_000_000);
-        let ticket = f
-            .wallet
-            .admit_first_relay_with(
-                &candidate,
-                &sender.identity(),
-                &f.store,
-                &now,
-                &mut entropy,
-                ordinary_publish,
-            )
-            .unwrap();
+    assert_resolved_ticket_checkpoint(PaymentState::Conflicted, 21_000_000_000, |f, entropy| {
         let index = metadata("reconciliation-states-v1.json");
         let row = find_case(&index, "mainnet-pending-admitted-conflicted").unwrap();
         let raw = snapshot_bytes(row);
         let conditional =
             State::decode(&raw, &resolution_header(row, &raw, SNAPSHOT_NONCE)).unwrap();
-        // The actual producer owns the ticket, original bytes and attempt. Only
-        // independently sealed complete conflict accounting is conditional here;
-        // this is not a body-admission or actually mined ownership assertion.
+        // Retain the actual producer's bytes and ticket with the separately
+        // sealed conflict accounting. This claims no mined body admission.
         assert_eq!(
             payment(&f.wallet).signed,
             conditional
@@ -817,54 +827,8 @@ fn conflict_actual_admission_ticket_checkpoints_without_releasing_resolution_or_
                 .unwrap()
         );
         f.wallet
-            .commit_payment_candidate(conditional, None, &mut entropy, ordinary_publish)
+            .commit_payment_candidate(conditional, None, entropy, ordinary_publish)
             .unwrap();
         assert_eq!(payment(&f.wallet).state, PaymentState::Conflicted);
-        let now = f.sample(21_000_000_000);
-        assert!(
-            f.wallet
-                .check_relay_handoff_at(
-                    &ticket,
-                    &sender.identity(),
-                    f.store.chain(),
-                    &now,
-                    RelayWriteStage::FirstByte
-                )
-                .is_err()
-        );
-        let outcome = sender.disarm();
-        assert_eq!(outcome, TransportOutcome::NoHandoffProven);
-        assert_eq!(remote.read(&mut [0u8; 1]).unwrap(), 0);
-        let history = payment(&f.wallet).resolution_history.clone();
-        let disk_before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
-        let result = f.wallet.checkpoint_relay_with(
-            &ticket,
-            RelayCheckpoint::Ended(outcome),
-            Some(&now),
-            &mut entropy,
-            publish,
-        );
-        if std::ptr::fn_addr_eq(publish, before as Publisher) {
-            assert!(matches!(result, Err(Error::Storage(_))));
-            assert_exact_bytes(
-                &fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(),
-                &disk_before,
-                "failed conflict checkpoint preserves protected file",
-            );
-            assert_eq!(payment(&f.wallet).attempts[0].phase, AttemptPhase::Admitted);
-        } else {
-            result.unwrap();
-            assert_eq!(payment(&f.wallet).attempts[0].transport_outcome, outcome);
-            assert_eq!(payment(&f.wallet).attempts[0].phase, AttemptPhase::Ended);
-        }
-        assert_eq!(payment(&f.wallet).state, PaymentState::Conflicted);
-        assert_eq!(payment(&f.wallet).resolution_history, history);
-        assert!(!payment(&f.wallet).liability_held());
-        assert!(
-            payment(&f.wallet)
-                .next_ordinary_relay_at_utc()
-                .unwrap()
-                .is_none()
-        );
-    }
+    });
 }
