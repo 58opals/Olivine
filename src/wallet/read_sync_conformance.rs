@@ -1,5 +1,6 @@
 //! Independent read/cursor/retained-sync acceptance using only exposed fixtures.
 use super::*;
+pub(super) use crate::test_fixture::trimmed_hex_pairs as bytes;
 use crate::{json, runtime_clock::ClockMonitor};
 use std::{
     fs,
@@ -33,16 +34,6 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
-}
-
-pub(super) fn bytes(hex: &str) -> Vec<u8> {
-    hex.trim()
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
 }
 
 pub(super) struct FixtureEntropy {

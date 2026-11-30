@@ -1,4 +1,5 @@
 use super::{Event, Output, RequestId, Session, read_payload};
+use crate::test_fixture::{array, field as member, text};
 use crate::{
     contextual::Profile,
     json::{self, Limits, Value},
@@ -21,27 +22,6 @@ fn parse(bytes: &[u8]) -> Value {
 
 fn encode(value: &Value) -> Vec<u8> {
     json::encode(value, Limits::WIRE).unwrap()
-}
-
-fn member<'a>(object: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(fields) = object else {
-        panic!("expected object with {key}")
-    };
-    &fields.iter().find(|(name, _)| name == key).unwrap().1
-}
-
-fn array(value: &Value) -> &[Value] {
-    let Value::Array(values) = value else {
-        panic!("expected array")
-    };
-    values
-}
-
-fn text(value: &Value) -> &str {
-    let Value::String(text) = value else {
-        panic!("expected string")
-    };
-    text
 }
 
 fn integer(value: &Value) -> usize {

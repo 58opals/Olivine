@@ -1,10 +1,13 @@
 //! Actual socket/session/lifecycle composition over independently sealed exposed
 //! stores. No wallet creation, OS credential enrollment or public peer is used.
 use super::*;
+pub(super) use crate::test_fixture::{
+    array, field, text_field as text, trimmed_hex_pairs as bytes,
+};
 use crate::{
     hash::sha256,
     hmac::HmacSha256,
-    json::{self, Limits, Value},
+    json::{self, Limits},
     local_protocol::{self as wire, AuthMessage, WireChallenge},
 };
 use std::{
@@ -41,33 +44,8 @@ impl Drop for Scratch {
         fs::remove_dir_all(&self.0).unwrap();
     }
 }
-pub(super) fn bytes(s: &str) -> Vec<u8> {
-    s.trim()
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
-        .collect()
-}
 pub(super) fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
-}
-pub(super) fn field<'a>(v: &'a Value, k: &str) -> &'a Value {
-    let Value::Object(f) = v else {
-        panic!("object")
-    };
-    &f.iter().find(|(n, _)| n == k).unwrap().1
-}
-pub(super) fn text<'a>(v: &'a Value, k: &str) -> &'a str {
-    let Value::String(s) = field(v, k) else {
-        panic!("string")
-    };
-    s
-}
-pub(super) fn array(v: &Value) -> &[Value] {
-    let Value::Array(v) = v else { panic!("array") };
-    v
 }
 pub(super) fn write(path: &Path, data: &[u8]) {
     fs::write(path, data).unwrap();

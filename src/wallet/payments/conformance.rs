@@ -1,6 +1,7 @@
 //! Actual payment owner/publisher over independent, permanently exposed inputs.
 //! Canonical accepted samples qualify private policy only, never live funding.
 use super::*;
+pub(crate) use crate::test_fixture::hex_pairs as bytes;
 mod lifecycle;
 mod submission;
 use crate::{
@@ -85,14 +86,6 @@ pub(crate) fn name(p: Profile) -> &'static str {
     } else {
         "chipnet"
     }
-}
-pub(crate) fn bytes(s: &str) -> Vec<u8> {
-    s.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-        .collect()
 }
 pub(crate) fn literal(p: Profile, stage: &str) -> Vec<u8> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(

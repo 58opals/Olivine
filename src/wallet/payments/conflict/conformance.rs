@@ -1,6 +1,7 @@
 //! Pure fresh-input predicate against independently sealed bodies and states.
 //! Synthetic headers remain conditional kernels, never admitted PoW evidence.
 use super::*;
+use crate::test_fixture::{field, integer_field as number, text_field as text};
 use crate::{
     custody::{Header, Kind},
     json::{self, Limits, Value},
@@ -9,24 +10,6 @@ use crate::{
 use std::{fs, path::Path};
 fn read(path: &str) -> Vec<u8> {
     fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
-}
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!()
-    };
-    &fields.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(value) = field(value, key) else {
-        panic!()
-    };
-    value
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key) {
-        Value::String(n) | Value::Number(n) => n.parse().unwrap(),
-        _ => panic!(),
-    }
 }
 fn rows(value: &Value) -> &[Value] {
     let Value::Array(rows) = value else { panic!() };

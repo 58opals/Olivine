@@ -1,6 +1,8 @@
 //! Independently frozen local wire data. Codec success is never authentication,
 //! execution, authorized disclosure, or an MCP/host qualification.
 use super::*;
+pub(crate) use crate::test_fixture::{array, field, text_field};
+pub(super) use crate::test_fixture::{hex_bytes as bytes, number_field as number};
 
 pub(super) fn fixture(name: &str) -> Value {
     let bytes: &[u8] = match name {
@@ -13,42 +15,11 @@ pub(super) fn fixture(name: &str) -> Value {
     };
     json::parse(bytes, Limits::SNAPSHOT).unwrap()
 }
-pub(crate) fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(fields) = v else {
-        panic!("expected object")
-    };
-    &fields.iter().find(|(name, _)| name == key).unwrap().1
-}
-pub(crate) fn text_field<'a>(v: &'a Value, key: &str) -> &'a str {
-    let Value::String(s) = field(v, key) else {
-        panic!("string {key}")
-    };
-    s
-}
-pub(crate) fn array(v: &Value) -> &[Value] {
-    let Value::Array(a) = v else { panic!("array") };
-    a
-}
-pub(super) fn number(v: &Value, key: &str) -> u64 {
-    let Value::Number(s) = field(v, key) else {
-        panic!("number {key}")
-    };
-    s.parse().unwrap()
-}
 pub(super) fn boolean(v: &Value, key: &str) -> bool {
     let Value::Bool(v) = field(v, key) else {
         panic!("bool {key}")
     };
     *v
-}
-pub(super) fn bytes(s: &str) -> Vec<u8> {
-    assert_eq!(s.len() % 2, 0);
-    s.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-        .collect()
 }
 pub(super) fn case<'a>(data: &'a Value, group: &str, id: &str) -> &'a Value {
     array(field(data, group))

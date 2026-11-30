@@ -1,6 +1,7 @@
 //! Permanent exposed fixtures only. Public environment/stdin entry points run
 //! solely in env_clear child processes; the parent never reads operator inputs.
 use super::*;
+use crate::test_fixture::{array, field, hex_pairs as bytes, text_field as text};
 use crate::{
     json::{self, Limits, Value},
     wallet::AuthRole,
@@ -48,12 +49,6 @@ fn data(mac: bool) -> Value {
     )
     .unwrap()
 }
-fn field<'a>(v: &'a Value, k: &str) -> &'a Value {
-    let Value::Object(f) = v else {
-        panic!("object")
-    };
-    &f.iter().find(|(n, _)| n == k).unwrap().1
-}
 fn optional<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     let Value::Object(f) = v else {
         panic!("object")
@@ -64,21 +59,6 @@ fn optional<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
         };
         s.as_str()
     })
-}
-fn text<'a>(v: &'a Value, k: &str) -> &'a str {
-    optional(v, k).unwrap()
-}
-fn array(v: &Value) -> &[Value] {
-    let Value::Array(a) = v else { panic!("array") };
-    a
-}
-fn bytes(s: &str) -> Vec<u8> {
-    s.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-        .collect()
 }
 fn fixed<const N: usize>(v: &Value, k: &str) -> [u8; N] {
     bytes(text(v, k)).try_into().unwrap()

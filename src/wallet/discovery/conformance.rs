@@ -1,5 +1,6 @@
 //! Frozen complete-body and limit expectations for immutable discovery.
 use super::*;
+pub(super) use crate::test_fixture::{number, number_field as uint};
 use crate::{
     hash::{sha256, sha256d},
     json::{self, Value},
@@ -15,17 +16,6 @@ pub(super) fn reference() -> Value {
         unhex::<32>("27a5246e233b7a0bd0fcad1f64cb2d5f726d901b688103ec2df311fd48affc84").unwrap()
     );
     json::parse(raw, json::Limits::WIRE).unwrap()
-}
-
-pub(super) fn number(value: &Value) -> u64 {
-    let Value::Number(value) = value else {
-        panic!("expected frozen numeric operand");
-    };
-    value.parse().unwrap()
-}
-
-pub(super) fn uint(value: &Value, key: &str) -> u64 {
-    number(field(value, key))
 }
 
 pub(super) fn children(row: &Value) -> Range<u32> {

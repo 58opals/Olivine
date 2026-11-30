@@ -1,5 +1,6 @@
 //! Actual intent/sign/publication ownership over independent exposed fixtures.
 use super::*;
+use crate::test_fixture::{field, integer_field as number, text_field as text};
 use crate::wallet_state::fixture_support::{assert_exact_bytes, reference_metadata};
 pub(crate) mod approval;
 mod confirmation;
@@ -21,29 +22,11 @@ fn fixture_bytes(name: &str) -> Vec<u8> {
 fn read_fixture_path(path: impl AsRef<Path>) -> Vec<u8> {
     fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
 }
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(rows) = value else {
-        panic!("object")
-    };
-    &rows.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(value) = field(value, key) else {
-        panic!("string")
-    };
-    value
-}
 fn rows(value: &Value) -> &[Value] {
     let Value::Array(rows) = value else {
         panic!("array")
     };
     rows
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key) {
-        Value::Number(number) | Value::String(number) => number.parse().unwrap(),
-        _ => panic!("numeric fixture field {key}"),
-    }
 }
 fn find_case<'a>(index: &'a Value, id: &str) -> Option<&'a Value> {
     rows(field(index, "cases"))

@@ -1,5 +1,6 @@
 //! Independent private projection/math vectors, never synthetic Chain admission.
 use super::*;
+use crate::test_fixture::field;
 
 fn fixture(profile: Profile) -> State {
     let (label, data) = if profile == Profile::Mainnet {
@@ -32,12 +33,6 @@ fn fixture(profile: Profile) -> State {
     header.plaintext_schema = 2;
     State::decode(data.strip_suffix(b"\n").unwrap(), &header)
         .expect("independent coherent logical ledger")
-}
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!("expected projection object")
-    };
-    &fields.iter().find(|(name, _)| name == key).unwrap().1
 }
 #[test]
 fn literal_cursors_keep_exact_layout_scope_and_offset_policy() {

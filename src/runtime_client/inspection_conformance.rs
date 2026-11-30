@@ -1,5 +1,6 @@
 //! Frozen inspection replies cross the checked endpoint and complete auth boundary.
 use super::*;
+use crate::test_fixture::{hex_pairs as bytes, number};
 use std::net::Shutdown;
 
 #[path = "../../tests/runtime_cli/inspect_cases.rs"]
@@ -9,20 +10,6 @@ use std::net::Shutdown;
 )]
 mod native;
 
-fn bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
-fn number(value: &crate::json::Value) -> u64 {
-    let crate::json::Value::Number(value) = value else {
-        panic!("number")
-    };
-    value.parse().unwrap()
-}
 fn context(row: &crate::json::Value) -> (Profile, [u8; 16], [u8; 16]) {
     let owner = field(row, "authenticated_context");
     (

@@ -1,6 +1,7 @@
 //! Independent logical-state literals; every credential and seed is public fixture data.
 use super::*;
 use crate::custody::Kind;
+use crate::test_fixture::{field as member, text};
 
 fn fixture(profile: Profile) -> (&'static [u8], Header) {
     let (case, plaintext): (&str, &[u8]) = match profile {
@@ -81,20 +82,6 @@ fn mutation(value: &mut Value, action: &str, path: &str, replacement: Value) {
             }
         }
         _ => panic!("unknown fixture action {action}"),
-    }
-}
-
-fn member<'a>(value: &'a Value, name: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!("expected fixture object")
-    };
-    &fields.iter().find(|(key, _)| key == name).unwrap().1
-}
-
-fn text(value: &Value) -> &str {
-    match value {
-        Value::String(text) => text,
-        _ => panic!("expected fixture string"),
     }
 }
 

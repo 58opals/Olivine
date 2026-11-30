@@ -5,8 +5,9 @@ use crate::{
     json::{self, Limits, Value},
     local_protocol::{Command, EnableRequest, NormalizedEffect, PaymentPolicy, PolicyRequest},
     runtime_clock::ClockMonitor,
+    test_fixture::{decimal_field as number, field as get, text_field as text},
     wallet::payments::conformance as pc,
-    wallet_state::fixture_support::{assert_exact_bytes, field},
+    wallet_state::fixture_support::assert_exact_bytes,
 };
 use std::{
     collections::VecDeque,
@@ -20,18 +21,6 @@ fn root() -> PathBuf {
 }
 fn metadata(name: &str) -> Value {
     json::parse(&fs::read(root().join(name)).unwrap(), Limits::SNAPSHOT).unwrap()
-}
-fn get<'a>(value: &'a Value, key: &str) -> &'a Value {
-    field(value, key).unwrap()
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(s) = get(value, key) else {
-        panic!("string {key}")
-    };
-    s
-}
-fn number(value: &Value, key: &str) -> u64 {
-    text(value, key).parse().unwrap()
 }
 fn case(profile: Profile, id: &str) -> Value {
     get(

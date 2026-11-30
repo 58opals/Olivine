@@ -2,16 +2,12 @@
 //! not claim that their funding occurred in the admitted historical bodies.
 use super::*;
 use crate::authority::OperationDetail;
+use crate::test_fixture::{
+    array as rows, array_mut as list, field, field_mut as at, hex_pairs as bytes,
+    text_field as text,
+};
 use std::{fs, path::Path};
 
-fn bytes(text: &str) -> Vec<u8> {
-    text.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
 fn data(name: &str) -> Vec<u8> {
     let mut b = fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -26,36 +22,6 @@ fn data(name: &str) -> Vec<u8> {
 }
 fn value(name: &str) -> Value {
     json::parse(&data(name), Limits::SNAPSHOT).unwrap()
-}
-fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(rows) = v else {
-        panic!("fixture object")
-    };
-    &rows.iter().find(|(k, _)| k == key).unwrap().1
-}
-fn at<'a>(v: &'a mut Value, key: &str) -> &'a mut Value {
-    let Value::Object(rows) = v else {
-        panic!("fixture object")
-    };
-    &mut rows.iter_mut().find(|(k, _)| k == key).unwrap().1
-}
-fn rows(v: &Value) -> &[Value] {
-    let Value::Array(rows) = v else {
-        panic!("fixture array")
-    };
-    rows
-}
-fn list(v: &mut Value) -> &mut Vec<Value> {
-    let Value::Array(rows) = v else {
-        panic!("fixture array")
-    };
-    rows
-}
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    let Value::String(text) = field(v, key) else {
-        panic!("fixture string")
-    };
-    text
 }
 fn put(v: &mut Value, key: &str, s: impl Into<String>) {
     *at(v, key) = Value::String(s.into());

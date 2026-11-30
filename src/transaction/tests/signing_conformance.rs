@@ -5,37 +5,11 @@ use crate::{
     bip32,
     hash::sha256,
     json::{self, Limits, Value},
+    test_fixture::{array as list, decimal_field, field, hex_pairs, text},
 };
 
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(rows) = value else {
-        panic!("expected object")
-    };
-    &rows.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn text(value: &Value) -> &str {
-    let Value::String(s) = value else {
-        panic!("expected string")
-    };
-    s
-}
-fn list(value: &Value) -> &[Value] {
-    let Value::Array(rows) = value else {
-        panic!("expected array")
-    };
-    rows
-}
 fn bytes(value: &Value) -> Vec<u8> {
-    text(value)
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
-fn number(value: &Value) -> u64 {
-    text(value).parse().unwrap()
+    hex_pairs(text(value))
 }
 
 #[test]
@@ -58,23 +32,23 @@ fn owned_signing_and_retained_bytes_match_six_independent_cases() {
                     txid: bytes(field(field(row, "outpoint"), "txid"))
                         .try_into()
                         .unwrap(),
-                    index: number(field(field(row, "outpoint"), "index"))
+                    index: decimal_field(field(row, "outpoint"), "index")
                         .try_into()
                         .unwrap(),
                 },
-                amount_sat: number(field(row, "amount_sat")),
+                amount_sat: decimal_field(row, "amount_sat"),
                 script_pubkey: bytes(field(row, "script_hex")),
                 asset: AssetKind::PlainBch,
             })
             .collect();
         let mut outputs = vec![Output {
-            amount_sat: number(field(preview, "amount_sat")),
+            amount_sat: decimal_field(preview, "amount_sat"),
             script_pubkey: bytes(field(preview, "recipient_script_hex")),
         }];
         if field(preview, "change") != &Value::Null {
             let change = field(preview, "change");
             outputs.push(Output {
-                amount_sat: number(field(change, "amount_sat")),
+                amount_sat: decimal_field(change, "amount_sat"),
                 script_pubkey: bytes(field(change, "script_hex")),
             });
         }
@@ -87,7 +61,7 @@ fn owned_signing_and_retained_bytes_match_six_independent_cases() {
             let chipnet = field(case, "network") == &Value::Number("2".into());
             let key = bip32::account(&seed, chipnet, change)
                 .unwrap()
-                .child(number(field(row, "child_index")).try_into().unwrap())
+                .child(decimal_field(row, "child_index").try_into().unwrap())
                 .unwrap();
             let public = key.public_key();
             assert_eq!(
@@ -126,9 +100,9 @@ fn owned_signing_and_retained_bytes_match_six_independent_cases() {
         );
         assert_eq!(
             transaction.signed_size() as u64,
-            number(field(case, "signed_size"))
+            decimal_field(case, "signed_size")
         );
-        assert_eq!(verified.fee_sat(), number(field(case, "fee_sat")));
+        assert_eq!(verified.fee_sat(), decimal_field(case, "fee_sat"));
         if cases == 0 {
             // These must fail after a known valid control: canonical body,
             // count/script markers, BCH hash type, actual signature and key.

@@ -2,6 +2,7 @@
 //! independent inputs. Observed salts/ciphertexts are never replacement goldens.
 use super::*;
 use crate::runtime::conformance::{array, authenticated, write};
+use crate::test_fixture::number;
 use std::{io::Read, os::unix::fs::DirBuilderExt, path::Path};
 
 fn reference() -> Value {
@@ -23,12 +24,6 @@ fn profile(world: &Value) -> Profile {
         "chipnet" => Profile::Chipnet,
         _ => panic!("independent profile"),
     }
-}
-fn number(value: &Value) -> u64 {
-    let Value::Number(value) = value else {
-        panic!("literal integer")
-    };
-    value.parse().unwrap()
 }
 fn file(path: &str) -> Vec<u8> {
     fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()

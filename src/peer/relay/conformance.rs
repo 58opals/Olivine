@@ -2,33 +2,13 @@
 //! qualify the sticky accounting kernel, not actual OS scheduling or egress.
 use super::*;
 use crate::json::{self, Limits, Value};
+use crate::test_fixture::{field, hex_pairs as bytes, text_field as text};
 use std::{
     io::Read,
     net::{TcpListener, TcpStream},
     time::Duration,
 };
 
-fn field<'a>(v: &'a Value, name: &str) -> &'a Value {
-    let Value::Object(fields) = v else {
-        panic!("object")
-    };
-    &fields.iter().find(|(key, _)| key == name).unwrap().1
-}
-fn text<'a>(v: &'a Value, name: &str) -> &'a str {
-    let Value::String(value) = field(v, name) else {
-        panic!("string")
-    };
-    value
-}
-fn bytes(value: &str) -> Vec<u8> {
-    value
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
-        .collect()
-}
 fn pair(profile: Profile, payload: &[u8]) -> (Sender, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();

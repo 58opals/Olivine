@@ -3,6 +3,9 @@
 use super::fixture_support::{assert_exact_bytes, field, reference_blob};
 use super::*;
 use crate::authority::{ApprovalStatus, OperationDetail, PaymentDetail};
+use crate::test_fixture::{
+    array as rows, array_mut as list, field_mut as at, integer_field as number, text_field as text,
+};
 
 fn catalog() -> Value {
     let raw = std::fs::read(
@@ -11,24 +14,6 @@ fn catalog() -> Value {
     )
     .unwrap();
     json::parse(&raw, Limits::SNAPSHOT).unwrap()
-}
-fn rows(value: &Value) -> &[Value] {
-    let Value::Array(rows) = value else {
-        panic!("reference array")
-    };
-    rows
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(text) = field(value, key).unwrap() else {
-        panic!("reference text")
-    };
-    text
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key).unwrap() {
-        Value::String(number) | Value::Number(number) => number.parse().unwrap(),
-        _ => panic!("reference integer"),
-    }
 }
 fn snapshot(row: &Value) -> (Vec<u8>, Header) {
     let raw = reference_blob(field(row, "plaintext").unwrap()).unwrap();
@@ -72,18 +57,6 @@ fn payment(state: &State) -> &PaymentDetail {
             _ => None,
         })
         .unwrap()
-}
-fn at<'a>(value: &'a mut Value, key: &str) -> &'a mut Value {
-    let Value::Object(rows) = value else {
-        panic!("reference object")
-    };
-    &mut rows.iter_mut().find(|(name, _)| name == key).unwrap().1
-}
-fn list(value: &mut Value) -> &mut Vec<Value> {
-    let Value::Array(rows) = value else {
-        panic!("reference array")
-    };
-    rows
 }
 fn payment_value(value: &mut Value) -> &mut Value {
     let operation = list(at(value, "operations"))

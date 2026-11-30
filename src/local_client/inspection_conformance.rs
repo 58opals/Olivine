@@ -2,6 +2,7 @@
 //! The protocol owner covers all verdicts; this boundary preserves the separate
 //! explicit inspection path and ordinary locked/pinned owner entry points.
 use super::*;
+use crate::test_fixture::number_field as number;
 use crate::{
     json::{self, Limits, Value},
     local_protocol::{
@@ -13,12 +14,6 @@ use crate::{
 
 fn data(bytes: &[u8]) -> Value {
     json::parse(bytes, Limits::SNAPSHOT).unwrap()
-}
-fn number(row: &Value, key: &str) -> u64 {
-    let Value::Number(value) = field(row, key) else {
-        panic!("reference number")
-    };
-    value.parse().unwrap()
 }
 fn fixed<const N: usize>(row: &Value, key: &str) -> [u8; N] {
     wallet_state::unhex(text_field(row, key)).unwrap()

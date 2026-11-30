@@ -2,6 +2,7 @@
 //! These sampled authority kernels do not qualify live custody or host time.
 use super::*;
 use crate::runtime::conformance::proof;
+use crate::test_fixture::{integer as number, text as string};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
@@ -27,20 +28,6 @@ fn named<'a>(refs: &'a Value, group: &str, id: &str) -> &'a Value {
         .iter()
         .find(|r| text(r, "id") == id)
         .unwrap()
-}
-
-fn number(value: &Value) -> u64 {
-    match value {
-        Value::Number(value) | Value::String(value) => value.parse().unwrap(),
-        _ => panic!("reference integer"),
-    }
-}
-
-fn string(value: &Value) -> &str {
-    let Value::String(value) = value else {
-        panic!("reference string")
-    };
-    value
 }
 
 fn optional<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {

@@ -1,47 +1,15 @@
 //! Independently sealed submit/signing records and closed codec boundaries.
 use super::*;
 use crate::authority::{BindingResult, OperationDetail, PaymentDetail};
+use crate::test_fixture::{
+    array as rows, array_mut as list, field, field_mut as at, integer_field as number,
+    text_field as text,
+};
 use std::{fs, path::Path};
 mod confirmation;
 mod reconciliation;
 mod relay;
 
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(rows) = value else {
-        panic!("object")
-    };
-    &rows.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn at<'a>(value: &'a mut Value, key: &str) -> &'a mut Value {
-    let Value::Object(rows) = value else {
-        panic!("object")
-    };
-    &mut rows.iter_mut().find(|(name, _)| name == key).unwrap().1
-}
-fn rows(value: &Value) -> &[Value] {
-    let Value::Array(rows) = value else {
-        panic!("array")
-    };
-    rows
-}
-fn list(value: &mut Value) -> &mut Vec<Value> {
-    let Value::Array(rows) = value else {
-        panic!("array")
-    };
-    rows
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(text) = field(value, key) else {
-        panic!("string")
-    };
-    text
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key) {
-        Value::String(n) | Value::Number(n) => n.parse().unwrap(),
-        _ => panic!("integer"),
-    }
-}
 fn fixture(path: &str) -> Vec<u8> {
     let mut bytes = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
     if bytes.last() == Some(&b'\n') {

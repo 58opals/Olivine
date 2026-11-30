@@ -2,34 +2,11 @@
 use super::*;
 use crate::{
     json::{self, Limits, Value},
+    test_fixture::{array, field, find_field, integer, text, text_field},
     wallet_state::State,
 };
 use std::{io::Write, net::TcpListener, thread};
 
-fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!("reference object")
-    };
-    &fields.iter().find(|(key, _)| key == name).expect(name).1
-}
-fn text(value: &Value) -> &str {
-    let Value::String(value) = value else {
-        panic!("reference string")
-    };
-    value
-}
-fn array(value: &Value) -> &[Value] {
-    let Value::Array(value) = value else {
-        panic!("reference array")
-    };
-    value
-}
-fn number(value: &Value) -> u64 {
-    match value {
-        Value::Number(value) | Value::String(value) => value.parse().unwrap(),
-        _ => panic!("reference integer"),
-    }
-}
 fn scheduling() -> Value {
     json::parse(
         include_bytes!("../../../../tests/fixtures/reconciliation-scheduling-v1.json"),
@@ -40,7 +17,7 @@ fn scheduling() -> Value {
 fn case<'a>(source: &'a Value, id: &str) -> &'a Value {
     array(field(source, "cases"))
         .iter()
-        .find(|row| text(field(row, "id")) == id)
+        .find(|row| text_field(row, "id") == id)
         .unwrap()
 }
 fn logical_point(value: &Value) -> ChainPoint {
@@ -49,18 +26,22 @@ fn logical_point(value: &Value) -> ChainPoint {
     hash[..4].copy_from_slice(&height.to_le_bytes());
     ChainPoint { height, hash }
 }
-fn envelope_key(header: &Header) -> [u8; 32] {
-    let prefix = if header.profile == Profile::Mainnet {
+fn custody_row(profile: Profile) -> Vec<&'static str> {
+    let prefix = if profile == Profile::Mainnet {
         "mainnet-snapshot\t"
     } else {
         "chipnet-snapshot\t"
     };
-    let row: Vec<_> = include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
+    include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
         .lines()
         .find(|line| line.starts_with(prefix))
         .unwrap()
         .split('\t')
-        .collect();
+        .collect()
+}
+
+fn envelope_key(header: &Header) -> [u8; 32] {
+    let row = custody_row(header.profile);
     let root: [u8; 32] = bytes(row[4]).try_into().unwrap();
     let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root);
     let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
@@ -103,17 +84,7 @@ fn protected_with_receive_scope(
     receive_covered: bool,
 ) -> (Wallet, ChainStore) {
     use std::os::unix::fs::PermissionsExt;
-    let prefix = if profile == Profile::Mainnet {
-        "mainnet-snapshot\t"
-    } else {
-        "chipnet-snapshot\t"
-    };
-    let row: Vec<_> = include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with(prefix))
-        .unwrap()
-        .split('\t')
-        .collect();
+    let row = custody_row(profile);
     let mut header = Header::parse(&bytes(row[11]), profile, Kind::Snapshot).unwrap();
     header.sequence = 61;
     header.plaintext_schema = schema;
@@ -224,15 +195,8 @@ fn sealed_successor_rotation_reaches_beyond_one_budget_and_handles_changed_sets(
     ] {
         let row = case(&source, id);
         let given = field(row, "given");
-        let points = if let Value::Object(fields) = given {
-            fields
-                .iter()
-                .find(|(key, _)| key == "new_sorted_points")
-                .map(|(_, value)| value)
-                .unwrap_or_else(|| field(given, "sorted_points"))
-        } else {
-            unreachable!()
-        };
+        let points =
+            find_field(given, "new_sorted_points").unwrap_or_else(|| field(given, "sorted_points"));
         let points: Vec<_> = array(points).iter().map(logical_point).collect();
         let selected = successor(
             &points,
@@ -288,24 +252,24 @@ fn historical_dispatch_charges_shared_budget_and_failure_keeps_advanced_cursor()
     );
     let given = field(row, "given");
     let expected = field(field(row, "expected"), "outcome");
-    run.body_requests = number(field(given, "normal_blocks_used")) as u32;
-    run.scanned_blocks = number(field(given, "public_scanned_blocks")) as u32;
-    run.admitted_headers = number(field(given, "public_admitted_headers")) as u32;
+    run.body_requests = integer(field(given, "normal_blocks_used")) as u32;
+    run.scanned_blocks = integer(field(given, "public_scanned_blocks")) as u32;
+    run.admitted_headers = integer(field(given, "public_admitted_headers")) as u32;
     let Step::Acquire(work) = run.next(&mut store, &mut wallet, &mut clock).unwrap() else {
         panic!("historical dispatch")
     };
     assert!(matches!(work.request, Request::Block { .. }));
     assert_eq!(
         u64::from(run.body_requests),
-        number(field(expected, "block_budget_used"))
+        integer(field(expected, "block_budget_used"))
     );
     assert_eq!(
         u64::from(run.scanned_blocks),
-        number(field(expected, "public_scanned_blocks"))
+        integer(field(expected, "public_scanned_blocks"))
     );
     assert_eq!(
         u64::from(run.admitted_headers),
-        number(field(expected, "public_admitted_headers"))
+        integer(field(expected, "public_admitted_headers"))
     );
     assert_eq!(run.evidence_cursor(), Some(points[0]));
     let failure = Completion {

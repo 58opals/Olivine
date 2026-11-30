@@ -2,37 +2,12 @@
 //! external to the production codec; hypothetical rows prove no mined funding.
 use super::*;
 use crate::authority::{PaymentChange, PaymentPreview, SelectedInput};
+use crate::test_fixture::{
+    array, array_mut as list, decimal_field as number, field, field_mut as member,
+    hex_pairs as unhex, text_field as text,
+};
 use std::{fs, path::Path};
 
-fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(rows) = v else {
-        panic!("fixture object")
-    };
-    &rows.iter().find(|(k, _)| k == key).unwrap().1
-}
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    let Value::String(s) = field(v, key) else {
-        panic!("fixture string")
-    };
-    s
-}
-fn number(v: &Value, key: &str) -> u64 {
-    text(v, key).parse().unwrap()
-}
-fn array(v: &Value) -> &[Value] {
-    let Value::Array(rows) = v else {
-        panic!("fixture array")
-    };
-    rows
-}
-fn unhex(s: &str) -> Vec<u8> {
-    s.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
-        .collect()
-}
 fn fixed<const N: usize>(v: &Value, key: &str) -> [u8; N] {
     unhex(text(v, key)).try_into().unwrap()
 }
@@ -129,18 +104,6 @@ fn plaintext(row: &Value) -> Vec<u8> {
     raw.strip_suffix(b"\n").unwrap().to_vec()
 }
 
-fn member<'a>(v: &'a mut Value, key: &str) -> &'a mut Value {
-    let Value::Object(rows) = v else {
-        panic!("fixture object")
-    };
-    &mut rows.iter_mut().find(|(k, _)| k == key).unwrap().1
-}
-fn list(v: &mut Value) -> &mut Vec<Value> {
-    let Value::Array(rows) = v else {
-        panic!("fixture array")
-    };
-    rows
-}
 fn payment(v: &mut Value) -> &mut Value {
     let operation = list(member(v, "operations"))
         .iter_mut()

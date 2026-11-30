@@ -6,48 +6,15 @@ use crate::{
     chain::Chain,
     hash::sha256,
     json::{self, Limits, Value},
+    test_fixture::{array, field, hex_bytes, integer, text},
 };
 
 fn bytes(s: &str) -> Vec<u8> {
-    let s: String = s.split_ascii_whitespace().collect();
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
+    hex_bytes(&s.split_ascii_whitespace().collect::<String>())
 }
+
 fn fixed<const N: usize>(s: &str) -> [u8; N] {
     bytes(s).try_into().unwrap()
-}
-fn field<'a>(v: &'a Value, k: &str) -> &'a Value {
-    if let Value::Object(rows) = v {
-        &rows
-            .iter()
-            .find(|(name, _)| name == k)
-            .unwrap_or_else(|| panic!("missing {k}"))
-            .1
-    } else {
-        panic!("expected object")
-    }
-}
-fn array(v: &Value) -> &[Value] {
-    if let Value::Array(a) = v {
-        a
-    } else {
-        panic!("expected array")
-    }
-}
-fn text(v: &Value) -> &str {
-    if let Value::String(s) = v {
-        s
-    } else {
-        panic!("expected string")
-    }
-}
-fn integer(v: &Value) -> u64 {
-    match v {
-        Value::Number(s) | Value::String(s) => s.parse().unwrap(),
-        _ => panic!("expected integer"),
-    }
 }
 fn boolean(v: &Value) -> bool {
     if let Value::Bool(b) = v {

@@ -2,6 +2,7 @@
 //! Accepted samples are conditional kernel witnesses, not OS-time or host proof.
 use super::super::retry::{RetryEntropy, open_ended_retry, set_retry_runtime_clock};
 use super::*;
+use crate::test_fixture::number as integer;
 use crate::{
     authority::{ApprovalStatus, AttemptKind, AttemptPhase, Policy, TransportOutcome},
     local_protocol::{PaymentPolicy, PolicyRequest},
@@ -39,13 +40,6 @@ fn optional<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
         .iter()
         .find(|(name, _)| name == key)
         .map(|(_, value)| value)
-}
-
-fn integer(value: &Value) -> u64 {
-    let Value::Number(value) = value else {
-        panic!("integer")
-    };
-    value.parse().unwrap()
 }
 
 fn assert_output(output: &Output, expected: &Value) {

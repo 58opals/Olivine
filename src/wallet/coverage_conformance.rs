@@ -1,5 +1,6 @@
 //! Scope-specific owner/publisher checks over independently frozen exposed
 //! ledger inputs. Private accepted times are policy evidence, never live funds.
+use crate::test_fixture::{array, field, integer as number, text};
 mod receive;
 use super::payments::conformance as old;
 use super::*;
@@ -156,30 +157,6 @@ impl super::Entropy for Entropy {
     }
 }
 
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!("object")
-    };
-    &fields.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn array(value: &Value) -> &[Value] {
-    let Value::Array(a) = value else {
-        panic!("array")
-    };
-    a
-}
-fn text(value: &Value) -> &str {
-    let Value::String(s) = value else {
-        panic!("string")
-    };
-    s
-}
-fn number(value: &Value) -> u64 {
-    match value {
-        Value::String(s) | Value::Number(s) => s.parse().unwrap(),
-        _ => panic!("integer"),
-    }
-}
 fn sdk(data: &str) -> Vec<u8> {
     format!("{{\"ok\":true,\"data\":{data}}}").into_bytes()
 }

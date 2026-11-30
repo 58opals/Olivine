@@ -5,45 +5,15 @@ use crate::{
     bip32, cashaddr,
     hash::sha256,
     json::{self, Limits, Value},
+    test_fixture::{array as rows, field, hex_bytes, integer, text},
 };
 
 fn bytes(s: &str) -> Vec<u8> {
-    let s: String = s.split_ascii_whitespace().collect();
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
+    hex_bytes(&s.split_ascii_whitespace().collect::<String>())
 }
+
 fn fixed<const N: usize>(s: &str) -> [u8; N] {
     bytes(s).try_into().unwrap()
-}
-fn field<'a>(v: &'a Value, k: &str) -> &'a Value {
-    let Value::Object(rows) = v else {
-        panic!("object")
-    };
-    &rows
-        .iter()
-        .find(|(name, _)| name == k)
-        .unwrap_or_else(|| panic!("missing {k}"))
-        .1
-}
-fn rows(v: &Value) -> &[Value] {
-    let Value::Array(rows) = v else {
-        panic!("array")
-    };
-    rows
-}
-fn text(v: &Value) -> &str {
-    let Value::String(s) = v else {
-        panic!("string")
-    };
-    s
-}
-fn integer(v: &Value) -> u64 {
-    match v {
-        Value::String(s) | Value::Number(s) => s.parse().unwrap(),
-        _ => panic!("integer"),
-    }
 }
 fn corpus() -> Value {
     json::parse(

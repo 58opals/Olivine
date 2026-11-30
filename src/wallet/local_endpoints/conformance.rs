@@ -1,6 +1,7 @@
 //! Real short private Unix paths and writer lifetime. These are endpoint
 //! primitives, never a service/descriptor-dispatch or host-matrix qualification.
 use super::*;
+pub(in crate::wallet) use crate::test_fixture::hex_pairs as bytes;
 use crate::{contextual::Profile, local_protocol::ReadStatus, wallet_disk::Directory};
 use std::{
     io::Write,
@@ -31,14 +32,6 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
-}
-pub(in crate::wallet) fn bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-        .collect()
 }
 pub(in crate::wallet) fn fixture_wallet(path: &Path, profile: Profile) -> Wallet {
     let name = if profile == Profile::Mainnet {

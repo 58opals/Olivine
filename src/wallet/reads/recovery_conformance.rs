@@ -1,6 +1,7 @@
 //! Independent recovery projection bytes and deliberately isolated field changes.
 use super::*;
 use crate::local_protocol::conformance::{field, text_field};
+use crate::test_fixture::hex_pairs as bytes;
 
 fn fixture(name: &str) -> Value {
     let data: &[u8] = match name {
@@ -10,15 +11,6 @@ fn fixture(name: &str) -> Value {
         _ => panic!("unknown independent fixture"),
     };
     json::parse(data, Limits::SNAPSHOT).unwrap()
-}
-
-fn bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
 }
 
 fn blob(blobs: &Value, name: &str) -> Vec<u8> {

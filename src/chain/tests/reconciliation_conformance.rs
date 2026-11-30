@@ -7,6 +7,7 @@ use crate::{
     custody::{Header, Key, Kind},
     json::{self, Limits, Value},
     runtime_clock::{ClockMonitor, Sample},
+    test_fixture::{array, field, integer_field as number, text_field as text},
     wallet::{Wallet, payments::conformance as pc},
     wallet_state::fixture_support::{assert_exact_bytes, reference_metadata},
 };
@@ -16,29 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!("object")
-    };
-    &fields.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(value) = field(value, key) else {
-        panic!("string")
-    };
-    value
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key) {
-        Value::Number(value) | Value::String(value) => value.parse().unwrap(),
-        _ => panic!("number"),
-    }
-}
 fn cases(value: &Value) -> &[Value] {
-    let Value::Array(cases) = field(value, "cases") else {
-        panic!("cases")
-    };
-    cases
+    array(field(value, "cases"))
 }
 fn case<'a>(index: &'a Value, id: &str) -> &'a Value {
     cases(index)

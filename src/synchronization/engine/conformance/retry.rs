@@ -1,21 +1,19 @@
 //! Actual terminal packets and production completion provenance, under private
 //! accepted-time premises. Historical fixture tips are not Current at OS time.
 use super::*;
+use crate::{
+    json::{self, Limits},
+    test_fixture::number_field,
+};
 use std::{net::TcpListener, thread};
 
 pub(crate) fn contract_seconds(name: &str) -> u64 {
-    let crate::json::Value::Object(fields) = crate::json::parse(
+    let contract = json::parse(
         include_bytes!("../../../../tests/fixtures/retry-contract-v1.json"),
-        crate::json::Limits::SNAPSHOT,
+        Limits::SNAPSHOT,
     )
-    .unwrap() else {
-        panic!("retry contract")
-    };
-    let crate::json::Value::Number(value) = &fields.iter().find(|(key, _)| key == name).unwrap().1
-    else {
-        panic!("retry number")
-    };
-    value.parse().unwrap()
+    .unwrap();
+    number_field(&contract, name)
 }
 
 /// This server supplies bytes only: the real acquisition/parser and run decide

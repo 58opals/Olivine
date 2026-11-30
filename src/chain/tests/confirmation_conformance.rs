@@ -4,27 +4,13 @@ use super::*;
 use crate::{
     custody::{Header, Key, Kind},
     json::{self, Limits, Value},
+    test_fixture::{array, field, text_field as text},
     wallet::{Wallet, payments::conformance as pc},
 };
 use std::{fs, path::Path};
 
-fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
-    let Value::Object(rows) = value else {
-        panic!("object")
-    };
-    &rows.iter().find(|(name, _)| name == key).unwrap().1
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(value) = field(value, key) else {
-        panic!("string")
-    };
-    value
-}
 fn cases(value: &Value) -> &[Value] {
-    let Value::Array(rows) = field(value, "cases") else {
-        panic!("cases")
-    };
-    rows
+    array(field(value, "cases"))
 }
 fn fixture(path: &str) -> Vec<u8> {
     fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()

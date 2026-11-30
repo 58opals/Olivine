@@ -1,17 +1,10 @@
 //! Actual response boundary distinguishes typed syntax from configured pins.
 use super::*;
+use crate::test_fixture::hex_pairs as bytes;
 use crate::{
     json::{self, Limits},
     local_protocol::conformance::{array, field, text_field},
 };
-fn bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
 #[test]
 fn rotation_reply_requires_typed_unlocked_status_and_exact_configured_identity() {
     let raw = include_bytes!("../../tests/fixtures/runtime-owner-passphrase-replies-v1.json");

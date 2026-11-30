@@ -2,6 +2,7 @@
 //! Parent stdin, operator terminals and truly closed fd0 are never borrowed.
 use super::*;
 use crate::json::{self, Limits, Value};
+use crate::test_fixture::{array, field, hex_bytes as bytes, text as string, text_field as text};
 use std::{
     collections::VecDeque,
     fs::{self, OpenOptions},
@@ -31,12 +32,6 @@ fn inputs() -> Value {
     )
     .unwrap()
 }
-fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
-    let Value::Object(fields) = value else {
-        panic!("fixture object")
-    };
-    &fields.iter().find(|(key, _)| key == name).unwrap().1
-}
 fn optional<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
     let Value::Object(fields) = value else {
         panic!("fixture object")
@@ -45,21 +40,6 @@ fn optional<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
         .iter()
         .find(|(key, _)| key == name)
         .map(|(_, value)| value)
-}
-fn array(value: &Value) -> &[Value] {
-    let Value::Array(values) = value else {
-        panic!("fixture array")
-    };
-    values
-}
-fn string(value: &Value) -> &str {
-    let Value::String(value) = value else {
-        panic!("fixture string")
-    };
-    value
-}
-fn text<'a>(value: &'a Value, name: &str) -> &'a str {
-    string(field(value, name))
 }
 fn number(value: &Value) -> usize {
     let Value::Number(value) = value else {
@@ -72,16 +52,6 @@ fn uint(value: &Value) -> u64 {
         panic!("fixture integer")
     };
     value.parse().unwrap()
-}
-fn bytes(value: &str) -> Vec<u8> {
-    assert!(value.len().is_multiple_of(2));
-    value
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
 }
 fn named<'a>(data: &'a Value, group: &str, id: &str) -> &'a Value {
     array(field(data, group))

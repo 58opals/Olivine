@@ -2,13 +2,7 @@
 use super::*;
 
 pub(crate) fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
-    let Value::Object(rows) = value else {
-        return Err(());
-    };
-    rows.iter()
-        .find(|(name, _)| name == key)
-        .map(|(_, value)| value)
-        .ok_or(())
+    crate::test_fixture::find_field(value, key).ok_or(())
 }
 
 /// Concatenate sealed reference bytes without re-encoding them with the SUT.

@@ -3,6 +3,7 @@
 use super::fixture_support::{assert_exact_bytes, field};
 use super::*;
 use crate::authority::{AttemptKind, OperationDetail};
+use crate::test_fixture::{array as rows, integer_field as number, text_field as text};
 
 fn read(name: &str) -> Vec<u8> {
     std::fs::read(
@@ -14,24 +15,6 @@ fn read(name: &str) -> Vec<u8> {
 }
 fn document(name: &str) -> Value {
     json::parse(&read(name), Limits::SNAPSHOT).unwrap()
-}
-fn rows(value: &Value) -> &[Value] {
-    let Value::Array(rows) = value else {
-        panic!("reference array")
-    };
-    rows
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(value) = field(value, key).unwrap() else {
-        panic!("reference text")
-    };
-    value
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key).unwrap() {
-        Value::String(value) | Value::Number(value) => value.parse().unwrap(),
-        _ => panic!("reference integer"),
-    }
 }
 fn named<'a>(values: &'a Value, id: &str) -> &'a Value {
     rows(values)

@@ -3,6 +3,9 @@
 use super::fixture_support::{assert_exact_bytes, field, reference_blob};
 use super::*;
 use crate::authority::{OperationDetail, PaymentState, binding_digest};
+use crate::test_fixture::{
+    array as rows, array_mut as list, field_mut as at, integer_field as number, text_field as text,
+};
 use std::{fs, path::Path};
 
 fn data(name: &str) -> Value {
@@ -14,42 +17,12 @@ fn data(name: &str) -> Value {
     .unwrap();
     json::parse(&raw, Limits::SNAPSHOT).unwrap()
 }
-fn rows(value: &Value) -> &[Value] {
-    let Value::Array(rows) = value else {
-        panic!("fixture array")
-    };
-    rows
-}
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    let Value::String(text) = field(value, key).unwrap() else {
-        panic!("fixture text")
-    };
-    text
-}
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key).unwrap() {
-        Value::String(n) | Value::Number(n) => n.parse().unwrap(),
-        _ => panic!("fixture integer"),
-    }
-}
 fn profile(row: &Value) -> Profile {
     match number(row, "network") {
         1 => Profile::Mainnet,
         2 => Profile::Chipnet,
         _ => panic!("fixture profile"),
     }
-}
-fn at<'a>(value: &'a mut Value, key: &str) -> &'a mut Value {
-    let Value::Object(rows) = value else {
-        panic!("fixture object")
-    };
-    &mut rows.iter_mut().find(|(name, _)| name == key).unwrap().1
-}
-fn list(value: &mut Value) -> &mut Vec<Value> {
-    let Value::Array(rows) = value else {
-        panic!("fixture array")
-    };
-    rows
 }
 fn encoded(value: &Value) -> Vec<u8> {
     json::encode(value, Limits::SNAPSHOT).unwrap()

@@ -37,6 +37,8 @@ pub mod schnorr;
 pub mod secp256k1;
 pub mod sha512;
 pub mod synchronization;
+#[cfg(test)]
+mod test_fixture;
 pub mod transaction;
 pub mod wallet;
 mod wallet_disk;
