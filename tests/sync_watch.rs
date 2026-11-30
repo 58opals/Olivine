@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{Read, Write},
+    io::Write,
     net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
@@ -12,9 +12,14 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 mod common;
+#[path = "common/peer.rs"]
+mod peer;
 use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, header, sha256d};
+use peer::{
+    MAGIC, assert_locator, expect, frame, handshake, read_header, read_payload, request,
+    send_headers,
+};
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct TestDirectory(PathBuf);
@@ -91,84 +96,13 @@ impl Drop for Process {
     }
 }
 
-// These helpers encode independent wire bytes rather than importing production
-// protocol or storage helpers. Successful responses contain fixed mined headers.
-fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
-    let mut bytes = MAGIC.to_vec();
-    let mut field = [0; 12];
-    field[..command.len()].copy_from_slice(command.as_bytes());
-    bytes.extend_from_slice(&field);
-    bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&sha256d(payload)[..4]);
-    bytes.extend_from_slice(payload);
-    bytes
-}
-
 fn receive(stream: &mut TcpStream) -> (String, Vec<u8>) {
-    let mut header = [0; 24];
-    stream.read_exact(&mut header).unwrap();
-    assert_eq!(header[..4], MAGIC);
+    let header = read_header(stream);
     let command = &header[4..16];
     let end = command.iter().position(|byte| *byte == 0).unwrap_or(12);
     assert!(command[end..].iter().all(|byte| *byte == 0));
     let command = String::from_utf8(command[..end].to_vec()).unwrap();
-    let length = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
-    assert!(length <= 1024, "unexpectedly large client message");
-    let mut payload = vec![0; length];
-    stream.read_exact(&mut payload).unwrap();
-    assert_eq!(header[20..24], sha256d(&payload)[..4]);
-    (command, payload)
-}
-
-fn expect(stream: &mut TcpStream, command: &str) -> Vec<u8> {
-    let (received, payload) = receive(stream);
-    assert_eq!(received, command);
-    payload
-}
-
-fn handshake(stream: &mut TcpStream, expected_height: u32) {
-    let version = expect(stream, "version");
-    assert_eq!(version[..4], 70016_i32.to_le_bytes());
-    let user_agent_length = version[80] as usize;
-    assert!(user_agent_length < 253);
-    assert_eq!(
-        version[81 + user_agent_length..85 + user_agent_length],
-        (expected_height as i32).to_le_bytes()
-    );
-    let nonce = u64::from_le_bytes(version[72..80].try_into().unwrap());
-    let mut payload = 70016_i32.to_le_bytes().to_vec();
-    payload.extend_from_slice(&0_u64.to_le_bytes());
-    payload.extend_from_slice(&1_700_000_000_i64.to_le_bytes());
-    payload.extend_from_slice(&[0; 52]);
-    payload.extend_from_slice(&(!nonce).to_le_bytes());
-    payload.push(0);
-    payload.extend_from_slice(&100_i32.to_le_bytes());
-    payload.push(0);
-    stream.write_all(&frame("version", &payload)).unwrap();
-    assert!(expect(stream, "verack").is_empty());
-    stream.write_all(&frame("verack", &[])).unwrap();
-}
-
-fn assert_locator(payload: &[u8], hash: [u8; 32]) {
-    let mut expected = 70016_i32.to_le_bytes().to_vec();
-    expected.push(1);
-    expected.extend_from_slice(&hash);
-    expected.extend_from_slice(&[0; 32]);
-    assert_eq!(payload, expected);
-}
-
-fn request(stream: &mut TcpStream, hash: [u8; 32]) {
-    assert_locator(&expect(stream, "getheaders"), hash);
-}
-
-fn send_headers(stream: &mut TcpStream, headers: &[[u8; 80]]) {
-    assert!(headers.len() < 253);
-    let mut payload = vec![headers.len() as u8];
-    for header in headers {
-        payload.extend_from_slice(header);
-        payload.push(0);
-    }
-    stream.write_all(&frame("headers", &payload)).unwrap();
+    (command, read_payload(stream, &header))
 }
 
 fn digest(header: &[u8; 80]) -> [u8; 32] {

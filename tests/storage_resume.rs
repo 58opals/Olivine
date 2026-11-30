@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{Read, Write},
+    io::Write,
     net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -9,9 +9,11 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const MAGIC: [u8; 4] = [0xe3, 0xe1, 0xf3, 0xe8];
 mod common;
+#[path = "common/peer.rs"]
+mod peer;
 use common::{CHECKPOINT, CHECKPOINT_HEIGHT, CHECKPOINT_TEXT, fixture_bytes, header, sha256d};
+use peer::{MAGIC, handshake, headers_frame, request, send_headers};
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct StoreDirectory(PathBuf);
@@ -42,75 +44,9 @@ impl Drop for StoreDirectory {
     }
 }
 
-// Scripted peers and file inspection use their own wire/storage encoding.
-// Generic checksums use the local hash; fixed fixtures verify independent bytes.
-fn frame(command: &str, payload: &[u8]) -> Vec<u8> {
-    let mut bytes = MAGIC.to_vec();
-    let mut field = [0; 12];
-    field[..command.len()].copy_from_slice(command.as_bytes());
-    bytes.extend_from_slice(&field);
-    bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&sha256d(payload)[..4]);
-    bytes.extend_from_slice(payload);
-    bytes
-}
-
-fn receive(stream: &mut TcpStream, expected: &str) -> Vec<u8> {
-    let mut header = [0; 24];
-    stream.read_exact(&mut header).unwrap();
-    assert_eq!(header[..4], MAGIC);
-    let mut command = [0; 12];
-    command[..expected.len()].copy_from_slice(expected.as_bytes());
-    assert_eq!(header[4..16], command);
-    let length = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
-    assert!(length <= 1024, "unexpectedly large client message");
-    let mut payload = vec![0; length];
-    stream.read_exact(&mut payload).unwrap();
-    assert_eq!(header[20..24], sha256d(&payload)[..4]);
-    payload
-}
-
 fn handshake_and_request(stream: &mut TcpStream, expected_height: u32, expected_hash: [u8; 32]) {
-    let version = receive(stream, "version");
-    assert_eq!(version[..4], 70016_i32.to_le_bytes());
-    let user_agent_length = version[80] as usize;
-    assert!(user_agent_length < 253);
-    assert_eq!(
-        version[81 + user_agent_length..85 + user_agent_length],
-        (expected_height as i32).to_le_bytes(),
-        "restart must advertise the stored height",
-    );
-    let our_nonce = u64::from_le_bytes(version[72..80].try_into().unwrap());
-    let mut peer_version = 70016_i32.to_le_bytes().to_vec();
-    peer_version.extend_from_slice(&0_u64.to_le_bytes());
-    peer_version.extend_from_slice(&1_700_000_000_i64.to_le_bytes());
-    peer_version.extend_from_slice(&[0; 52]);
-    peer_version.extend_from_slice(&(!our_nonce).to_le_bytes());
-    peer_version.push(0);
-    peer_version.extend_from_slice(&100_i32.to_le_bytes());
-    peer_version.push(0);
-    stream.write_all(&frame("version", &peer_version)).unwrap();
-    assert!(receive(stream, "verack").is_empty());
-    stream.write_all(&frame("verack", &[])).unwrap();
-    let mut expected = 70016_i32.to_le_bytes().to_vec();
-    expected.push(1);
-    expected.extend_from_slice(&expected_hash);
-    expected.extend_from_slice(&[0; 32]);
-    assert_eq!(
-        receive(stream, "getheaders"),
-        expected,
-        "restart must request from the stored tip"
-    );
-}
-
-fn send_headers(stream: &mut TcpStream, headers: &[[u8; 80]]) {
-    assert!(headers.len() < 253);
-    let mut payload = vec![headers.len() as u8];
-    for header in headers {
-        payload.extend_from_slice(header);
-        payload.push(0);
-    }
-    stream.write_all(&frame("headers", &payload)).unwrap();
+    handshake(stream, expected_height);
+    request(stream, expected_hash);
 }
 
 fn digest(header: &[u8; 80]) -> [u8; 32] {
@@ -375,11 +311,7 @@ fn interrupted_download_preserves_the_previous_store() {
     let before = fs::read(&path).unwrap();
     let output = run_peer(&path, move |stream| {
         handshake_and_request(stream, CHECKPOINT_HEIGHT + 1, digest(&first));
-        let next = header(1);
-        let mut payload = vec![1];
-        payload.extend_from_slice(&next);
-        payload.push(0);
-        let bytes = frame("headers", &payload);
+        let bytes = headers_frame(&[header(1)]);
         stream.write_all(&bytes[..24 + 40]).unwrap();
         thread::sleep(Duration::from_millis(1250));
     });
