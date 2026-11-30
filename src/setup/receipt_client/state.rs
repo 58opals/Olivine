@@ -3,7 +3,7 @@
 use super::{Result, Scope};
 use crate::{
     contextual::Profile,
-    json::{self, Limits, Value},
+    json::{self, Limits, Value, object},
     wallet_disk::PrivateStateFile,
     wallet_state::{hex, unhex},
 };
@@ -119,10 +119,6 @@ fn network(profile: Profile) -> Value {
         Profile::Mainnet => "1".into(),
         Profile::Chipnet => "2".into(),
     })
-}
-
-fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
-    Value::Object(fields.map(|(key, value)| (key.into(), value)).into())
 }
 
 fn encode(scope: &Scope, cursor: Option<[u8; 41]>, intents: &Intents) -> Result<Vec<u8>> {

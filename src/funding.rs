@@ -2,24 +2,11 @@
 
 use crate::{
     contextual::Profile,
-    json::Value,
+    json::{Value, object, string},
     local_protocol::{FundingSync, ReceiptMonitor},
     wallet_freshness::Blocker,
     wallet_state::hex,
 };
-
-fn string(value: impl Into<String>) -> Value {
-    Value::String(value.into())
-}
-
-fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
-    Value::Object(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.into(), value))
-            .collect(),
-    )
-}
 
 #[derive(Default)]
 pub(crate) struct FundingStatus {

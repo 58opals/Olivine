@@ -27,6 +27,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) use crate::json::{object, string};
+
 mod network;
 pub(super) use network::OnboardRoute;
 
@@ -48,19 +50,6 @@ pub(super) const STTY: &str = if cfg!(target_os = "macos") {
 pub(super) enum TerminalInput<'a> {
     Unguarded(&'a [OsString]),
     Guarded,
-}
-
-pub(super) fn object(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
-    Value::Object(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.into(), value))
-            .collect(),
-    )
-}
-
-pub(super) fn string(value: impl Into<String>) -> Value {
-    Value::String(value.into())
 }
 
 pub(super) fn emit(value: Value) -> Result<()> {

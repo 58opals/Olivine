@@ -19,7 +19,7 @@ use std::{
 
 use crate::{
     contextual::Profile,
-    json::{self, Limits, Value},
+    json::{self, Limits, Value, object, string},
     wallet_scan::{ChainPoint, Totals, TransactionRecord, Utxo},
 };
 
@@ -472,19 +472,6 @@ fn encoded_view(view: View) -> Result<Vec<u8>, bool> {
 
 fn number(value: impl ToString) -> Value {
     Value::Number(value.to_string())
-}
-
-fn string(value: impl Into<String>) -> Value {
-    Value::String(value.into())
-}
-
-fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
-    Value::Object(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.into(), value))
-            .collect(),
-    )
 }
 
 fn hex(bytes: impl IntoIterator<Item = u8>) -> String {

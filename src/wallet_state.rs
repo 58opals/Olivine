@@ -5,7 +5,7 @@ use crate::{
     contextual::Profile,
     custody::{Header, Kind, network},
     hash::sha256,
-    json::{self, Limits, Value},
+    json::{self, Limits, Value, object as obj, string},
     transaction::{AssetKind, Outpoint},
     wallet_freshness::{self, Availability, Observation},
     wallet_scan::{
@@ -204,17 +204,11 @@ pub(crate) fn unhex<const N: usize>(s: &str) -> Result<[u8; N]> {
     }
     Ok(out)
 }
-fn string(s: impl Into<String>) -> Value {
-    Value::String(s.into())
-}
 fn uint(n: impl Into<u64>) -> Value {
     string(n.into().to_string())
 }
 fn hx(b: &[u8]) -> Value {
     string(hex(b))
-}
-fn obj<const N: usize>(rows: [(&str, Value); N]) -> Value {
-    Value::Object(rows.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 fn array(rows: impl IntoIterator<Item = Value>) -> Value {
     Value::Array(rows.into_iter().collect())

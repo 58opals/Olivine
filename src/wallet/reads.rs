@@ -17,6 +17,8 @@ use crate::{
     wallet_freshness::{Blocker as FreshnessBlocker, Evaluation},
 };
 
+pub(super) use crate::json::{object, string};
+
 const PAGE_SIZE: usize = 40;
 
 mod incoming;
@@ -1582,7 +1584,7 @@ fn integrations_json(state: &State) -> Result<Value> {
                     CAPABILITIES
                         .iter()
                         .filter(|(_, bit)| grant.capabilities & bit != 0)
-                        .map(|(name, _)| string(name))
+                        .map(|&(name, _)| string(name))
                         .collect(),
                 ),
             ),
@@ -1717,17 +1719,6 @@ pub(super) fn recovery_commitment(state: &State) -> Result<[u8; 32]> {
 
 fn recovery_json(state: &State) -> Value {
     RecoveryProjection::from_state(state).value()
-}
-pub(super) fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
-    Value::Object(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.into(), value))
-            .collect(),
-    )
-}
-pub(super) fn string(value: &str) -> Value {
-    Value::String(value.into())
 }
 fn uint(value: u64) -> Value {
     Value::String(value.to_string())

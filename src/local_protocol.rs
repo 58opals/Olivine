@@ -7,7 +7,7 @@ use std::fmt;
 
 use crate::{
     contextual::Profile,
-    json::{self, Limits, Value},
+    json::{self, Limits, Value, object, string},
     wallet_state,
 };
 
@@ -228,17 +228,6 @@ fn version(value: Value) -> Result<bool> {
         Value::Number(number) if unsigned(&number) => Ok(number == "1"),
         _ => Err(CodecError::InvalidArguments),
     }
-}
-fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
-    Value::Object(
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.into(), value))
-            .collect(),
-    )
-}
-fn string(value: impl Into<String>) -> Value {
-    Value::String(value.into())
 }
 fn uint(value: u64) -> Value {
     string(value.to_string())

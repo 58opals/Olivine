@@ -11,6 +11,20 @@ pub(crate) enum Value {
     Object(Vec<(String, Value)>),
 }
 
+/// Preserve field order and let encoding validate object keys and limits.
+pub(crate) fn object<'a>(fields: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
+    Value::Object(
+        fields
+            .into_iter()
+            .map(|(key, value)| (key.into(), value))
+            .collect(),
+    )
+}
+
+pub(crate) fn string(value: impl Into<String>) -> Value {
+    Value::String(value.into())
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Limits {
     bytes: usize,
@@ -106,7 +120,7 @@ impl Parser<'_> {
                 self.literal("false")?;
                 Ok(Value::Bool(false))
             }
-            b'"' => Ok(Value::String(self.string(65_536)?)),
+            b'"' => self.string(65_536).map(string),
             b'[' => {
                 if depth >= 32 {
                     return Err(InvalidJson);
@@ -142,7 +156,7 @@ impl Parser<'_> {
                 let mut keys = BTreeSet::new();
                 if self.peek() == Some(b'}') {
                     self.offset += 1;
-                    return Ok(Value::Object(out));
+                    return Ok(object([]));
                 }
                 loop {
                     if out.len() >= 128 {
