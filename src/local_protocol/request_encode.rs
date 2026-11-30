@@ -1,5 +1,5 @@
 //! Closed typed client requests. Encoding does not authorize any intention.
-use super::{request_fields::*, *};
+use super::{request::EffectParameters, request_fields::*, *};
 use crate::{
     cashaddr,
     wallet::{OperationSelector, ReadRequest},
@@ -42,7 +42,11 @@ fn wallet_fields(wallet: &[u8; 16]) -> Fields {
 fn account_fields(wallet: &[u8; 16], account: &[u8; 16]) -> Fields {
     vec![(WALLET_ID, hex(wallet)), (ACCOUNT_ID, hex(account))]
 }
-fn intention(wallet: &[u8; 16], key: &[u8; 32], fields: impl IntoIterator<Item = Field>) -> Fields {
+pub(super) fn intention(
+    wallet: &[u8; 16],
+    key: &[u8; 32],
+    fields: impl IntoIterator<Item = Field>,
+) -> Fields {
     [(WALLET_ID, hex(wallet)), (REQUEST_KEY, hex(key))]
         .into_iter()
         .chain(fields)
@@ -223,22 +227,8 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             ]);
             f
         }
-        Command::RotateIntegration(r) => intention(
-            &r.wallet_id,
-            &r.request_key,
-            [
-                ("integration_id", hex(&r.integration_id)),
-                (
-                    "expected_credential_generation",
-                    uint(r.expected_credential_generation),
-                ),
-            ],
-        ),
-        Command::RevokeIntegration(r) => intention(
-            &r.wallet_id,
-            &r.request_key,
-            [("integration_id", hex(&r.integration_id))],
-        ),
+        Command::RotateIntegration(r) => r.encode_fields(),
+        Command::RevokeIntegration(r) => r.encode_fields(),
         Command::SetPaymentPolicy(r) => intention(
             &r.wallet_id,
             &r.request_key,
@@ -253,47 +243,11 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
                 ),
             ],
         ),
-        Command::EnableClientSpending(r) => intention(
-            &r.wallet_id,
-            &r.request_key,
-            [
-                ("expected_policy_revision", uint(r.expected_policy_revision)),
-                ("integration_id", hex(&r.integration_id)),
-                (
-                    "expected_credential_generation",
-                    uint(r.expected_credential_generation),
-                ),
-            ],
-        ),
-        Command::ApprovePayment(r) | Command::RejectPayment(r) => intention(
-            &r.wallet_id,
-            &r.request_key,
-            [
-                (OPERATION_ID, hex(&r.operation_id)),
-                ("preview_digest", hex(&r.preview_digest)),
-                ("expected_policy_revision", uint(r.expected_policy_revision)),
-                (
-                    "expected_recovery_generation",
-                    hex(&r.expected_recovery_generation),
-                ),
-            ],
-        ),
+        Command::EnableClientSpending(r) => r.encode_fields(),
+        Command::ApprovePayment(r) | Command::RejectPayment(r) => r.encode_fields(),
         Command::EnableWallet(r)
         | Command::ActivateRecovery(ActivateRecoveryRequest { enable: r, .. }) => {
-            let mut f = intention(
-                &r.wallet_id,
-                &r.request_key,
-                [
-                    (
-                        "expected_recovery_generation",
-                        hex(&r.expected_recovery_generation),
-                    ),
-                    (
-                        "expected_state_commitment",
-                        hex(&r.expected_state_commitment),
-                    ),
-                ],
-            );
+            let mut f = r.encode_fields();
             if let Command::ActivateRecovery(restore) = &request.command {
                 f.extend([
                     ("recovery_point", hex(&restore.point)),
@@ -303,23 +257,7 @@ pub fn encode_request(request: &Request, profile: Profile) -> Result<Frame> {
             }
             f
         }
-        Command::AuthorizePaymentRelay(r) => intention(
-            &r.wallet_id,
-            &r.request_key,
-            [
-                (OPERATION_ID, hex(&r.operation_id)),
-                ("transaction_digest", hex(&r.transaction_digest)),
-                ("expected_policy_revision", uint(r.expected_policy_revision)),
-                (
-                    "expected_recovery_generation",
-                    hex(&r.expected_recovery_generation),
-                ),
-                (
-                    "expected_account_restriction_revision",
-                    uint(r.expected_account_restriction_revision),
-                ),
-            ],
-        ),
+        Command::AuthorizePaymentRelay(r) => r.encode_fields(),
     };
     let frame = encode_request_envelope(
         &request.id,

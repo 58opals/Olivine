@@ -525,6 +525,69 @@ pub(super) fn canonical_recovered_receive_address(
     Ok(cashaddr::encode(network, &hash))
 }
 
+// These intentions carry the same closed fields in both directions. The
+// parser still checks empty/extra fields and normalizes the typed command.
+pub(super) trait EffectParameters: Sized {
+    fn decode_fields(params: &mut Obj) -> Result<Self>;
+    fn encode_fields(&self) -> Vec<(&'static str, Value)>;
+}
+
+fn encode_number(value: &u64) -> Value {
+    uint(*value)
+}
+
+macro_rules! effect_parameters {
+    ($request:ident { $($field:ident => $key:expr, $decode:ident, $encode:ident;)* }) => {
+        impl EffectParameters for $request {
+            fn decode_fields(params: &mut Obj) -> Result<Self> {
+                Ok(Self {
+                    wallet_id: params.take_as(WALLET_ID, identifier)?,
+                    request_key: request_key(params)?,
+                    $($field: params.take_as($key, $decode)?,)*
+                })
+            }
+
+            fn encode_fields(&self) -> Vec<(&'static str, Value)> {
+                request_encode::intention(
+                    &self.wallet_id, &self.request_key,
+                    [$(($key, $encode(&self.$field)),)*],
+                )
+            }
+        }
+    };
+}
+
+effect_parameters!(Rotation {
+    integration_id => "integration_id", identifier, hex;
+    expected_credential_generation => "expected_credential_generation", positive, encode_number;
+});
+effect_parameters!(Revocation {
+    integration_id => "integration_id", identifier, hex;
+});
+effect_parameters!(ClientSpendingRequest {
+    expected_policy_revision => "expected_policy_revision", positive, encode_number;
+    integration_id => "integration_id", identifier, hex;
+    expected_credential_generation => "expected_credential_generation", positive, encode_number;
+});
+effect_parameters!(ApprovalRequest {
+    operation_id => OPERATION_ID, identifier, hex;
+    preview_digest => "preview_digest", fixed_hex, hex;
+    expected_policy_revision => "expected_policy_revision", positive, encode_number;
+    expected_recovery_generation => "expected_recovery_generation", identifier, hex;
+});
+effect_parameters!(EnableRequest {
+    expected_recovery_generation => "expected_recovery_generation", identifier, hex;
+    expected_state_commitment => "expected_state_commitment", fixed_hex, hex;
+});
+effect_parameters!(OwnerRelayRequest {
+    operation_id => OPERATION_ID, identifier, hex;
+    transaction_digest => "transaction_digest", fixed_hex, hex;
+    expected_policy_revision => "expected_policy_revision", positive, encode_number;
+    expected_recovery_generation => "expected_recovery_generation", identifier, hex;
+    expected_account_restriction_revision =>
+        "expected_account_restriction_revision", decimal, encode_number;
+});
+
 pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Result<Command> {
     let command = match method {
         "list_wallets" => Command::Read(ReadRequest::ListWallets),
@@ -723,18 +786,8 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 value => Some(decimal(value)?),
             },
         }),
-        "rotate_integration" => Command::RotateIntegration(Rotation {
-            wallet_id: p.take_as(WALLET_ID, identifier)?,
-            request_key: request_key(&mut p)?,
-            integration_id: p.take_as("integration_id", identifier)?,
-            expected_credential_generation: p
-                .take_as("expected_credential_generation", positive)?,
-        }),
-        "revoke_integration" => Command::RevokeIntegration(Revocation {
-            wallet_id: p.take_as(WALLET_ID, identifier)?,
-            request_key: request_key(&mut p)?,
-            integration_id: p.take_as("integration_id", identifier)?,
-        }),
+        "rotate_integration" => Command::RotateIntegration(Rotation::decode_fields(&mut p)?),
+        "revoke_integration" => Command::RevokeIntegration(Revocation::decode_fields(&mut p)?),
         "set_payment_policy" => Command::SetPaymentPolicy(PolicyRequest {
             wallet_id: p.take_as(WALLET_ID, identifier)?,
             request_key: request_key(&mut p)?,
@@ -745,49 +798,29 @@ pub(super) fn parse_command(method: &str, mut p: Obj, profile: Profile) -> Resul
                 _ => return Err(CodecError::InvalidArguments),
             },
         }),
-        "enable_client_spending" => Command::EnableClientSpending(ClientSpendingRequest {
-            wallet_id: p.take_as(WALLET_ID, identifier)?,
-            request_key: request_key(&mut p)?,
-            expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
-            integration_id: p.take_as("integration_id", identifier)?,
-            expected_credential_generation: p
-                .take_as("expected_credential_generation", positive)?,
-        }),
+        "enable_client_spending" => {
+            Command::EnableClientSpending(ClientSpendingRequest::decode_fields(&mut p)?)
+        }
         "approve_payment" | "reject_payment" => {
-            let r = ApprovalRequest {
-                wallet_id: p.take_as(WALLET_ID, identifier)?,
-                request_key: request_key(&mut p)?,
-                operation_id: p.take_as(OPERATION_ID, identifier)?,
-                preview_digest: p.take_as("preview_digest", fixed_hex)?,
-                expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
-                expected_recovery_generation: p
-                    .take_as("expected_recovery_generation", identifier)?,
-            };
+            let r = ApprovalRequest::decode_fields(&mut p)?;
             if method == "approve_payment" {
                 Command::ApprovePayment(r)
             } else {
                 Command::RejectPayment(r)
             }
         }
-        "enable_wallet" => Command::EnableWallet(enable_request(&mut p)?),
+        "enable_wallet" => Command::EnableWallet(EnableRequest::decode_fields(&mut p)?),
         "activate_recovery" if p.take("confirm_exclusive")? == Value::Bool(true) => {
             Command::ActivateRecovery(ActivateRecoveryRequest {
-                enable: enable_request(&mut p)?,
+                enable: EnableRequest::decode_fields(&mut p)?,
                 point: p.take_as("recovery_point", fixed_hex)?,
                 instance: p.take_as("restore_instance", identifier)?,
                 confirm_exclusive: true,
             })
         }
-        "authorize_payment_relay" => Command::AuthorizePaymentRelay(OwnerRelayRequest {
-            wallet_id: p.take_as(WALLET_ID, identifier)?,
-            request_key: request_key(&mut p)?,
-            operation_id: p.take_as(OPERATION_ID, identifier)?,
-            transaction_digest: p.take_as("transaction_digest", fixed_hex)?,
-            expected_policy_revision: p.take_as("expected_policy_revision", positive)?,
-            expected_recovery_generation: p.take_as("expected_recovery_generation", identifier)?,
-            expected_account_restriction_revision: p
-                .take_as("expected_account_restriction_revision", decimal)?,
-        }),
+        "authorize_payment_relay" => {
+            Command::AuthorizePaymentRelay(OwnerRelayRequest::decode_fields(&mut p)?)
+        }
         _ => return Err(CodecError::InvalidArguments),
     };
     p.finish()?;
@@ -812,15 +845,6 @@ fn page_cursor(value: Value) -> Result<String> {
 
 fn request_key(params: &mut Obj) -> Result<[u8; REQUEST_KEY_BYTES]> {
     params.take_as(REQUEST_KEY, fixed_hex)
-}
-
-fn enable_request(params: &mut Obj) -> Result<EnableRequest> {
-    Ok(EnableRequest {
-        wallet_id: params.take_as(WALLET_ID, identifier)?,
-        request_key: request_key(params)?,
-        expected_recovery_generation: params.take_as("expected_recovery_generation", identifier)?,
-        expected_state_commitment: params.take_as("expected_state_commitment", fixed_hex)?,
-    })
 }
 
 fn capabilities(value: Value) -> Result<u32> {
