@@ -206,6 +206,22 @@ impl Bridge {
         }
     }
 
+    #[track_caller]
+    fn initialized(command: Command, frames: &Value) -> Self {
+        let mut bridge = Self::spawn(command);
+        bridge.initialize(frames);
+        bridge
+    }
+
+    #[track_caller]
+    pub(super) fn open(mut command: Command, frames: &Value) -> Self {
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        Self::initialized(command, frames)
+    }
+
     fn send(&mut self, frame: &str) {
         self.input
             .as_mut()
@@ -251,6 +267,12 @@ impl Bridge {
         drop(self.input.take());
     }
 
+    #[track_caller]
+    pub(super) fn finish_cleanly(mut self) {
+        self.close_input();
+        self.finish(0, b"");
+    }
+
     pub(super) fn finish(self, code: i32, stderr: &[u8]) {
         assert_eq!(self.finish_with_stderr(code), stderr);
     }
@@ -279,6 +301,12 @@ impl Bridge {
             reader.join().unwrap();
         }
         self.stderr.take().unwrap().join().unwrap()
+    }
+
+    #[track_caller]
+    pub(super) fn tool_content(&mut self, id: &str, name: &str, arguments: &str) -> Value {
+        let reply = call_tool(self, id, name, arguments);
+        member(member(&reply, "result"), "structuredContent").clone()
     }
 }
 
@@ -555,8 +583,8 @@ fn discovery_and_refusals_have_only_protocol_stdout_without_a_local_connection()
     let auth = member(&fixture, "auth");
     // Valid synthetic credentials and a listening endpoint make an
     // unexpected connection observable even though none is needed.
-    let mut bridge = Bridge::spawn(synthetic_command(&endpoint, Profile::Mainnet, auth));
-    bridge.initialize(frames);
+    let mut bridge =
+        Bridge::initialized(synthetic_command(&endpoint, Profile::Mainnet, auth), frames);
     bridge.send(string(frames, "catalogue"));
     let catalogue = bridge.line();
     assert_catalogue(&catalogue, frames);
@@ -632,22 +660,22 @@ fn discovery_and_refusals_have_only_protocol_stdout_without_a_local_connection()
         }
     }
     endpoint.assert_idle();
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     endpoint.assert_idle();
 
     let pins = member(auth, "pins");
-    let mut no_credential = Bridge::spawn(bridge_command(
-        &endpoint.root.0,
-        Profile::Mainnet,
-        string(pins, "wallet_id"),
-        string(pins, "recovery_generation"),
-    ));
-    no_credential.initialize(frames);
+    let mut no_credential = Bridge::initialized(
+        bridge_command(
+            &endpoint.root.0,
+            Profile::Mainnet,
+            string(pins, "wallet_id"),
+            string(pins, "recovery_generation"),
+        ),
+        frames,
+    );
     no_credential.send(string(frames, "unavailable_call"));
     no_credential.expect(string(frames, "unavailable_reply"));
-    no_credential.close_input();
-    no_credential.finish(0, b"");
+    no_credential.finish_cleanly();
     endpoint.assert_idle();
 }
 
@@ -661,8 +689,7 @@ fn real_bridge_uses_both_pinned_profiles_and_refuses_unverified_context() {
         (Profile::Chipnet, "accepted-chipnet"),
     ] {
         let endpoint = LocalEndpoint::new();
-        let mut bridge = Bridge::spawn(synthetic_command(&endpoint, profile, auth));
-        bridge.initialize(frames);
+        let mut bridge = Bridge::initialized(synthetic_command(&endpoint, profile, auth), frames);
         bridge.send(string(frames, "positive_call"));
         let mut stream = endpoint.accept();
         challenge(&mut stream, auth, vector, true);
@@ -674,8 +701,7 @@ fn real_bridge_uses_both_pinned_profiles_and_refuses_unverified_context() {
         bridge.expect(string(frames, "positive_reply"));
         assert_closed(&mut stream);
         endpoint.assert_idle();
-        bridge.close_input();
-        bridge.finish(0, b"");
+        bridge.finish_cleanly();
     }
     for vector in [
         "wrong-network-for-mainnet",
@@ -690,8 +716,7 @@ fn real_bridge_uses_both_pinned_profiles_and_refuses_unverified_context() {
         if vector == "wrong-client-key" {
             cmd.env("OLIVINE_CREDENTIAL_KEY", "ee".repeat(32));
         }
-        let mut bridge = Bridge::spawn(cmd);
-        bridge.initialize(frames);
+        let mut bridge = Bridge::initialized(cmd, frames);
         bridge.send(string(frames, "unavailable_call"));
         let mut stream = endpoint.accept();
         challenge(
@@ -706,8 +731,7 @@ fn real_bridge_uses_both_pinned_profiles_and_refuses_unverified_context() {
         );
         bridge.expect(string(frames, "unavailable_reply"));
         endpoint.assert_idle();
-        bridge.close_input();
-        bridge.finish(0, b"");
+        bridge.finish_cleanly();
     }
 }
 
@@ -725,8 +749,8 @@ fn full_authenticated_bad_reply_differs_from_truncated_transport() {
         (bytes(string(auth, "incomplete_reply_framed_hex")), false),
     ] {
         let endpoint = LocalEndpoint::new();
-        let mut bridge = Bridge::spawn(synthetic_command(&endpoint, Profile::Mainnet, auth));
-        bridge.initialize(frames);
+        let mut bridge =
+            Bridge::initialized(synthetic_command(&endpoint, Profile::Mainnet, auth), frames);
         let (input, expected) = if full {
             ("internal_call", "internal_reply")
         } else {
@@ -742,14 +766,13 @@ fn full_authenticated_bad_reply_differs_from_truncated_transport() {
         assert_closed(&mut stream);
         bridge.send(string(frames, "after_cancel_ping"));
         bridge.expect(string(frames, "after_cancel_pong"));
-        bridge.close_input();
-        bridge.finish(0, b"");
+        bridge.finish_cleanly();
         endpoint.assert_idle();
     }
     for prefix in array(member(auth, "partial_ready_framed_hex")) {
         let endpoint = LocalEndpoint::new();
-        let mut bridge = Bridge::spawn(synthetic_command(&endpoint, Profile::Mainnet, auth));
-        bridge.initialize(frames);
+        let mut bridge =
+            Bridge::initialized(synthetic_command(&endpoint, Profile::Mainnet, auth), frames);
         bridge.send(string(frames, "unavailable_call"));
         let mut stream = endpoint.accept();
         challenge(&mut stream, auth, "accepted-mainnet", true);
@@ -757,8 +780,7 @@ fn full_authenticated_bad_reply_differs_from_truncated_transport() {
         stream.shutdown(std::net::Shutdown::Write).unwrap();
         bridge.expect(string(frames, "unavailable_reply"));
         assert_closed(&mut stream);
-        bridge.close_input();
-        bridge.finish(0, b"");
+        bridge.finish_cleanly();
         endpoint.assert_idle();
     }
 }
@@ -841,8 +863,8 @@ fn cancellation_and_overlap_are_ordered_while_local_ready_is_withheld() {
     let frames = member(&fixture, "frames");
     let auth = member(&fixture, "auth");
     let endpoint = LocalEndpoint::new();
-    let mut bridge = Bridge::spawn(synthetic_command(&endpoint, Profile::Mainnet, auth));
-    bridge.initialize(frames);
+    let mut bridge =
+        Bridge::initialized(synthetic_command(&endpoint, Profile::Mainnet, auth), frames);
     let mut stream = held_exchange(&mut bridge, &endpoint, frames, auth);
     bridge.send(string(frames, "string_zero_cancel"));
     ping(
@@ -882,8 +904,7 @@ fn cancellation_and_overlap_are_ordered_while_local_ready_is_withheld() {
         .unwrap();
     bridge.expect(&expected);
     assert_closed(&mut stream);
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     endpoint.assert_idle();
 }
 
@@ -900,8 +921,8 @@ fn live_duplicate_and_incomplete_eof_retire_a_held_exchange() {
         (string(frames, "unterminated_tool"), 0, b"".as_slice()),
     ] {
         let endpoint = LocalEndpoint::new();
-        let mut bridge = Bridge::spawn(synthetic_command(&endpoint, Profile::Mainnet, auth));
-        bridge.initialize(frames);
+        let mut bridge =
+            Bridge::initialized(synthetic_command(&endpoint, Profile::Mainnet, auth), frames);
         let mut stream = held_exchange(&mut bridge, &endpoint, frames, auth);
         bridge.send(input);
         if exit == 0 {
@@ -975,13 +996,10 @@ fn real_command(fixture: &Fixture, directory: &Path, credential_generation: &str
 }
 
 fn real_bridge(fixture: &Fixture, frames: &Value, credential_generation: &str) -> Bridge {
-    let mut bridge = Bridge::spawn(real_command(
-        fixture,
-        &fixture.directory,
-        credential_generation,
-    ));
-    bridge.initialize(frames);
-    bridge
+    Bridge::initialized(
+        real_command(fixture, &fixture.directory, credential_generation),
+        frames,
+    )
 }
 
 fn unlock(fixture: &Fixture) {
@@ -1192,9 +1210,7 @@ fn fresh_wallet_exposes_owner_approval_policy_through_real_mcp() {
         cmd.env("OLIVINE_INTEGRATION_ID", integration)
             .env("OLIVINE_CREDENTIAL_GENERATION", generation)
             .env("OLIVINE_CREDENTIAL_KEY", super::initialize::hex(key));
-        let mut bridge = Bridge::spawn(cmd);
-        bridge.initialize(frames);
-        bridge
+        Bridge::initialized(cmd, frames)
     };
     let accounts = |bridge: &mut Bridge| {
         let reply = call_tool(bridge, "accounts", "list_accounts", &wallet_params);
@@ -1253,14 +1269,12 @@ fn fresh_wallet_exposes_owner_approval_policy_through_real_mcp() {
     let error = member(member(result, "structuredContent"), "error");
     assert_eq!(string(error, "code"), "staleState");
     assert_eq!(member(error, "operation_id"), &Value::Null);
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
 
     credential[0] ^= 1;
     let mut wrong_key = connect(&credential);
     deny_tool(&mut wrong_key, frames);
-    wrong_key.close_input();
-    wrong_key.finish(0, b"");
+    wrong_key.finish_cleanly();
     credential[0] ^= 1;
     let mut reconnected = connect(&credential);
     accounts(&mut reconnected);
@@ -1279,8 +1293,7 @@ fn fresh_wallet_exposes_owner_approval_policy_through_real_mcp() {
     let revoked = object(&revoked.stdout);
     assert_eq!(string(member(&revoked, "data"), "target_id"), integration);
     deny_tool(&mut reconnected, frames);
-    reconnected.close_input();
-    reconnected.finish(0, b"");
+    reconnected.finish_cleanly();
     super::initialize::control(
         Process::spawn(owner("shutdown", "{}")).finish(),
         profile,
@@ -1307,8 +1320,7 @@ fn real_authority_keeps_a_cancelled_receive_after_commit_replay_and_restart() {
         let initial = snapshot(&runtime);
 
         let proxy = LocalEndpoint::new();
-        let mut first = Bridge::spawn(real_command(&runtime, &proxy.root.0, "2"));
-        first.initialize(frames);
+        let mut first = Bridge::initialized(real_command(&runtime, &proxy.root.0, "2"), frames);
         first.send(string(receive, "first_call"));
         let mut front = proxy.accept();
         let mut back = timed(UnixStream::connect(runtime.directory.join("agent.sock")).unwrap());
@@ -1380,17 +1392,14 @@ fn real_authority_keeps_a_cancelled_receive_after_commit_replay_and_restart() {
             (integer(expected, "published_frontier"), initial_frontier.1)
         );
 
-        first.close_input();
-        first.finish(0, b"");
+        first.finish_cleanly();
         let mut stale = real_bridge(&runtime, frames, "1");
         deny_tool(&mut stale, frames);
-        stale.close_input();
-        stale.finish(0, b"");
+        stale.finish_cleanly();
         assert_eq!(snapshot(&runtime), committed);
         lock(&runtime);
         deny_tool(&mut second, frames);
-        second.close_input();
-        second.finish(0, b"");
+        second.finish_cleanly();
         stop_locked(&runtime, server);
 
         let reopened = runtime.start();
@@ -1403,8 +1412,7 @@ fn real_authority_keeps_a_cancelled_receive_after_commit_replay_and_restart() {
             frontiers(&runtime),
             (integer(expected, "published_frontier"), initial_frontier.1)
         );
-        restarted.close_input();
-        restarted.finish(0, b"");
+        restarted.finish_cleanly();
 
         let revoke_key = "d8".repeat(32);
         let revoke_args = format!(
@@ -1419,8 +1427,7 @@ fn real_authority_keeps_a_cancelled_receive_after_commit_replay_and_restart() {
         let post_revoke = snapshot(&runtime);
         let mut rejected = real_bridge(&runtime, frames, "2");
         deny_tool(&mut rejected, frames);
-        rejected.close_input();
-        rejected.finish(0, b"");
+        rejected.finish_cleanly();
         assert_eq!(snapshot(&runtime), post_revoke);
         lock(&runtime);
         stop_locked(&runtime, reopened);
@@ -1462,83 +1469,62 @@ fn retained_payment_is_projected_without_fresh_planning_signing_or_relay() {
     bridge.send(&input);
     bridge.expect(&output);
     assert_eq!(snapshot(&runtime), before);
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     lock(&runtime);
     stop_locked(&runtime, server);
 }
 
 #[test]
 fn receipt_views_authorize_request_filters_and_resume_on_new_bridges() {
-    use super::setup::{invoke, setup, start, success};
+    use super::setup::{init_wallet, invoke, setup, start, stop_runtime, success, unlock_wallet};
 
     let root = Temporary::new();
     let state = root.0.join("receipt-test");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "chipnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Chipnet);
     let runtime = start(&state);
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    unlock_wallet(&state);
     for name in ["receiver", "reader"] {
         success(invoke(&state, "connect", &["--client", name], None));
     }
     let reference = fixture();
     let frames = member(&reference, "frames");
-    let open = |name| {
-        let mut command = setup(&state, "mcp", &["--client", name]);
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut bridge = Bridge::spawn(command);
-        bridge.initialize(frames);
-        bridge
+    let open = |name| Bridge::open(setup(&state, "mcp", &["--client", name]), frames);
+    let receipts = |bridge: &mut Bridge, id, arguments: &str| {
+        bridge.tool_content(id, "list_incoming_payments", arguments)
     };
-    let data = |reply: Value| member(member(&reply, "result"), "structuredContent").clone();
     let mut receiver = open("receiver");
-    let first = call_tool(&mut receiver, "wallets", "list_wallets", "{}");
-    let next = call_tool(&mut receiver, "wallets-again", "list_wallets", "{}");
-    let wallets = data(first);
+    let wallets = receiver.tool_content("wallets", "list_wallets", "{}");
+    let next = receiver.tool_content("wallets-again", "list_wallets", "{}");
     assert_eq!(member(&wallets, "ok"), &Value::Bool(true));
-    assert_eq!(data(next), wallets, "immediate sequential wallet read");
+    assert_eq!(next, wallets, "immediate sequential wallet read");
     let wallet = string(
         &array(member(member(&wallets, "data"), "wallets"))[0],
         "wallet_id",
     );
-    let accounts = data(call_tool(
-        &mut receiver,
+    let accounts = receiver.tool_content(
         "accounts",
         "list_accounts",
         &format!(r#"{{"wallet_id":"{wallet}"}}"#),
-    ));
+    );
     let account = string(
         &array(member(member(&accounts, "data"), "accounts"))[0],
         "account_id",
     );
-    let receive = data(call_tool(
-        &mut receiver,
+    let receive = receiver.tool_content(
         "receive",
         "create_receive_request",
         &format!(
             r#"{{"wallet_id":"{wallet}","account_id":"{account}","request_key":"{}"}}"#,
             "bc".repeat(32)
         ),
-    ));
+    );
     let operation = string(
         member(member(&receive, "data"), "operation"),
         "operation_id",
     );
     let scope = format!(r#""wallet_id":"{wallet}","account_id":"{account}""#);
     let filter = format!(r#"{scope},"receive_operation_id":"{operation}""#);
-    let initial = data(call_tool(
-        &mut receiver,
-        "initial",
-        "list_incoming_payments",
-        &format!("{{{filter}}}"),
-    ));
+    let initial = receipts(&mut receiver, "initial", &format!("{{{filter}}}"));
     let page = member(&initial, "data");
     assert!(array(member(page, "payments")).is_empty());
     assert_eq!(string(member(page, "monitor"), "peer"), "unconfigured");
@@ -1576,52 +1562,34 @@ fn receipt_views_authorize_request_filters_and_resume_on_new_bridges() {
     assert_eq!(member(&subscribed, "result"), &Value::Object(vec![]));
 
     let mut reader = open("reader");
-    let denied = data(call_tool(
-        &mut reader,
-        "private-request",
-        "list_incoming_payments",
-        &format!("{{{filter}}}"),
-    ));
+    let denied = receipts(&mut reader, "private-request", &format!("{{{filter}}}"));
     assert_eq!(string(member(&denied, "error"), "code"), "unavailable");
-    let wrong_grant = data(call_tool(
+    let wrong_grant = receipts(
         &mut reader,
         "private-cursor",
-        "list_incoming_payments",
         &format!(
             r#"{{{scope},"cursor":"{}"}}"#,
             string(&unfiltered, "change_position")
         ),
-    ));
+    );
     assert_eq!(string(member(&wrong_grant, "error"), "code"), "staleCursor");
-    let reader_page = data(call_tool(
-        &mut reader,
-        "reader-snapshot",
-        "list_incoming_payments",
-        &format!("{{{scope}}}"),
-    ));
+    let reader_page = receipts(&mut reader, "reader-snapshot", &format!("{{{scope}}}"));
     let reader_page = member(&reader_page, "data");
 
-    receiver.close_input();
-    receiver.finish(0, b"");
+    receiver.finish_cleanly();
     let mut receiver = open("receiver");
-    let resumed = data(call_tool(
+    let resumed = receipts(
         &mut receiver,
         "resume",
-        "list_incoming_payments",
         &format!(r#"{{{filter},"cursor":"{cursor}"}}"#),
-    ));
+    );
     assert_eq!(member(&resumed, "data"), page);
     resource_request(&mut receiver, 4, "subscribe");
 
     success(invoke(&state, "revoke", &["--client", "receiver"], None));
     let unavailable = resource_request(&mut receiver, 5, "read");
     assert_eq!(integer(member(&unavailable, "error"), "code"), -32002);
-    let revoked = data(call_tool(
-        &mut receiver,
-        "revoked",
-        "list_incoming_payments",
-        &format!("{{{scope}}}"),
-    ));
+    let revoked = receipts(&mut receiver, "revoked", &format!("{{{scope}}}"));
     assert_eq!(string(member(&revoked, "error"), "code"), "unavailable");
 
     let status = olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Chipnet)
@@ -1648,16 +1616,15 @@ fn receipt_views_authorize_request_filters_and_resume_on_new_bridges() {
     let locked = invoke(&state, "receipts", &["--follow"], None);
     assert_eq!(locked.status.code(), Some(1));
     assert!(locked.stdout.is_empty());
-    success(invoke(&state, "unlock", &[], Some(PASS)));
-    let reopened = data(call_tool(
+    unlock_wallet(&state);
+    let reopened = receipts(
         &mut reader,
         "unlock-resume",
-        "list_incoming_payments",
         &format!(
             r#"{{{scope},"cursor":"{}"}}"#,
             string(reader_page, "change_position")
         ),
-    ));
+    );
     let reopened = member(&reopened, "data");
     assert_eq!(
         member(reopened, "payments"),
@@ -1671,10 +1638,7 @@ fn receipt_views_authorize_request_filters_and_resume_on_new_bridges() {
         member(reopened, "subscription_scope"),
         member(reader_page, "subscription_scope")
     );
-    receiver.close_input();
-    receiver.finish(0, b"");
-    reader.close_input();
-    reader.finish(0, b"");
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    receiver.finish_cleanly();
+    reader.finish_cleanly();
+    stop_runtime(&state, runtime);
 }

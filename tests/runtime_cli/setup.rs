@@ -3,7 +3,7 @@
 use super::*;
 use super::{
     initialize::Temporary,
-    mcp::{Value, member, string},
+    mcp::{Bridge, Value, fixture, member, string},
 };
 
 #[test]
@@ -158,9 +158,35 @@ pub(super) fn start(state: &Path) -> Process {
     runtime
 }
 
+#[track_caller]
+pub(super) fn init_wallet(state: &Path, profile: Profile) {
+    success(invoke(
+        state,
+        "init",
+        &["--profile", name(profile)],
+        Some(PASS),
+    ));
+}
+
+#[track_caller]
+pub(super) fn unlock_wallet(state: &Path) {
+    success(invoke(state, "unlock", &[], Some(PASS)));
+}
+
+#[track_caller]
+pub(super) fn stop_runtime(state: &Path, runtime: Process) {
+    success(invoke(state, "stop", &[], None));
+    assert!(runtime.finish().status.success());
+}
+
+#[track_caller]
+fn open_bridge(command: Command) -> Bridge {
+    Bridge::open(command, member(&fixture(), "frames"))
+}
+
 #[test]
 fn dedicated_setup_reuses_the_bound_wallet_and_payment_client() {
-    use super::mcp::{Bridge, Value, call_tool, fixture, member, object, string};
+    use super::mcp::object;
 
     let parent = Temporary::new();
     let state = parent.0.join("dedicated");
@@ -200,35 +226,19 @@ fn dedicated_setup_reuses_the_bound_wallet_and_payment_client() {
     assert_eq!(argv.len(), 8);
     assert_no_shell_launcher(&state, "checkout");
     let mut command = Command::new(string(entry, "command"));
-    command
-        .args(&argv)
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(command);
-    bridge.initialize(member(&fixture(), "frames"));
-    let reply = call_tool(&mut bridge, "wallets", "list_wallets", "{}");
-    let data = member(
-        member(member(&reply, "result"), "structuredContent"),
-        "data",
-    );
+    command.args(&argv).env_clear();
+    let mut bridge = open_bridge(command);
+    let reply = bridge.tool_content("wallets", "list_wallets", "{}");
+    let data = member(&reply, "data");
     let Value::Array(wallets) = member(data, "wallets") else {
         panic!("expected authenticated wallet");
     };
     assert_eq!(wallets.len(), 1);
     let wallet_id = string(&wallets[0], "wallet_id");
     assert_eq!(wallet_id, string(identity, "wallet_id"));
-    let reply = call_tool(
-        &mut bridge,
-        "accounts",
-        "list_accounts",
-        &format!(r#"{{"wallet_id":"{wallet_id}"}}"#),
-    );
-    let data = member(
-        member(member(&reply, "result"), "structuredContent"),
-        "data",
-    );
+    let query = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
+    let reply = bridge.tool_content("accounts", "list_accounts", &query);
+    let data = member(&reply, "data");
     let Value::Array(accounts) = member(data, "accounts") else {
         panic!("expected authenticated account");
     };
@@ -238,8 +248,7 @@ fn dedicated_setup_reuses_the_bound_wallet_and_payment_client() {
         string(identity, "account_id")
     );
     assert_eq!(string(&accounts[0], "policy"), "autonomous");
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
 
     let grant = fs::read(state.join("clients/checkout/connection")).unwrap();
     assert_eq!(object(&success(provision(None))), connected);
@@ -305,8 +314,7 @@ fn dedicated_setup_reuses_the_bound_wallet_and_payment_client() {
     fs::rename(&client_dir, parent.0.join("retired-client")).unwrap();
     assert_eq!(provision(None).status.code(), Some(1));
     assert!(!client_dir.join("credential").exists());
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    stop_runtime(&state, runtime);
 }
 
 #[test]
@@ -356,12 +364,7 @@ fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
         "--https-broadcast",
         "https://relay.example.test/transaction",
     ];
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     let refuse = |source: &[&str], reason| {
         let refused = invoke(&state, "serve", source, None);
         assert!(!refused.status.success());
@@ -454,12 +457,7 @@ fn managed_setup_reports_held_writers_before_restarting_the_same_wallet() {
 
     let parent = Temporary::new();
     let state = parent.0.join("managed writer handoff");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     let wallet = state.join("wallet/wallet.oliv");
     let headers = state.join("headers.dat");
     let saved_wallet = fs::read(&wallet).unwrap();
@@ -529,7 +527,7 @@ fn managed_setup_reports_held_writers_before_restarting_the_same_wallet() {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() {
-    use super::mcp::{Bridge, Value, call_tool, fixture, member, object, string};
+    use super::mcp::object;
 
     #[track_caller]
     fn checked(stage: &str, action: &str, output: Output, require_empty_stderr: bool) -> Vec<u8> {
@@ -734,16 +732,10 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
             .env("HOME", &parent.0);
         cmd
     };
-    let authenticate = |mut command: Command| {
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut bridge = Bridge::spawn(command);
-        bridge.initialize(member(&fixture(), "frames"));
-        let reply = call_tool(&mut bridge, "wallets", "list_wallets", "{}");
-        let response = member(member(&reply, "result"), "structuredContent");
-        let Value::Array(wallets) = member(member(response, "data"), "wallets") else {
+    let authenticate = |command: Command| {
+        let mut bridge = open_bridge(command);
+        let response = bridge.tool_content("wallets", "list_wallets", "{}");
+        let Value::Array(wallets) = member(member(&response, "data"), "wallets") else {
             panic!("expected authenticated wallets");
         };
         assert_eq!(wallets.len(), 1);
@@ -751,8 +743,7 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
             string(&wallets[0], "wallet_id"),
             string(member(&prepared, "expected_identity"), "wallet_id")
         );
-        bridge.close_input();
-        bridge.finish(0, b"");
+        bridge.finish_cleanly();
     };
     authenticate(launch_with_other_home());
     authenticate(launch_with_other_home());
@@ -933,12 +924,7 @@ fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     let client = state.join("clients/mcp");
     let credential = client.join("credential");
     let connection = client.join("connection");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     let initial = fs::read(&wallet).unwrap();
     success(invoke(&state, "init", &["--profile", "mainnet"], None));
     let wrong = invoke(&state, "init", &["--profile", "chipnet"], None);
@@ -946,7 +932,7 @@ fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     assert_eq!(fs::read(&wallet).unwrap(), initial);
 
     let runtime = start(&state);
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    unlock_wallet(&state);
     let launcher = success(invoke(&state, "connect", &[], None));
     assert!(launcher.starts_with(b"{\"command\":"));
     assert_eq!(success(invoke(&state, "connect", &[], None)), launcher);
@@ -994,8 +980,7 @@ fn guided_setup_recovers_consumed_enrollment_without_a_second_grant() {
     let mismatched = invoke(&state, "revoke", &[], None);
     assert_eq!(mismatched.status.code(), Some(1));
     assert_eq!(fs::read(&wallet).unwrap(), two_grants);
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    stop_runtime(&state, runtime);
 }
 
 fn answer_locked_owner(
@@ -1049,12 +1034,7 @@ fn answer_locked_owner(
 fn guided_status_reports_only_a_supported_authority_version() {
     let parent = Temporary::new();
     let state = parent.0.join("version setup");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     assert_output(
         command(&["--version".into()]).output().unwrap(),
         0,
@@ -1110,16 +1090,9 @@ fn guided_status_reports_only_a_supported_authority_version() {
 
 #[test]
 fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() {
-    use super::mcp::{Bridge, call_tool, fixture, member, string};
-
     let parent = Temporary::new();
     let state = parent.0.join("payment setup");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     let offline = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(offline.contains("Wallet authority is offline"));
     assert!(offline.contains("Next: Run setup start"));
@@ -1138,7 +1111,7 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Wallet is locked"));
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    unlock_wallet(&state);
     let unenrolled = String::from_utf8(success(invoke(&state, "status", &[], None))).unwrap();
     assert!(unenrolled.contains("\nAuthority version: 0.1.0-rc.5.\n"));
     assert!(unenrolled.contains("Payment readiness: blocked"));
@@ -1215,24 +1188,12 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
         assert!(status.contains(expected), "{status}");
     }
     assert_eq!(fs::read(wallet.join("wallet.oliv")).unwrap(), before);
-    let reference = fixture();
     let mut bridge_command = Command::new(string(&launcher, "command"));
-    bridge_command
-        .args(&argv)
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(bridge_command);
-    bridge.initialize(member(&reference, "frames"));
-    let accounts = call_tool(
-        &mut bridge,
-        "account",
-        "list_accounts",
-        &format!(r#"{{"wallet_id":"{wallet_id}"}}"#),
-    );
-    let accounts = member(member(&accounts, "result"), "structuredContent");
-    let super::mcp::Value::Array(accounts) = member(member(accounts, "data"), "accounts") else {
+    bridge_command.args(&argv).env_clear();
+    let mut bridge = open_bridge(bridge_command);
+    let query = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
+    let accounts = bridge.tool_content("account", "list_accounts", &query);
+    let Value::Array(accounts) = member(member(&accounts, "data"), "accounts") else {
         panic!("one account");
     };
     let account_id = string(&accounts[0], "account_id");
@@ -1240,13 +1201,11 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
         r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}","recipient":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a","amount_sat":"1000"}}"#,
         "a2".repeat(32),
     );
-    let reply = call_tool(&mut bridge, "offline-payment", "prepare_payment", &payment);
-    let result = member(member(&reply, "result"), "structuredContent");
-    let error = member(result, "error");
+    let result = bridge.tool_content("offline-payment", "prepare_payment", &payment);
+    let error = member(&result, "error");
     assert_eq!(string(error, "code"), "staleState");
     assert_eq!(member(error, "operation_id"), &super::mcp::Value::Null);
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     let missing = invoke(&state, "payment", &["--operation-id", WALLET], None);
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
@@ -1257,22 +1216,14 @@ fn guided_payment_scope_is_explicit_and_does_not_make_offline_funds_available() 
     assert!(revoked.contains("Client payment-client: revoked"));
     assert!(revoked.contains("Next: Disconnect this client from the host."));
     assert!(!revoked.contains("Permissions:"));
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    stop_runtime(&state, runtime);
 }
 
 #[test]
 fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants() {
-    use super::mcp::{Bridge, call_tool, fixture, member, string};
-
     let parent = Temporary::new();
     let state = parent.0.join("dedicated payment setup");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     let runtime = start(&state);
     let set_mode = |mode: &str, revision: &str, key: &str, acknowledge| {
         let mut args = vec![
@@ -1326,7 +1277,7 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
         1,
         "Wallet is locked",
     );
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    unlock_wallet(&state);
     assert!(status("legacy").contains("Payment mode: Owner Approval (whole wallet)."));
     assert!(status("legacy").contains("Payment policy revision: 2."));
     refuse(
@@ -1383,30 +1334,18 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
     assert_ne!(yolo_artifact, legacy_artifact);
     assert_eq!(snapshot(), after_enrollment);
 
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    stop_runtime(&state, runtime);
     let runtime = start(&state);
     let locked = status("yolo");
     assert!(locked.starts_with("Wallet is locked."));
     assert!(!locked.contains("Payment mode: Yolo Mode"));
     assert_eq!(artifact("yolo"), yolo_artifact);
     assert!(status("yolo").starts_with("Wallet is locked."));
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    unlock_wallet(&state);
     assert!(status("yolo").contains("Payment policy revision: 3."));
     assert_eq!(success(connect("yolo", Some("yolo"))), yolo_launcher);
 
-    let reference = fixture();
-    let mut child = Command::new(yolo_artifact.strip_suffix('\n').unwrap());
-    child
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(child);
-    bridge.initialize(member(&reference, "frames"));
-    let tool = |bridge: &mut Bridge, method, params| {
-        let reply = call_tool(bridge, "policy-lifecycle", method, params);
-        member(member(&reply, "result"), "structuredContent").clone()
-    };
+    let mut bridge = open_bridge(Command::new(yolo_artifact.strip_suffix('\n').unwrap()));
     let identity = olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Mainnet)
         .unwrap()
         .into_owner_status()
@@ -1414,7 +1353,7 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
     let wallet_id = super::initialize::hex(&identity.wallet_id.unwrap());
     let params = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
     let assert_policy = |bridge: &mut Bridge, expected| {
-        let reply = tool(bridge, "list_accounts", &params);
+        let reply = bridge.tool_content("policy-lifecycle", "list_accounts", &params);
         let super::mcp::Value::Array(accounts) = member(member(&reply, "data"), "accounts") else {
             panic!("expected the dedicated account");
         };
@@ -1435,18 +1374,15 @@ fn guided_yolo_mode_requires_owner_opt_in_and_applies_to_existing_and_new_grants
     assert_policy(&mut bridge, "approvalRequired");
     success(invoke(&state, "revoke", &["--client", "yolo"], None));
     assert!(status("yolo").contains("Client yolo: revoked"));
-    let denied = tool(&mut bridge, "list_wallets", "{}");
+    let denied = bridge.tool_content("policy-lifecycle", "list_wallets", "{}");
     assert_eq!(string(member(&denied, "error"), "code"), "unavailable");
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     success(invoke(&state, "revoke", &["--client", "legacy"], None));
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    stop_runtime(&state, runtime);
 }
 
 #[test]
 fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
-    use super::mcp::{Bridge, Value, call_tool, fixture, member, string};
     use std::{
         io::{BufRead, BufReader},
         net::{SocketAddr, TcpStream},
@@ -1456,14 +1392,9 @@ fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
     let parent = Temporary::new();
     let state = parent.0.join("owner review");
     let client = "checkout";
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Mainnet);
     let runtime = start(&state);
-    success(invoke(&state, "unlock", &[], Some(PASS)));
+    unlock_wallet(&state);
     success(invoke(&state, "connect", &[], None));
     let snapshot = || fs::read(state.join("wallet/wallet.oliv")).unwrap();
     let start_review = |selection: &str| {
@@ -1559,24 +1490,15 @@ fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
     )))
     .unwrap();
     let mut child = Command::new(launcher.trim_end());
-    child
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(child);
-    bridge.initialize(member(&fixture(), "frames"));
-    let tool = |bridge: &mut Bridge, method, params| {
-        let reply = call_tool(bridge, "browser-grant", method, params);
-        member(member(&reply, "result"), "structuredContent").clone()
-    };
+    child.env_clear();
+    let mut bridge = open_bridge(child);
     let wallet = olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Mainnet)
         .unwrap()
         .into_owner_status()
         .unwrap();
     let wallet_id = super::initialize::hex(&wallet.wallet_id.unwrap());
     let account_query = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
-    let accounts = tool(&mut bridge, "list_accounts", account_query.as_str());
+    let accounts = bridge.tool_content("browser-grant", "list_accounts", account_query.as_str());
     let Value::Array(accounts) = member(member(&accounts, "data"), "accounts") else {
         panic!("expected the selected account");
     };
@@ -1588,7 +1510,7 @@ fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
         r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}","recipient":"{recipient}","amount_sat":"546"}}"#,
         "a2".repeat(32)
     );
-    let quote = tool(&mut bridge, "prepare_payment", params.as_str());
+    let quote = bridge.tool_content("browser-grant", "prepare_payment", params.as_str());
     assert_eq!(string(member(&quote, "error"), "code"), "staleState");
 
     let (revocation, address, path) = start_review("--revoke-client");
@@ -1599,14 +1521,12 @@ fn guided_browser_grant_and_revoke_control_the_same_named_mcp_client() {
     let result = exchange(address, form(address, path.as_str(), &review));
     assert!(result.contains("Client revoked"));
     drop(revocation);
-    let revoked = tool(&mut bridge, "list_wallets", "{}");
+    let revoked = bridge.tool_content("browser-grant", "list_wallets", "{}");
     assert_eq!(string(member(&revoked, "error"), "code"), "unavailable");
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     let status = success(invoke(&state, "status", &[], None));
     let status = String::from_utf8(status).unwrap();
     assert!(status.contains("Client mcp: active recorded grant"));
     assert!(status.contains("Payment policy revision: 3."));
-    success(invoke(&state, "stop", &[], None));
-    assert!(runtime.finish().status.success());
+    stop_runtime(&state, runtime);
 }
