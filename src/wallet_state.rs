@@ -415,13 +415,24 @@ impl State {
                 ("request_binding_digest", hx(&a.binding_digest)),
             ])
         });
-        let mut wallet = vec![
-            ("account_id", hx(&self.account)),
-            ("seed", hx(self.seed.bytes())),
-            ("derivation_profile", string(self.seed.profile())),
-            ("birthday", point(self.profile)),
-            ("receive_next", uint(self.receive_next)),
-            ("change_next", uint(self.change_next)),
+        let both_watch_fields =
+            self.receive_watch_next.is_some() || self.base_snapshot_schema() >= 5;
+        let mut wallet = Vec::new();
+        append_account_fields(
+            &mut wallet,
+            self.profile,
+            &self.account,
+            &self.seed,
+            (
+                self.receive_next,
+                watch_value(self.receive_watch_next, both_watch_fields),
+            ),
+            (
+                self.change_next,
+                watch_value(self.change_watch_next, both_watch_fields),
+            ),
+        );
+        wallet.extend([
             ("discovery_complete", Value::Bool(self.discovery_complete)),
             (
                 "authority_history_complete",
@@ -461,25 +472,7 @@ impl State {
                     "enabled"
                 }),
             ),
-        ];
-        if self.receive_watch_next.is_some() || self.base_snapshot_schema() >= 5 {
-            wallet.insert(
-                5,
-                (
-                    "receive_watch_next",
-                    self.receive_watch_next.map(uint).unwrap_or(Value::Null),
-                ),
-            );
-            wallet.insert(
-                7,
-                (
-                    "change_watch_next",
-                    self.change_watch_next.map(uint).unwrap_or(Value::Null),
-                ),
-            );
-        } else if let Some(end) = self.change_watch_next {
-            wallet.insert(6, ("change_watch_next", uint(end)));
-        }
+        ]);
         let mut chain_view = vec![
             ("selected_tip", chain_point(self.scan.selected_tip)),
             (
@@ -509,24 +502,13 @@ impl State {
             ("scan_complete", Value::Bool(self.scan.complete())),
             ("availability", string(self.availability.as_str())),
         ]);
-        let mut root = obj([
+        let mut root = vec![
             (
                 "schema_version",
                 Value::Number(self.snapshot_schema().to_string()),
             ),
-            (
-                "wallet",
-                Value::Object(wallet.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
-            ),
-            (
-                "chain_view",
-                Value::Object(
-                    chain_view
-                        .into_iter()
-                        .map(|(k, v)| (k.to_owned(), v))
-                        .collect(),
-                ),
-            ),
+            ("wallet", obj(wallet)),
+            ("chain_view", obj(chain_view)),
             (
                 "owner_reference",
                 obj([
@@ -616,44 +598,32 @@ impl State {
                     ])
                 })),
             ),
-        ]);
+        ];
         if let Some(restore) = self.restore {
-            let Value::Object(fields) = &mut root else {
-                unreachable!("snapshot root is an object");
-            };
-            fields.push((
-                "restore".into(),
+            root.push((
+                "restore",
                 restore.encode(self.authority.approval_at_creation),
             ));
         }
         if let Some(receipts) = &self.scan.receipts {
-            let Value::Object(fields) = &mut root else {
-                unreachable!("snapshot root is an object");
-            };
-            fields.push((
-                "incoming_receipts".into(),
+            root.push((
+                "incoming_receipts",
                 receipts::encode(receipts, self.base_snapshot_schema()),
             ));
         }
         if let Some(start) = self.encode_scan_start() {
-            let Value::Object(fields) = &mut root else {
-                unreachable!("snapshot root is an object");
-            };
-            fields.push(("body_scan_start".into(), start));
+            root.push(("body_scan_start", start));
         }
         if !self.recovery_sweeps.is_empty() {
-            let Value::Object(fields) = &mut root else {
-                unreachable!("snapshot root is an object");
-            };
-            fields.push((
-                "recovery_sweeps".into(),
+            root.push((
+                "recovery_sweeps",
                 recovery_sweep::encode(
                     self.snapshot_schema_without_recovery_sweeps(),
                     &self.recovery_sweeps,
                 ),
             ));
         }
-        let mut bytes = json::encode(&root, Limits::SNAPSHOT).map_err(|_| ())?;
+        let mut bytes = json::encode(&obj(root), Limits::SNAPSHOT).map_err(|_| ())?;
         let payments =
             self.authority
                 .operations
@@ -799,10 +769,8 @@ impl State {
             4..=6 => w.nullable("change_watch_next", decode_u32)?,
             _ => None,
         };
-        if receive_next > bip32::EXHAUSTED
-            || receive_watch_next.is_some_and(|end| end < receive_next || end > bip32::EXHAUSTED)
-            || change_next > bip32::EXHAUSTED
-            || change_watch_next.is_some_and(|end| end < change_next || end > bip32::EXHAUSTED)
+        if !valid_frontier(receive_next, receive_watch_next)
+            || !valid_frontier(change_next, change_watch_next)
         {
             return Err(());
         }
@@ -1346,51 +1314,35 @@ impl Recovery {
         if Policy::at_revision(self.policy_revision) != Some(self.default_policy) {
             return Err(());
         }
-        let mut rows = vec![
-            (
-                "schema_version",
-                Value::Number(self.recovery_schema().to_string()),
-            ),
-            ("account_id", hx(&self.account)),
-            ("seed", hx(self.seed.bytes())),
-            ("derivation_profile", string(self.seed.profile())),
-            ("birthday", point(profile)),
-            ("receive_next", uint(self.receive_next)),
-            ("change_next", uint(self.change_next)),
+        let schema = self.recovery_schema();
+        let receive_watch = (schema == 4).then(|| uint(self.receive_watch_end()));
+        let change_watch = match schema {
+            2 => Some(uint(self.change_watch_end())),
+            3 | 4 => Some(self.change_watch_next.map_or(Value::Null, uint)),
+            _ => None,
+        };
+        let mut rows = vec![("schema_version", Value::Number(schema.to_string()))];
+        append_account_fields(
+            &mut rows,
+            profile,
+            &self.account,
+            &self.seed,
+            (self.receive_next, receive_watch),
+            (self.change_next, change_watch),
+        );
+        if schema >= 3 {
+            rows.extend([
+                ("default_policy", string(self.default_policy.as_str())),
+                ("policy_revision", uint(self.policy_revision)),
+            ]);
+        }
+        rows.extend([
             ("frontiers_complete", Value::Bool(self.frontiers_complete)),
             ("source_snapshot_sequence", uint(self.source_sequence)),
             ("source_snapshot_hash", hx(&self.source_hash)),
             ("authority_history_complete", Value::Bool(false)),
-        ];
-        if self.receive_watch_next.is_some() {
-            rows.insert(6, ("receive_watch_next", uint(self.receive_watch_end())));
-            rows.insert(
-                8,
-                (
-                    "change_watch_next",
-                    self.change_watch_next.map(uint).unwrap_or(Value::Null),
-                ),
-            );
-            rows.insert(9, ("default_policy", string(self.default_policy.as_str())));
-            rows.insert(10, ("policy_revision", uint(self.policy_revision)));
-        } else if self.recovery_schema() == 3 {
-            rows.insert(
-                7,
-                (
-                    "change_watch_next",
-                    self.change_watch_next.map(uint).unwrap_or(Value::Null),
-                ),
-            );
-            rows.insert(8, ("default_policy", string(self.default_policy.as_str())));
-            rows.insert(9, ("policy_revision", uint(self.policy_revision)));
-        } else if self.change_watch_next.is_some() {
-            rows.insert(7, ("change_watch_next", uint(self.change_watch_end())));
-        }
-        json::encode(
-            &Value::Object(rows.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
-            Limits::SNAPSHOT,
-        )
-        .map_err(|_| ())
+        ]);
+        json::encode(&obj(rows), Limits::SNAPSHOT).map_err(|_| ())
     }
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
         if header.kind != Kind::Recovery || !matches!(header.plaintext_schema, 1..=4) {
@@ -1432,10 +1384,8 @@ impl Recovery {
         } else {
             (Policy::Autonomous, 1)
         };
-        if receive_next > bip32::EXHAUSTED
-            || receive_watch_next.is_some_and(|end| end < receive_next || end > bip32::EXHAUSTED)
-            || change_next > bip32::EXHAUSTED
-            || change_watch_next.is_some_and(|end| end < change_next || end > bip32::EXHAUSTED)
+        if !valid_frontier(receive_next, receive_watch_next)
+            || !valid_frontier(change_next, change_watch_next)
         {
             return Err(());
         }
@@ -1463,6 +1413,38 @@ impl Recovery {
             source_hash,
         })
     }
+}
+
+fn watch_value(watched: Option<u32>, include_null: bool) -> Option<Value> {
+    watched.map(uint).or(include_null.then_some(Value::Null))
+}
+
+fn append_account_fields(
+    rows: &mut Vec<(&'static str, Value)>,
+    profile: Profile,
+    account: &[u8; 16],
+    seed: &bip32::Seed,
+    (receive_next, receive_watch): (u32, Option<Value>),
+    (change_next, change_watch): (u32, Option<Value>),
+) {
+    rows.extend([
+        ("account_id", hx(account)),
+        ("seed", hx(seed.bytes())),
+        ("derivation_profile", string(seed.profile())),
+        ("birthday", point(profile)),
+        ("receive_next", uint(receive_next)),
+    ]);
+    if let Some(watch) = receive_watch {
+        rows.push(("receive_watch_next", watch));
+    }
+    rows.push(("change_next", uint(change_next)));
+    if let Some(watch) = change_watch {
+        rows.push(("change_watch_next", watch));
+    }
+}
+
+fn valid_frontier(next: u32, watched: Option<u32>) -> bool {
+    next <= bip32::EXHAUSTED && watched.is_none_or(|end| next <= end && end <= bip32::EXHAUSTED)
 }
 
 fn prior_tuple(point: ChainPoint, transaction_id: [u8; 32]) -> Value {
