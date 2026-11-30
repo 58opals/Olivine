@@ -163,34 +163,6 @@ pub(super) fn encode_operations(state: &AuthorityState) -> Value {
     }))
 }
 
-fn decode_optional_id<const N: usize>(value: Value) -> Result<Option<[u8; N]>> {
-    match value {
-        Value::Null => Ok(None),
-        Value::String(text) => unhex(&text).map(Some),
-        _ => Err(()),
-    }
-}
-fn decode_optional_uint(value: Value) -> Result<Option<u64>> {
-    if value == Value::Null {
-        Ok(None)
-    } else {
-        decode_uint(value).map(Some)
-    }
-}
-fn decode_optional_point(value: Value) -> Result<Option<ChainPoint>> {
-    if value == Value::Null {
-        Ok(None)
-    } else {
-        decode_point(value).map(Some)
-    }
-}
-fn decode_network(value: Value) -> Result<Profile> {
-    match value {
-        Value::Number(s) if s == "1" => Ok(Profile::Mainnet),
-        Value::Number(s) if s == "2" => Ok(Profile::Chipnet),
-        _ => Err(()),
-    }
-}
 fn decode_result(value: Value) -> Result<BindingResult> {
     let mut row = Object::new(value)?;
     let result = match row.text("kind")?.as_str() {
@@ -208,8 +180,8 @@ fn decode_result(value: Value) -> Result<BindingResult> {
             delivery_consumed: row.boolean("delivery_consumed")?,
         },
         "acknowledged" => BindingResult::Acknowledged {
-            target_id: decode_optional_id(row.take("target_id")?)?,
-            resulting_revision: decode_optional_uint(row.take("resulting_revision")?)?,
+            target_id: row.nullable_id("target_id")?,
+            resulting_revision: row.nullable("resulting_revision", decode_uint)?,
         },
         "refused" => BindingResult::Refused {
             code: PublicErrorCode::try_from(row.text("code")?.as_str())?,
@@ -233,7 +205,7 @@ pub(super) fn decode(
         let integration = Integration {
             integration_id: row.id("integration_id")?,
             credential_generation: row.u64("credential_generation")?,
-            mac_key: decode_optional_id(row.take("mac_key")?)?.map(MacKey::new),
+            mac_key: row.nullable_id("mac_key")?.map(MacKey::new),
             status: IntegrationStatus::try_from(row.text("status")?.as_str())?,
             recovery_generation: row.id("recovery_generation")?,
         };
@@ -246,9 +218,9 @@ pub(super) fn decode(
             grant_id: row.id("grant_id")?,
             integration_id: row.id("integration_id")?,
             account_id: row.id("account_id")?,
-            network: decode_network(row.take("network")?)?,
+            network: row.network("network")?,
             capabilities: row.u32("capabilities")?,
-            expires_at: decode_optional_uint(row.take("expires_at")?)?,
+            expires_at: row.nullable("expires_at", decode_uint)?,
             expired: row.boolean("expired")?,
             revoked: row.boolean("revoked")?,
             revision: row.u64("revision")?,
@@ -278,7 +250,7 @@ pub(super) fn decode(
         let operation_id = row.id("operation_id")?;
         let kind = row.text("kind")?;
         let origin_principal_id = row.id("origin_principal_id")?;
-        let origin_grant_id = decode_optional_id(row.take("origin_grant_id")?)?;
+        let origin_grant_id = row.nullable_id("origin_grant_id")?;
         let origin_credential_generation = row.u64("origin_credential_generation")?;
         let origin_recovery_generation = row.id("origin_recovery_generation")?;
         let account_id = row.id("account_id")?;
@@ -294,14 +266,12 @@ pub(super) fn decode(
             }
             "synchronize" => OperationDetail::Synchronize {
                 state: SyncState::try_from(detail.text("state")?.as_str())?,
-                requested_from: decode_optional_point(detail.take("requested_from")?)?,
-                target_tip: decode_optional_point(detail.take("target_tip")?)?,
-                completed_tip: decode_optional_point(detail.take("completed_tip")?)?,
-                blocker: match detail.take("blocker")? {
-                    Value::Null => None,
-                    Value::String(text) => Some(BlockerCode::try_from(text.as_str())?),
-                    _ => return Err(()),
-                },
+                requested_from: detail.nullable("requested_from", decode_point)?,
+                target_tip: detail.nullable("target_tip", decode_point)?,
+                completed_tip: detail.nullable("completed_tip", decode_point)?,
+                blocker: detail.nullable("blocker", |value| {
+                    BlockerCode::try_from(decode_text(value)?.as_str())
+                })?,
             },
             "payment" => OperationDetail::Payment(super::payment::decode_detail(&mut detail)?),
             _ => return Err(()),
@@ -342,11 +312,6 @@ pub(super) fn decode(
     Ok(state)
 }
 
-fn valid_point(profile: Profile, point: ChainPoint) -> bool {
-    point.height >= profile.checkpoint_height()
-        && point.height <= i32::MAX as u32
-        && (point.height != profile.checkpoint_height() || point.hash == profile.checkpoint_hash())
-}
 pub(super) fn validate_restore(state: &State) -> Result<()> {
     let Some(restore) = state.restore else {
         return Ok(());

@@ -790,19 +790,13 @@ impl State {
         let receive_next = w.u32("receive_next")?;
         let receive_watch_next = match base_schema {
             4 => Some(w.u32("receive_watch_next")?),
-            5 | 6 => match w.take("receive_watch_next")? {
-                Value::Null => None,
-                value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
-            },
+            5 | 6 => w.nullable("receive_watch_next", decode_u32)?,
             _ => None,
         };
         let change_next = w.u32("change_next")?;
         let change_watch_next = match base_schema {
             3 => Some(w.u32("change_watch_next")?),
-            4..=6 => match w.take("change_watch_next")? {
-                Value::Null => None,
-                value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
-            },
+            4..=6 => w.nullable("change_watch_next", decode_u32)?,
             _ => None,
         };
         if receive_next > bip32::EXHAUSTED
@@ -824,18 +818,11 @@ impl State {
         let last_effect = w.u64("last_effect_utc")?;
         let restriction_revision = w.u64("account_restriction_revision")?;
         let mut gate = Object::new(w.take("spending_gate")?)?;
-        let unsubmitted = match gate.take("unsubmitted_operation_id")? {
-            Value::Null => None,
-            Value::String(s) => Some(unhex(&s)?),
-            _ => return Err(()),
-        };
+        let unsubmitted = gate.nullable_id("unsubmitted_operation_id")?;
         let liabilities = gate
             .array("liability_operation_ids")?
             .into_iter()
-            .map(|value| match value {
-                Value::String(text) => unhex(&text),
-                _ => Err(()),
-            })
+            .map(decode_id)
             .collect::<Result<Vec<[u8; 16]>>>()?;
         if !liabilities.windows(2).all(|pair| pair[0] < pair[1]) {
             return Err(());
@@ -1049,6 +1036,12 @@ fn decode_scan_start(value: Value) -> Result<(u32, ScanStart)> {
     Ok((schema, start))
 }
 
+fn valid_point(profile: Profile, point: ChainPoint) -> bool {
+    point.height >= profile.checkpoint_height()
+        && point.height <= i32::MAX as u32
+        && (point.height != profile.checkpoint_height() || point.hash == profile.checkpoint_hash())
+}
+
 fn decode_point(value: Value) -> Result<ChainPoint> {
     let mut row = Object::new(value)?;
     let point = ChainPoint {
@@ -1101,11 +1094,7 @@ fn decode_utxo(value: Value) -> Result<(Utxo, Option<[u8; 16]>)> {
     let child_index = row.u32("child_index")?;
     let creation_point = decode_point(row.take("creation_point")?)?;
     let coinbase = row.boolean("coinbase")?;
-    let reserver = match row.take("reserving_operation_id")? {
-        Value::Null => None,
-        Value::String(s) => Some(unhex(&s)?),
-        _ => return Err(()),
-    };
+    let reserver = row.nullable_id("reserving_operation_id")?;
     row.finish()?;
     Ok((
         Utxo {
@@ -1137,10 +1126,7 @@ fn decode_scan(
 ) -> Result<DecodedScan> {
     let mut view = Object::new(root.take("chain_view")?)?;
     let selected_tip = decode_point(view.take("selected_tip")?)?;
-    let scan_tip = match view.take("wallet_scan_tip")? {
-        Value::Null => None,
-        value => Some(decode_point(value)?),
-    };
+    let scan_tip = view.nullable("wallet_scan_tip", decode_point)?;
     let chipnet_activation_height = match view.text("rule_profile_id")?.as_str() {
         "olivine-bch-agent-chain-v1" => None,
         "olivine-bch-agent-chain-v2" if profile == Profile::Chipnet => {
@@ -1180,10 +1166,7 @@ fn decode_scan(
         let chain_point = decode_point(row.take("chain_point")?)?;
         let incoming_sat = row.u64("incoming_sat")?;
         let outgoing_sat = row.u64("outgoing_sat")?;
-        let fee_sat = match row.take("fee_sat")? {
-            Value::Null => None,
-            value => Some(decode_uint(value)?),
-        };
+        let fee_sat = row.nullable("fee_sat", decode_uint)?;
         row.finish()?;
         transaction_history.push(TransactionRecord {
             txid,
@@ -1434,10 +1417,7 @@ impl Recovery {
         let change_watch_next = match header.plaintext_schema {
             1 => None,
             2 => Some(o.u32("change_watch_next")?),
-            3 | 4 => match o.take("change_watch_next")? {
-                Value::Null => None,
-                value => Some(u32::try_from(decode_uint(value)?).map_err(|_| ())?),
-            },
+            3 | 4 => o.nullable("change_watch_next", decode_u32)?,
             _ => return Err(()),
         };
         let (default_policy, policy_revision) = if header.plaintext_schema >= 3 {
@@ -1503,6 +1483,22 @@ fn decode_prior_tuple(value: Value) -> Result<Option<(ChainPoint, [u8; 32])>> {
 }
 
 struct Object(Vec<(String, Value)>);
+
+fn decode_text(value: Value) -> Result<String> {
+    match value {
+        Value::String(text) => Ok(text),
+        _ => Err(()),
+    }
+}
+
+fn decode_id<const N: usize>(value: Value) -> Result<[u8; N]> {
+    unhex(&decode_text(value)?)
+}
+
+fn decode_u32(value: Value) -> Result<u32> {
+    decode_uint(value)?.try_into().map_err(|_| ())
+}
+
 fn decode_uint(value: Value) -> Result<u64> {
     let Value::String(s) = value else {
         return Err(());
@@ -1525,6 +1521,26 @@ impl Object {
         let i = self.0.iter().position(|(k, _)| k == key).ok_or(())?;
         Ok(self.0.remove(i).1)
     }
+    fn nullable<T>(
+        &mut self,
+        key: &str,
+        decode: impl FnOnce(Value) -> Result<T>,
+    ) -> Result<Option<T>> {
+        match self.take(key)? {
+            Value::Null => Ok(None),
+            value => decode(value).map(Some),
+        }
+    }
+    fn nullable_id<const N: usize>(&mut self, key: &str) -> Result<Option<[u8; N]>> {
+        self.nullable(key, decode_id)
+    }
+    fn network(&mut self, key: &str) -> Result<Profile> {
+        match self.take(key)? {
+            Value::Number(code) if code == "1" => Ok(Profile::Mainnet),
+            Value::Number(code) if code == "2" => Ok(Profile::Chipnet),
+            _ => Err(()),
+        }
+    }
     fn finish(self) -> Result<()> {
         if self.0.is_empty() { Ok(()) } else { Err(()) }
     }
@@ -1536,14 +1552,10 @@ impl Object {
         }
     }
     fn text(&mut self, key: &str) -> Result<String> {
-        if let Value::String(s) = self.take(key)? {
-            Ok(s)
-        } else {
-            Err(())
-        }
+        decode_text(self.take(key)?)
     }
     fn id<const N: usize>(&mut self, key: &str) -> Result<[u8; N]> {
-        unhex(&self.text(key)?)
+        decode_id(self.take(key)?)
     }
     fn seed(&mut self) -> Result<bip32::Seed> {
         let profile = self.text("derivation_profile")?;
@@ -1553,7 +1565,7 @@ impl Object {
         decode_uint(self.take(key)?)
     }
     fn u32(&mut self, key: &str) -> Result<u32> {
-        self.u64(key)?.try_into().map_err(|_| ())
+        decode_u32(self.take(key)?)
     }
     fn boolean(&mut self, key: &str) -> Result<bool> {
         if let Value::Bool(b) = self.take(key)? {

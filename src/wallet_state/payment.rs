@@ -169,7 +169,7 @@ fn decode_resolution(value: Value) -> Result<Resolution> {
     let kind = row.text("kind")?;
     let supporting_point = decode_point(row.take("supporting_point")?)?;
     let transaction_id = row.id("transaction_id")?;
-    let conflicting_input = optional(row.take("conflicting_input")?, decode_outpoint)?;
+    let conflicting_input = row.nullable("conflicting_input", decode_outpoint)?;
     let kind = match (kind.as_str(), conflicting_input) {
         ("confirmed", None) => ResolutionKind::Confirmed,
         ("conflicted", Some(input)) => ResolutionKind::Conflicted(input),
@@ -178,7 +178,7 @@ fn decode_resolution(value: Value) -> Result<Resolution> {
     let account_scan_tip = decode_point(row.take("account_scan_tip")?)?;
     let observed_at_utc = row.u64("observed_at_utc")?;
     let valid = row.boolean("valid")?;
-    let invalidated_at_view = optional(row.take("invalidated_at_view")?, decode_point)?;
+    let invalidated_at_view = row.nullable("invalidated_at_view", decode_point)?;
     row.finish()?;
     let resolution = Resolution {
         kind,
@@ -194,20 +194,6 @@ fn decode_resolution(value: Value) -> Result<Resolution> {
     Ok(resolution)
 }
 
-fn optional<T>(value: Value, decode: impl FnOnce(Value) -> Result<T>) -> Result<Option<T>> {
-    if value == Value::Null {
-        Ok(None)
-    } else {
-        decode(value).map(Some)
-    }
-}
-fn network_value(value: Value) -> Result<Profile> {
-    match value {
-        Value::Number(n) if n == "1" => Ok(Profile::Mainnet),
-        Value::Number(n) if n == "2" => Ok(Profile::Chipnet),
-        _ => Err(()),
-    }
-}
 fn chain_value(value: Value) -> Result<DerivationChain> {
     match value {
         Value::String(s) if s == "receive" => Ok(DerivationChain::Receive),
@@ -275,31 +261,17 @@ fn decode_attempt(value: Value) -> Result<Attempt> {
     let attempt_id = row.id("attempt_id")?;
     let number = row.u32("number")?;
     let kind = AttemptKind::try_from(row.text("kind")?.as_str())?;
-    let owner_request_binding_digest = optional(
-        row.take("owner_request_binding_digest")?,
-        |value| match value {
-            Value::String(text) => unhex(&text),
-            _ => Err(()),
-        },
-    )?;
+    let owner_request_binding_digest = row.nullable_id("owner_request_binding_digest")?;
     let signed_transaction_digest = row.id("signed_transaction_digest")?;
     let admitted_at_utc = row.u64("admitted_at_utc")?;
     let mut authority = Object::new(row.take("authority")?)?;
     let captured = AttemptAuthority {
         principal_id: authority.id("principal_id")?,
         credential_generation: authority.u64("credential_generation")?,
-        grant_id: optional(authority.take("grant_id")?, |value| match value {
-            Value::String(text) => unhex(&text),
-            _ => Err(()),
-        })?,
+        grant_id: authority.nullable_id("grant_id")?,
         policy_revision: authority.u64("policy_revision")?,
         recovery_generation: authority.id("recovery_generation")?,
-        approval_binding_digest: optional(authority.take("approval_binding_digest")?, |value| {
-            match value {
-                Value::String(text) => unhex(&text),
-                _ => Err(()),
-            }
-        })?,
+        approval_binding_digest: authority.nullable_id("approval_binding_digest")?,
     };
     authority.finish()?;
     let phase = AttemptPhase::try_from(row.text("phase")?.as_str())?;
@@ -436,21 +408,18 @@ pub(super) fn encode_detail(p: &PaymentDetail) -> Value {
 }
 pub(super) fn decode_detail(row: &mut Object) -> Result<PaymentDetail> {
     let state = PaymentState::try_from(row.text("state")?.as_str())?;
-    let closure_reason = optional(row.take("closure_reason")?, |v| match v {
+    let closure_reason = row.nullable("closure_reason", |v| match v {
         Value::String(s) => ClosureReason::try_from(s.as_str()),
         _ => Err(()),
     })?;
-    let preview = optional(row.take("preview")?, decode_preview)?.map(Box::new);
-    let preview_digest = optional(row.take("preview_digest")?, |v| match v {
-        Value::String(s) => unhex(&s),
-        _ => Err(()),
-    })?;
+    let preview = row.nullable("preview", decode_preview)?.map(Box::new);
+    let preview_digest = row.nullable_id("preview_digest")?;
     let preparation_created_at_utc = row.u64("preparation_created_at_utc")?;
     let preparation_expires_at_utc = row.u64("preparation_expires_at_utc")?;
     let policy_revision = row.u64("policy_revision")?;
     let submission_requested = row.boolean("submission_requested")?;
-    let approval = optional(row.take("approval")?, decode_approval)?.map(Box::new);
-    let signed_bytes = optional(row.take("signed_transaction_hex")?, |value| {
+    let approval = row.nullable("approval", decode_approval)?.map(Box::new);
+    let signed_bytes = row.nullable("signed_transaction_hex", |value| {
         let Value::String(text) = value else {
             return Err(());
         };
@@ -467,17 +436,8 @@ pub(super) fn decode_detail(row: &mut Object) -> Result<PaymentDetail> {
             })
             .collect::<Result<Vec<_>>>()
     })?;
-    let signed_digest = optional(
-        row.take("signed_transaction_digest")?,
-        |value| match value {
-            Value::String(text) => unhex(&text),
-            _ => Err(()),
-        },
-    )?;
-    let txid = optional(row.take("txid")?, |value| match value {
-        Value::String(text) => unhex(&text),
-        _ => Err(()),
-    })?;
+    let signed_digest = row.nullable_id("signed_transaction_digest")?;
+    let txid = row.nullable_id("txid")?;
     let signed = match (signed_bytes, signed_digest, txid) {
         (None, None, None) => None,
         (Some(bytes), Some(digest), Some(txid)) => Some(SignedEvidence {
@@ -489,7 +449,7 @@ pub(super) fn decode_detail(row: &mut Object) -> Result<PaymentDetail> {
     };
     let retired = row.boolean("ordinary_eligibility_retired")?;
     let liability_held = row.boolean("liability_held")?;
-    let next_ordinary_relay = optional(row.take("next_ordinary_relay_at_utc")?, decode_uint)?;
+    let next_ordinary_relay = row.nullable("next_ordinary_relay_at_utc", decode_uint)?;
     let ordinary_admissions = row.u32("ordinary_admissions")?;
     let owner_admissions = row.u32("owner_admissions")?;
     let attempts = row
@@ -510,7 +470,7 @@ pub(super) fn decode_detail(row: &mut Object) -> Result<PaymentDetail> {
         .into_iter()
         .map(decode_resolution)
         .collect::<Result<Vec<_>>>()?;
-    let blocker = optional(row.take("blocker")?, |v| match v {
+    let blocker = row.nullable("blocker", |v| match v {
         Value::String(s) => BlockerCode::try_from(s.as_str()),
         _ => Err(()),
     })?;
@@ -544,7 +504,7 @@ pub(super) fn decode_preview(value: Value) -> Result<PaymentPreview> {
     let wallet_id = row.id("wallet_id")?;
     let account_id = row.id("account_id")?;
     let operation_id = row.id("operation_id")?;
-    let network = network_value(row.take("network")?)?;
+    let network = row.network("network")?;
     let origin_principal_id = row.id("origin_principal_id")?;
     let origin_credential_generation = row.u64("origin_credential_generation")?;
     let recovery_generation = row.id("recovery_generation")?;
@@ -565,7 +525,7 @@ pub(super) fn decode_preview(value: Value) -> Result<PaymentPreview> {
         });
         input.finish()?;
     }
-    let change = optional(row.take("change")?, |v| {
+    let change = row.nullable("change", |v| {
         let mut r = Object::new(v)?;
         let c = PaymentChange {
             allocation_id: r.id("allocation_id")?,
@@ -604,12 +564,6 @@ pub(super) fn decode_preview(value: Value) -> Result<PaymentPreview> {
         policy_revision,
     })
 }
-fn valid_point(profile: Profile, p: ChainPoint) -> bool {
-    p.height >= profile.checkpoint_height()
-        && p.height <= i32::MAX as u32
-        && (p.height != profile.checkpoint_height() || p.hash == profile.checkpoint_hash())
-}
-
 /// Historical permission is resolved from the captured successful owner
 /// decision, independently of the replaceable current Approval record.
 fn approval_binding_matches(
