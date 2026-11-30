@@ -4,8 +4,8 @@ use super::{
     initialize::Temporary,
     mcp::{Bridge, Value, call_tool, fixture, member, object, string},
     setup::{
-        assert_no_shell_launcher, check_native_launcher, invoke, registration_arg,
-        registration_args, setup, success,
+        assert_no_shell_launcher, check_native_launcher, init_wallet, invoke, registration_arg,
+        registration_args, setup, stop_runtime, success, unlock_wallet,
     },
     *,
 };
@@ -113,19 +113,12 @@ fn start_directory(state: &Path, directory: &Path) -> Process {
         );
         thread::sleep(Duration::from_millis(10));
     }
-    success(invoke(state, "unlock", &[], Some(PASS)));
+    unlock_wallet(state);
     authority
 }
 
 fn mcp(state: &Path) -> Bridge {
-    let mut command = setup(state, "mcp", &[]);
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(command);
-    bridge.initialize(member(&fixture(), "frames"));
-    bridge
+    Bridge::open(setup(state, "mcp", &[]), member(&fixture(), "frames"))
 }
 
 #[track_caller]
@@ -221,6 +214,27 @@ fn launcher_json(state: &Path, options: &[&str]) -> Value {
     object(&success(invoke(state, "launcher", &options, None)))
 }
 
+fn native_launcher(state: &Path, options: &[&str], entry: &Value) -> PathBuf {
+    let output = success(invoke(state, "launcher", options, None));
+    check_native_launcher(&output, state, "checkout", entry)
+}
+
+fn dedicated_args<'a>(profile: &'static str, options: &[&'a str]) -> Vec<&'a str> {
+    [&["--profile", profile][..], options].concat()
+}
+
+fn provision(state: &Path, args: &[&str]) -> Output {
+    invoke(state, "dedicated", args, Some(PASS))
+}
+
+#[track_caller]
+fn assert_same_registration(before: &Value, after: &Value, grant: &str) {
+    assert_eq!(string(after, "local_grant"), grant);
+    for field in ["host_launcher", "expected_identity"] {
+        assert_eq!(member(after, field), member(before, field), "{field}");
+    }
+}
+
 #[track_caller]
 fn assert_registered_options(argv: &[&str], options: &[&str]) {
     for [flag, value] in options.as_chunks::<2>().0 {
@@ -233,6 +247,22 @@ fn identity_ids(identity: &Value) -> (&str, &str) {
         string(identity, "wallet_id"),
         string(identity, "account_id"),
     )
+}
+
+fn account_scope(wallet: &str, account: &str) -> String {
+    format!(r#""wallet_id":"{wallet}","account_id":"{account}""#)
+}
+
+#[track_caller]
+fn assert_pending_receive(bridge: &mut Bridge, scope: &str) {
+    let balance = tool(bridge, "get_balance", &format!("{{{scope}}}"));
+    assert_eq!(member(&balance, "confirmed_sat"), &Value::Null);
+    assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
+    let query = format!(r#"{{{scope},"request_key":"{}"}}"#, "b4".repeat(32));
+    let result = bridge.tool_content("receive", "create_receive_request", &query);
+    let error = member(&result, "error");
+    assert_eq!(string(error, "code"), "staleState");
+    assert_eq!(member(error, "operation_id"), &Value::Null);
 }
 
 fn list_accounts(bridge: &mut Bridge, wallet_id: &str) -> Value {
@@ -257,6 +287,19 @@ fn chipnet_account<'a>(accounts: &'a Value, account_id: &str) -> &'a Value {
 fn assert_no_socket_endpoints(state: &Path) {
     for endpoint in ["wallet/owner.sock", "wallet/agent.sock"] {
         assert!(!state.join(endpoint).exists(), "{endpoint} exists");
+    }
+}
+
+#[track_caller]
+fn assert_no_socket_nodes(state: &Path) {
+    for endpoint in ["wallet/owner.sock", "wallet/agent.sock"] {
+        assert_eq!(
+            fs::symlink_metadata(state.join(endpoint))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound,
+            "{endpoint}"
+        );
     }
 }
 
@@ -287,14 +330,8 @@ fn write_unlock_fifo(fifo: &Path, phrase: &[u8]) -> Process {
 #[track_caller]
 fn launch_stdio(mut launch: Command, fifo: &Path, frames: &Value) -> (Bridge, Process) {
     let writer = write_unlock_fifo(fifo, PASS);
-    launch
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(launch);
-    bridge.initialize(frames);
-    (bridge, writer)
+    launch.env_clear();
+    (Bridge::open(launch, frames), writer)
 }
 
 #[track_caller]
@@ -302,6 +339,12 @@ fn launch_registered(launcher: &str, argv: &[&str], fifo: &Path) -> (Bridge, Pro
     let mut command = Command::new(launcher);
     command.args(argv);
     launch_stdio(command, fifo, member(&fixture(), "frames"))
+}
+
+#[track_caller]
+fn unlocked_bridge((bridge, writer): (Bridge, Process)) -> Bridge {
+    success(writer.finish());
+    bridge
 }
 
 const CHIPNET_MAGIC: [u8; 4] = [0xe2, 0xb7, 0xda, 0xaf];
@@ -452,20 +495,17 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
         }
     });
 
-    let prepared = object(&success(invoke(
+    let peer_launcher = [
+        "--client",
+        "checkout",
+        "--peer",
+        &address,
+        "--stdio-unlock-fifo",
+        fifo.to_str().unwrap(),
+    ];
+    let prepared = object(&success(provision(
         &state,
-        "dedicated",
-        &[
-            "--profile",
-            "chipnet",
-            "--client",
-            "checkout",
-            "--peer",
-            &address,
-            "--stdio-unlock-fifo",
-            fifo.to_str().unwrap(),
-        ],
-        Some(PASS),
+        &dedicated_args("chipnet", &peer_launcher),
     )));
     assert_eq!(string(&prepared, "status"), "hostRegistrationRequired");
     assert_eq!(string(&prepared, "local_grant"), "activePayments");
@@ -481,14 +521,6 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
         registration_arg(&argv, "--stdio-unlock-fifo"),
         fifo.to_str().unwrap()
     );
-    let peer_launcher = [
-        "--client",
-        "checkout",
-        "--peer",
-        &address,
-        "--stdio-unlock-fifo",
-        fifo.to_str().unwrap(),
-    ];
     for format in [&[][..], &["--format", "json"][..]] {
         assert_eq!(
             object(&success(invoke(
@@ -507,18 +539,10 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
             .map(|name| sha256(&fs::read(grants.join("checkout").join(name)).unwrap()))
     };
     let original_grant = grant_files();
-    let no_sockets = || {
-        for socket in ["owner.sock", "agent.sock"] {
-            assert!(
-                fs::symlink_metadata(state.join("wallet").join(socket))
-                    .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-            );
-        }
-    };
-    no_sockets();
+    assert_no_socket_nodes(&state);
 
     let account_query = format!(r#"{{"wallet_id":"{wallet_id}"}}"#);
-    let scope = format!(r#""wallet_id":"{wallet_id}","account_id":"{account_id}""#);
+    let scope = account_scope(wallet_id, account_id);
     let query = format!("{{{scope}}}");
     let receive_args = format!(r#"{{{scope},"request_key":"{}"}}"#, "b4".repeat(32));
     let mut wire_tip = bytes(COMMON);
@@ -529,8 +553,7 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
     for _ in 0..2 {
         let mut launch = Command::new(command);
         launch.args(&argv).arg("--follow-receipts");
-        let (mut bridge, writer) = launch_stdio(launch, &fifo, member(&fixture(), "frames"));
-        success(writer.finish());
+        let mut bridge = unlocked_bridge(launch_stdio(launch, &fifo, member(&fixture(), "frames")));
         let accounts = tool(&mut bridge, "list_accounts", &account_query);
         let account = chipnet_account(&accounts, account_id);
         assert_eq!(string(account, "wallet_id"), wallet_id);
@@ -603,7 +626,7 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
         } else {
             saved_cursor = Some(position.to_owned());
         }
-        no_sockets();
+        assert_no_socket_nodes(&state);
         bridge.close_input();
         let terminal = String::from_utf8(bridge.finish_with_stderr(0)).unwrap();
         assert!(
@@ -611,7 +634,7 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
             "{terminal}"
         );
         assert!(grant_files() == original_grant, "original grant changed");
-        no_sockets();
+        assert_no_socket_nodes(&state);
     }
 
     let request = string(
@@ -649,7 +672,7 @@ fn dedicated_stdio_peer_launcher_scans_and_reopens_with_exact_argv() {
     assert_eq!(string(&journal, "cursor"), saved_cursor.as_deref().unwrap());
     assert_eq!(fs::read_dir(&grants).unwrap().count(), 1);
     assert!(grant_files() == original_grant, "original grant changed");
-    no_sockets();
+    assert_no_socket_nodes(&state);
     stop.send(()).unwrap();
     peer.join().unwrap();
 }
@@ -674,11 +697,11 @@ fn dedicated_mainnet_stdio_preserves_profile_and_pending_scan_on_reopen() {
     let frames = fixture();
     for (name, fast_start) in [("checkpoint", false), ("pending", true)] {
         let state = root_path.join(name);
-        let mut args = [&["--profile", "mainnet"][..], &route].concat();
+        let mut args = dedicated_args("mainnet", &route);
         if fast_start {
             args.extend(["--scan-start", "current"]);
         }
-        let output = invoke(&state, "dedicated", &args, Some(PASS));
+        let output = provision(&state, &args);
         assert!(output.status.success(), "Mainnet {name} setup failed");
         let prepared = object(&success(output));
         assert_eq!(string(&prepared, "network_profile"), "mainnet");
@@ -692,19 +715,11 @@ fn dedicated_mainnet_stdio_preserves_profile_and_pending_scan_on_reopen() {
             object(&success(invoke(&state, "launcher", &route, None))),
             *entry
         );
-        let no_sockets = || {
-            for name in ["owner.sock", "agent.sock"] {
-                assert!(
-                    fs::symlink_metadata(state.join("wallet").join(name))
-                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-                );
-            }
-        };
         for _ in 0..2 {
             let mut launch = Command::new(string(entry, "command"));
             launch.args(&argv);
-            let (mut bridge, writer) = launch_stdio(launch, &fifo, member(&frames, "frames"));
-            success(writer.finish());
+            let mut bridge =
+                unlocked_bridge(launch_stdio(launch, &fifo, member(&frames, "frames")));
             let wallets = tool(&mut bridge, "list_wallets", "{}");
             let [wallet] = array(member(&wallets, "wallets")) else {
                 panic!("expected one authenticated Mainnet wallet");
@@ -713,28 +728,15 @@ fn dedicated_mainnet_stdio_preserves_profile_and_pending_scan_on_reopen() {
             assert_eq!(member(wallet, "network"), &Value::Number("1".into()));
             assert_eq!(string(wallet, "policy"), "autonomous");
             if fast_start {
-                let query = format!(r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}"}}"#);
-                let balance = tool(&mut bridge, "get_balance", &query);
-                assert_eq!(member(&balance, "confirmed_sat"), &Value::Null);
-                assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
-                let query = format!(
-                    r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}"}}"#,
-                    "b4".repeat(32)
-                );
-                let reply = call_tool(&mut bridge, "receive", "create_receive_request", &query);
-                let result = member(member(&reply, "result"), "structuredContent");
-                let error = member(result, "error");
-                assert_eq!(string(error, "code"), "staleState");
-                assert_eq!(member(error, "operation_id"), &Value::Null);
+                assert_pending_receive(&mut bridge, &account_scope(wallet_id, account_id));
             }
-            no_sockets();
-            bridge.close_input();
-            bridge.finish(0, b"");
-            no_sockets();
+            assert_no_socket_nodes(&state);
+            bridge.finish_cleanly();
+            assert_no_socket_nodes(&state);
         }
         let snapshot = state.join("wallet/wallet.oliv");
         let before = fs::read(&snapshot).unwrap();
-        let wrong = [&["--profile", "chipnet"][..], &route].concat();
+        let wrong = dedicated_args("chipnet", &route);
         let refused = invoke(&state, "dedicated", &wrong, None);
         assert_eq!(refused.status.code(), Some(1));
         assert!(string(&object(&refused.stdout), "message").contains("not bound"));
@@ -779,7 +781,7 @@ fn dedicated_mainnet_stdio_preserves_profile_and_pending_scan_on_reopen() {
             string(&object(&witness.stdout), "code"),
             "publicDiscoveryNotConfigured"
         );
-        no_sockets();
+        assert_no_socket_nodes(&state);
     }
 }
 
@@ -875,16 +877,9 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
     publish_body(&source, COMMON, &common);
     publish(&source, "headers.bin", &common[..80]);
 
-    let options = [
-        "--profile",
-        "chipnet",
-        "--client",
-        "checkout",
-        "--stdio-unlock-fifo",
-        fifo.to_str().unwrap(),
-        "--receive-directory",
-        source.to_str().unwrap(),
-    ];
+    let directory = ["--receive-directory", source.to_str().unwrap()];
+    let launcher_args = [&checkout_binding(&fifo)[..], &directory].concat();
+    let options = dedicated_args("chipnet", &launcher_args);
     let refused = invoke(
         &state,
         "dedicated",
@@ -899,7 +894,7 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
     );
     assert!(!state.exists());
 
-    let prepared = invoke(&state, "dedicated", &options, Some(PASS));
+    let prepared = provision(&state, &options);
     assert!(
         prepared.status.success(),
         "dedicated setup failed: {}{}",
@@ -924,35 +919,12 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
         registration_arg(&argv, "--receive-directory"),
         source.to_str().unwrap()
     );
-    let launcher_args = [
-        "--client",
-        "checkout",
-        "--stdio-unlock-fifo",
-        fifo.to_str().unwrap(),
-        "--receive-directory",
-        source.to_str().unwrap(),
-    ];
     assert_eq!(launcher_json(&state, &launcher_args), *launcher);
-    let native = check_native_launcher(
-        &success(invoke(&state, "launcher", &launcher_args, None)),
-        &state,
-        "checkout",
-        launcher,
-    );
+    let native = native_launcher(&state, &launcher_args, launcher);
     assert_no_shell_launcher(&state, "checkout");
-    let no_socket_endpoints = || {
-        for endpoint in ["wallet/owner.sock", "wallet/agent.sock"] {
-            assert_eq!(
-                fs::symlink_metadata(state.join(endpoint))
-                    .unwrap_err()
-                    .kind(),
-                io::ErrorKind::NotFound
-            );
-        }
-    };
-    no_socket_endpoints();
+    assert_no_socket_nodes(&state);
 
-    let filter = format!(r#""wallet_id":"{wallet_id}","account_id":"{account_id}""#);
+    let filter = account_scope(wallet_id, account_id);
     let frames = fixture();
     for _ in 0..2 {
         let (mut bridge, writer) =
@@ -973,11 +945,10 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
             member(member(&balance, "view"), "spend_ready"),
             &Value::Bool(false)
         );
-        no_socket_endpoints();
+        assert_no_socket_nodes(&state);
 
-        bridge.close_input();
-        bridge.finish(0, b"");
-        no_socket_endpoints();
+        bridge.finish_cleanly();
+        assert_no_socket_nodes(&state);
     }
 }
 
@@ -990,11 +961,10 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
     let source = block_source(&state);
     let binding = checkout_binding(&fifo);
     let directory = ["--receive-directory", source.to_str().unwrap()];
-    let enrolled = object(&success(invoke(
+    let options = [&binding[..], &directory].concat();
+    let enrolled = object(&success(provision(
         &state,
-        "dedicated",
-        &[&["--profile", "chipnet"][..], &binding, &directory].concat(),
-        Some(PASS),
+        &dedicated_args("chipnet", &options),
     )));
     assert_eq!(string(&enrolled, "local_grant"), "activeReadReceive");
     let identity = member(&enrolled, "expected_identity");
@@ -1005,12 +975,7 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
     let snapshot = || client_files(&state, "checkout", ["connection", "credential"]);
     let stored_binding = snapshot();
     let launcher_args = [&binding[..], &HTTPS_READ_ROUTES, &HTTPS_BROADCAST_ROUTE].concat();
-    let repeated = invoke(
-        &state,
-        "dedicated",
-        &[&["--profile", "chipnet"][..], &launcher_args].concat(),
-        Some(PASS),
-    );
+    let repeated = provision(&state, &dedicated_args("chipnet", &launcher_args));
     assert_eq!(repeated.status.code(), Some(1));
     assert!(string(&object(&repeated.stdout), "message").contains("different scope"));
     assert!(
@@ -1035,12 +1000,7 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
         "Invalid setup arguments",
     );
     let mainnet = state.with_file_name("mainnet");
-    success(invoke(
-        &mainnet,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&mainnet, Profile::Mainnet);
     refuse(
         &mainnet,
         &launcher_args,
@@ -1064,12 +1024,7 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
         registration_arg(&argv, "--https-broadcast"),
         HTTPS_BROADCAST_ROUTE[1]
     );
-    let native = check_native_launcher(
-        &success(invoke(&state, "launcher", &launcher_args, None)),
-        &state,
-        "checkout",
-        &entry,
-    );
+    let native = native_launcher(&state, &launcher_args, &entry);
     assert_no_shell_launcher(&state, "checkout");
     assert_eq!(snapshot(), stored_binding);
 
@@ -1081,7 +1036,7 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
     success(writer.finish());
     let account = chipnet_account(&accounts, account_id);
     assert_eq!(string(account, "wallet_id"), wallet_id);
-    let scope = format!(r#""wallet_id":"{wallet_id}","account_id":"{account_id}""#);
+    let scope = account_scope(wallet_id, account_id);
     let receive = tool(
         &mut bridge,
         "create_receive_request",
@@ -1111,8 +1066,7 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
     let result = member(member(&reply, "result"), "structuredContent");
     assert_eq!(string(member(result, "error"), "code"), "unavailable");
     assert_no_socket_endpoints(&state);
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     let switched_routes = [
         &binding[..],
         &HTTPS_READ_ROUTES,
@@ -1120,12 +1074,7 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
     ]
     .concat();
     let switched_entry = launcher_json(&state, &switched_routes);
-    let switched = check_native_launcher(
-        &success(invoke(&state, "launcher", &switched_routes, None)),
-        &state,
-        "checkout",
-        &switched_entry,
-    );
+    let switched = native_launcher(&state, &switched_routes, &switched_entry);
     assert_ne!(native, switched);
     assert_eq!(
         registration_arg(
@@ -1146,7 +1095,7 @@ fn dedicated_mainnet_stdio_https_registers_receive_only() {
     let root = Temporary::new();
     let (state, fifo) = stdio_paths(&root);
     let source = [&checkout_binding(&fifo)[..], &HTTPS_READ_ROUTES].concat();
-    let dedicated = [&["--profile", "mainnet"][..], &source].concat();
+    let dedicated = dedicated_args("mainnet", &source);
     let refused = invoke(
         &state,
         "dedicated",
@@ -1163,12 +1112,7 @@ fn dedicated_mainnet_stdio_https_registers_receive_only() {
     assert!(!state.exists());
 
     let fast_start = [dedicated.as_slice(), &["--scan-start", "current"]].concat();
-    let initial = object(&success(invoke(
-        &state,
-        "dedicated",
-        &fast_start,
-        Some(PASS),
-    )));
+    let initial = object(&success(provision(&state, &fast_start)));
     assert_eq!(string(&initial, "network_profile"), "mainnet");
     assert_eq!(string(&initial, "local_grant"), "activeReadReceive");
     assert_eq!(member(&initial, "spend_ready"), &Value::Bool(false));
@@ -1176,18 +1120,8 @@ fn dedicated_mainnet_stdio_https_registers_receive_only() {
     let argv = registration_args(launcher, &state, "checkout");
     assert_registered_options(&argv, &source);
     assert!(!argv.contains(&"--https-broadcast"));
-    let repeated = object(&success(invoke(
-        &state,
-        "dedicated",
-        &fast_start,
-        Some(PASS),
-    )));
-    assert_eq!(string(&repeated, "local_grant"), "activeReadReceive");
-    assert_eq!(member(&repeated, "host_launcher"), launcher);
-    assert_eq!(
-        member(&repeated, "expected_identity"),
-        member(&initial, "expected_identity")
-    );
+    let repeated = object(&success(provision(&state, &fast_start)));
+    assert_same_registration(&initial, &repeated, "activeReadReceive");
     assert_eq!(&launcher_json(&state, &source), launcher);
 
     let pairing = state.with_file_name("unused-pairing");
@@ -1212,32 +1146,20 @@ fn dedicated_mainnet_stdio_https_registers_receive_only() {
 
     let identity = member(&initial, "expected_identity");
     let (wallet_id, account_id) = identity_ids(identity);
-    let scope = format!(r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}"}}"#);
-    let (mut bridge, writer) = launch_registered(string(launcher, "command"), &argv, &fifo);
-    success(writer.finish());
-    let receipts = tool(&mut bridge, "list_incoming_payments", &scope);
+    let scope = account_scope(wallet_id, account_id);
+    let query = format!("{{{scope}}}");
+    let mut bridge = unlocked_bridge(launch_registered(string(launcher, "command"), &argv, &fifo));
+    let receipts = tool(&mut bridge, "list_incoming_payments", &query);
     assert_eq!(string(member(&receipts, "monitor"), "source"), "https");
     assert!(rows(&receipts).is_empty());
-    let sync = tool(&mut bridge, "get_sync_status", &scope);
+    let sync = tool(&mut bridge, "get_sync_status", &query);
     assert_eq!(
         member(member(&sync, "view"), "spend_ready"),
         &Value::Bool(false)
     );
-    let balance = tool(&mut bridge, "get_balance", &scope);
-    assert_eq!(member(&balance, "confirmed_sat"), &Value::Null);
-    assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
-    let receive = format!(
-        r#"{{"wallet_id":"{wallet_id}","account_id":"{account_id}","request_key":"{}"}}"#,
-        "b4".repeat(32)
-    );
-    let reply = call_tool(&mut bridge, "receive", "create_receive_request", &receive);
-    let result = member(member(&reply, "result"), "structuredContent");
-    let error = member(result, "error");
-    assert_eq!(string(error, "code"), "staleState");
-    assert_eq!(member(error, "operation_id"), &Value::Null);
+    assert_pending_receive(&mut bridge, &scope);
     assert_no_socket_endpoints(&state);
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
 }
 
 #[test]
@@ -1252,7 +1174,7 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
         ("chipnet", mixed.as_slice(), "Invalid setup arguments"),
         ("chipnet", without_relay.as_slice(), "--https-broadcast"),
     ] {
-        let args = [&["--profile", profile][..], options].concat();
+        let args = dedicated_args(profile, options);
         let refused = invoke(&state, "dedicated", &args, None);
         assert_eq!(refused.status.code(), Some(2));
         assert!(refused.stdout.is_empty());
@@ -1261,8 +1183,8 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
         assert!(!state.exists());
     }
 
-    let args = [&["--profile", "chipnet"][..], &https].concat();
-    let provision = || invoke(&state, "dedicated", &args, Some(PASS));
+    let args = dedicated_args("chipnet", &https);
+    let provision = || provision(&state, &args);
     let initial = object(&success(provision()));
     assert_eq!(string(&initial, "wallet_state"), "created");
     assert_eq!(string(&initial, "status"), "hostRegistrationRequired");
@@ -1289,13 +1211,11 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
         if reopen {
             let repeated = object(&success(provision()));
             assert_eq!(string(&repeated, "wallet_state"), "existing");
-            assert_eq!(string(&repeated, "local_grant"), "activePayments");
-            assert_eq!(member(&repeated, "expected_identity"), identity);
-            assert_eq!(member(&repeated, "host_launcher"), launcher);
+            assert_same_registration(&initial, &repeated, "activePayments");
             assert!(grant_record() == original_grant, "original grant changed");
         }
-        let (mut bridge, writer) = launch_registered(string(launcher, "command"), &argv, &fifo);
-        success(writer.finish());
+        let mut bridge =
+            unlocked_bridge(launch_registered(string(launcher, "command"), &argv, &fifo));
         let accounts = list_accounts(&mut bridge, wallet_id);
         let account = chipnet_account(&accounts, account_id);
         assert_eq!(string(account, "wallet_id"), wallet_id);
@@ -1303,8 +1223,7 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
         let balance = tool(&mut bridge, "get_balance", &balance_query);
         assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
         assert_no_socket_endpoints(&state);
-        bridge.close_input();
-        bridge.finish(0, b"");
+        bridge.finish_cleanly();
     }
 
     let writer = write_unlock_fifo(&fifo, PASS);
@@ -1443,8 +1362,7 @@ fn dedicated_stdio_https_payment_grant_reopens_and_revokes() {
     );
     let result = member(member(&quote, "result"), "structuredContent");
     assert_eq!(string(member(result, "error"), "code"), "staleState");
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
 
     success(run("revoke", &payment_client, &[], PASS));
     let first = run("status", &payment_client, &[], PASS);
@@ -1587,12 +1505,7 @@ fn directory_block_receipts_survive_reorg_and_restart_in_terminal_and_mcp() {
     let source = root.0.join("blocks");
     fs::DirBuilder::new().mode(0o700).create(&source).unwrap();
     let source = source.canonicalize().unwrap();
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "chipnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Chipnet);
     // This published empty vault derives the fork fixture's matching script
     // when its real receive grant allocates the first child.
     fs::write(
@@ -1624,7 +1537,7 @@ fn directory_block_receipts_survive_reorg_and_restart_in_terminal_and_mcp() {
         &format!(r#"{{"wallet_id":"{wallet}"}}"#),
     );
     let account = string(&array(member(&accounts, "accounts"))[0], "account_id");
-    let scope = format!(r#""wallet_id":"{wallet}","account_id":"{account}""#);
+    let scope = account_scope(wallet, account);
     let receive = tool(
         &mut bridge,
         "create_receive_request",
@@ -1739,11 +1652,9 @@ fn directory_block_receipts_survive_reorg_and_restart_in_terminal_and_mcp() {
     println!("Terminal: {}", terminal.expect(&WINNER.confirmed(2)));
     println!("Terminal: {}", terminal.expect(&EXTENSION.confirmed(1)));
 
-    bridge.close_input();
-    bridge.finish(0, b"");
+    bridge.finish_cleanly();
     drop(terminal);
-    success(invoke(&state, "stop", &[], None));
-    assert!(authority.finish().status.success());
+    stop_runtime(&state, authority);
     let authority = start_directory(&state, &source);
     let mut bridge = mcp(&state);
     let resumed = page(&mut bridge, &filter, Some(saved_cursor));
@@ -1767,10 +1678,8 @@ fn directory_block_receipts_survive_reorg_and_restart_in_terminal_and_mcp() {
     terminal.expect(&WINNER.confirmed(2));
     terminal.expect(&EXTENSION.confirmed(1));
     drop(terminal);
-    bridge.close_input();
-    bridge.finish(0, b"");
-    success(invoke(&state, "stop", &[], None));
-    assert!(authority.finish().status.success());
+    bridge.finish_cleanly();
+    stop_runtime(&state, authority);
 
     check_receipt_client(&root.0, &state, &source, wallet, account, request);
 }
@@ -1799,9 +1708,7 @@ fn check_receipt_client(
         None,
     )));
     let argv = registration_args(&launcher, state, "mcp");
-    for [flag, value] in options.as_chunks::<2>().0 {
-        assert_eq!(registration_arg(&argv, flag), *value);
-    }
+    assert_registered_options(&argv, &options);
     let request_args = [
         "--wallet-id",
         wallet,
