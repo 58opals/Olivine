@@ -7,48 +7,8 @@ use crate::wallet::payments::{AdmissionTicket, RelayCandidate, RelayCheckpoint, 
 mod owner;
 
 fn opened(profile: Profile, filename: &str, sequence: u64) -> Fixture {
-    let (scratch, store) = directory(profile, false);
-    let plain = fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(filename),
-    )
-    .unwrap();
-    let root = json::parse(&plain, Limits::SNAPSHOT).unwrap();
-    let Value::Number(schema) = field(&root, "schema_version") else {
-        panic!("schema");
-    };
-    let header = Header {
-        profile,
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf7; 24],
-        sequence,
-        kind: Kind::Snapshot,
-        plaintext_schema: schema.parse().unwrap(),
-    };
-    let mut encoded = header.encode(plain.len()).unwrap().to_vec();
-    encoded.extend(
-        crate::chacha20poly1305::seal(&key(&header), &header.nonce, &encoded, &plain).unwrap(),
-    );
-    file(&scratch.0.join("w/wallet.oliv"), &encoded);
-    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
-    wallet
-        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
-        .unwrap();
-    let utc = wallet.effect_floor().unwrap();
-    let instant = Instant::now();
-    let clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    Fixture {
-        wallet,
-        store,
-        clock,
-        scratch,
-        instant,
-        utc,
-        profile,
-    }
+    let plain = fixture_bytes(filename);
+    open_snapshot(&plain, relay_header(profile, sequence, &plain))
 }
 fn fresh_entropy(f: &Fixture) -> FixedEntropy {
     let mut entropy = FixedEntropy::new();
@@ -131,11 +91,10 @@ fn admit(
     )
 }
 fn literal_retry(f: &Fixture, suffix: &str) {
-    let expected = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "tests/fixtures/retry-{}-{suffix}-plaintext-v1.json",
+    let expected = fixture_bytes(&format!(
+        "retry-{}-{suffix}-plaintext-v1.json",
         name(f.profile)
-    )))
-    .unwrap();
+    ));
     // Frozen logical sequence labels are header-only, not a claim about the
     // number of publications in this actual producer/process lifecycle.
     assert_eq!(disk(&f.scratch, f.profile).1, expected);
@@ -1043,11 +1002,10 @@ fn retry_positive_confirmation_and_fresh_reopened_view_never_restore_ordinary_el
         let due = f.sample(30_000_000_000);
         let evidence = completion(&mut f, &due, &due, &due);
         let confirmed = payment(&f.wallet).clone();
-        let expected_bytes = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "tests/fixtures/confirmation-{}-confirmed-plaintext-v1.json",
+        let expected_bytes = fixture_bytes(&format!(
+            "confirmation-{}-confirmed-plaintext-v1.json",
             name(profile)
-        )))
-        .unwrap();
+        ));
         let expected =
             State::decode(&expected_bytes, &f.wallet.authority().unwrap().header).unwrap();
         let OperationDetail::Payment(expected_payment) = &expected
@@ -1092,11 +1050,10 @@ fn retry_positive_confirmation_and_fresh_reopened_view_never_restore_ordinary_el
         )
         .unwrap();
         prefix.replay_batch(&headers).unwrap();
-        let rollback_bytes = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "tests/fixtures/confirmation-{}-support-lost-plaintext-v1.json",
+        let rollback_bytes = fixture_bytes(&format!(
+            "confirmation-{}-support-lost-plaintext-v1.json",
             name(profile)
-        )))
-        .unwrap();
+        ));
         let rollback =
             State::decode(&rollback_bytes, &f.wallet.authority().unwrap().header).unwrap();
         let mut candidate = f.wallet.authority().unwrap().state.clone();

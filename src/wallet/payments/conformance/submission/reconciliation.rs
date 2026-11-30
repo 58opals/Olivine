@@ -1,106 +1,33 @@
 //! Protected C2 history, prior producer and recovery barriers over sealed inputs.
 //! These conditional accounting claims do not establish mined ownership/forks.
 use super::*;
-use crate::{
-    authority::ResolutionKind,
-    wallet_state::fixture_support::{assert_exact_bytes, reference_metadata},
-};
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key) {
-        Value::String(n) | Value::Number(n) => n.parse().unwrap(),
-        _ => panic!(),
-    }
-}
-fn metadata(name: &str) -> Value {
-    reference_metadata(
-        &fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures")
-                .join(name),
-        )
-        .unwrap(),
-    )
-    .unwrap()
-}
+use crate::authority::ResolutionKind;
+
+const SNAPSHOT_NONCE: u8 = 0xf2;
+
 fn case(id: &str) -> Value {
-    rows(field(&metadata("reconciliation-states-v1.json"), "cases"))
-        .iter()
-        .find(|entry| text(entry, "id") == id)
+    find_case(&metadata("reconciliation-states-v1.json"), id)
         .unwrap()
         .clone()
 }
-fn plain(entry: &Value) -> Vec<u8> {
-    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(text(entry, "snapshot_path"))).unwrap()
-}
-fn header(entry: &Value, bytes: &[u8]) -> Header {
-    let root = json::parse(bytes, Limits::SNAPSHOT).unwrap();
-    Header {
-        profile: if number(entry, "network") == 1 {
-            Profile::Mainnet
-        } else {
-            Profile::Chipnet
-        },
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf2; 24],
-        sequence: number(entry, "sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(&root, "schema_version") as u32,
-    }
-}
 fn state(id: &str) -> State {
     let entry = case(id);
-    let bytes = plain(&entry);
-    State::decode(&bytes, &header(&entry, &bytes)).unwrap()
+    let raw = snapshot_bytes(&entry);
+    State::decode(&raw, &resolution_header(&entry, &raw, SNAPSHOT_NONCE)).unwrap()
 }
 fn opened(id: &str) -> Fixture {
     let entry = case(id);
-    let bytes = plain(&entry);
-    let h = header(&entry, &bytes);
-    let profile = h.profile;
-    let (scratch, store) = directory(profile, false);
-    let mut wrapped = h.encode(bytes.len()).unwrap().to_vec();
-    wrapped.extend(crate::chacha20poly1305::seal(&key(&h), &h.nonce, &wrapped, &bytes).unwrap());
-    file(&scratch.0.join("w/wallet.oliv"), &wrapped);
-    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
-    wallet
-        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
-        .unwrap();
-    let utc = wallet.effect_floor().unwrap();
-    let instant = Instant::now();
-    let clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    Fixture {
-        wallet,
-        store,
-        clock,
-        scratch,
-        instant,
-        utc,
-        profile,
-    }
+    let raw = snapshot_bytes(&entry);
+    open_snapshot(&raw, resolution_header(&entry, &raw, SNAPSHOT_NONCE))
 }
 fn expect(f: &Fixture, id: &str) {
-    let entry = case(id);
-    let (h, bytes) = disk(&f.scratch, f.profile);
-    assert_eq!(h.sequence, number(&entry, "sequence"));
-    assert_exact_bytes(&bytes, &plain(&entry), id);
+    expect_snapshot(f, &case(id), id);
 }
 fn body(id: &str) -> Vec<u8> {
     let index = metadata("reconciliation-bodies-v1.json");
-    let row = rows(field(&index, "cases"))
-        .iter()
-        .find(|entry| text(entry, "id") == id)
-        .unwrap();
-    let bytes =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(text(row, "body_path"))).unwrap();
-    let hex = std::str::from_utf8(&bytes).unwrap().trim();
-    hex.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
+    let row = find_case(&index, id).unwrap();
+    let raw = read_fixture_path(text(row, "body_path"));
+    bytes(std::str::from_utf8(&raw).unwrap().trim())
 }
 #[test]
 fn reconciliation_protected_publisher_rejects_all_eight_standalone_valid_rewrites() {
@@ -114,31 +41,14 @@ fn reconciliation_protected_publisher_rejects_all_eight_standalone_valid_rewrite
         let mut f = opened(text(entry, "source_case"));
         let mut h = f.wallet.authority().unwrap().header.clone();
         h.sequence = number(entry, "candidate_sequence");
-        let bytes =
-            fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(text(entry, "candidate_path")))
-                .unwrap();
-        let candidate = State::decode(&bytes, &h).unwrap();
-        let disk_before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
-        let sequence = f.wallet.info().unwrap().sequence;
-        assert!(
-            matches!(
-                f.wallet.commit_payment_candidate(
-                    candidate,
-                    None,
-                    &mut FixedEntropy::new(),
-                    ordinary_publish
-                ),
-                Err(Error::InvalidState)
-            ),
-            "{}",
-            text(entry, "id")
-        );
-        assert_exact_bytes(
-            &fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(),
-            &disk_before,
+        let candidate =
+            State::decode(&read_fixture_path(text(entry, "candidate_path")), &h).unwrap();
+        assert_publication_rejected(
+            &mut f,
+            candidate,
+            &mut FixedEntropy::new(),
             text(entry, "id"),
         );
-        assert_eq!(f.wallet.info().unwrap().sequence, sequence);
     }
 }
 #[test]
@@ -345,7 +255,7 @@ fn reconciliation_historical_populated_priors_remain_metadata_after_invalidation
             ));
             let raw = candidate.encode().unwrap();
             let entry = case(&format!("{network}-{suffix}"));
-            State::decode(&raw, &header(&entry, &raw)).unwrap();
+            State::decode(&raw, &resolution_header(&entry, &raw, SNAPSHOT_NONCE)).unwrap();
         }
     }
 }

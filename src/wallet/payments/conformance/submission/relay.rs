@@ -6,21 +6,13 @@ use crate::wallet::payments::{AdmissionTicket, RelayCandidate, RelayCheckpoint, 
 
 const INDEX: &str = "relay-admission-states-v1.json";
 fn case(id: &str) -> Value {
-    let index = data(INDEX);
-    rows(field(&index, "cases"))
-        .iter()
-        .find(|row| text(row, "id") == id)
-        .unwrap()
-        .clone()
-}
-fn raw_fixture(row: &Value) -> Vec<u8> {
-    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(text(row, "snapshot_path"))).unwrap()
+    find_case(&data(INDEX), id).unwrap().clone()
 }
 fn expect_record(f: &Fixture, id: &str) {
     let row = case(id);
     let (header, plain) = disk(&f.scratch, f.profile);
     assert_eq!(header.sequence.to_string(), text(&row, "sequence"));
-    assert_eq!(plain, raw_fixture(&row), "{id}");
+    assert_eq!(plain, snapshot_bytes(&row), "{id}");
 }
 pub(crate) fn ready(
     profile: Profile,
@@ -89,55 +81,8 @@ fn expect_projection(
     entropy: &mut FixedEntropy,
 ) {
     let row = case(id);
-    let actor = ReadSession::Integration(session);
-    let context = f
-        .wallet
-        .read_barrier_with(actor, Some(&f.store), Some(now), entropy, ordinary_publish)
-        .unwrap();
-    let request = ReadRequest::GetOperation {
-        wallet_id: submit(f.profile).wallet_id,
-        selector: OperationSelector::ByRequest {
-            effect_kind: EffectKind::SubmitPayment,
-            request_key: submit(f.profile).request_key,
-        },
-    };
-    let response = f
-        .wallet
-        .project_read(actor, Some(&f.store), &context, &request)
-        .unwrap();
-    let response = f
-        .wallet
-        .finish_read_with(
-            actor,
-            Some(&f.store),
-            (&context, response),
-            Some(now),
-            entropy,
-            ordinary_publish,
-        )
-        .unwrap();
-    let frame = crate::local_protocol::encode_read_reply(
-        &crate::local_protocol::CorrelationId::new("r").unwrap(),
-        response,
-    )
-    .unwrap();
+    let frame = submitted_operation_reply(f, session, now, entropy);
     assert_eq!(frame.as_bytes(), text(&row, "local_reply_json").as_bytes());
-}
-fn reject_valid_candidate(f: &mut Fixture, candidate: State, entropy: &mut FixedEntropy) {
-    let before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
-    let sequence = f.wallet.info().unwrap().sequence;
-    State::decode(
-        &candidate.encode().unwrap(),
-        &f.wallet.authority().unwrap().header,
-    )
-    .unwrap();
-    assert!(matches!(
-        f.wallet
-            .commit_payment_candidate(candidate, None, entropy, ordinary_publish),
-        Err(Error::InvalidState)
-    ));
-    assert_eq!(fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(), before);
-    assert_eq!(f.wallet.info().unwrap().sequence, sequence);
 }
 
 #[test]
@@ -254,10 +199,10 @@ fn relay_admission_actual_owner_matches_both_profiles_and_guards_progress_histor
         );
         let mut backward = f.wallet.authority().unwrap().state.clone();
         detail_mut(&mut backward, OP).unwrap().attempts[0].phase = AttemptPhase::Admitted;
-        reject_valid_candidate(&mut f, backward, &mut entropy);
+        reject_valid_rewrite(&mut f, backward, &mut entropy);
         let mut changed_time = f.wallet.authority().unwrap().state.clone();
         detail_mut(&mut changed_time, OP).unwrap().attempts[0].admitted_at_utc += 1;
-        reject_valid_candidate(&mut f, changed_time, &mut entropy);
+        reject_valid_rewrite(&mut f, changed_time, &mut entropy);
         let before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
         assert!(
             f.wallet
@@ -305,7 +250,7 @@ fn relay_admission_actual_owner_matches_both_profiles_and_guards_progress_histor
         let mut rewritten = f.wallet.authority().unwrap().state.clone();
         detail_mut(&mut rewritten, OP).unwrap().attempts[0].transport_outcome =
             TransportOutcome::Unknown;
-        reject_valid_candidate(&mut f, rewritten, &mut entropy);
+        reject_valid_rewrite(&mut f, rewritten, &mut entropy);
         let revision = f.wallet.authority().unwrap().state.restriction_revision;
         let fixed = payment(&f.wallet).signed.clone();
         let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
@@ -373,43 +318,9 @@ fn opened_record(id: &str) -> Fixture {
     } else {
         Profile::Chipnet
     };
-    let (scratch, store) = directory(profile, false);
-    let plain = raw_fixture(&row);
-    let root = json::parse(&plain, Limits::SNAPSHOT).unwrap();
-    let Value::Number(schema) = field(&root, "schema_version") else {
-        panic!("schema")
-    };
-    let header = Header {
-        profile,
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf7; 24],
-        sequence: text(&row, "sequence").parse().unwrap(),
-        kind: Kind::Snapshot,
-        plaintext_schema: schema.parse().unwrap(),
-    };
-    let mut encoded = header.encode(plain.len()).unwrap().to_vec();
-    encoded.extend(
-        crate::chacha20poly1305::seal(&key(&header), &header.nonce, &encoded, &plain).unwrap(),
-    );
-    file(&scratch.0.join("w/wallet.oliv"), &encoded);
-    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
-    wallet
-        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
-        .unwrap();
-    let utc = wallet.effect_floor().unwrap();
-    let instant = Instant::now();
-    let clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    Fixture {
-        wallet,
-        store,
-        clock,
-        scratch,
-        instant,
-        utc,
-        profile,
-    }
+    let plain = snapshot_bytes(&row);
+    let sequence = text(&row, "sequence").parse().unwrap();
+    open_snapshot(&plain, relay_header(profile, sequence, &plain))
 }
 
 #[test]
@@ -435,13 +346,13 @@ fn relay_admission_protected_reopen_preserves_all_restart_cuts_and_rejects_count
     let mut reset = f.wallet.authority().unwrap().state.clone();
     detail_mut(&mut reset, OP).unwrap().attempts.truncate(1);
     assert!(detail_mut(&mut reset, OP).unwrap().liability_held());
-    reject_valid_candidate(&mut f, reset, &mut entropy);
+    reject_valid_rewrite(&mut f, reset, &mut entropy);
     let mut cleared = f.wallet.authority().unwrap().state.clone();
     let payment = detail_mut(&mut cleared, OP).unwrap();
     payment.attempts.clear();
     payment.state = PaymentState::Ready;
     payment.blocker = None;
-    reject_valid_candidate(&mut f, cleared, &mut entropy);
+    reject_valid_rewrite(&mut f, cleared, &mut entropy);
 }
 
 #[test]
@@ -542,7 +453,7 @@ fn relay_admission_publication_faults_return_no_ticket_and_reopen_the_actual_rec
             assert!(f.wallet.durability_uncertain());
             let (header, plain) = disk(&f.scratch, f.profile);
             assert_eq!(header.sequence, 49);
-            assert_eq!(plain, raw_fixture(&case("mainnet-admitted")));
+            assert_eq!(plain, snapshot_bytes(&case("mainnet-admitted")));
             drop(f.wallet);
             f.wallet = Wallet::open(&f.scratch.0.join("w"), f.profile).unwrap();
             f.wallet

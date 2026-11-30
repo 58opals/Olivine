@@ -3,10 +3,7 @@
 use super::*;
 use crate::authority::{ApprovalStatus, Policy};
 use crate::local_protocol::{self as wire, NormalizedEffect};
-use crate::wallet_state::{
-    approval_conformance::reference_case,
-    fixture_support::{assert_exact_bytes, reference_blob},
-};
+use crate::wallet_state::{approval_conformance::reference_case, fixture_support::reference_blob};
 use std::sync::OnceLock;
 
 fn states() -> &'static Value {
@@ -55,12 +52,6 @@ fn expected_row(profile: Profile, cut: &str) -> &'static Value {
         .flat_map(|key| rows(field(states(), key)))
         .find(|row| text(row, "id") == id)
         .unwrap()
-}
-fn number(row: &Value, key: &str) -> u64 {
-    match field(row, key) {
-        Value::String(value) | Value::Number(value) => value.parse().unwrap(),
-        _ => panic!("number"),
-    }
 }
 struct PublicationRoot {
     actual: u64,
@@ -247,28 +238,8 @@ pub(super) fn opened(profile: Profile, cut: &str) -> Fixture {
     let (state, mut header) = reference_case(&format!("{}/{cut}", name(profile)));
     header.salt = std::array::from_fn(|i| i as u8);
     let plain = reference_blob(field(expected_row(profile, cut), "plaintext")).unwrap();
-    let (scratch, store) = directory(profile, false);
-    let mut encoded = header.encode(plain.len()).unwrap().to_vec();
-    encoded.extend(
-        crate::chacha20poly1305::seal(&key(&header), &header.nonce, &encoded, &plain).unwrap(),
-    );
-    file(&scratch.0.join("w/wallet.oliv"), &encoded);
-    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
-    wallet
-        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
-        .unwrap();
-    let utc = state.last_effect;
-    let instant = Instant::now();
-    let clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    Fixture {
-        wallet,
-        store,
-        clock,
-        scratch,
-        instant,
-        utc,
-        profile,
-    }
+    assert_eq!(header.profile, profile);
+    open_snapshot_with(&plain, header, |_| (state.last_effect, Instant::now()))
 }
 
 #[test]

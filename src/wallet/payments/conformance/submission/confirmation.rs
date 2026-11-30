@@ -3,13 +3,9 @@
 use super::*;
 use crate::authority::{AttemptPhase, BindingResult, TransportOutcome};
 use crate::wallet::payments::{RelayCheckpoint, RelayWriteStage};
-use crate::wallet_state::fixture_support::{assert_exact_bytes, reference_metadata};
-fn number(value: &Value, key: &str) -> u64 {
-    match field(value, key) {
-        Value::String(n) | Value::Number(n) => n.parse().unwrap(),
-        _ => panic!(),
-    }
-}
+
+const SNAPSHOT_NONCE: u8 = 0xf1;
+
 fn case(id: &str) -> Value {
     for index in [
         "confirmation-states-v1.json",
@@ -18,83 +14,25 @@ fn case(id: &str) -> Value {
         "confirmation-watched-recipient-states-v1.json",
         "confirmation-legacy-scope-states-v1.json",
     ] {
-        let raw = fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures")
-                .join(index),
-        )
-        .unwrap();
-        let data = reference_metadata(&raw).unwrap();
-        if let Some(row) = rows(field(&data, "cases"))
-            .iter()
-            .find(|row| text(row, "id") == id)
-        {
+        if let Some(row) = find_case(&metadata(index), id) {
             return row.clone();
         }
     }
     panic!("unknown {id}")
 }
-fn plain(row: &Value) -> Vec<u8> {
-    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(text(row, "snapshot_path"))).unwrap()
-}
 fn state(id: &str) -> State {
     let row = case(id);
-    let raw = plain(&row);
-    let root = json::parse(&raw, Limits::SNAPSHOT).unwrap();
-    State::decode(&raw, &header(&row, &root)).unwrap()
-}
-fn header(row: &Value, root: &Value) -> Header {
-    Header {
-        profile: if number(row, "network") == 1 {
-            Profile::Mainnet
-        } else {
-            Profile::Chipnet
-        },
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf1; 24],
-        sequence: number(row, "sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(root, "schema_version") as u32,
-    }
+    let raw = snapshot_bytes(&row);
+    State::decode(&raw, &resolution_header(&row, &raw, SNAPSHOT_NONCE)).unwrap()
 }
 fn opened(id: &str) -> Fixture {
     let row = case(id);
-    let raw = plain(&row);
-    let root = json::parse(&raw, Limits::SNAPSHOT).unwrap();
-    let h = header(&row, &root);
-    opened_plain(&raw, h)
-}
-fn opened_plain(raw: &[u8], h: Header) -> Fixture {
-    let profile = h.profile;
-    let (scratch, store) = directory(profile, false);
-    let mut wrapped = h.encode(raw.len()).unwrap().to_vec();
-    wrapped.extend(crate::chacha20poly1305::seal(&key(&h), &h.nonce, &wrapped, raw).unwrap());
-    file(&scratch.0.join("w/wallet.oliv"), &wrapped);
-    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
-    wallet
-        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
-        .unwrap();
-    let utc = wallet.effect_floor().unwrap();
-    let instant = Instant::now();
-    let clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    Fixture {
-        wallet,
-        store,
-        clock,
-        scratch,
-        instant,
-        utc,
-        profile,
-    }
+    let raw = snapshot_bytes(&row);
+    open_snapshot(&raw, resolution_header(&row, &raw, SNAPSHOT_NONCE))
 }
 
 fn expect(f: &Fixture, id: &str) {
-    let row = case(id);
-    let (h, p) = disk(&f.scratch, f.profile);
-    assert_eq!(h.sequence, number(&row, "sequence"));
-    assert_exact_bytes(&p, &plain(&row), id);
+    expect_snapshot(f, &case(id), id);
 }
 fn complete(
     f: &mut Fixture,
@@ -136,35 +74,13 @@ fn complete(
 fn assert_projection(f: &mut Fixture, id: &str, entropy: &mut FixedEntropy) {
     let now = f.sample(0);
     let owner = owner(&mut f.wallet);
-    let actor = ReadSession::Owner(&owner);
-    let context = f
-        .wallet
-        .read_barrier_with(actor, Some(&f.store), Some(&now), entropy, ordinary_publish)
-        .unwrap();
-    let request = ReadRequest::GetOperation {
-        wallet_id: submit(f.profile).wallet_id,
-        selector: OperationSelector::ById(OP),
-    };
-    let response = f
-        .wallet
-        .project_read(actor, Some(&f.store), &context, &request)
-        .unwrap();
-    let response = f
-        .wallet
-        .finish_read_with(
-            actor,
-            Some(&f.store),
-            (&context, response),
-            Some(&now),
-            entropy,
-            ordinary_publish,
-        )
-        .unwrap();
-    let output = crate::local_protocol::encode_read_reply(
-        &crate::local_protocol::CorrelationId::new("r").unwrap(),
-        response,
-    )
-    .unwrap();
+    let output = operation_reply(
+        f,
+        ReadSession::Owner(&owner),
+        OperationSelector::ById(OP),
+        &now,
+        entropy,
+    );
     assert_exact_bytes(
         output.as_bytes(),
         text(&case(id), "local_reply_json").as_bytes(),
@@ -292,23 +208,6 @@ fn confirmation_actual_current_barrier_matches_conditional_accounting_and_public
         }
     }
 }
-fn reject_history(f: &mut Fixture, candidate: State, entropy: &mut FixedEntropy) {
-    let header = f.wallet.authority().unwrap().header.clone();
-    State::decode(&candidate.encode().unwrap(), &header).unwrap();
-    let disk_before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
-    let sequence = f.wallet.info().unwrap().sequence;
-    assert!(matches!(
-        f.wallet
-            .commit_payment_candidate(candidate, None, entropy, ordinary_publish),
-        Err(Error::InvalidState)
-    ));
-    assert_exact_bytes(
-        &fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(),
-        &disk_before,
-        "protected publication bytes unchanged",
-    );
-    assert_eq!(f.wallet.info().unwrap().sequence, sequence);
-}
 #[test]
 fn confirmation_protected_reset_reconfirmation_and_decode_valid_history_rejections() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
@@ -336,19 +235,19 @@ fn confirmation_protected_reset_reconfirmation_and_decode_valid_history_rejectio
             .unwrap()
             .resolution_history
             .remove(0);
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut candidate = f.wallet.authority().unwrap().state.clone();
         detail_mut(&mut candidate, OP).unwrap().resolution_history[0].observed_at_utc -= 1;
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut candidate = f.wallet.authority().unwrap().state.clone();
         let point = candidate.scan.undo[0].block;
         detail_mut(&mut candidate, OP).unwrap().resolution_history[0].invalidated_at_view =
             Some(point);
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut candidate = f.wallet.authority().unwrap().state.clone();
         detail_mut(&mut candidate, OP).unwrap().attempts[0].transport_outcome =
             TransportOutcome::TransportError;
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut f = opened(&format!("{}-earlier-support-confirmed", name(profile)));
         let mut candidate = f.wallet.authority().unwrap().state.clone();
         let n = candidate
@@ -368,7 +267,7 @@ fn confirmation_protected_reset_reconfirmation_and_decode_valid_history_rejectio
             .last_mut()
             .unwrap()
             .account_scan_tip = point;
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut f = opened(&format!("{}-replayed-held", name(profile)));
         let mut candidate = f.wallet.authority().unwrap().state.clone();
         let payment = detail_mut(&mut candidate, OP).unwrap();
@@ -391,7 +290,7 @@ fn confirmation_protected_reset_reconfirmation_and_decode_valid_history_rejectio
                 operation_id: OP,
                 prior: None,
             });
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
     }
 }
 #[test]
@@ -448,7 +347,7 @@ fn confirmation_publication_faults_reopen_exact_old_or_supported_new_record() {
             ));
             assert_exact_bytes(
                 &disk(&f.scratch, f.profile).1,
-                &plain(&case("mainnet-confirmed")),
+                &snapshot_bytes(&case("mainnet-confirmed")),
                 "uncertain settlement recorded side",
             );
         }
@@ -530,7 +429,7 @@ fn confirmation_real_admission_ticket_and_owned_descriptor_stop_before_tx_egress
         complete(&mut f, 8, &mut entropy, ordinary_publish).unwrap();
         assert_exact_bytes(
             &disk(&f.scratch, f.profile).1,
-            &plain(&case("mainnet-confirmed-pending-admitted")),
+            &snapshot_bytes(&case("mainnet-confirmed-pending-admitted")),
             "live pending confirmation",
         );
         let now = f.sample(8_000_000_000);
@@ -598,30 +497,29 @@ fn confirmation_common_publisher_requires_initial_invalidation_view_and_material
             .last_mut()
             .unwrap()
             .invalidated_at_view = Some(different_retained_point);
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut candidate = f.wallet.authority().unwrap().state.clone();
         invalidate_watch(&mut candidate).unwrap();
         candidate.restriction_revision = original_revision;
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
         let mut f = opened(&format!("{network}-inclusion-held"));
         let mut candidate = state(&format!("{network}-confirmed"));
         candidate.restriction_revision = f.wallet.authority().unwrap().state.restriction_revision;
-        reject_history(&mut f, candidate, &mut entropy);
+        reject_valid_rewrite(&mut f, candidate, &mut entropy);
     }
 }
 #[test]
 fn confirmation_mandatory_reset_publishes_at_final_counters_without_optional_resettlement_capacity()
 {
     let row = case("mainnet-confirmed");
-    let root = json::parse(&plain(&row), Limits::SNAPSHOT).unwrap();
-    let mut h = header(&row, &root);
+    let mut h = resolution_header(&row, &snapshot_bytes(&row), SNAPSHOT_NONCE);
     h.sequence = u64::MAX - 1;
     let mut initial = state("mainnet-confirmed");
     initial.sequence = h.sequence;
     initial.restriction_revision = u64::MAX - 1;
     // Only capacity scalars change in this synthetic protected input. It uses
     // the sealed supported graph, not an invented expected transition payload.
-    let mut f = opened_plain(&initial.encode().unwrap(), h);
+    let mut f = open_snapshot(&initial.encode().unwrap(), h);
     let fixed = payment(&f.wallet).signed.clone();
     let mut candidate = f.wallet.authority().unwrap().state.clone();
     invalidate_watch(&mut candidate).unwrap();
@@ -898,21 +796,11 @@ fn conflict_actual_admission_ticket_checkpoints_without_releasing_resolution_or_
                 ordinary_publish,
             )
             .unwrap();
-        let index = reference_metadata(
-            &fs::read(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/fixtures/reconciliation-states-v1.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        let row = rows(field(&index, "cases"))
-            .iter()
-            .find(|row| text(row, "id") == "mainnet-pending-admitted-conflicted")
-            .unwrap();
-        let raw = plain(row);
-        let root = json::parse(&raw, Limits::SNAPSHOT).unwrap();
-        let conditional = State::decode(&raw, &header(row, &root)).unwrap();
+        let index = metadata("reconciliation-states-v1.json");
+        let row = find_case(&index, "mainnet-pending-admitted-conflicted").unwrap();
+        let raw = snapshot_bytes(row);
+        let conditional =
+            State::decode(&raw, &resolution_header(row, &raw, SNAPSHOT_NONCE)).unwrap();
         // The actual producer owns the ticket, original bytes and attempt. Only
         // independently sealed complete conflict accounting is conditional here;
         // this is not a body-admission or actually mined ownership assertion.

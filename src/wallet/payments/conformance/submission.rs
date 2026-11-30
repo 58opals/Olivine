@@ -1,5 +1,6 @@
 //! Actual intent/sign/publication ownership over independent exposed fixtures.
 use super::*;
+use crate::wallet_state::fixture_support::{assert_exact_bytes, reference_metadata};
 pub(crate) mod approval;
 mod confirmation;
 mod policy;
@@ -9,16 +10,16 @@ mod retry;
 pub(crate) use relay::ready_with_start as relay_ready_with_start;
 
 fn data(name: &str) -> Value {
-    json::parse(
-        &fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures")
-                .join(name),
-        )
-        .unwrap(),
-        Limits::SNAPSHOT,
-    )
-    .unwrap()
+    json::parse(&fixture_bytes(name), Limits::SNAPSHOT).unwrap()
+}
+fn metadata(name: &str) -> Value {
+    reference_metadata(&fixture_bytes(name)).unwrap()
+}
+fn fixture_bytes(name: &str) -> Vec<u8> {
+    read_fixture_path(Path::new("tests/fixtures").join(name))
+}
+fn read_fixture_path(path: impl AsRef<Path>) -> Vec<u8> {
+    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
 }
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     let Value::Object(rows) = value else {
@@ -37,6 +38,119 @@ fn rows(value: &Value) -> &[Value] {
         panic!("array")
     };
     rows
+}
+fn number(value: &Value, key: &str) -> u64 {
+    match field(value, key) {
+        Value::Number(number) | Value::String(number) => number.parse().unwrap(),
+        _ => panic!("numeric fixture field {key}"),
+    }
+}
+fn find_case<'a>(index: &'a Value, id: &str) -> Option<&'a Value> {
+    rows(field(index, "cases"))
+        .iter()
+        .find(|row| text(row, "id") == id)
+}
+fn snapshot_bytes(row: &Value) -> Vec<u8> {
+    read_fixture_path(text(row, "snapshot_path"))
+}
+fn snapshot_header(profile: Profile, sequence: u64, schema: u32, nonce: u8) -> Header {
+    Header {
+        profile,
+        wallet_id: std::array::from_fn(|i| 16 + i as u8),
+        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
+        salt: std::array::from_fn(|i| i as u8),
+        nonce: [nonce; 24],
+        sequence,
+        kind: Kind::Snapshot,
+        plaintext_schema: schema,
+    }
+}
+fn resolution_header(row: &Value, raw: &[u8], nonce: u8) -> Header {
+    let root = json::parse(raw, Limits::SNAPSHOT).unwrap();
+    let profile = if number(row, "network") == 1 {
+        Profile::Mainnet
+    } else {
+        Profile::Chipnet
+    };
+    snapshot_header(
+        profile,
+        number(row, "sequence"),
+        number(&root, "schema_version") as u32,
+        nonce,
+    )
+}
+fn relay_header(profile: Profile, sequence: u64, raw: &[u8]) -> Header {
+    let root = json::parse(raw, Limits::SNAPSHOT).unwrap();
+    let Value::Number(schema) = field(&root, "schema_version") else {
+        panic!("schema");
+    };
+    snapshot_header(profile, sequence, schema.parse().unwrap(), 0xf7)
+}
+fn open_snapshot(raw: &[u8], header: Header) -> Fixture {
+    open_snapshot_with(raw, header, |wallet| {
+        (wallet.effect_floor().unwrap(), Instant::now())
+    })
+}
+fn open_snapshot_with(
+    raw: &[u8],
+    header: Header,
+    clock_anchor: impl FnOnce(&Wallet) -> (u64, Instant),
+) -> Fixture {
+    let profile = header.profile;
+    let (scratch, store) = directory(profile, false);
+    let mut encoded = header.encode(raw.len()).unwrap().to_vec();
+    encoded.extend(
+        crate::chacha20poly1305::seal(&key(&header), &header.nonce, &encoded, raw).unwrap(),
+    );
+    file(&scratch.0.join("w/wallet.oliv"), &encoded);
+    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
+    wallet
+        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
+        .unwrap();
+    let (utc, instant) = clock_anchor(&wallet);
+    let clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
+    Fixture {
+        wallet,
+        store,
+        clock,
+        scratch,
+        instant,
+        utc,
+        profile,
+    }
+}
+fn expect_snapshot(f: &Fixture, row: &Value, id: &str) {
+    let (header, plaintext) = disk(&f.scratch, f.profile);
+    assert_eq!(header.sequence, number(row, "sequence"), "{id}");
+    assert_exact_bytes(&plaintext, &snapshot_bytes(row), id);
+}
+fn reject_valid_rewrite(f: &mut Fixture, candidate: State, entropy: &mut FixedEntropy) {
+    State::decode(
+        &candidate.encode().unwrap(),
+        &f.wallet.authority().unwrap().header,
+    )
+    .unwrap();
+    assert_publication_rejected(f, candidate, entropy, "decoded rewrite");
+}
+fn assert_publication_rejected(
+    f: &mut Fixture,
+    candidate: State,
+    entropy: &mut FixedEntropy,
+    id: &str,
+) {
+    let path = f.scratch.0.join("w/wallet.oliv");
+    let before = fs::read(&path).unwrap();
+    let sequence = f.wallet.info().unwrap().sequence;
+    assert!(
+        matches!(
+            f.wallet
+                .commit_payment_candidate(candidate, None, entropy, ordinary_publish),
+            Err(Error::InvalidState)
+        ),
+        "{id}"
+    );
+    assert_exact_bytes(&fs::read(&path).unwrap(), &before, id);
+    assert_eq!(f.wallet.info().unwrap().sequence, sequence, "{id}");
 }
 fn payment(wallet: &Wallet) -> &PaymentDetail {
     wallet
@@ -57,50 +171,33 @@ fn scoped(profile: Profile) -> Fixture {
 }
 
 fn scoped_with_start(profile: Profile, start: Option<Instant>) -> Fixture {
-    let (scratch, store) = directory(profile, false);
-    let plaintext = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "tests/fixtures/coverage-{}-input-plaintext-v1.json",
+    let plaintext = fixture_bytes(&format!(
+        "coverage-{}-input-plaintext-v1.json",
         name(profile)
-    )))
-    .unwrap();
+    ));
     let plaintext = plaintext.strip_suffix(b"\n").unwrap();
-    let header = Header {
-        profile,
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf4; 24],
-        sequence: 43,
-        kind: Kind::Snapshot,
-        plaintext_schema: 3,
-    };
-    let mut encoded = header.encode(plaintext.len()).unwrap().to_vec();
-    encoded.extend(
-        crate::chacha20poly1305::seal(&key(&header), &header.nonce, &encoded, plaintext).unwrap(),
-    );
-    file(&scratch.0.join("w/wallet.oliv"), &encoded);
-    let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
-    wallet
-        .unlock_with(PASS, &mut FixedEntropy::new(), ordinary_publish)
+    let header = snapshot_header(profile, 43, 3, 0xf4);
+    let mut fixture = open_snapshot_with(plaintext, header, |wallet| {
+        (
+            wallet.effect_floor().unwrap(),
+            start.unwrap_or_else(Instant::now),
+        )
+    });
+    let zero = fixture
+        .clock
+        .sample_at(
+            fixture.utc,
+            Some(Duration::from_secs(fixture.utc)),
+            fixture.instant,
+        )
         .unwrap();
-    let utc = wallet.effect_floor().unwrap();
-    let instant = start.unwrap_or_else(Instant::now);
-    let mut clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    let zero = clock
-        .sample_at(utc, Some(Duration::from_secs(utc)), instant)
+    let state = fixture.wallet.authority().unwrap().state.clone();
+    fixture.wallet.ensure_watch_cache(&state).unwrap();
+    fixture
+        .wallet
+        .complete_sync(fixture.store.chain(), &zero, &zero)
         .unwrap();
-    let state = wallet.authority().unwrap().state.clone();
-    wallet.ensure_watch_cache(&state).unwrap();
-    wallet.complete_sync(store.chain(), &zero, &zero).unwrap();
-    Fixture {
-        wallet,
-        store,
-        clock,
-        scratch,
-        instant,
-        utc,
-        profile,
-    }
+    fixture
 }
 fn submit(profile: Profile) -> OperationRequest {
     OperationRequest {
@@ -177,47 +274,27 @@ fn intent(f: &mut Fixture, session: &IntegrationSession, entropy: &mut FixedEntr
 }
 fn expected(f: &Fixture, change: bool, stage: &str) -> Value {
     let cases = data("submission-states-v1.json");
-    rows(field(&cases, "cases"))
-        .iter()
-        .find(|row| {
-            text(row, "id")
-                == format!(
-                    "{}-{}-{stage}",
-                    name(f.profile),
-                    if change { "change" } else { "nochange" }
-                )
-        })
-        .unwrap()
-        .clone()
+    let id = format!(
+        "{}-{}-{stage}",
+        name(f.profile),
+        if change { "change" } else { "nochange" }
+    );
+    find_case(&cases, &id).unwrap().clone()
 }
-fn expect(
+fn operation_reply(
     f: &mut Fixture,
-    session: &IntegrationSession,
-    change: bool,
-    stage: &str,
+    actor: ReadSession<'_>,
+    selector: OperationSelector,
     now: &Sample,
     entropy: &mut FixedEntropy,
-) {
-    let row = expected(f, change, stage);
-    let literal =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(text(&row, "snapshot_path"))).unwrap();
-    assert_eq!(
-        disk(&f.scratch, f.profile).1,
-        literal.strip_suffix(b"\n").unwrap_or(&literal),
-        "{}-{stage}",
-        name(f.profile)
-    );
-    let actor = ReadSession::Integration(session);
+) -> crate::local_protocol::Frame {
     let context = f
         .wallet
         .read_barrier_with(actor, Some(&f.store), Some(now), entropy, ordinary_publish)
         .unwrap();
     let request = ReadRequest::GetOperation {
         wallet_id: submit(f.profile).wallet_id,
-        selector: OperationSelector::ByRequest {
-            effect_kind: EffectKind::SubmitPayment,
-            request_key: submit(f.profile).request_key,
-        },
+        selector,
     };
     let response = f
         .wallet
@@ -234,11 +311,47 @@ fn expect(
             ordinary_publish,
         )
         .unwrap();
-    let frame = crate::local_protocol::encode_read_reply(
+    crate::local_protocol::encode_read_reply(
         &crate::local_protocol::CorrelationId::new("r").unwrap(),
         response,
     )
-    .unwrap();
+    .unwrap()
+}
+fn submitted_operation_reply(
+    f: &mut Fixture,
+    session: &IntegrationSession,
+    now: &Sample,
+    entropy: &mut FixedEntropy,
+) -> crate::local_protocol::Frame {
+    let request_key = submit(f.profile).request_key;
+    operation_reply(
+        f,
+        ReadSession::Integration(session),
+        OperationSelector::ByRequest {
+            effect_kind: EffectKind::SubmitPayment,
+            request_key,
+        },
+        now,
+        entropy,
+    )
+}
+fn expect(
+    f: &mut Fixture,
+    session: &IntegrationSession,
+    change: bool,
+    stage: &str,
+    now: &Sample,
+    entropy: &mut FixedEntropy,
+) {
+    let row = expected(f, change, stage);
+    let literal = snapshot_bytes(&row);
+    assert_eq!(
+        disk(&f.scratch, f.profile).1,
+        literal.strip_suffix(b"\n").unwrap_or(&literal),
+        "{}-{stage}",
+        name(f.profile)
+    );
+    let frame = submitted_operation_reply(f, session, now, entropy);
     assert_eq!(frame.as_bytes(), text(&row, "local_reply_json").as_bytes());
     let mut framed = (frame.as_bytes().len() as u32).to_be_bytes().to_vec();
     framed.extend(frame.as_bytes());

@@ -263,11 +263,10 @@ fn owner_kernel_consumes_exact_literal_cause_and_replays_original_context_after_
             current.next_ordinary_relay_at_utc(),
             original.next_ordinary_relay_at_utc()
         );
-        let expected = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "tests/fixtures/owner-relay-{}-ownerA-admitted-plaintext-v1.json",
+        let expected = fixture_bytes(&format!(
+            "owner-relay-{}-ownerA-admitted-plaintext-v1.json",
             name(profile)
-        )))
-        .unwrap();
+        ));
         crate::wallet_state::fixture_support::assert_exact_bytes(
             &disk(&f.scratch, profile).1,
             &expected,
