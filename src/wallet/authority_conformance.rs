@@ -1,77 +1,17 @@
 //! Permanent public fixture credentials; no public wallet/key enrollment is invoked.
+use super::read_sync_conformance::{
+    FixtureEntropy, PASS, Scratch, auth_entropy, bytes, checkpoint_store as chain_store,
+    client_proof, integration, monitor as start_monitor, open_locked_envelope, owner_session,
+};
 use super::*;
 use crate::{json, runtime_clock::ClockMonitor};
 use std::{
     fs,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    path::Path,
     time::{Duration, Instant},
 };
 
 const BASE_UTC: u64 = 1_790_790_309;
-const PASS: &[u8] = b"olivine synthetic passphrase";
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!(
-            "olivine-authority-conformance-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(path)
-    }
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-
-fn bytes(hex: &str) -> Vec<u8> {
-    hex.trim()
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
-
-struct FixtureEntropy {
-    identity: u8,
-    key: u8,
-    nonce: u8,
-}
-impl FixtureEntropy {
-    fn new() -> Self {
-        Self {
-            identity: 0x33,
-            key: 0x44,
-            nonce: 0xa0,
-        }
-    }
-}
-impl Entropy for FixtureEntropy {
-    fn fill(&mut self, out: &mut [u8]) -> io::Result<()> {
-        let counter = match out.len() {
-            16 => &mut self.identity,
-            32 => &mut self.key,
-            24 => &mut self.nonce,
-            _ => panic!("unexpected production entropy request {}", out.len()),
-        };
-        out.fill(*counter);
-        *counter = counter.checked_add(1).unwrap();
-        Ok(())
-    }
-}
 
 fn protected_fixture(path: &Path, profile: Profile, funded: bool) -> Wallet {
     let case = if profile == Profile::Mainnet {
@@ -99,41 +39,11 @@ fn protected_fixture(path: &Path, profile: Profile, funded: bool) -> Wallet {
     let plaintext = plaintext.strip_suffix(b"\n").unwrap();
     let key = Key::derive(PASS, &header.salt).unwrap();
     let sealed = key.seal(&header, plaintext).unwrap();
-    let directory = Directory::create(path).unwrap();
-    directory
-        .write_new_checked(
-            OWNER_FILE,
-            &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
-        )
-        .map_err(|error| error.error)
-        .unwrap();
-    directory
-        .publish(&sealed, true)
-        .map_err(|error| error.error)
-        .unwrap();
-    drop(directory);
-    Wallet::open(path, profile).unwrap()
-}
-
-fn chain_store(path: &Path, profile: Profile) -> ChainStore {
-    let text = if profile == Profile::Mainnet {
-        include_str!("../../tests/fixtures/mainnet-970882-970892.headers.hex")
-    } else {
-        include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex")
-    };
-    let context: Vec<[u8; 80]> = text
-        .lines()
-        .map(|line| bytes(line).try_into().unwrap())
-        .collect();
-    ChainStore::create(path, profile, &context).unwrap()
+    open_locked_envelope(path, profile, &sealed)
 }
 
 fn monitor() -> (ClockMonitor, Instant) {
-    let instant = Instant::now();
-    (
-        ClockMonitor::start_at(BASE_UTC, Some(Duration::from_secs(BASE_UTC)), instant).unwrap(),
-        instant,
-    )
+    start_monitor(BASE_UTC)
 }
 fn observed(clock: &mut ClockMonitor, start: Instant, seconds: u64) -> Sample {
     clock
@@ -199,86 +109,6 @@ fn original_authentication_reference_remains_bound_to_independent_bytes() {
     }
 }
 
-fn auth_entropy() -> FixtureEntropy {
-    FixtureEntropy {
-        identity: 0xc0,
-        key: 0x90,
-        nonce: 0xd0,
-    }
-}
-
-// A tiny independent client: field packing follows LocalProtocol, never the
-// implementation's transcript/proof helper. The separate fixed vectors qualify HMAC.
-fn client_proof(challenge: &auth::Challenge, key: &[u8; 32]) -> [u8; 32] {
-    let mut transcript = b"OLIVINE-LOCAL-AUTH-V1\0".to_vec();
-    transcript.push(match challenge.role {
-        auth::AuthRole::Owner => 0,
-        auth::AuthRole::Integration => 1,
-    });
-    transcript.extend_from_slice(&crate::custody::network(challenge.profile).to_le_bytes());
-    for part in [
-        &challenge.wallet_id[..],
-        &challenge.recovery_generation,
-        &challenge.principal_id,
-    ] {
-        transcript.extend_from_slice(part);
-    }
-    transcript.extend_from_slice(&challenge.credential_generation.to_le_bytes());
-    for part in [
-        &challenge.runtime_epoch,
-        &challenge.client_nonce,
-        &challenge.server_nonce,
-    ] {
-        transcript.extend_from_slice(part);
-    }
-    assert_eq!(transcript.len(), 179);
-    let mut mac = crate::hmac::HmacSha256::new(key);
-    mac.update(b"client\0");
-    mac.update(&transcript);
-    mac.finalize()
-}
-fn owner_session(wallet: &mut Wallet, entropy: &mut FixtureEntropy) -> auth::OwnerSession {
-    let attempt = wallet
-        .auth_attempt_with(auth::AuthRole::Owner, entropy, Instant::now())
-        .unwrap();
-    let pending = wallet
-        .owner_challenge_with(attempt, [0x60; 32], entropy)
-        .unwrap();
-    let key = std::array::from_fn(|i| 0x60 + i as u8);
-    let response = client_proof(pending.challenge(), &key);
-    wallet.authenticate_owner(pending, response).unwrap()
-}
-fn integration(
-    wallet: &mut Wallet,
-    store: &ChainStore,
-    principal: [u8; 16],
-    generation: u64,
-    key: &[u8; 32],
-    sample: &Sample,
-    entropy: &mut FixtureEntropy,
-) -> auth::IntegrationSession {
-    let attempt = wallet
-        .auth_attempt_with(auth::AuthRole::Integration, entropy, Instant::now())
-        .unwrap();
-    let pending = wallet
-        .integration_challenge_with(
-            attempt,
-            store,
-            auth::IntegrationHello {
-                principal_id: principal,
-                credential_generation: generation,
-                client_nonce: [0x61; 32],
-            },
-            sample,
-            entropy,
-            ordinary_publish,
-        )
-        .unwrap();
-    let response = client_proof(pending.challenge(), key);
-    wallet
-        .authenticate_integration_with(pending, response, store, sample, entropy, ordinary_publish)
-        .unwrap()
-}
 fn enrollment(wallet: &Wallet, key: u8, expires_at: Option<u64>) -> integrations::Enrollment {
     let state = &wallet.authority().unwrap().state;
     integrations::Enrollment {
@@ -315,7 +145,7 @@ fn after(
 #[test]
 fn endpoint_roles_locked_context_and_current_source_barriers() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = Scratch::with_prefix("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, profile, false);
         let store = chain_store(&scratch.path("headers"), profile);
@@ -659,7 +489,7 @@ fn delivered(
 #[test]
 fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = Scratch::with_prefix("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, profile, false);
         wallet.unlock(PASS).unwrap();
@@ -1336,7 +1166,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
 #[test]
 fn a_new_rotation_at_expiry_persists_retirement_before_refusing() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = Scratch::with_prefix("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, profile, false);
         wallet.unlock(PASS).unwrap();
@@ -1471,7 +1301,7 @@ fn non_authority(state: &State) -> json::Value {
 #[test]
 fn metadata_publication_preserves_only_existing_original_proof() {
     for mode in ["preserve", "before", "after", "receive", "cold"] {
-        let scratch = Scratch::new();
+        let scratch = Scratch::with_prefix("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, Profile::Mainnet, true);
         wallet.unlock(PASS).unwrap();
@@ -1649,7 +1479,7 @@ fn metadata_publication_preserves_only_existing_original_proof() {
 fn expiry_maintenance_publication_failures_preserve_receipts_and_error_types() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         for disclosure in [false, true] {
-            let scratch = Scratch::new();
+            let scratch = Scratch::with_prefix("olivine-authority-conformance");
             let path = scratch.path("wallet");
             let mut wallet = protected_fixture(&path, profile, false);
             wallet.unlock(PASS).unwrap();
@@ -1810,7 +1640,7 @@ impl Entropy for CandidateEntropy {
 }
 #[test]
 fn invalid_credential_entropy_discloses_no_key_and_publishes_no_record() {
-    let scratch = Scratch::new();
+    let scratch = Scratch::with_prefix("olivine-authority-conformance");
     let mut wallet = protected_fixture(&scratch.path("wallet"), Profile::Mainnet, false);
     wallet.unlock(PASS).unwrap();
     let mut ae = auth_entropy();

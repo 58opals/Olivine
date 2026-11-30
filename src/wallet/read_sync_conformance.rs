@@ -12,9 +12,12 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 pub(super) struct Scratch(PathBuf);
 impl Scratch {
     pub(super) fn new() -> Self {
+        Self::with_prefix("olivine-read-sync-conformance")
+    }
+    pub(super) fn with_prefix(prefix: &str) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let path = std::env::temp_dir().join(format!(
-            "olivine-read-sync-conformance-{}-{}",
+            "{prefix}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -80,7 +83,7 @@ pub(super) fn auth_entropy() -> FixtureEntropy {
 
 // A tiny independent client: field packing follows LocalProtocol, never the
 // implementation's transcript/proof helper. The separate fixed vectors qualify HMAC.
-fn client_proof(challenge: &auth::Challenge, key: &[u8; 32]) -> [u8; 32] {
+pub(super) fn client_proof(challenge: &auth::Challenge, key: &[u8; 32]) -> [u8; 32] {
     let mut transcript = b"OLIVINE-LOCAL-AUTH-V1\0".to_vec();
     transcript.push(match challenge.role {
         auth::AuthRole::Owner => 0,
@@ -194,7 +197,7 @@ pub(super) fn protected_fixture(path: &Path, profile: Profile, partial: bool) ->
     (open_protected_envelope(path, profile, &sealed), utc)
 }
 
-fn open_protected_envelope(path: &Path, profile: Profile, sealed: &[u8]) -> Wallet {
+pub(super) fn open_locked_envelope(path: &Path, profile: Profile, sealed: &[u8]) -> Wallet {
     let dir = Directory::create(path).unwrap();
     dir.write_new_checked(
         OWNER_FILE,
@@ -204,7 +207,11 @@ fn open_protected_envelope(path: &Path, profile: Profile, sealed: &[u8]) -> Wall
     .unwrap();
     dir.publish(sealed, true).map_err(|e| e.error).unwrap();
     drop(dir);
-    let mut wallet = Wallet::open(path, profile).unwrap();
+    Wallet::open(path, profile).unwrap()
+}
+
+fn open_protected_envelope(path: &Path, profile: Profile, sealed: &[u8]) -> Wallet {
+    let mut wallet = open_locked_envelope(path, profile, sealed);
     wallet.unlock(PASS).unwrap();
     wallet
 }
@@ -249,21 +256,25 @@ fn protected_receive_covered_fixture(path: &Path, profile: Profile) -> (Wallet, 
     assert!(state.scan.complete());
     (wallet, utc)
 }
-pub(super) fn store(path: &Path, profile: Profile) -> ChainStore {
-    let (ctx, desc) = if profile == Profile::Mainnet {
-        (
-            include_str!("../../tests/fixtures/mainnet-970882-970892.headers.hex"),
-            include_str!("../../tests/fixtures/mainnet-970893-970900.hex"),
-        )
-    } else {
-        (
-            include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex"),
-            include_str!("../../tests/fixtures/chipnet-325628-325635.headers.hex"),
-        )
+pub(super) fn checkpoint_store(path: &Path, profile: Profile) -> ChainStore {
+    let context = match profile {
+        Profile::Mainnet => include_str!("../../tests/fixtures/mainnet-970882-970892.headers.hex"),
+        Profile::Chipnet => include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex"),
     };
-    let ctx: Vec<[u8; 80]> = ctx.lines().map(|l| bytes(l).try_into().unwrap()).collect();
+    let context: Vec<[u8; 80]> = context
+        .lines()
+        .map(|l| bytes(l).try_into().unwrap())
+        .collect();
+    ChainStore::create(path, profile, &context).unwrap()
+}
+
+pub(super) fn store(path: &Path, profile: Profile) -> ChainStore {
+    let desc = match profile {
+        Profile::Mainnet => include_str!("../../tests/fixtures/mainnet-970893-970900.hex"),
+        Profile::Chipnet => include_str!("../../tests/fixtures/chipnet-325628-325635.headers.hex"),
+    };
     let desc: Vec<[u8; 80]> = desc.lines().map(|l| bytes(l).try_into().unwrap()).collect();
-    let mut store = ChainStore::create(path, profile, &ctx).unwrap();
+    let mut store = checkpoint_store(path, profile);
     store.replay_batch(&desc).unwrap();
     store
 }
