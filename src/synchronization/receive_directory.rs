@@ -6,6 +6,7 @@ use crate::{
     block_download::{AcquireLimits, BlockPayload},
     chain::{MAX_BATCH, MAX_HEADERS},
     contextual::Profile,
+    file_metadata::same_read_metadata,
     hash::sha256d,
     header_download::Request,
     peer::{AcquireError, check_deadline},
@@ -13,7 +14,7 @@ use crate::{
 use std::{
     fs::{self, File, Metadata},
     io::Read,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::OpenOptionsExt,
     path::Path,
     time::Instant,
 };
@@ -143,22 +144,5 @@ pub(super) fn read_file(
 }
 
 fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    b.is_file()
-        && (
-            a.dev(),
-            a.ino(),
-            a.len(),
-            a.mtime(),
-            a.mtime_nsec(),
-            a.ctime(),
-            a.ctime_nsec(),
-        ) == (
-            b.dev(),
-            b.ino(),
-            b.len(),
-            b.mtime(),
-            b.mtime_nsec(),
-            b.ctime(),
-            b.ctime_nsec(),
-        )
+    b.is_file() && same_read_metadata(a, b)
 }

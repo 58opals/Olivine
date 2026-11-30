@@ -19,6 +19,7 @@ pub mod chain_store;
 pub mod chainwork;
 pub mod contextual;
 mod custody;
+mod file_metadata;
 mod funding;
 pub mod hash;
 pub mod header_download;

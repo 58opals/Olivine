@@ -1,5 +1,9 @@
 //! Private-directory, exclusive-writer and snapshot publication boundary.
-use crate::{custody::MAX_PLAINTEXT, hash::sha256};
+use crate::{
+    custody::MAX_PLAINTEXT,
+    file_metadata::{same_node, same_read},
+    hash::sha256,
+};
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions, TryLockError},
@@ -83,26 +87,6 @@ fn private_file_mode(meta: &fs::Metadata, owner: u32, mode: u32) -> io::Result<(
         return Err(invalid());
     }
     Ok(())
-}
-fn same_node(left: &fs::Metadata, right: &fs::Metadata) -> bool {
-    (left.dev(), left.ino(), left.uid(), left.mode())
-        == (right.dev(), right.ino(), right.uid(), right.mode())
-}
-fn same_read(left: &fs::Metadata, right: &fs::Metadata) -> bool {
-    same_node(left, right)
-        && (
-            left.len(),
-            left.mtime(),
-            left.mtime_nsec(),
-            left.ctime(),
-            left.ctime_nsec(),
-        ) == (
-            right.len(),
-            right.mtime(),
-            right.mtime_nsec(),
-            right.ctime(),
-            right.ctime_nsec(),
-        )
 }
 fn check_named_leaf(path: &Path, owner: u32, held: &File) -> io::Result<fs::Metadata> {
     let metadata = held.metadata()?;

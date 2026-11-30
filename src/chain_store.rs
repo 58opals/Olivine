@@ -6,13 +6,14 @@ use std::{
     fmt,
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, BufReader, BufWriter, Read, Write},
-    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+    os::unix::fs::{FileExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
 use crate::{
     chain::{self, Chain, MAX_BATCH, MAX_HEADERS, Update},
     contextual::{Clock, Profile},
+    file_metadata::{same_inode, same_read},
     hash::{Sha256, sha256, sha256d},
 };
 
@@ -468,28 +469,6 @@ fn changed_source() -> Error {
     Error::Invalid("contextual store changed since it was opened")
 }
 
-fn same_node(left: &fs::Metadata, right: &fs::Metadata) -> bool {
-    (left.dev(), left.ino(), left.uid(), left.mode())
-        == (right.dev(), right.ino(), right.uid(), right.mode())
-}
-
-fn same_read(left: &fs::Metadata, right: &fs::Metadata) -> bool {
-    same_node(left, right)
-        && (
-            left.len(),
-            left.mtime(),
-            left.mtime_nsec(),
-            left.ctime(),
-            left.ctime_nsec(),
-        ) == (
-            right.len(),
-            right.mtime(),
-            right.mtime_nsec(),
-            right.ctime(),
-            right.ctime_nsec(),
-        )
-}
-
 fn open_source(path: &Path) -> Result<(File, fs::Metadata), Error> {
     let named = fs::symlink_metadata(path)?;
     if !named.is_file() {
@@ -780,11 +759,7 @@ fn acquire_lock(path: &Path, create: bool) -> Result<WriterLock, Error> {
 fn check_lock(path: &Path, lock: &WriterLock) -> Result<(), Error> {
     let current = fs::symlink_metadata(path)?;
     let held = lock.0.metadata()?;
-    if !current.is_file()
-        || !held.is_file()
-        || current.dev() != held.dev()
-        || current.ino() != held.ino()
-    {
+    if !current.is_file() || !held.is_file() || !same_inode(&current, &held) {
         return Err(Error::Invalid("contextual store lock path was replaced"));
     }
     Ok(())
@@ -907,7 +882,7 @@ mod tests {
         let reopened = ChainStore::open(&destination, Profile::Mainnet, &context).unwrap();
         assert_eq!(reopened.chain(), store.chain());
         assert_eq!(reopened.sequence(), store.sequence());
-        assert!(!same_node(
+        assert!(!crate::file_metadata::same_node(
             &store.lock.0.metadata().unwrap(),
             &reopened.lock.0.metadata().unwrap()
         ));
