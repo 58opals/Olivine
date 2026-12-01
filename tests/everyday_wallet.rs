@@ -1,5 +1,8 @@
 //! Browser wallet qualification through the packaged executable on loopback.
 
+#[cfg(target_os = "macos")]
+#[path = "everyday_wallet/app_session.rs"]
+mod app_session;
 #[path = "everyday_wallet/vault.rs"]
 mod vault;
 

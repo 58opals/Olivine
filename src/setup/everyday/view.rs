@@ -1,6 +1,8 @@
-//! Local wallet pages and scoped projections of authenticated owner reads.
+//! Local wallet pages and native projections of authenticated owner reads.
 
 use super::{Page, Result, Selected, Session};
+#[cfg(any(target_os = "macos", test))]
+use crate::json::{object, string};
 use crate::{
     contextual::Profile,
     json::Value,
@@ -72,8 +74,13 @@ pub(super) fn button(html: &mut String, label: &str) {
 
 const CHOOSER_UNAVAILABLE: &str = "The wallet list could not be verified.";
 const READ_UNAVAILABLE: &str = "The wallet view could not be verified.";
+const SAVED_COVERAGE: &str = "Saved view. Current wallet coverage is incomplete or unavailable.";
 
-fn wallet_names(session: &Session) -> Result<Vec<String>> {
+fn can_connect_public(selected: &Selected) -> bool {
+    selected.offline && selected.layout.profile == Profile::Mainnet
+}
+
+pub(super) fn wallet_names(session: &Session) -> Result<Vec<String>> {
     session.root.verify().map_err(|_| CHOOSER_UNAVAILABLE)?;
     let mut names = Vec::new();
     for entry in fs::read_dir(session.root.path()).map_err(|_| CHOOSER_UNAVAILABLE)? {
@@ -211,8 +218,14 @@ fn connection(html: &mut String, form: &str) {
 }
 
 pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut String) -> Result<()> {
-    let owner = selected.owner()?;
-    let restricted = owner.recovery()?.blocker().is_some();
+    let WalletView {
+        restricted,
+        offline,
+        balance,
+        history,
+        matched,
+        previous,
+    } = WalletView::read(selected)?;
     html.push_str("<h1>");
     escape(html, &selected.name);
     html.push_str("</h1>");
@@ -224,20 +237,10 @@ pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut Strin
         },
     );
     html.push_str(r#"<p><a href="">Refresh wallet</a></p>"#);
-    let offline = selected.offline
-        || matches!(
-            owner.peer_error(selected.account_id),
-            Some(
-                PeerError::NetworkUnreachable
-                    | PeerError::NativeConnectionRefused
-                    | PeerError::HttpsConnectionTimedOut
-                    | PeerError::HttpsProxyTimedOut
-            )
-        );
     if offline {
         html.push_str("<p role=\"status\"><strong>Offline</strong></p>");
     }
-    if selected.offline && selected.layout.profile == Profile::Mainnet {
+    if can_connect_public(selected) {
         html.push_str("<details><summary>Connect to public BCH Mainnet</summary>");
         session.form(html, "connect-public");
         vault(html, "connect-public", false);
@@ -245,27 +248,10 @@ pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut Strin
         html.push_str("</details>");
     }
 
-    let balance = owner
-        .call(Command::Read(ReadRequest::GetBalance {
-            wallet_id: selected.wallet_id,
-            account_id: selected.account_id,
-        }))
-        .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
-        .and_then(|data| decode_balance(&data, selected));
-    let history = owner
-        .call(Command::Read(ReadRequest::ListTransactions {
-            wallet_id: selected.wallet_id,
-            account_id: selected.account_id,
-            cursor: None,
-        }))
-        .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
-        .and_then(|data| decode_history(&data, selected));
-    let (matched, previous) = display_snapshot(&balance, &history, cache::Cache::open(selected));
-
     html.push_str("<section><h2>Balance</h2>");
     match (&balance, &previous) {
         (_, Some(snapshot)) => render_saved_balance(snapshot, html),
-        (Ok(balance), None) => render_balance(balance, offline || !matched, html),
+        (Ok(balance), None) => render_balance(balance, restricted || offline || !matched, html),
         (Err(error), None) => paragraph(html, error),
     }
     html.push_str("</section>");
@@ -306,13 +292,166 @@ pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut Strin
     Ok(())
 }
 
-fn receive_form(session: &Session, html: &mut String) {
-    html.push_str("<section><h2>Receive</h2>");
-    if let Some((_, address)) = session
+#[cfg(target_os = "macos")]
+pub(super) fn native_snapshot(session: &Session, selected: &Selected) -> Result<Value> {
+    Ok(WalletView::read(selected)?.native(selected, receive_address(session)))
+}
+
+struct WalletView {
+    restricted: bool,
+    offline: bool,
+    balance: Result<Balance>,
+    history: Result<History>,
+    matched: bool,
+    previous: Option<cache::Snapshot>,
+}
+
+impl WalletView {
+    fn read(selected: &Selected) -> Result<Self> {
+        let owner = selected.owner()?;
+        let restricted = owner.recovery()?.blocker().is_some();
+        let offline = selected.offline
+            || matches!(
+                owner.peer_error(selected.account_id),
+                Some(
+                    PeerError::NetworkUnreachable
+                        | PeerError::NativeConnectionRefused
+                        | PeerError::HttpsConnectionTimedOut
+                        | PeerError::HttpsProxyTimedOut
+                )
+            );
+        let balance = owner
+            .call(Command::Read(ReadRequest::GetBalance {
+                wallet_id: selected.wallet_id,
+                account_id: selected.account_id,
+            }))
+            .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
+            .and_then(|data| decode_balance(&data, selected));
+        let history = owner
+            .call(Command::Read(ReadRequest::ListTransactions {
+                wallet_id: selected.wallet_id,
+                account_id: selected.account_id,
+                cursor: None,
+            }))
+            .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
+            .and_then(|data| decode_history(&data, selected));
+        let (matched, previous) =
+            display_snapshot(&balance, &history, cache::Cache::open(selected));
+        Ok(Self {
+            restricted,
+            offline,
+            balance,
+            history,
+            matched,
+            previous,
+        })
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn native(&self, selected: &Selected, address: Option<&str>) -> Value {
+        let balance = self.balance.as_ref().ok();
+        let last_verified = self.previous.is_some();
+        let (point, confirmed, history) = if let Some(saved) = &self.previous {
+            (
+                Some(saved.point),
+                Some(saved.confirmed),
+                saved.history.as_slice(),
+            )
+        } else {
+            (
+                balance.and_then(|row| row.coverage.scanned),
+                balance.and_then(|row| row.confirmed),
+                self.history.as_ref().map_or(&[][..], |row| &row.rows),
+            )
+        };
+        let can_show_spendable = self.matched && !self.offline && !self.restricted;
+        let spendable = balance.and_then(|row| row.available_to_spend(can_show_spendable));
+        let reserved = balance.and_then(|row| row.reserved.filter(|_| self.matched));
+        let blocker = if last_verified {
+            Some(SAVED_COVERAGE)
+        } else {
+            balance
+                .and_then(Balance::explanation)
+                .or(self.balance.as_ref().err().copied())
+        };
+        object([
+            ("name", string(&selected.name)),
+            ("network", string(selected.layout.profile.name())),
+            ("isOffline", Value::Bool(self.offline)),
+            (
+                "canConnectPublic",
+                Value::Bool(can_connect_public(selected)),
+            ),
+            ("restricted", Value::Bool(self.restricted)),
+            (
+                "height",
+                optional_number(point.map(|point| u64::from(point.height))),
+            ),
+            ("confirmed", optional_number(confirmed)),
+            ("spendable", optional_number(spendable)),
+            ("reserved", optional_number(reserved)),
+            ("pendingDebit", Value::Null),
+            ("lastVerified", Value::Bool(last_verified)),
+            (
+                "historyComplete",
+                Value::Bool(self.matched || last_verified),
+            ),
+            ("blocker", blocker.map_or(Value::Null, string)),
+            (
+                "receiveAddress",
+                address
+                    .filter(|_| !self.restricted)
+                    .map_or(Value::Null, string),
+            ),
+            (
+                "transactions",
+                Value::Array(history.iter().map(native_transaction).collect()),
+            ),
+        ])
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn optional_number(value: Option<u64>) -> Value {
+    value.map_or(Value::Null, number)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn number(value: u64) -> Value {
+    Value::Number(value.to_string())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn native_transaction(row: &cache::Transaction) -> Value {
+    let (label, amount) = match (row.incoming, row.outgoing) {
+        (0, 0) => ("Wallet transaction", None),
+        (received, 0) => ("Received", Some(received)),
+        (0, sent) => ("Sent", Some(sent)),
+        _ => ("Received and sent", None),
+    };
+    object([
+        ("id", string(hex(&row.txid))),
+        ("state", string("confirmed")),
+        ("label", string(label)),
+        ("amount", optional_number(amount)),
+        ("height", number(u64::from(row.height))),
+        ("incoming", number(row.incoming)),
+        ("outgoing", number(row.outgoing)),
+        ("fee", optional_number(row.fee)),
+    ])
+}
+
+fn receive_address(session: &Session) -> Option<&str> {
+    session
         .receive
         .as_ref()
-        .filter(|(_, address)| !address.is_empty())
-    {
+        .map(|(_, address)| address.as_str())
+        .filter(|address| !address.is_empty())
+}
+
+fn receive_form(session: &Session, html: &mut String) {
+    html.push_str("<section><h2>Receive</h2>");
+    if let Some(address) = receive_address(session) {
         html.push_str("<p><code>");
         escape(html, address);
         html.push_str("</code></p>");
@@ -427,7 +566,34 @@ struct Balance {
     coverage: Coverage,
     confirmed: Option<u64>,
     spendable: Option<u64>,
+    #[cfg(any(target_os = "macos", test))]
+    reserved: Option<u64>,
     blocker: Option<String>,
+}
+
+impl Balance {
+    fn available_to_spend(&self, available: bool) -> Option<u64> {
+        self.spendable.filter(|_| {
+            available && matches!(self.blocker.as_deref(), None | Some("insufficientFunds"))
+        })
+    }
+
+    fn explanation(&self) -> Option<&'static str> {
+        match self.blocker.as_deref() {
+            Some("clockUncertain") => Some("The wallet could not verify the current time."),
+            Some("staleState") => Some("The selected chain has not been verified recently."),
+            Some("unavailable") => Some("Current chain status unavailable."),
+            Some("scanIncomplete") if self.coverage.complete => {
+                Some("The wallet still needs spending coverage.")
+            }
+            Some("unsupportedData") => Some("The selected chain data is unsupported."),
+            Some("recoveryRequired" | "accountRestricted") => {
+                Some("This wallet has restricted spending.")
+            }
+            Some("pendingReconciliation") => Some("A payment is awaiting reconciliation."),
+            _ => None,
+        }
+    }
 }
 
 fn decode_balance(data: &Value, selected: &Selected) -> Result<Balance> {
@@ -437,8 +603,10 @@ fn decode_balance(data: &Value, selected: &Selected) -> Result<Balance> {
     let blocker = optional(field(view, "blocker")?, text)?;
     let confirmed = optional(field(data, "confirmed_sat")?, money)?;
     let spendable = optional(field(data, "spendable_sat")?, money)?;
+    let reserved = optional(field(data, "reserved_sat")?, money)?;
     if (confirmed.is_some() && !coverage.complete)
         || spendable.is_some_and(|amount| confirmed.is_none_or(|confirmed| amount > confirmed))
+        || (reserved.is_some() && confirmed.is_none())
         || ready != blocker.is_none()
     {
         return Err(READ_UNAVAILABLE);
@@ -447,13 +615,14 @@ fn decode_balance(data: &Value, selected: &Selected) -> Result<Balance> {
         coverage,
         confirmed,
         spendable,
+        #[cfg(any(target_os = "macos", test))]
+        reserved,
         blocker: blocker.map(str::to_owned),
     })
 }
 
 fn render_balance(balance: &Balance, unavailable: bool, html: &mut String) {
     let complete = balance.coverage.complete;
-    let blocker = balance.blocker.as_deref();
     if let Some(amount) = balance.confirmed {
         let _ = write!(html, "<p class=\"balance\">{amount} sat confirmed</p>");
     } else {
@@ -469,25 +638,10 @@ fn render_balance(balance: &Balance, unavailable: bool, html: &mut String) {
             balance.coverage.tip.height
         );
     }
-    let reason = match blocker {
-        Some("clockUncertain") => Some("The wallet could not verify the current time."),
-        Some("staleState") => Some("The selected chain has not been verified recently."),
-        Some("unavailable") => Some("Current chain status unavailable."),
-        Some("scanIncomplete") if complete => Some("The wallet still needs spending coverage."),
-        Some("unsupportedData") => Some("The selected chain data is unsupported."),
-        Some("recoveryRequired" | "accountRestricted") => {
-            Some("This wallet has restricted spending.")
-        }
-        Some("pendingReconciliation") => Some("A payment is awaiting reconciliation."),
-        _ => None,
-    };
-    if let Some(reason) = reason {
+    if let Some(reason) = balance.explanation() {
         paragraph(html, reason);
     }
-    if let Some(spendable) = balance
-        .spendable
-        .filter(|_| !unavailable && (blocker.is_none() || blocker == Some("insufficientFunds")))
-    {
+    if let Some(spendable) = balance.available_to_spend(!unavailable) {
         let _ = write!(html, "<p>{spendable} sat available to spend</p>");
     } else {
         paragraph(html, "Current spendable balance unavailable");
@@ -500,10 +654,7 @@ fn render_saved_balance(snapshot: &cache::Snapshot, html: &mut String) {
         "<p class=\"balance\">{} sat last verified at block {}</p>",
         snapshot.confirmed, snapshot.point.height
     );
-    paragraph(
-        html,
-        "Saved view. Current wallet coverage is incomplete or unavailable.",
-    );
+    paragraph(html, SAVED_COVERAGE);
     paragraph(html, "Current spendable balance unavailable");
 }
 
@@ -607,7 +758,7 @@ mod tests {
     fn authenticated_view_keeps_offline_history_and_withholds_current_spendability() {
         let scratch = ScratchDirectory::new("olivine-view");
         let root = super::super::PrivateDirectory::open(scratch.0.clone()).unwrap();
-        let selected = Selected {
+        let mut selected = Selected {
             name: "fixture".into(),
             layout: super::super::Layout::new(root, Profile::Chipnet),
             wallet_id: [0x41; 16],
@@ -624,7 +775,7 @@ mod tests {
                 "scan_tip":{"height":"325628","hash":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
                 "scan_complete":true,"spend_ready":true,"blocker":null
             },
-            "confirmed_sat":"10001","spendable_sat":"9975",
+            "confirmed_sat":"10001","spendable_sat":"9975","reserved_sat":"17",
             "transactions":[{
                 "txid":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
                 "chain_point":{"height":"325627","hash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
@@ -654,6 +805,54 @@ mod tests {
             cache::Cache::open(&selected),
         );
         assert!(matched && previous.is_none());
+        let mut wallet = WalletView {
+            restricted: false,
+            offline: false,
+            balance: Ok(balance),
+            history: Ok(history),
+            matched,
+            previous,
+        };
+        let address = "bchtest:fixture";
+        let native = wallet.native(&selected, Some(address));
+        let expected = json::parse(
+            br#"{
+            "name":"fixture","network":"chipnet","isOffline":false,"canConnectPublic":false,"restricted":false,
+            "height":325628,"confirmed":10001,"spendable":9975,"reserved":17,
+            "pendingDebit":null,"lastVerified":false,"historyComplete":true,
+            "blocker":null,"receiveAddress":"bchtest:fixture","transactions":[{
+                "id":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                "state":"confirmed","label":"Received","amount":10001,"height":325627,
+                "incoming":10001,"outgoing":0,"fee":null
+            }]
+        }"#,
+            Limits::WIRE,
+        )
+        .unwrap();
+        assert_eq!(native, expected);
+        wallet.offline = true;
+        let native = wallet.native(&selected, Some(address));
+        assert_eq!(field(&native, "spendable").unwrap(), &Value::Null);
+        assert_eq!(field(&native, "isOffline").unwrap(), &Value::Bool(true));
+        for (profile, intentional, allowed) in [
+            (Profile::Mainnet, false, false),
+            (Profile::Mainnet, true, true),
+            (Profile::Chipnet, true, false),
+        ] {
+            selected.layout.profile = profile;
+            selected.offline = intentional;
+            let native = wallet.native(&selected, None);
+            assert_eq!(
+                field(&native, "canConnectPublic").unwrap(),
+                &Value::Bool(allowed)
+            );
+        }
+        selected.offline = false;
+        wallet.restricted = true;
+        let native = wallet.native(&selected, Some(address));
+        assert_eq!(field(&native, "receiveAddress").unwrap(), &Value::Null);
+        assert_eq!(field(&native, "restricted").unwrap(), &Value::Bool(true));
+
         let mut other_tip = data.clone();
         let view = field_mut(&mut other_tip, "view");
         for name in ["selected_tip", "scan_tip"] {
@@ -675,6 +874,7 @@ mod tests {
         *field_mut(view, "blocker") = json::string("scanIncomplete");
         *field_mut(&mut reset, "confirmed_sat") = Value::Null;
         *field_mut(&mut reset, "spendable_sat") = Value::Null;
+        *field_mut(&mut reset, "reserved_sat") = Value::Null;
         *field_mut(&mut reset, "transactions") = Value::Array(Vec::new());
         let (matched, previous) = display_snapshot(
             &decode_balance(&reset, &selected),
@@ -685,7 +885,7 @@ mod tests {
         let saved = previous.unwrap();
         assert_eq!(saved.point.height, 325_628);
         assert_eq!(saved.confirmed, 10_001);
-        assert_eq!(saved.history, history.rows);
+        assert_eq!(saved.history, wallet.history.as_ref().unwrap().rows);
         html.clear();
         render_saved_balance(&saved, &mut html);
         render_history(&saved.history, true, &mut html);
@@ -694,6 +894,25 @@ mod tests {
         assert!(html.contains("Current spendable balance unavailable"));
         assert!(html.contains("<td>325627</td><td>10001 sat</td>"));
         assert!(!html.contains("9975"));
+        wallet.matched = false;
+        wallet.previous = Some(saved);
+        wallet.restricted = false;
+        wallet.balance = decode_balance(&reset, &selected);
+        wallet.history = decode_history(&reset, &selected);
+        let native = wallet.native(&selected, None);
+        assert_eq!(field(&native, "height").unwrap(), &number(325_628));
+        assert_eq!(field(&native, "confirmed").unwrap(), &number(10_001));
+        assert_eq!(field(&native, "lastVerified").unwrap(), &Value::Bool(true));
+        assert_eq!(
+            field(&native, "historyComplete").unwrap(),
+            &Value::Bool(true)
+        );
+        assert_eq!(field(&native, "reserved").unwrap(), &Value::Null);
+        assert_eq!(field(&native, "spendable").unwrap(), &Value::Null);
+        assert_eq!(
+            field(&native, "transactions"),
+            field(&expected, "transactions")
+        );
 
         for (blocker, label) in [
             (

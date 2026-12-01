@@ -87,7 +87,13 @@ pub(super) fn install(
                 .as_bytes(),
             );
         }
-        return output(format!("Olivine is installed. To open the local wallet interface, run:\n  {} setup wallet\n", shell_quote(executable)).as_bytes());
+        return output(
+            format!(
+                "Olivine is installed. Executable: {}\nOpen Olivine.app for the native wallet.\n",
+                shell_quote(executable)
+            )
+            .as_bytes(),
+        );
     }
     report(
         status,

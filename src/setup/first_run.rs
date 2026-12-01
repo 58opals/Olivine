@@ -51,7 +51,7 @@ pub(super) const PRIVATE_INPUT: &str =
     "Enter the passphrase privately in Terminal. Use 16–1024 bytes.";
 #[cfg(not(target_os = "linux"))]
 pub(super) const PRIVATE_INPUT: &str =
-    "Use the Olivine browser wallet or the command's protected FIFO input.";
+    "Open Olivine.app or use the command's protected FIFO input.";
 #[cfg(target_os = "linux")]
 pub(super) const TERMINAL_CHILD: &str = "--terminal-guard-child";
 #[cfg(target_os = "linux")]
@@ -209,7 +209,7 @@ pub(super) fn onboard(
 ) -> Result<()> {
     if cfg!(target_os = "macos") && !protected_stdin {
         return Err(
-            "Open Olivine with setup wallet or run setup onboard --passphrase-stdin with a protected FIFO on stdin.",
+            "Open Olivine.app or run setup onboard --passphrase-stdin with a protected FIFO on stdin.",
         );
     }
     if !super::MANAGED_SETUP_AVAILABLE || (!protected_stdin && !io::stdin().is_terminal()) {
@@ -743,7 +743,7 @@ pub(super) fn authorize(
     }
     if cfg!(target_os = "macos") && !protected_stdin {
         return Err(
-            "Open Olivine with setup wallet or run setup authorize --passphrase-stdin with a protected FIFO on stdin.",
+            "Open Olivine.app or run setup authorize --passphrase-stdin with a protected FIFO on stdin.",
         );
     }
     let (state, network) =

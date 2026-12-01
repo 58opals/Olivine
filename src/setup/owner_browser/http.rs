@@ -1,5 +1,7 @@
 //! Capability-scoped loopback HTTP for local owner actions.
 
+#[cfg(target_os = "macos")]
+use crate::json::Value;
 use crate::wallet_state::{hex, unhex};
 use std::{
     hint::black_box,
@@ -40,13 +42,7 @@ impl ProtectedForm {
             }
             let mut parts = pair.splitn(2, |&byte| byte == b'=');
             let name = decode_component(parts.next().ok_or(())?, MAX_FIELD_NAME)?;
-            if name.0.is_empty()
-                || !name
-                    .0
-                    .iter()
-                    .all(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-                || fields.iter().any(|(key, _)| key.0 == name.0)
-            {
+            if !valid_field_name(&name.0) || fields.iter().any(|(key, _)| key.0 == name.0) {
                 return Err(());
             }
             let value = decode_component(parts.next().ok_or(())?, MAX_FIELD_VALUE)?;
@@ -54,6 +50,34 @@ impl ProtectedForm {
             fields.push((name, value));
         }
         Ok(Self(fields))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(in crate::setup) fn take_json(value: &mut Value) -> Result<Self, ()> {
+        let Value::Object(fields) = value else {
+            return Err(());
+        };
+        if fields.len() > MAX_FORM_FIELDS {
+            return Err(());
+        }
+        let mut out = Vec::<(ProtectedBytes, ProtectedBytes)>::with_capacity(fields.len());
+        for (name, value) in fields {
+            let Value::String(text) = value else {
+                return Err(());
+            };
+            if !valid_field_name(name.as_bytes())
+                || name == "csrf"
+                || text.len() > MAX_FIELD_VALUE
+                || out.iter().any(|(key, _)| key.0 == name.as_bytes())
+            {
+                return Err(());
+            }
+            out.push((
+                ProtectedBytes(std::mem::take(name).into_bytes()),
+                ProtectedBytes(std::mem::take(text).into_bytes()),
+            ));
+        }
+        Ok(Self(out))
     }
 
     pub(in crate::setup) fn get(&self, name: &str) -> Option<&str> {
@@ -91,7 +115,7 @@ impl Drop for Page {
     }
 }
 
-struct ProtectedBytes(Vec<u8>);
+pub(in crate::setup) struct ProtectedBytes(pub(in crate::setup) Vec<u8>);
 
 impl Drop for ProtectedBytes {
     fn drop(&mut self) {
@@ -99,9 +123,16 @@ impl Drop for ProtectedBytes {
     }
 }
 
-fn clear(bytes: &mut [u8]) {
+pub(in crate::setup) fn clear(bytes: &mut [u8]) {
     bytes.fill(0);
     black_box(bytes);
+}
+
+fn valid_field_name(name: &[u8]) -> bool {
+    (1..=MAX_FIELD_NAME).contains(&name.len())
+        && name
+            .iter()
+            .all(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 fn decode_component(encoded: &[u8], max: usize) -> Result<ProtectedBytes, ()> {

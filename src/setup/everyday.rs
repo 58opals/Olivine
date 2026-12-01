@@ -11,7 +11,7 @@ use crate::{
     json::Value,
     local_protocol::{Command, ProcessState, UnlockMaterial},
     runtime_client::CredentialName,
-    wallet::{ReceiveRequest, fresh_client_nonce},
+    wallet::{MnemonicBackup, ReceiveRequest, fresh_client_nonce},
     wallet_state::{address_network, hex},
 };
 use http::{Page, ProtectedForm, RequestBody, Server};
@@ -22,6 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "macos")]
+mod native;
 mod network;
 mod send;
 mod view;
@@ -31,38 +33,26 @@ const UNAVAILABLE: &str = "The selected wallet is unavailable. Reopen it to conf
 const FORM: &str =
     "The wallet form could not be verified. Open the current wallet page and try again.";
 
-pub(super) fn open(directory: Option<OsString>, print_url: bool) -> Result<()> {
+#[derive(PartialEq, Eq)]
+pub(super) enum Mode {
+    PrintUrl,
+    AppSession,
+}
+
+pub(super) fn open(directory: Option<OsString>, mode: Mode) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
-    if !print_url || directory.is_none() {
+    if mode != Mode::PrintUrl || directory.is_none() {
         return Err("On this platform, choose an explicit --directory and --print-url.");
     }
-    let root = if let Some(directory) = directory {
-        setup_path(&directory)?
-    } else {
-        let default = super::MacLocations::current()?.default_directory()?;
-        super::layout::prepare_default_parent(&default)?;
-        default.parent().ok_or(UNAVAILABLE)?.to_path_buf()
-    };
-    let root = PrivateDirectory::open_or_create(root).map_err(|_| UNAVAILABLE)?;
-    let server = Server::bind(nonce()?).map_err(|_| "Could not open a local wallet session.")?;
-    let url = server.url();
-    let mut session = Session {
-        root,
-        selected: None,
-        csrf: nonce()?,
-        receive: None,
-    };
     #[cfg(target_os = "macos")]
-    let mut launch = (!print_url)
-        .then(|| super::everyday_launch::open(&url))
-        .transpose()?;
-    if print_url {
-        output(format!("{url}\n").as_bytes())?;
+    if mode == Mode::AppSession {
+        return native::open(directory);
     }
+    let mut session = Session::open(directory)?;
+    let server = Server::bind(nonce()?).map_err(|_| "Could not open a local wallet session.")?;
+    output(format!("{}\n", server.url()).as_bytes())?;
     server
         .serve_forms(Duration::from_secs(1_800), |request| {
-            #[cfg(target_os = "macos")]
-            drop(launch.take());
             session.respond(request)
         })
         .map_err(|_| "The local wallet session ended unexpectedly.")
@@ -157,21 +147,64 @@ struct Session {
     receive: Option<([u8; 32], String)>,
 }
 
+#[derive(Default)]
+struct ActionResult {
+    messages: Vec<String>,
+    backup: Option<(Profile, MnemonicBackup)>,
+    done: bool,
+}
+
 impl Session {
+    fn open(directory: Option<OsString>) -> Result<Self> {
+        let root = if let Some(directory) = directory {
+            setup_path(&directory)?
+        } else {
+            let default = super::MacLocations::current()?.default_directory()?;
+            super::layout::prepare_default_parent(&default)?;
+            default.parent().ok_or(UNAVAILABLE)?.to_path_buf()
+        };
+        Ok(Self {
+            root: PrivateDirectory::open_or_create(root).map_err(|_| UNAVAILABLE)?,
+            selected: None,
+            csrf: nonce()?,
+            receive: None,
+        })
+    }
+
     fn respond(&mut self, request: RequestBody) -> Page {
         let mut html = String::with_capacity(4096);
-        let mut done = false;
+        let mut outcome = ActionResult::default();
         if let RequestBody::Form(form) = request {
-            match self.apply(&form, &mut html) {
-                Ok(false) if form.get("action") == Some("backup") => {
-                    html.push_str(r#"<p><a href="">Close recovery backup</a></p>"#);
+            let result = if form.verify_csrf(&self.csrf) {
+                self.apply(&form, &mut outcome)
+            } else {
+                Err(FORM)
+            };
+            for message in &outcome.messages {
+                view::paragraph(&mut html, message);
+            }
+            if let Err(error) = result {
+                view::paragraph(&mut html, error);
+            } else if let Some((profile, backup)) = outcome.backup {
+                if let Ok(words) = std::str::from_utf8(backup.words.as_bytes()) {
+                    html.push_str("<section><h2>Recovery backup</h2>");
+                    view::paragraph(&mut html, words);
+                    view::paragraph(&mut html, &format!("{} · {}", profile.name(), backup.path));
+                    view::paragraph(
+                        &mut html,
+                        if backup.uses_passphrase {
+                            "Record the words, network and path privately. Back up the exact seed passphrase you chose."
+                        } else {
+                            "Record the words, network and path privately. Use an empty BIP39 seed passphrase."
+                        },
+                    );
+                    html.push_str(r#"</section><p><a href="">Close recovery backup</a></p>"#);
                     return view::document(html, false);
                 }
-                Ok(close) => done = close,
-                Err(error) => view::paragraph(&mut html, error),
+                view::paragraph(&mut html, UNAVAILABLE);
             }
         }
-        if !done {
+        if !outcome.done {
             let result = if let Some(selected) = &self.selected {
                 view::dashboard(self, selected, &mut html)
             } else {
@@ -183,7 +216,7 @@ impl Session {
                 view::button(&mut html, "Close wallet session");
             }
         }
-        view::document(html, done)
+        view::document(html, outcome.done)
     }
 
     fn form(&self, html: &mut String, action: &str) {
@@ -194,10 +227,7 @@ impl Session {
         );
     }
 
-    fn apply(&mut self, form: &ProtectedForm, html: &mut String) -> Result<bool> {
-        if !form.verify_csrf(&self.csrf) {
-            return Err(FORM);
-        }
+    fn apply(&mut self, form: &ProtectedForm, outcome: &mut ActionResult) -> Result<()> {
         match form.get("action").ok_or(FORM)? {
             "open" if form.has_only(&["csrf", "action", "name", "vault", "vault-format"]) => {
                 let (name, vault) = named(form)?;
@@ -207,19 +237,18 @@ impl Session {
                 let layout = Layout::open(directory)?;
                 self.select(Selected::unlock(name, layout, vault.as_bytes())?)?;
             }
-            "create" | "restore" => self.account(form, html)?,
-            "pair" => self.pair(form, html)?,
+            "create" | "restore" => self.account(form, &mut outcome.messages)?,
+            "pair" => self.pair(form, &mut outcome.messages)?,
             "connect-public" if form.has_only(&["csrf", "action", "vault", "vault-format"]) => {
                 let selected = self.selected.as_ref().ok_or(UNAVAILABLE)?;
                 let phrase = vault(form)?;
                 match network::reattach(selected, phrase.as_bytes())? {
-                    network::Reconnect::Unchanged(notice) => view::paragraph(html, notice),
+                    network::Reconnect::Unchanged(notice) => outcome.messages.push(notice.into()),
                     network::Reconnect::Connected(selected) => {
                         self.selected = Some(selected);
                         self.csrf = nonce()?;
-                        view::paragraph(
-                            html,
-                            "Saved a BCH Mainnet peer. The wallet is verifying the chain.",
+                        outcome.messages.push(
+                            "Saved a BCH Mainnet peer. The wallet is verifying the chain.".into(),
                         );
                     }
                 }
@@ -227,7 +256,7 @@ impl Session {
             "receive" if form.has_only(&["csrf", "action"]) => self.receive()?,
             "new-address" if form.has_only(&["csrf", "action"]) => self.receive = None,
             "backup" if form.has_only(&["csrf", "action", "vault", "vault-format"]) => {
-                self.backup(form, html)?
+                outcome.backup = Some(self.backup(form)?);
             }
             "lock" | "close" if form.has_only(&["csrf", "action"]) => {
                 if let Some(selected) = self.selected.take()
@@ -239,16 +268,20 @@ impl Session {
                 self.receive = None;
                 self.csrf = nonce()?;
                 if form.get("action") == Some("close") {
-                    view::paragraph(html, "Wallet session closed.");
-                    return Ok(true);
+                    outcome.messages.push("Wallet session closed.".into());
+                    outcome.done = true;
                 }
             }
             "send_prepare" | "send_review" | "send_resume" | "send_clear" => {
-                send::apply(self.selected.as_ref().ok_or(UNAVAILABLE)?, form, html)?;
+                send::apply(
+                    self.selected.as_ref().ok_or(UNAVAILABLE)?,
+                    form,
+                    &mut outcome.messages,
+                )?;
             }
             _ => return Err(FORM),
         }
-        Ok(false)
+        Ok(())
     }
 
     fn available(&self) -> Result<()> {
@@ -265,7 +298,7 @@ impl Session {
         Ok(())
     }
 
-    fn account(&mut self, form: &ProtectedForm, html: &mut String) -> Result<()> {
+    fn account(&mut self, form: &ProtectedForm, messages: &mut Vec<String>) -> Result<()> {
         self.available()?;
         let restore = form.get("action") == Some("restore");
         if !form.has_only(&[
@@ -316,11 +349,10 @@ impl Session {
                 vault,
                 expected,
             )?;
-            view::paragraph(
-                html,
-                "The restored wallet is restricted. Its derived first receive address is:",
+            messages.push(
+                "The restored wallet is restricted. Its derived first receive address is:".into(),
             );
-            view::paragraph(html, &first);
+            messages.push(first);
             (Layout::open(directory)?, connection.prepare(profile)?)
         } else {
             let confirmation =
@@ -341,18 +373,18 @@ impl Session {
                 .map(drop)
                 .map_err(|_| super::INCOMPLETE_SETUP)
             })?;
-            view::paragraph(html, "Back up the recovery words before receiving BCH.");
+            messages.push("Back up the recovery words before receiving BCH.".into());
             (layout, prepared)
         };
         drop(seed);
         prepared.pin(&layout, vault)?;
         if let Some(notice) = prepared.notice() {
-            view::paragraph(html, notice);
+            messages.push(notice.into());
         }
         self.select(Selected::unlock(name, layout, vault)?)
     }
 
-    fn pair(&mut self, form: &ProtectedForm, html: &mut String) -> Result<()> {
+    fn pair(&mut self, form: &ProtectedForm, messages: &mut Vec<String>) -> Result<()> {
         self.available()?;
         if !form.has_only(&[
             "csrf",
@@ -386,7 +418,7 @@ impl Session {
         let prepared = connection.prepare(layout.profile)?;
         prepared.pin(&layout, vault)?;
         if let Some(notice) = prepared.notice() {
-            view::paragraph(html, notice);
+            messages.push(notice.into());
         }
         self.select(Selected::unlock(name, layout, vault)?)
     }
@@ -424,7 +456,7 @@ impl Session {
         Ok(())
     }
 
-    fn backup(&self, form: &ProtectedForm, html: &mut String) -> Result<()> {
+    fn backup(&self, form: &ProtectedForm) -> Result<(Profile, MnemonicBackup)> {
         let selected = self.selected.as_ref().ok_or(UNAVAILABLE)?;
         let vault = vault(form)?;
         let profile = selected.layout.profile;
@@ -439,23 +471,7 @@ impl Session {
         if initial.wallet_id != selected.wallet_id || initial.generation != selected.generation {
             return Err(UNAVAILABLE);
         }
-        let backup = initial.mnemonic.ok_or(UNAVAILABLE)?;
-        html.push_str("<section><h2>Recovery backup</h2>");
-        view::paragraph(
-            html,
-            std::str::from_utf8(backup.words.as_bytes()).map_err(|_| UNAVAILABLE)?,
-        );
-        view::paragraph(html, &format!("{} · {}", profile.name(), backup.path));
-        view::paragraph(
-            html,
-            if backup.uses_passphrase {
-                "Record the words, network and path privately. Back up the exact seed passphrase you chose."
-            } else {
-                "Record the words, network and path privately. Use an empty BIP39 seed passphrase."
-            },
-        );
-        html.push_str("</section>");
-        Ok(())
+        Ok((profile, initial.mnemonic.ok_or(UNAVAILABLE)?))
     }
 }
 

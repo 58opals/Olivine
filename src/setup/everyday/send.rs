@@ -5,6 +5,8 @@ use super::{
     FORM, ProtectedForm, Result, Selected, Session, nonce,
     view::{button, paragraph},
 };
+#[cfg(target_os = "macos")]
+use crate::json::{Value, object, string};
 use crate::{
     authority::{PaymentLimits, PaymentState, Policy},
     cashaddr::{self, Network},
@@ -35,6 +37,7 @@ const REVIEW: &str = "send_review";
 const RESUME: &str = "send_resume";
 const CLEAR: &str = "send_clear";
 const TICKET: &str = "send_ticket";
+const NO_STATUS: &str = "No preparation status is available yet.";
 
 type Ticket = [u8; 32];
 type OperationId = [u8; 16];
@@ -74,6 +77,14 @@ struct Send {
     progress: Progress,
 }
 
+struct PaymentView {
+    payment: Option<SetupPayment>,
+    review: Option<Review>,
+    can_review: bool,
+    can_resume: bool,
+    can_clear: bool,
+}
+
 impl Send {
     fn ticket(&self) -> Ticket {
         sha256(&self.prepare_key)
@@ -94,18 +105,53 @@ impl Send {
     fn inspect(
         &self,
         adapter: &EverydayPayment<'_, '_>,
-        html: &mut String,
+        notices: &mut Vec<String>,
     ) -> Result<Option<SetupPayment>> {
         match self.read(adapter) {
             Err(error) if self.progress.operation().is_none() && error != CHANGED => {
                 // An unobserved preparation can have an authenticated refusal
                 // and still lack an operation. Only this pre-consent journal
                 // can be discarded without a confirmed operation status.
-                paragraph(html, error);
+                notices.push(error.into());
                 Ok(None)
             }
             result => result,
         }
+    }
+
+    fn describe(
+        &self,
+        payment: Option<SetupPayment>,
+        notices: &mut Vec<String>,
+    ) -> Result<PaymentView> {
+        let review = if let Some(payment) = &payment {
+            self.check(payment)?
+        } else {
+            notices.push(NO_STATUS.into());
+            None
+        };
+        let reviewed = matches!(self.progress, Progress::Reviewed(..));
+        let can_review = !reviewed
+            && review.is_some()
+            && payment
+                .as_ref()
+                .is_some_and(|payment| payment.state == PaymentState::Prepared);
+        let can_resume = payment.as_ref().is_none_or(|payment| {
+            payment.state == PaymentState::Preparing
+                || (reviewed
+                    && matches!(
+                        payment.state,
+                        PaymentState::Prepared | PaymentState::PendingApproval
+                    ))
+        });
+        let can_clear = self.may_clear(payment.as_ref());
+        Ok(PaymentView {
+            payment,
+            review,
+            can_review,
+            can_resume,
+            can_clear,
+        })
     }
 
     fn check(&self, payment: &SetupPayment) -> Result<Option<Review>> {
@@ -485,6 +531,73 @@ pub(super) fn render(session: &Session, selected: &Selected, html: &mut String) 
     result
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn native_snapshot(selected: &Selected) -> Result<Value> {
+    let owner = selected.owner()?;
+    let journal = Journal::open(selected)?;
+    let Entry::Active(send) = &journal.entry else {
+        let Entry::Idle(ticket) = journal.entry else {
+            unreachable!()
+        };
+        return Ok(object([
+            ("ticket", string(hex(&ticket))),
+            ("canPrepare", Value::Bool(true)),
+            ("canReview", Value::Bool(false)),
+            ("canResume", Value::Bool(false)),
+            ("canClear", Value::Bool(false)),
+            ("notices", Value::Array(Vec::new())),
+        ]));
+    };
+    let adapter = EverydayPayment::open(&owner, selected.account_id, CLIENT)?;
+    let mut notices = Vec::new();
+    let payment = send.inspect(&adapter, &mut notices)?;
+    let view = send.describe(payment, &mut notices)?;
+    Ok(native_payment(send, view, notices))
+}
+
+#[cfg(target_os = "macos")]
+fn native_payment(send: &Send, view: PaymentView, notices: Vec<String>) -> Value {
+    let mut fields = vec![
+        ("ticket", string(hex(&send.ticket()))),
+        ("canPrepare", Value::Bool(false)),
+        ("canReview", Value::Bool(view.can_review)),
+        ("canResume", Value::Bool(view.can_resume)),
+        ("canClear", Value::Bool(view.can_clear)),
+        ("recipient", string(send.recipient.as_str())),
+        ("amount", Value::Number(send.amount_sat.to_string())),
+        (
+            "notices",
+            Value::Array(notices.into_iter().map(string).collect()),
+        ),
+    ];
+    if let Some(max) = send.max_fee_sat {
+        fields.push(("maxFee", Value::Number(max.to_string())));
+    }
+    if let Some(payment) = view.payment {
+        fields.push(("operationId", string(hex(&payment.operation_id))));
+        fields.push(("state", string(state_label(payment.state))));
+        if let Some(txid) = payment.txid {
+            fields.push(("transactionId", string(hex(&txid))));
+        }
+        if let Some(review) = view.review {
+            fields.push(("digest", string(hex(&review.digest))));
+            for (name, value) in [
+                ("fee", Some(review.fee_sat)),
+                ("total", send.amount_sat.checked_add(review.fee_sat)),
+                (
+                    "change",
+                    payment.preview.and_then(|preview| preview.change_sat),
+                ),
+            ] {
+                if let Some(value) = value {
+                    fields.push((name, Value::Number(value.to_string())));
+                }
+            }
+        }
+    }
+    object(fields)
+}
+
 fn render_content(session: &Session, selected: &Selected, html: &mut String) -> Result<()> {
     let owner = selected.owner()?;
     let journal = Journal::open(selected)?;
@@ -507,17 +620,20 @@ fn render_content(session: &Session, selected: &Selected, html: &mut String) -> 
         paragraph(html, &format!("Maximum fee {max} sat"));
     }
     let adapter = EverydayPayment::open(&owner, selected.account_id, CLIENT)?;
-    let payment = send.inspect(&adapter, html)?;
-    if let Some(payment) = &payment {
+    let mut notices = Vec::new();
+    let payment = send.inspect(&adapter, &mut notices)?;
+    let view = send.describe(payment, &mut notices)?;
+    for notice in notices {
+        paragraph(html, &notice);
+    }
+    if let Some(payment) = &view.payment {
         status(html, payment);
-        if let Some(review) = send.check(payment)? {
+        if let Some(review) = view.review {
             paragraph(html, &format!("Fee {} sat", review.fee_sat));
             if let Some(total) = send.amount_sat.checked_add(review.fee_sat) {
                 paragraph(html, &format!("Total {total} sat"));
             }
-            if payment.state == PaymentState::Prepared
-                && !matches!(send.progress, Progress::Reviewed(..))
-            {
+            if view.can_review {
                 action_form(session, html, REVIEW, send.ticket());
                 hidden(html, "operation_id", &hex(&payment.operation_id));
                 hidden(html, "preview_digest", &hex(&review.digest));
@@ -527,25 +643,15 @@ fn render_content(session: &Session, selected: &Selected, html: &mut String) -> 
                 button(html, "Approve and send");
             }
         }
-    } else {
-        paragraph(html, "No preparation status is available yet.");
     }
 
-    let needs_resume = payment.as_ref().is_none_or(|payment| {
-        payment.state == PaymentState::Preparing
-            || (matches!(send.progress, Progress::Reviewed(..))
-                && matches!(
-                    payment.state,
-                    PaymentState::Prepared | PaymentState::PendingApproval
-                ))
-    });
-    if needs_resume {
+    if view.can_resume {
         action_form(session, html, RESUME, send.ticket());
         button(html, "Check or resume this payment");
     }
-    if send.may_clear(payment.as_ref()) {
+    if view.can_clear {
         action_form(session, html, CLEAR, send.ticket());
-        let label = if payment.as_ref().is_some_and(|payment| {
+        let label = if view.payment.as_ref().is_some_and(|payment| {
             matches!(
                 payment.state,
                 PaymentState::Confirmed
@@ -562,7 +668,11 @@ fn render_content(session: &Session, selected: &Selected, html: &mut String) -> 
     Ok(())
 }
 
-pub(super) fn apply(selected: &Selected, form: &ProtectedForm, html: &mut String) -> Result<()> {
+pub(super) fn apply(
+    selected: &Selected,
+    form: &ProtectedForm,
+    notices: &mut Vec<String>,
+) -> Result<()> {
     let action = form.get("action").ok_or(FORM)?;
     let extra: &[&str] = match action {
         PREPARE => &["recipient", "amount_sat", "max_fee_sat"],
@@ -657,7 +767,7 @@ pub(super) fn apply(selected: &Selected, form: &ProtectedForm, html: &mut String
                     }
                 }
                 CLEAR => {
-                    if !send.may_clear(send.inspect(&adapter, html)?.as_ref()) {
+                    if !send.may_clear(send.inspect(&adapter, notices)?.as_ref()) {
                         return Err(
                             "This payment still needs review or reconciliation. Keep its saved record.",
                         );
@@ -666,7 +776,7 @@ pub(super) fn apply(selected: &Selected, form: &ProtectedForm, html: &mut String
                     // recreate a cleared payment with a new request key.
                     journal.entry = Entry::Idle(nonce()?);
                     journal.save()?;
-                    paragraph(html, "Browser payment record cleared.");
+                    notices.push("Browser payment record cleared.".into());
                 }
                 _ => return Err(FORM),
             }
@@ -720,6 +830,50 @@ mod tests {
             liability_held: false,
             txid: None,
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_preview_contains_exact_review_fields_and_satoshi_values() {
+        let send = send(Progress::Known(OPERATION));
+        let mut notices = Vec::new();
+        let view = send
+            .describe(Some(payment(&send, PaymentState::Prepared)), &mut notices)
+            .unwrap();
+        let expected = crate::json::parse(
+            br#"{
+                "ticket": "72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793",
+                "canPrepare": false,
+                "canReview": true,
+                "canResume": false,
+                "canClear": true,
+                "recipient": "bitcoincash:qzlpu4vqftmmufrt2zvh8v2l8kskjuwllcmx6mydzm",
+                "amount": 10000,
+                "notices": [],
+                "maxFee": 250,
+                "operationId": "04040404040404040404040404040404",
+                "state": "Prepared and awaiting submission intent",
+                "digest": "0505050505050505050505050505050505050505050505050505050505050505",
+                "fee": 125,
+                "total": 10125,
+                "change": 20000
+            }"#,
+            crate::json::Limits::WIRE,
+        )
+        .unwrap();
+        let (Value::Object(actual), Value::Object(expected)) =
+            (native_payment(&send, view, notices), expected)
+        else {
+            panic!("expected payment objects");
+        };
+        assert_eq!(
+            actual
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            expected
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        );
     }
 
     #[test]

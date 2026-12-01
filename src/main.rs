@@ -25,7 +25,7 @@ use store::HeaderStore;
 const WALLET_HELP: &str = "Olivine — self-custodial Bitcoin Cash wallet
 
 Open or create a local wallet:
-  macOS: olivine setup wallet
+  macOS: Open Olivine.app
   Linux: olivine setup onboard --directory \"$HOME/olivine-wallet\"
 
 For a new wallet, choose a path under an existing local directory you control.
@@ -381,10 +381,6 @@ fn main() -> ExitCode {
     let mut invocation = env::args_os();
     if let Some(invoked) = invocation.next() {
         let arguments = invocation.next().is_some();
-        #[cfg(target_os = "macos")]
-        if !arguments && in_wallet_bundle() {
-            return olivine::setup::run(["wallet".into()].into_iter());
-        }
         if let Some(exit) = olivine::setup::run_launcher(&invoked, arguments) {
             return exit;
         }
@@ -421,21 +417,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn in_wallet_bundle() -> bool {
-    use std::ffi::OsStr;
-    let Ok(executable) = env::current_exe() else {
-        return false;
-    };
-    let mut path = executable.components().rev().map(|part| part.as_os_str());
-    path.next() == Some(OsStr::new("Olivine"))
-        && path.next() == Some(OsStr::new("MacOS"))
-        && path.next() == Some(OsStr::new("Contents"))
-        && path.next().is_some_and(|bundle| {
-            std::path::Path::new(bundle).extension() == Some(OsStr::new("app"))
-        })
 }
 
 #[cfg(test)]

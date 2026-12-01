@@ -307,7 +307,7 @@ pub(super) fn backup_words(
     _terminal: first_run::TerminalInput<'_>,
 ) -> Result<()> {
     Err(
-        "On macOS, run 'olivine setup wallet --directory ABS' with the parent of the selected wallet directory. Open the same wallet and choose Back up recovery words.",
+        "On macOS, open the selected wallet in Olivine.app and choose Back up recovery words. For a custom wallet location, run 'olivine setup wallet --print-url --directory ABS' with the parent of the wallet directory.",
     )
 }
 
@@ -576,7 +576,7 @@ pub(super) fn restore_words(
         {
             let _ = terminal;
             return Err(
-                "On macOS, use 'olivine setup wallet' to restore recovery words, or use --passphrase-stdin with a protected FIFO.",
+                "On macOS, open Olivine.app to restore recovery words, or use --passphrase-stdin with a protected FIFO.",
             );
         }
         #[cfg(not(target_os = "macos"))]

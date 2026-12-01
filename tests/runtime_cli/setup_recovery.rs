@@ -96,7 +96,7 @@ fn restore_words_requires_explicit_protected_input_outside_terminal() {
     let default = invoke(&destination, "restore-words", &terminal, Some(&input));
     assert_eq!(default.status.code(), Some(1));
     let expected: &[u8] = if cfg!(target_os = "macos") {
-        b"On macOS, use 'olivine setup wallet' to restore recovery words, or use --passphrase-stdin with a protected FIFO.\n"
+        b"On macOS, open Olivine.app to restore recovery words, or use --passphrase-stdin with a protected FIFO.\n"
     } else {
         b"Use an owner-controlled Terminal for recovery words.\n"
     };
@@ -224,7 +224,7 @@ fn restore_saved_words_requires_a_protected_pipe_and_authenticated_backup() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn mac_recovery_guides_backup_to_the_selected_browser_wallet_and_sweep_to_fifo() {
+fn mac_recovery_guides_backup_to_the_selected_wallet_and_sweep_to_fifo() {
     let root = Temporary::new();
     let named = root.0.join("Named wallet");
     let destination = root.0.join("Never created");
@@ -235,7 +235,7 @@ fn mac_recovery_guides_backup_to_the_selected_browser_wallet_and_sweep_to_fifo()
     let backup = invoke(&named, "backup-words", &[], Some(PASS));
     assert_eq!(backup.status.code(), Some(1));
     assert!(backup.stdout.is_empty());
-    assert_eq!(backup.stderr, b"On macOS, run 'olivine setup wallet --directory ABS' with the parent of the selected wallet directory. Open the same wallet and choose Back up recovery words.\n");
+    assert_eq!(backup.stderr, b"On macOS, open the selected wallet in Olivine.app and choose Back up recovery words. For a custom wallet location, run 'olivine setup wallet --print-url --directory ABS' with the parent of the wallet directory.\n");
 
     let restore = invoke(
         &destination,

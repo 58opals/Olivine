@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built entirely in safe Rust, with zero third-party Cargo dependencies and owner-controlled payment modes. See the [platform and build profile](AgentRuntime.md#platform-and-build-profile) and [HTTPS transport requirements](Synchronization.md#chipnet-over-https).
 
-Use the terminal to operate a local Bitcoin Cash wallet or connect a local application through MCP. One local authority owns the wallet, its keys, encrypted state and payment operations. Run `olivine` to see how to start guided setup on macOS or with an explicit wallet directory on Linux. Guided setup starts the authority on demand. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. Use Olivine directly without an app, hosted wallet or mandatory indexer. [Install on macOS](Install.md#install-from-the-repository-url) · [Try the Linux development build](../README.md#try-the-linux-development-build)
+Operate a named Bitcoin Cash wallet in the Mac app or use the standalone terminal commands. One local Rust authority owns the wallet, its keys, encrypted state and payment operations. Run `olivine` to see setup and connection options. Guided setup starts the authority on demand. A local MCP client connects to the stdio bridge, which authenticates to the authority with a scoped integration credential. [Install on macOS](Install.md#install-from-the-repository-url) · [Try the Linux development build](../README.md#try-the-linux-development-build)
 
 ## Payment workflow
 

@@ -152,6 +152,7 @@ fn first_run_shows_wallet_setup_and_keeps_explicit_headers_options() {
     let bare = command().output().unwrap();
     let help = command().arg("--help").output().unwrap();
     let short_help = command().arg("-h").output().unwrap();
+    let wallet = command().args(["setup", "wallet"]).output().unwrap();
     let incomplete = command().args(["--peer", "127.0.0.1:0"]).output().unwrap();
     fs::remove_dir(home).expect("discovery must not create wallet or headers files");
 
@@ -162,11 +163,20 @@ fn first_run_shows_wallet_setup_and_keeps_explicit_headers_options() {
     assert!(short_help.status.success());
     assert!(short_help.stderr.is_empty());
     assert_eq!(short_help.stdout, help.stdout);
+    assert_eq!(wallet.status.code(), Some(2));
+    assert!(wallet.stdout.is_empty());
+    let guidance = text(&wallet.stderr);
+    if cfg!(target_os = "macos") {
+        assert!(guidance.contains("Open Olivine.app"));
+        assert!(guidance.contains("olivine setup wallet --print-url"));
+    } else {
+        assert!(guidance.contains("olivine setup wallet --directory ABS --print-url"));
+    }
 
     let setup = text(&bare.stdout);
     assert!(setup.lines().count() <= 18);
     assert!(setup.lines().all(|line| line.chars().count() <= 80));
-    assert!(setup.contains("macOS: olivine setup wallet"));
+    assert!(setup.contains("macOS: Open Olivine.app"));
     assert!(setup.contains("Linux: olivine setup onboard --directory \"$HOME/olivine-wallet\""));
     assert!(setup.contains("olivine setup dedicated"));
     assert!(setup.contains("olivine --help"));

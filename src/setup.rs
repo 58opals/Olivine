@@ -31,8 +31,6 @@ mod connection;
 mod dedicated;
 mod embedded;
 mod everyday;
-#[cfg(any(target_os = "macos", test))]
-mod everyday_launch;
 mod everyday_payment;
 mod first_run;
 mod funding;
@@ -75,7 +73,7 @@ Usage:
   olivine setup dedicated --directory ABS --profile mainnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--scan-start current]
   olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL [--scan-start current]
   olivine setup start [--directory ABS] [--peer IP:PORT]
-  olivine setup wallet [--directory ABS] [--print-url]
+  olivine setup wallet --print-url [--directory ABS]
   olivine setup init [--directory ABS] --profile mainnet|chipnet [--account-path M] [--seed-passphrase]
   olivine setup serve [--directory ABS] --peer IP:PORT
   olivine setup serve [--directory ABS] --receive-directory ABS
@@ -136,8 +134,8 @@ Initialize a fresh private directory or select an existing setup of the same pro
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
 Start runs a locked local authority without keeping a Terminal window open.
 Onboard creates or unlocks the wallet and shows how to connect a local MCP host for wallet reads
-and receive requests. Linux supports private Terminal entry. On macOS use protected FIFO input
-or open the Olivine browser wallet with setup wallet.
+and receive requests. Linux supports private Terminal entry. On macOS, use protected FIFO
+input or open Olivine.app.
 Prepare returns the next setup action as JSON for automated use.
 Authorize accepts protected FIFO input with --passphrase-stdin. Linux can also prompt privately
 in Terminal. For authorize and onboard, send a raw vault passphrase for an existing wallet or
@@ -185,7 +183,7 @@ options as the saved launcher. Stop that launcher first. Export reads the separa
 recovery phrase on protected FIFO stdin. Handoff issuance reads the saved receive operation
 and prints only its invitation. It also supports a socket-free receive-directory launcher.
 Activate only after confirming all other writers are fenced and none advanced past the point.
-On macOS, open the selected wallet with setup wallet to view its recovery words.
+On macOS, open the selected wallet in Olivine.app to view its recovery words.
 On Linux, stop the selected wallet before using setup backup-words in the owner Terminal.
 Restore-words accepts checksum-valid 12, 15, 18, 21
 or 24 words and creates a restricted wallet. New wallets default to 24 words and an
@@ -211,7 +209,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 enum Invocation {
     Help,
     Paths,
-    DesktopWallet(Option<OsString>, bool),
+    DesktopWallet(Option<OsString>, everyday::Mode),
     PairWallet(pairing::Action),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
@@ -469,7 +467,8 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             || (matches!(action.to_str(), Some("dedicated" | "onboard" | "launcher"))
                 && flag == "--discover-peers")
             || (action == "onboard" && flag == "--offline")
-            || (action == "wallet" && flag == "--print-url")
+            || (action == "wallet"
+                && matches!(flag.to_str(), Some("--print-url" | "--app-session")))
             || (matches!(
                 action.to_str(),
                 Some("init" | "restore-words" | "prove-recovery-words")
@@ -496,12 +495,26 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     }
     if action == "wallet" {
         let directory = options.take("--directory");
-        let print_url = options.take("--print-url").is_some();
-        return if options.is_empty() {
-            Ok(Invocation::DesktopWallet(directory, print_url))
-        } else {
-            Err(USAGE)
+        let flags = (
+            options.take("--print-url").is_some(),
+            options.take("--app-session").is_some(),
+        );
+        if !options.is_empty() {
+            return Err(USAGE);
+        }
+        let mode = match flags {
+            (true, false) => everyday::Mode::PrintUrl,
+            (false, true) if cfg!(target_os = "macos") => everyday::Mode::AppSession,
+            (false, false) => {
+                return Err(if cfg!(target_os = "macos") {
+                    "Open Olivine.app, or run 'olivine setup wallet --print-url' for a local browser session."
+                } else {
+                    "Run 'olivine setup wallet --directory ABS --print-url' for a local browser session."
+                });
+            }
+            _ => return Err(USAGE),
         };
+        return Ok(Invocation::DesktopWallet(directory, mode));
     }
     if let Some(action @ ("pair-wallet-offer" | "pair-wallet-accept" | "pair-wallet-verify")) =
         action.to_str()
@@ -1093,8 +1106,8 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
     let (directory, action) = match invocation {
         Invocation::Help => return output(HELP.as_bytes()),
         Invocation::Paths => return show_paths(),
-        Invocation::DesktopWallet(directory, print_url) => {
-            return everyday::open(directory, print_url);
+        Invocation::DesktopWallet(directory, mode) => {
+            return everyday::open(directory, mode);
         }
         Invocation::PairWallet(action) => return action.run(),
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {

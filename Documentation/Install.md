@@ -81,7 +81,7 @@ Use the executable path in the JSON response. Repeating the operation verifies a
 The following steps use the verified local preview archive. Keep the installation, owner interface and local MCP host under the same macOS account.
 
 1. [Verify and extract](#install-alongside-your-data) a trusted initial copy if a compatible Olivine executable is absent. Use it to run `setup install --archive ABS --sha256 HEX --format text`, replacing `ABS` with the quoted absolute archive path and `HEX` with the trusted digest. It prints the exact path of the managed executable.
-2. On macOS, run the installed `olivine setup wallet` or open the separately built `Olivine.app`. Select or create a wallet, then unlock it locally. Use `setup connect --directory ABS --client NAME` with that wallet's setup directory to provision a separately revocable read-and-receive client. On Linux, `setup onboard --directory ABS --client NAME` provides the wallet and client through the guided terminal flow.
+2. On macOS, open `Olivine.app`. Select or create a wallet, then unlock it locally. Use `setup connect --directory ABS --client NAME` with that wallet's setup directory to provision a separately revocable read-and-receive client. On Linux, `setup onboard --directory ABS --client NAME` provides the wallet and client through the guided terminal flow.
 3. In a compatible local host, choose **STDIO** and an available name. Use the returned executable path and its exact arguments as separate values. Leave environment and working directory empty. [Register and verify the connection](MCP.md#register-a-local-mcp-host)
 
 A fresh guided wallet uses Mainnet and **Owner Approval**. `setup onboard` supports `--discover-peers`, `--offline` and `--peer IP:PORT`. The public discovery option uses DNS and ordinary BCH connections to select a peer. Olivine verifies headers from its checkpoint and scans the full starting block at the verified tip of a newly created connected wallet. If the scan continues after onboarding, the authority reports its verified height when available.
@@ -92,7 +92,7 @@ To connect an offline Mainnet wallet on macOS, open it and choose **Connect to p
 
 `setup install` checks the separately supplied digest, reads the bounded uncompressed USTAR archive in Rust and verifies the package layout and bundled inventory before publishing one install. It uses macOS `/usr/bin/xattr` to read quarantine metadata and refuses if it cannot check or if the archive is quarantined. The first-copy bootstrap below uses the built-in macOS utilities `xattr`, `/sbin/sha256sum`, `mkdir`, `tar` and `cat` from zsh. The default location is under `~/Library/Application Support/Olivine/installs/` and includes the version and archive digest. Use an existing owner-private parent if selecting an explicit `--destination`. Versions coexist. A changed or ambiguous install is refused and preserved. Keep the trusted archive and digest available for validation and removal. [Managed updates and removal](#managed-updates-and-removal)
 
-On macOS, enter vault and recovery material through the local browser or an owner-controlled protected FIFO. These inputs leave Terminal settings untouched. Linux also supports hidden terminal prompts with a safe Rust supervisor using base-system GNU `/usr/bin/env`, `/usr/bin/stty` and `/proc/self/status`. FIFO input works on both systems.
+On macOS, enter vault and recovery material in the Olivine wallet window or through an owner-controlled protected FIFO. These inputs leave Terminal settings untouched. Linux also supports hidden terminal prompts with a safe Rust supervisor using base-system GNU `/usr/bin/env`, `/usr/bin/stty` and `/proc/self/status`. FIFO input works on both systems.
 
 ### Guided setup results
 
@@ -173,22 +173,28 @@ The local Unix-socket authority requires a short wallet path. If `setup start` o
 
 ### Open Olivine Wallet on a Mac
 
-Open `Olivine.app` to choose, create or restore a named wallet. Olivine opens the local wallet page in your default browser through an owner-private temporary launch file. Keep that browser session on your Mac. The page serves only a numeric loopback address, expires after 30 minutes and keeps the wallet passphrases out of command arguments. The local authority uses the existing encrypted wallet and authenticated local endpoints. A verified install can also open the same page with `olivine setup wallet`.
+Open `Olivine.app` to choose, create or restore a named wallet in its own window. SwiftUI draws the native controls. The window uses a private pipe to the bundled Rust executable, which authenticates to the local wallet authority. Passphrases and recovery words travel through that pipe and stay out of command arguments. Closing the window ends the pipe session and asks the authority to lock the selected wallet. The separate `setup wallet --print-url` interface remains available for existing loopback integrations.
 
 Use the wallet picker to reopen a wallet with its vault passphrase. To enter an existing vault passphrase containing line breaks or other non-text bytes, open **Vault passphrase format** and choose **Raw bytes hex**. Choose **Connect to public BCH Mainnet**, **Work offline** or **Use a specific BCH peer** under **Chain connection** when you create or pair a wallet. A failed discovery leaves the wallet available offline. Olivine saves a successful peer selection and reuses it on reopen. A disconnected wallet shows the last verified balance and recent transactions with their block height and withholds current spendability.
 
-Choose **Get a receive address** for a new request. Enter a full CashAddr and amount in satoshis to prepare a payment, then review the exact recipient, amount and fee. After an interrupted reply, reopen the same wallet and resume the saved payment. The local browser uses its own protected payment grant under Owner Approval. Existing agent grants and chat review stay with their installations.
+Choose **Get a Receive Address** for a new request. Enter a full CashAddr and amount in satoshis to prepare a payment, then review the exact recipient, amount and fee. After an interrupted reply, reopen the same wallet and resume the saved payment. The Mac wallet uses its own protected payment grant under Owner Approval. Existing agent grants and chat review stay with their installations.
 
 The ordinary creation form uses a 24-word account and the network default path. Expand **Advanced account options** to select the seed passphrase or account path. For a seed passphrase with line breaks, choose **Exact UTF-8 hex** and supply its hex-encoded bytes through the same masked field, or use the protected FIFO. **Restore a wallet** is the restricted recovery route and accepts all five standard English word counts. Choose **Pair a runner wallet** for ordinary access to an existing installation that still holds the account keys. [Recovery choices](#back-up-and-restore-recovery-words)
 
-To reproduce the macOS application bundle from the source tree, install the verified release executable and the supplied property list. The standalone archive and its `olivine setup wallet` command can be qualified without signing the application for distribution.
+Build the Apple silicon application bundle from the source root with Xcode 27.2 and Swift 6.4.2. The app targets macOS 27.2. The SwiftUI executable supplies the window and local session adapter. The bundle carries the same Rust executable as the standalone release.
 
 ```sh
 cargo build --locked --offline --release --bin olivine
 app="Olivine.app"
-mkdir -p "$app/Contents/MacOS"
-install -m 0755 target/release/olivine "$app/Contents/MacOS/Olivine"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+xcrun --sdk macosx swiftc -swift-version 6 -O -whole-module-optimization \
+  -parse-as-library -module-name OlivineApp -target arm64-apple-macosx27.2 \
+  -file-prefix-map "$PWD=/olivine-source" \
+  Packaging/macOS/OlivineApp.swift Packaging/macOS/WalletSession.swift \
+  -o "$app/Contents/MacOS/OlivineApp"
+install -m 0755 target/release/olivine "$app/Contents/MacOS/olivine"
 install -m 0644 Packaging/macOS/Olivine-Info.plist "$app/Contents/Info.plist"
+install -m 0644 LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources"
 ```
 
 ### Pair an ordinary owner wallet before funding

@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>Olivine</string>
     <key>CFBundleExecutable</key>
-    <string>Olivine</string>
+    <string>OlivineApp</string>
     <key>CFBundleIdentifier</key>
     <string>com.58opals.olivine</string>
     <key>CFBundleName</key>
@@ -18,5 +18,7 @@
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.2</string>
 </dict>
 </plist>
