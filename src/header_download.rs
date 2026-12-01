@@ -42,17 +42,14 @@ pub fn acquire(
     chain: &Chain,
     limits: AcquireLimits,
 ) -> Result<Vec<[u8; 80]>, AcquireError> {
-    acquire_from_tip(peer, chain, &chain.selected_tip().hash, limits)
-}
-
-/// A coordinator may continue a durably known side branch before it wins work.
-pub(crate) fn acquire_from_tip(
-    peer: SocketAddr,
-    chain: &Chain,
-    tip: &Hash,
-    limits: AcquireLimits,
-) -> Result<Vec<[u8; 80]>, AcquireError> {
-    acquire_prepared(peer, Request::prepare(chain, tip)?, limits)
+    let request = Request::prepare(chain, &chain.selected_tip().hash)?;
+    let mut connection = Connection::open(
+        peer,
+        request.profile,
+        limits.timeout,
+        limits.max_received_bytes,
+    )?;
+    acquire_on(&mut connection, request)
 }
 
 /// Frozen locator context for detached acquisition, with no store reference.
@@ -104,20 +101,6 @@ impl Request {
             payload,
         })
     }
-}
-
-pub(crate) fn acquire_prepared(
-    peer: SocketAddr,
-    request: Request,
-    limits: AcquireLimits,
-) -> Result<Vec<[u8; 80]>, AcquireError> {
-    let mut connection = Connection::open(
-        peer,
-        request.profile,
-        limits.timeout,
-        limits.max_received_bytes,
-    )?;
-    acquire_on(&mut connection, request)
 }
 
 /// One exchange on an exclusively held admitted connection. The caller drops

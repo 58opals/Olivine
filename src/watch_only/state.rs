@@ -316,17 +316,9 @@ impl State {
     ) -> Result<block_download::BlockPayload, Status> {
         let header = self.chain.header(hash).ok_or(Status::Uncertain)?;
         self.scratch.verify_empty()?;
-        let payload = block_download::acquire_on(
-            connection,
-            header,
-            &self.scratch.path,
-            block_download::AcquireLimits {
-                max_block_bytes: MAX_BODY_BYTES,
-                max_received_bytes: MAX_RECEIVED_BYTES,
-                timeout: REFRESH_TIMEOUT,
-            },
-        )
-        .map_err(acquisition)?;
+        let payload =
+            block_download::acquire_on(connection, header, &self.scratch.path, MAX_BODY_BYTES)
+                .map_err(acquisition)?;
         self.scratch.verify_empty()?;
         Ok(payload)
     }

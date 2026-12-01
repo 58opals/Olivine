@@ -87,7 +87,12 @@ pub fn acquire(
 ) -> Result<BlockPayload, AcquireError> {
     let mut connection =
         Connection::open(peer, profile, limits.timeout, limits.max_received_bytes)?;
-    acquire_on(&mut connection, expected_header, spool_directory, limits)
+    acquire_on(
+        &mut connection,
+        expected_header,
+        spool_directory,
+        limits.max_block_bytes,
+    )
 }
 
 /// The coordinator exclusively owns this already admitted connection. An error
@@ -96,7 +101,7 @@ pub(crate) fn acquire_on(
     connection: &mut Connection,
     expected_header: &[u8; 80],
     spool_directory: &Path,
-    limits: AcquireLimits,
+    max_block_bytes: usize,
 ) -> Result<BlockPayload, AcquireError> {
     let deadline = connection.deadline();
     let requested = sha256d(expected_header);
@@ -109,7 +114,7 @@ pub(crate) fn acquire_on(
                 &frame,
                 expected_header,
                 spool_directory,
-                limits.max_block_bytes,
+                max_block_bytes,
                 deadline,
             )?;
             check_deadline(deadline)?;

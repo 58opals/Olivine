@@ -138,10 +138,7 @@ impl Work {
                     &mut connection,
                     &header,
                     &spool,
-                    block_download::AcquireLimits {
-                        timeout,
-                        ..Default::default()
-                    },
+                    block_download::AcquireLimits::default().max_block_bytes,
                 )
                 .map(Acquired::Block),
             }?;
@@ -427,16 +424,7 @@ impl SyncRun {
                     store.verify_current()?;
                     let dispatch = self.sample_current(clock, wallet)?;
                     let cursor = store.download_tip().hash;
-                    let mut request = header_download::Request::prepare(store.chain(), &cursor)?;
-                    request.historic_locator = self
-                        .chipnet_history(store, wallet)?
-                        .map(|history| &history.tip);
-                    return self.dispatch(
-                        Request::Headers(request),
-                        Expected::Headers { cursor },
-                        dispatch,
-                        wallet,
-                    );
+                    return self.schedule(Expected::Headers { cursor }, dispatch, store, wallet);
                 }
                 Phase::Blocks => {
                     if self.body_requests == self.limits.max_blocks {
@@ -458,16 +446,7 @@ impl SyncRun {
                         continue;
                     };
                     let dispatch = self.sample_current(clock, wallet)?;
-                    return self.dispatch(
-                        Request::Block {
-                            profile: store.chain().profile(),
-                            header,
-                            spool: self.spool.clone(),
-                        },
-                        Expected::Block { header },
-                        dispatch,
-                        wallet,
-                    );
+                    return self.schedule(Expected::Block { header }, dispatch, store, wallet);
                 }
                 Phase::Evidence => {
                     store.verify_current()?;
@@ -514,16 +493,8 @@ impl SyncRun {
                         .chain()
                         .header(&point.hash)
                         .ok_or(Error::InvalidView)?;
-                    let work = self.dispatch(
-                        Request::Block {
-                            profile: store.chain().profile(),
-                            header,
-                            spool: self.spool.clone(),
-                        },
-                        Expected::Historical { header },
-                        dispatch,
-                        wallet,
-                    )?;
+                    let work =
+                        self.schedule(Expected::Historical { header }, dispatch, store, wallet)?;
                     // Dispatch, not probing or budget exhaustion, advances the
                     // scheduling cursor even if acquisition later fails.
                     self.evidence_cursor = Some(point);
@@ -538,13 +509,7 @@ impl SyncRun {
                     store.verify_current()?;
                     let dispatch = self.sample_current(clock, wallet)?;
                     let cursor = store.download_tip().hash;
-                    let request = header_download::Request::prepare(store.chain(), &cursor)?;
-                    return self.dispatch(
-                        Request::Headers(request),
-                        Expected::Probe { cursor },
-                        dispatch,
-                        wallet,
-                    );
+                    return self.schedule(Expected::Probe { cursor }, dispatch, store, wallet);
                 }
                 Phase::Finish => {
                     let now = sample(clock, wallet, self.deadline)?;
@@ -606,6 +571,32 @@ impl SyncRun {
         } else {
             Ok(None)
         }
+    }
+
+    fn schedule(
+        &mut self,
+        expected: Expected,
+        dispatch: Sample,
+        store: &ChainStore,
+        wallet: &Wallet,
+    ) -> Result<Step, Error> {
+        let request = match expected {
+            Expected::Headers { cursor } | Expected::Probe { cursor } => {
+                let mut request = header_download::Request::prepare(store.chain(), &cursor)?;
+                if matches!(expected, Expected::Headers { .. }) {
+                    request.historic_locator = self
+                        .chipnet_history(store, wallet)?
+                        .map(|history| &history.tip);
+                }
+                Request::Headers(request)
+            }
+            Expected::Block { header } | Expected::Historical { header } => Request::Block {
+                profile: store.chain().profile(),
+                header,
+                spool: self.spool.clone(),
+            },
+        };
+        self.dispatch(request, expected, dispatch, wallet)
     }
 
     fn dispatch(
