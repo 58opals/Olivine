@@ -150,15 +150,7 @@ fn pending(profile: Profile) -> (Fixture, OwnerSession, FixedEntropy) {
         .unwrap();
     let session = prepare(&mut f, true, &mut entropy);
     let now = f.sample(3_000_000_000);
-    f.wallet
-        .submit_intent_with(
-            &session,
-            submit(profile),
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+    f.submit_payment(&session, submit(profile), &now, &mut entropy)
         .unwrap();
     assert_eq!(payment(&f.wallet).state, PaymentState::PendingApproval);
     (f, owner, entropy)
@@ -950,15 +942,7 @@ fn approval_actual_owner_preserves_ready_future_slots_at_sequence_boundary() {
             .1
             .clone();
         let now = f.sample(3_000_000_000);
-        f.wallet
-            .submit_intent_with(
-                &session,
-                submit(f.profile),
-                &f.store,
-                &now,
-                &mut entropy,
-                ordinary_publish,
-            )
+        f.submit_payment(&session, submit(f.profile), &now, &mut entropy)
             .unwrap();
         let before = f.wallet.authority().unwrap().state.clone();
         let (header, plain) = disk(&f.scratch, f.profile);

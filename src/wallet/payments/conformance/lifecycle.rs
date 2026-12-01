@@ -135,15 +135,7 @@ fn start(f: &mut Fixture, prepared: bool, case: &str) -> (IntegrationSession, Fi
     let session = agent(&mut f.wallet, &f.store, &now);
     let mut entropy = FixedEntropy::new();
     let PrepareAdmission::Planned(work) = f
-        .wallet
-        .prepare_start_with(
-            &session,
-            request(f.profile, case),
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+        .prepare_payment(&session, request(f.profile, case), &now, &mut entropy)
         .unwrap()
     else {
         panic!("new preparation")
@@ -184,15 +176,7 @@ fn payment_limits_close_an_over_budget_quote_and_survive_reopen() {
         let session = agent(&mut f.wallet, &f.store, &now);
         let mut entropy = FixedEntropy::new();
         let PrepareAdmission::Planned(work) = f
-            .wallet
-            .prepare_start_with(
-                &session,
-                command,
-                &f.store,
-                &now,
-                &mut entropy,
-                ordinary_publish,
-            )
+            .prepare_payment(&session, command, &now, &mut entropy)
             .unwrap()
         else {
             panic!("new bounded preparation")
@@ -395,15 +379,7 @@ fn grant_and_lock_reductions_close_preparing_and_prepared_without_reusing_change
             };
             let first = f.sample(1_000_000_000);
             let PrepareAdmission::Planned(work) = f
-                .wallet
-                .prepare_start_with(
-                    &session,
-                    request(f.profile, "change"),
-                    &f.store,
-                    &first,
-                    &mut entropy,
-                    ordinary_publish,
-                )
+                .prepare_payment(&session, request(f.profile, "change"), &first, &mut entropy)
                 .unwrap()
             else {
                 panic!("new preparation")
@@ -660,29 +636,14 @@ fn exact_independent_lifetime_caps_and_existing_session_cancel_scope() {
     let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
     let prior = Prior::capture(&f.wallet, OP);
     assert!(
-        f.wallet
-            .cancel_with(
-                ReadSession::Integration(&foreign),
-                cmd,
-                Some(&f.store),
-                Some(&now),
-                &mut entropy,
-                ordinary_publish
-            )
+        f.cancel_payment(ReadSession::Integration(&foreign), cmd, &now, &mut entropy)
             .is_err()
     );
     let mut next = request(f.profile, "no-change");
     prior.assert_row(&persisted(&f), OP, "refuse-foreignCancel");
     next.request_key = [0x68; 32];
     assert!(matches!(
-        f.wallet.prepare_start_with(
-            &origin,
-            next,
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish
-        ),
+        f.prepare_payment(&origin, next, &now, &mut entropy),
         Err(Error::Busy)
     ));
     prior.assert_row(&persisted(&f), OP, "refuse-newPrepareSameAccountGate");
@@ -691,15 +652,7 @@ fn exact_independent_lifetime_caps_and_existing_session_cancel_scope() {
         ..cmd
     };
     assert!(
-        f.wallet
-            .cancel_with(
-                ReadSession::Integration(&origin),
-                wrong,
-                Some(&f.store),
-                Some(&now),
-                &mut entropy,
-                ordinary_publish
-            )
+        f.cancel_payment(ReadSession::Integration(&origin), wrong, &now, &mut entropy)
             .is_err()
     );
     prior.assert_row(&persisted(&f), OP, "refuse-wrongWallet");
@@ -708,15 +661,7 @@ fn exact_independent_lifetime_caps_and_existing_session_cancel_scope() {
         ..next
     };
     assert!(
-        f.wallet
-            .prepare_start_with(
-                &origin,
-                wrong,
-                &f.store,
-                &now,
-                &mut entropy,
-                ordinary_publish
-            )
+        f.prepare_payment(&origin, wrong, &now, &mut entropy)
             .is_err()
     );
     prior.assert_row(&persisted(&f), OP, "refuse-wrongNetwork");
@@ -736,15 +681,7 @@ fn exact_independent_lifetime_caps_and_existing_session_cancel_scope() {
     entropy.ids = VecDeque::from([[0xaa; 16], [0xbb; 16]]);
     let now = f.sample(6_000_000_000);
     let PrepareAdmission::Planned(work) = f
-        .wallet
-        .prepare_start_with(
-            &no_cancel,
-            next,
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+        .prepare_payment(&no_cancel, next, &now, &mut entropy)
         .unwrap()
     else {
         panic!("new scoped operation")
@@ -956,15 +893,7 @@ fn watch_and_selected_evidence_reducers_preserve_immutable_history_and_gate_trut
     let mut command = request(f.profile, "change");
     command.amount_sat = transaction::MAX_MONEY;
     let PrepareAdmission::Planned(work) = f
-        .wallet
-        .prepare_start_with(
-            &session,
-            command,
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+        .prepare_payment(&session, command, &now, &mut entropy)
         .unwrap()
     else {
         panic!("admitted planning failure")

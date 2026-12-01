@@ -151,15 +151,7 @@ fn confirmation_actual_current_barrier_matches_conditional_accounting_and_public
                     ..submit(profile)
                 };
                 assert_eq!(
-                    f.wallet
-                        .submit_intent_with(
-                            &session,
-                            replay,
-                            &f.store,
-                            &now,
-                            &mut entropy,
-                            ordinary_publish
-                        )
+                    f.submit_payment(&session, replay, &now, &mut entropy)
                         .unwrap(),
                     OP
                 );
@@ -169,31 +161,27 @@ fn confirmation_actual_current_barrier_matches_conditional_accounting_and_public
                     "protected publication bytes unchanged",
                 );
                 assert!(matches!(
-                    f.wallet.submit_intent_with(
+                    f.submit_payment(
                         &session,
                         OperationRequest {
                             request_key: [0x73; 32],
                             ..submit(profile)
                         },
-                        &f.store,
                         &now,
-                        &mut entropy,
-                        ordinary_publish
+                        &mut entropy
                     ),
                     Err(Error::RetainedRefusal(PublicErrorCode::StaleState))
                 ));
             }
             assert!(matches!(
-                f.wallet.cancel_with(
+                f.cancel_payment(
                     ReadSession::Owner(&owner),
                     OperationRequest {
                         request_key: [0x72; 32],
                         ..submit(profile)
                     },
-                    Some(&f.store),
-                    Some(&now),
-                    &mut entropy,
-                    ordinary_publish
+                    &now,
+                    &mut entropy
                 ),
                 Err(Error::RetainedRefusal(PublicErrorCode::StaleState))
             ));
@@ -614,15 +602,7 @@ fn confirmation_legacy_change_reset_restores_old_liability_and_keeps_new_prepara
             ..request(profile, "change")
         };
         let PrepareAdmission::Planned(work) = f
-            .wallet
-            .prepare_start_with(
-                &session,
-                command,
-                &f.store,
-                &now,
-                &mut entropy,
-                ordinary_publish,
-            )
+            .prepare_payment(&session, command, &now, &mut entropy)
             .unwrap()
         else {
             panic!("new preparation")

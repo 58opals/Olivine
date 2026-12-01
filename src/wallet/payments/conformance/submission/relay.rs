@@ -255,44 +255,31 @@ fn relay_admission_actual_owner_matches_both_profiles_and_guards_progress_histor
         let fixed = payment(&f.wallet).signed.clone();
         let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
         assert_eq!(
-            f.wallet
-                .submit_intent_with(
-                    &session,
-                    submit(profile),
-                    &f.store,
-                    &now,
-                    &mut entropy,
-                    ordinary_publish
-                )
+            f.submit_payment(&session, submit(profile), &now, &mut entropy)
                 .unwrap(),
             OP
         );
         assert_eq!(fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(), raw);
-        f.wallet
-            .submit_intent_with(
-                &session,
-                OperationRequest {
-                    request_key: [0x75; 32],
-                    ..submit(profile)
-                },
-                &f.store,
-                &now,
-                &mut entropy,
-                ordinary_publish,
-            )
-            .unwrap();
+        f.submit_payment(
+            &session,
+            OperationRequest {
+                request_key: [0x75; 32],
+                ..submit(profile)
+            },
+            &now,
+            &mut entropy,
+        )
+        .unwrap();
         let cancel = OperationRequest {
             request_key: [0x74; 32],
             ..submit(profile)
         };
         assert!(matches!(
-            f.wallet.cancel_with(
+            f.cancel_payment(
                 ReadSession::Integration(&session),
                 cancel,
-                Some(&f.store),
-                Some(&now),
-                &mut entropy,
-                ordinary_publish
+                &now,
+                &mut entropy
             ),
             Err(Error::RetainedRefusal(PublicErrorCode::StaleState))
         ));

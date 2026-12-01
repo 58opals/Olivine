@@ -744,19 +744,16 @@ fn retry_capacity_refusal_at_actual_protected_admission_preserves_accepted_ended
         let candidate = opportunity(&mut f, &now).unwrap();
         assert_eq!(f.wallet.info().unwrap().sequence, u64::MAX - 5);
         let session = agent(&mut f.wallet, &f.store, &now);
-        f.wallet
-            .submit_intent_with(
-                &session,
-                OperationRequest {
-                    request_key: [0x75; 32],
-                    ..submit(f.profile)
-                },
-                &f.store,
-                &now,
-                &mut FixedEntropy::new(),
-                ordinary_publish,
-            )
-            .unwrap();
+        f.submit_payment(
+            &session,
+            OperationRequest {
+                request_key: [0x75; 32],
+                ..submit(f.profile)
+            },
+            &now,
+            &mut FixedEntropy::new(),
+        )
+        .unwrap();
         assert_eq!(f.wallet.info().unwrap().sequence, u64::MAX - 4);
         let bytes = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
         let state = payment(&f.wallet).clone();

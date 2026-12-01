@@ -190,14 +190,11 @@ fn prepare(f: &mut Fixture, change: bool, entropy: &mut FixedEntropy) -> Integra
     let before = f.sample(1_000_000_000);
     let session = agent(&mut f.wallet, &f.store, &before);
     let PrepareAdmission::Planned(work) = f
-        .wallet
-        .prepare_start_with(
+        .prepare_payment(
             &session,
             request(f.profile, if change { "change" } else { "no-change" }),
-            &f.store,
             &before,
             entropy,
-            ordinary_publish,
         )
         .unwrap()
     else {
@@ -205,14 +202,7 @@ fn prepare(f: &mut Fixture, change: bool, entropy: &mut FixedEntropy) -> Integra
     };
     let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
     assert!(matches!(
-        f.wallet.submit_intent_with(
-            &session,
-            submit(f.profile),
-            &f.store,
-            &before,
-            entropy,
-            ordinary_publish
-        ),
+        f.submit_payment(&session, submit(f.profile), &before, entropy),
         Err(Error::Busy)
     ));
     assert_eq!(
@@ -229,15 +219,7 @@ fn prepare(f: &mut Fixture, change: bool, entropy: &mut FixedEntropy) -> Integra
 fn intent(f: &mut Fixture, session: &IntegrationSession, entropy: &mut FixedEntropy) {
     let now = f.sample(3_000_000_000);
     assert_eq!(
-        f.wallet
-            .submit_intent_with(
-                session,
-                submit(f.profile),
-                &f.store,
-                &now,
-                entropy,
-                ordinary_publish
-            )
+        f.submit_payment(session, submit(f.profile), &now, entropy)
             .unwrap(),
         OP
     );
@@ -404,15 +386,7 @@ fn independent_submit_sign_cancel_bytes_replay_and_history_are_owned_end_to_end(
             );
             let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
             assert_eq!(
-                f.wallet
-                    .submit_intent_with(
-                        &session,
-                        submit(profile),
-                        &f.store,
-                        &after_work,
-                        &mut entropy,
-                        ordinary_publish
-                    )
+                f.submit_payment(&session, submit(profile), &after_work, &mut entropy)
                     .unwrap(),
                 OP
             );
@@ -496,19 +470,16 @@ fn independent_submit_sign_cancel_bytes_replay_and_history_are_owned_end_to_end(
             assert_eq!(payment(&f.wallet).signed.as_ref(), Some(&fixed));
             let own = owner(&mut f.wallet);
             let cancel_time = f.sample(5_000_000_000);
-            f.wallet
-                .cancel_with(
-                    ReadSession::Owner(&own),
-                    OperationRequest {
-                        request_key: std::array::from_fn(|i| 0xe0 + i as u8),
-                        ..submit(profile)
-                    },
-                    Some(&f.store),
-                    Some(&cancel_time),
-                    &mut entropy,
-                    ordinary_publish,
-                )
-                .unwrap();
+            f.cancel_payment(
+                ReadSession::Owner(&own),
+                OperationRequest {
+                    request_key: std::array::from_fn(|i| 0xe0 + i as u8),
+                    ..submit(profile)
+                },
+                &cancel_time,
+                &mut entropy,
+            )
+            .unwrap();
             expect(
                 &mut f,
                 &session,
@@ -548,15 +519,7 @@ fn independent_submit_sign_cancel_bytes_replay_and_history_are_owned_end_to_end(
                 "closed history cannot regain its hold"
             );
             assert_eq!(
-                f.wallet
-                    .submit_intent_with(
-                        &session,
-                        submit(profile),
-                        &f.store,
-                        &cancel_time,
-                        &mut entropy,
-                        ordinary_publish
-                    )
+                f.submit_payment(&session, submit(profile), &cancel_time, &mut entropy)
                     .unwrap(),
                 OP
             );
@@ -566,39 +529,23 @@ fn independent_submit_sign_cancel_bytes_replay_and_history_are_owned_end_to_end(
                 ..submit(profile)
             };
             assert!(matches!(
-                f.wallet.submit_intent_with(
-                    &session,
-                    fresh,
-                    &f.store,
-                    &cancel_time,
-                    &mut entropy,
-                    ordinary_publish
-                ),
+                f.submit_payment(&session, fresh, &cancel_time, &mut entropy),
                 Err(Error::RetainedRefusal(PublicErrorCode::StaleState))
             ));
             let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
             assert!(matches!(
-                f.wallet.submit_intent_with(
-                    &session,
-                    fresh,
-                    &f.store,
-                    &cancel_time,
-                    &mut entropy,
-                    ordinary_publish
-                ),
+                f.submit_payment(&session, fresh, &cancel_time, &mut entropy),
                 Err(Error::RetainedRefusal(PublicErrorCode::StaleState))
             ));
             assert!(matches!(
-                f.wallet.submit_intent_with(
+                f.submit_payment(
                     &session,
                     OperationRequest {
                         operation_id: [0xab; 16],
                         ..submit(profile)
                     },
-                    &f.store,
                     &cancel_time,
-                    &mut entropy,
-                    ordinary_publish
+                    &mut entropy
                 ),
                 Err(Error::RequestConflict)
             ));
@@ -745,42 +692,31 @@ fn retained_submit_refusals_extra_ready_keys_and_temporary_loss_preserve_one_int
     };
     let raw = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
     assert!(matches!(
-        f.wallet.submit_intent_with(
-            &session,
-            refused,
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish
-        ),
+        f.submit_payment(&session, refused, &now, &mut entropy),
         Err(Error::RetainedRefusal(PublicErrorCode::UnsupportedData))
     ));
     assert!(matches!(
-        f.wallet.submit_intent_with(
+        f.submit_payment(
             &session,
             OperationRequest {
                 operation_id: [0x7a; 16],
                 ..refused
             },
-            &f.store,
             &now,
-            &mut entropy,
-            ordinary_publish
+            &mut entropy
         ),
         Err(Error::RequestConflict)
     ));
     assert!(matches!(
-        f.wallet.submit_intent_with(
+        f.submit_payment(
             &session,
             OperationRequest {
                 operation_id: [0x7a; 16],
                 request_key: [0x7b; 32],
                 ..refused
             },
-            &f.store,
             &now,
-            &mut entropy,
-            ordinary_publish
+            &mut entropy
         ),
         Err(Error::AuthorityUnavailable)
     ));
@@ -802,15 +738,7 @@ fn retained_submit_refusals_extra_ready_keys_and_temporary_loss_preserve_one_int
         ..submit(f.profile)
     };
     let now = f.sample(4_000_000_000);
-    f.wallet
-        .submit_intent_with(
-            &session,
-            next,
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+    f.submit_payment(&session, next, &now, &mut entropy)
         .unwrap();
     assert_eq!(
         f.wallet.authority().unwrap().state.restriction_revision,
@@ -859,32 +787,22 @@ fn retained_submit_refusals_extra_ready_keys_and_temporary_loss_preserve_one_int
         .unwrap();
     assert!(payment(&f.wallet).signed.is_some());
     let own = owner(&mut f.wallet);
-    f.wallet
-        .cancel_with(
-            ReadSession::Owner(&own),
-            OperationRequest {
-                request_key: [0x77; 32],
-                ..submit(f.profile)
-            },
-            Some(&f.store),
-            Some(&after),
-            &mut entropy,
-            ordinary_publish,
-        )
-        .unwrap();
+    f.cancel_payment(
+        ReadSession::Owner(&own),
+        OperationRequest {
+            request_key: [0x77; 32],
+            ..submit(f.profile)
+        },
+        &after,
+        &mut entropy,
+    )
+    .unwrap();
     let closed = OperationRequest {
         request_key: [0x74; 32],
         ..submit(f.profile)
     };
     assert!(matches!(
-        f.wallet.submit_intent_with(
-            &session,
-            closed,
-            &f.store,
-            &after,
-            &mut entropy,
-            ordinary_publish
-        ),
+        f.submit_payment(&session, closed, &after, &mut entropy),
         Err(Error::RetainedRefusal(PublicErrorCode::StaleState))
     ));
     let (_, plain) = disk(&f.scratch, f.profile);
@@ -925,14 +843,11 @@ fn ready_custody_authority_watch_spend_and_restart_reducers_retain_fixed_history
         };
         let now = f.sample(1_000_000_000);
         let PrepareAdmission::Planned(work) = f
-            .wallet
-            .prepare_start_with(
+            .prepare_payment(
                 &session,
                 request(f.profile, "no-change"),
-                &f.store,
                 &now,
                 &mut entropy,
-                ordinary_publish,
             )
             .unwrap()
         else {
@@ -1151,15 +1066,7 @@ fn owned_signing_uses_fixed_mixed_inputs_including_an_unallocated_watched_change
         ..request(f.profile, "change")
     };
     let PrepareAdmission::Planned(work) = f
-        .wallet
-        .prepare_start_with(
-            &session,
-            command,
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+        .prepare_payment(&session, command, &now, &mut entropy)
         .unwrap()
     else {
         panic!("new mixed-input plan")

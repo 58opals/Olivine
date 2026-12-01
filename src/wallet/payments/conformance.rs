@@ -269,6 +269,46 @@ impl Fixture {
             )
             .unwrap()
     }
+
+    fn prepare_payment(
+        &mut self,
+        actor: &IntegrationSession,
+        command: PrepareRequest,
+        now: &Sample,
+        entropy: &mut dyn Entropy,
+    ) -> Result<PrepareAdmission> {
+        self.wallet
+            .prepare_start_with(actor, command, &self.store, now, entropy, ordinary_publish)
+    }
+
+    fn submit_payment(
+        &mut self,
+        actor: &IntegrationSession,
+        command: OperationRequest,
+        now: &Sample,
+        entropy: &mut dyn Entropy,
+    ) -> Result<[u8; 16]> {
+        self.wallet
+            .submit_intent_with(actor, command, &self.store, now, entropy, ordinary_publish)
+    }
+
+    fn cancel_payment(
+        &mut self,
+        actor: ReadSession<'_>,
+        command: OperationRequest,
+        now: &Sample,
+        entropy: &mut dyn Entropy,
+    ) -> Result<[u8; 16]> {
+        self.wallet.cancel_with(
+            actor,
+            command,
+            Some(&self.store),
+            Some(now),
+            entropy,
+            ordinary_publish,
+        )
+    }
+
     fn expect(&self, stage: &str, sequence: u64) {
         let (h, p) = disk(&self.scratch, self.profile);
         assert_eq!(h.sequence, sequence);
@@ -381,10 +421,7 @@ fn both_profiles_durable_two_phase_preview_cancel_and_replay_match_literals() {
         let session = agent(&mut f.wallet, &f.store, &first);
         let mut e = FixedEntropy::new();
         let cmd = request(profile, "change");
-        let admission = f
-            .wallet
-            .prepare_start_with(&session, cmd, &f.store, &first, &mut e, ordinary_publish)
-            .unwrap();
+        let admission = f.prepare_payment(&session, cmd, &first, &mut e).unwrap();
         f.expect("preparing", 45);
         let PrepareAdmission::Planned(work) = admission else {
             panic!("new intention")
@@ -399,21 +436,14 @@ fn both_profiles_durable_two_phase_preview_cancel_and_replay_match_literals() {
         f.expect("prepared", 46);
         let before = fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap();
         assert!(
-            matches!(f.wallet.prepare_start_with(&session,cmd,&f.store,&now,&mut e,ordinary_publish).unwrap(),PrepareAdmission::Retained(id) if id==OP)
+            matches!(f.prepare_payment(&session, cmd, &now, &mut e).unwrap(),PrepareAdmission::Retained(id) if id==OP)
         );
         let changed = PrepareRequest {
             amount_sat: cmd.amount_sat + 1,
             ..cmd
         };
         assert!(matches!(
-            f.wallet.prepare_start_with(
-                &session,
-                changed,
-                &f.store,
-                &now,
-                &mut e,
-                ordinary_publish
-            ),
+            f.prepare_payment(&session, changed, &now, &mut e),
             Err(Error::RequestConflict)
         ));
         assert_eq!(fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(), before);
@@ -425,15 +455,7 @@ fn both_profiles_durable_two_phase_preview_cancel_and_replay_match_literals() {
             request_key: std::array::from_fn(|i| 0xe0 + i as u8),
         };
         assert_eq!(
-            f.wallet
-                .cancel_with(
-                    ReadSession::Owner(&own),
-                    cancel,
-                    Some(&f.store),
-                    Some(&now),
-                    &mut e,
-                    ordinary_publish
-                )
+            f.cancel_payment(ReadSession::Owner(&own), cancel, &now, &mut e)
                 .unwrap(),
             OP
         );
@@ -532,14 +554,7 @@ fn both_profiles_durable_two_phase_preview_cancel_and_replay_match_literals() {
         let session = agent(&mut legacy.wallet, &legacy.store, &now);
         let before = fs::read(legacy.scratch.0.join("w/wallet.oliv")).unwrap();
         assert!(matches!(
-            legacy.wallet.prepare_start_with(
-                &session,
-                cmd,
-                &legacy.store,
-                &now,
-                &mut e,
-                ordinary_publish
-            ),
+            legacy.prepare_payment(&session, cmd, &now, &mut e),
             Err(Error::RetainedRefusal(PublicErrorCode::UnsupportedData))
         ));
         let changed = PrepareRequest {
@@ -547,14 +562,7 @@ fn both_profiles_durable_two_phase_preview_cancel_and_replay_match_literals() {
             ..cmd
         };
         assert!(matches!(
-            legacy.wallet.prepare_start_with(
-                &session,
-                changed,
-                &legacy.store,
-                &now,
-                &mut e,
-                ordinary_publish
-            ),
+            legacy.prepare_payment(&session, changed, &now, &mut e),
             Err(Error::RequestConflict)
         ));
         assert_eq!(
@@ -598,10 +606,8 @@ fn prepublication_and_uncertain_failures_keep_identity_and_restart_safely() {
         let now = f.sample(1_000_000_000);
         let session = agent(&mut f.wallet, &f.store, &now);
         let mut e = FixedEntropy::new();
-        let PrepareAdmission::Planned(work) = f
-            .wallet
-            .prepare_start_with(&session, cmd, &f.store, &now, &mut e, ordinary_publish)
-            .unwrap()
+        let PrepareAdmission::Planned(work) =
+            f.prepare_payment(&session, cmd, &now, &mut e).unwrap()
         else {
             panic!("new intention")
         };
@@ -618,7 +624,7 @@ fn prepublication_and_uncertain_failures_keep_identity_and_restart_safely() {
             before_bytes
         );
         assert!(
-            matches!(f.wallet.prepare_start_with(&session,cmd,&f.store,&now,&mut e,ordinary_publish).unwrap(),PrepareAdmission::Retained(id) if id==OP)
+            matches!(f.prepare_payment(&session, cmd, &now, &mut e).unwrap(),PrepareAdmission::Retained(id) if id==OP)
         );
         let own = owner(&mut f.wallet);
         let cancel = OperationRequest {
@@ -719,15 +725,7 @@ fn each_prepare_publication_uncertainty_reopens_locked_and_closes_original_opera
                 reopen_and_replay(f, "preparing-restart", 46);
             } else {
                 let PrepareAdmission::Planned(work) = f
-                    .wallet
-                    .prepare_start_with(
-                        &session,
-                        command,
-                        &f.store,
-                        &first,
-                        &mut entropy,
-                        ordinary_publish,
-                    )
+                    .prepare_payment(&session, command, &first, &mut entropy)
                     .unwrap()
                 else {
                     panic!("new intention")

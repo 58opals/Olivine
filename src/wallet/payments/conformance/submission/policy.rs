@@ -63,15 +63,7 @@ fn pending(profile: Profile) -> (Fixture, OwnerSession, IntegrationSession, Fixe
     let session = prepare(&mut f, true, &mut entropy);
     expected_plain(&f, "required-prepared");
     let now = f.sample(3_000_000_000);
-    f.wallet
-        .submit_intent_with(
-            &session,
-            submit(profile),
-            &f.store,
-            &now,
-            &mut entropy,
-            ordinary_publish,
-        )
+    f.submit_payment(&session, submit(profile), &now, &mut entropy)
         .unwrap();
     expected_plain(&f, "required-pending");
     (f, owner, session, entropy)
@@ -125,17 +117,14 @@ fn policy_pending_and_real_change_match_frozen_bytes_without_signing_or_history_
         let now = f.sample(5_000_000_000);
         let session = agent(&mut f.wallet, &f.store, &now);
         let PrepareAdmission::Planned(work) = f
-            .wallet
-            .prepare_start_with(
+            .prepare_payment(
                 &session,
                 PrepareRequest {
                     request_key: [0x73; 32],
                     ..request(profile, "change")
                 },
-                &f.store,
                 &now,
                 &mut entropy,
-                ordinary_publish,
             )
             .unwrap()
         else {
