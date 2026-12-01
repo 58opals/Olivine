@@ -417,9 +417,7 @@ impl Reply {
             .map_err(|_| CodecError::InvalidArguments)?;
         let closure_reason = optional_enum(operation.take("closure_reason")?)?;
         let blocker = optional_enum(operation.take("blocker")?)?;
-        let Value::Bool(liability_held) = operation.take("liability_held")? else {
-            return Err(CodecError::InvalidArguments);
-        };
+        let liability_held = boolean(operation.take("liability_held")?)?;
         let txid = optional_setup(operation.take("txid")?, fixed_hex)?;
         let preview = match (
             operation.take("preview")?,
@@ -491,12 +489,7 @@ impl Reply {
             .try_into()
             .map_err(|_| CodecError::InvalidArguments)?;
         let mut account = Obj::new(account)?;
-        if identifier(account.take("wallet_id")?)? != expected_wallet
-            || identifier(account.take("account_id")?)? != expected_account
-            || network(account.take("network")?)? != profile
-        {
-            return Err(CodecError::InvalidArguments);
-        }
+        check_account_scope(&mut account, expected_wallet, expected_account, profile)?;
         let policy = Policy::try_from(text(account.take("policy")?)?.as_str())
             .map_err(|_| CodecError::InvalidArguments)?;
         let mut view = Obj::new(account.take("view")?)?;
@@ -532,12 +525,7 @@ impl Reply {
         profile: Profile,
     ) -> Result<Option<PeerError>> {
         let mut data = Obj::new(self.into_data()?)?;
-        if identifier(data.take("wallet_id")?)? != expected_wallet
-            || identifier(data.take("account_id")?)? != expected_account
-            || network(data.take("network")?)? != profile
-        {
-            return Err(CodecError::InvalidArguments);
-        }
+        check_account_scope(&mut data, expected_wallet, expected_account, profile)?;
         data.take("view")?;
         let peer_error = setup_peer_error(data.optional("peer_error"))?;
         data.finish()?;
@@ -551,12 +539,7 @@ impl Reply {
         profile: Profile,
     ) -> Result<FundingSync> {
         let mut data = Obj::new(self.into_data()?)?;
-        if identifier(data.take("wallet_id")?)? != wallet
-            || identifier(data.take("account_id")?)? != account
-            || network(data.take("network")?)? != profile
-        {
-            return Err(CodecError::InvalidArguments);
-        }
+        check_account_scope(&mut data, wallet, account, profile)?;
         let mut view = Obj::new(data.take("view")?)?;
         let peer_error = setup_peer_error(data.optional("peer_error"))?;
         data.finish()?;
@@ -587,12 +570,7 @@ impl Reply {
         profile: Profile,
     ) -> Result<Option<SetupRecoveryBalance>> {
         let mut data = Obj::new(self.into_data()?)?;
-        if identifier(data.take("wallet_id")?)? != expected_wallet
-            || identifier(data.take("account_id")?)? != expected_account
-            || network(data.take("network")?)? != profile
-        {
-            return Err(CodecError::InvalidArguments);
-        }
+        check_account_scope(&mut data, expected_wallet, expected_account, profile)?;
         let Some(recovery) = data.optional("recovery_scan") else {
             // Older authorities do not report the bounds needed for a subtotal.
             return Ok(None);
@@ -710,6 +688,21 @@ impl Reply {
     }
 }
 
+fn check_account_scope(
+    data: &mut Obj,
+    wallet: [u8; 16],
+    account: [u8; 16],
+    profile: Profile,
+) -> Result<()> {
+    if identifier(data.take("wallet_id")?)? != wallet
+        || identifier(data.take("account_id")?)? != account
+        || network(data.take("network")?)? != profile
+    {
+        return Err(CodecError::InvalidArguments);
+    }
+    Ok(())
+}
+
 fn boolean(value: Value) -> Result<bool> {
     match value {
         Value::Bool(value) => Ok(value),
@@ -798,13 +791,6 @@ fn export_receipt_data(value: Value) -> Result<RecoveryReceipt> {
 }
 
 fn recovery_data(value: Value) -> Result<RecoveryProjection> {
-    fn boolean(value: Value) -> Result<bool> {
-        match value {
-            Value::Bool(value) => Ok(value),
-            _ => Err(CodecError::InvalidArguments),
-        }
-    }
-
     let mut fields = Obj::new(value)?;
     let wallet_id = identifier(fields.take("wallet_id")?)?;
     let account_id = identifier(fields.take("account_id")?)?;
