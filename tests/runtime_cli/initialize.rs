@@ -525,29 +525,12 @@ pub(super) struct Store<'a> {
 }
 impl Store<'_> {
     pub(super) fn start(&self) -> Process {
-        let args = vec![
-            "runtime".into(),
-            "serve".into(),
-            "--profile".into(),
-            name(self.profile).into(),
-            "--state-dir".into(),
-            self.state.as_os_str().to_os_string(),
+        let mut args = runtime_arguments("serve", name(self.profile), self.state);
+        args.extend([
             "--peer".into(),
             self.peer.local_addr().unwrap().to_string().into(),
-        ];
-        let mut process = Process::spawn(command(&args));
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            assert!(
-                process.child.try_wait().unwrap().is_none(),
-                "cold runtime exited before bind"
-            );
-            if self.state.join("owner.sock").exists() && self.state.join("agent.sock").exists() {
-                return process;
-            }
-            assert!(Instant::now() < deadline, "cold runtime bind timed out");
-            thread::sleep(Duration::from_millis(5));
-        }
+        ]);
+        start_bound_runtime(&args, self.state, "cold runtime")
     }
     pub(super) fn owner(
         &self,
@@ -556,37 +539,13 @@ impl Store<'_> {
         params: Option<&str>,
         input: Option<&[u8]>,
     ) -> Output {
-        let mut args = vec![
-            "runtime".into(),
-            "owner".into(),
-            "--profile".into(),
-            name(self.profile).into(),
-            "--state-dir".into(),
-            self.state.as_os_str().to_os_string(),
-        ];
-        if let Some((wallet, recovery)) = pins {
-            args.extend([
-                "--wallet-id".into(),
-                hex(&wallet).into(),
-                "--recovery-generation".into(),
-                hex(&recovery).into(),
-            ]);
-        } else {
-            args.push("--locked".into());
-        }
-        args.extend(["--method".into(), method.into()]);
-        if let Some(params) = params {
-            args.extend(["--params".into(), params.into()]);
-        }
-        let mut cmd = command(&args);
-        if input.is_some() {
-            cmd.stdin(Stdio::piped());
-        }
-        let mut process = Process::spawn(cmd);
-        if let Some(input) = input {
-            write_input(&mut process, input, true);
-        }
-        process.finish()
+        let pins = pins.map(|(wallet, recovery)| (hex(&wallet), hex(&recovery)));
+        let pins = pins
+            .as_ref()
+            .map(|(wallet, recovery)| (wallet.as_str(), recovery.as_str()));
+        let args =
+            runtime_client_arguments(self.state, self.profile, "owner", pins, method, params);
+        run_with_input(command(&args), input)
     }
     pub(super) fn no_peer(&self) {
         assert!(

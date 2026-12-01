@@ -12,14 +12,7 @@ use std::os::fd::AsFd;
 pub(super) mod cases;
 
 fn inspect_args(fixture: &Fixture) -> Vec<OsString> {
-    vec![
-        "runtime".into(),
-        "inspect-owner".into(),
-        "--profile".into(),
-        name(fixture.profile).into(),
-        "--state-dir".into(),
-        fixture.directory.as_os_str().to_owned(),
-    ]
+    runtime_arguments("inspect-owner", name(fixture.profile), &fixture.directory)
 }
 fn with_unread_stdin(mut cmd: Command) -> Output {
     let (reader, mut writer) = io::pipe().unwrap();
@@ -137,21 +130,16 @@ fn public_status(output: &[u8]) -> wire::OwnerStatus {
 }
 fn pinned(fixture: &Fixture, status: wire::OwnerStatus, method: &str) -> Output {
     assert_eq!(status.profile, fixture.profile);
-    let hex = |id: [u8; 16]| id.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let args = vec![
-        "runtime".into(),
-        "owner".into(),
-        "--profile".into(),
-        name(status.profile).into(),
-        "--state-dir".into(),
-        fixture.directory.as_os_str().to_owned(),
-        "--wallet-id".into(),
-        hex(status.wallet_id.unwrap()).into(),
-        "--recovery-generation".into(),
-        hex(status.recovery_generation.unwrap()).into(),
-        "--method".into(),
-        method.into(),
-    ];
+    let wallet = initialize::hex(&status.wallet_id.unwrap());
+    let recovery = initialize::hex(&status.recovery_generation.unwrap());
+    let args = runtime_client_arguments(
+        &fixture.directory,
+        status.profile,
+        "owner",
+        Some((&wallet, &recovery)),
+        method,
+        None,
+    );
     Process::spawn(command(&args)).finish()
 }
 #[test]

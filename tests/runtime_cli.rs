@@ -225,32 +225,21 @@ impl Fixture {
     }
 
     fn serve_args_for_peer(&self, peer: &str) -> Vec<OsString> {
-        vec![
-            "runtime".into(),
-            "serve".into(),
-            "--profile".into(),
-            name(self.profile).into(),
-            "--state-dir".into(),
-            self.directory.clone().into_os_string(),
+        let mut args = runtime_arguments("serve", name(self.profile), &self.directory);
+        args.extend([
             "--peer".into(),
             peer.into(),
             "--chain-store".into(),
             self.directory.join("headers.dat").into_os_string(),
             "--context".into(),
             self.directory.join("context.hex").into_os_string(),
-        ]
+        ]);
+        args
     }
 
     fn recover_endpoints(&self) -> Output {
-        Process::spawn(command(&[
-            "runtime".into(),
-            "recover-endpoints".into(),
-            "--profile".into(),
-            name(self.profile).into(),
-            "--state-dir".into(),
-            self.directory.clone().into_os_string(),
-        ]))
-        .finish()
+        let args = runtime_arguments("recover-endpoints", name(self.profile), &self.directory);
+        Process::spawn(command(&args)).finish()
     }
 
     fn start(&self) -> Process {
@@ -262,21 +251,7 @@ impl Fixture {
     }
 
     fn start_with_args(&self, args: Vec<OsString>) -> Process {
-        let mut process = Process::spawn(command(&args));
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            assert!(
-                process.child.try_wait().unwrap().is_none(),
-                "foreground exited before bind"
-            );
-            if self.directory.join("owner.sock").exists()
-                && self.directory.join("agent.sock").exists()
-            {
-                return process;
-            }
-            assert!(Instant::now() < deadline, "foreground bind timed out");
-            thread::sleep(Duration::from_millis(5));
-        }
+        start_bound_runtime(&args, &self.directory, "foreground")
     }
 
     fn client_args(
@@ -286,29 +261,14 @@ impl Fixture {
         method: &str,
         params: Option<&str>,
     ) -> Vec<OsString> {
-        let mut args = vec![
-            "runtime".into(),
-            if owner { "owner" } else { "agent" }.into(),
-            "--profile".into(),
-            name(self.profile).into(),
-            "--state-dir".into(),
-            self.directory.clone().into_os_string(),
-        ];
-        if locked {
-            args.push("--locked".into());
-        } else {
-            args.extend([
-                "--wallet-id".into(),
-                WALLET.into(),
-                "--recovery-generation".into(),
-                RECOVERY.into(),
-            ]);
-        }
-        args.extend(["--method".into(), method.into()]);
-        if let Some(params) = params {
-            args.extend(["--params".into(), params.into()]);
-        }
-        args
+        runtime_client_arguments(
+            &self.directory,
+            self.profile,
+            if owner { "owner" } else { "agent" },
+            (!locked).then_some((WALLET, RECOVERY)),
+            method,
+            params,
+        )
     }
 
     fn client(
@@ -326,20 +286,7 @@ impl Fixture {
                 .env("OLIVINE_CREDENTIAL_GENERATION", "2")
                 .env("OLIVINE_CREDENTIAL_KEY", AGENT_KEY);
         }
-        if input.is_some() {
-            command.stdin(Stdio::piped());
-        }
-        let mut process = Process::spawn(command);
-        if let Some(input) = input {
-            process
-                .child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(input)
-                .unwrap();
-        }
-        process.finish()
+        run_with_input(command, input)
     }
 
     fn assert_no_peer_connection(&self) {
@@ -359,6 +306,66 @@ fn command(args: &[OsString]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_olivine"));
     command.args(args).env_clear().stdin(Stdio::null());
     command
+}
+
+fn runtime_arguments(action: &str, profile: &str, state: &Path) -> Vec<OsString> {
+    vec![
+        "runtime".into(),
+        action.into(),
+        "--profile".into(),
+        profile.into(),
+        "--state-dir".into(),
+        state.as_os_str().to_owned(),
+    ]
+}
+
+fn runtime_client_arguments(
+    state: &Path,
+    profile: Profile,
+    role: &str,
+    pins: Option<(&str, &str)>,
+    method: &str,
+    params: Option<&str>,
+) -> Vec<OsString> {
+    let mut args = runtime_arguments(role, name(profile), state);
+    if let Some((wallet, recovery)) = pins {
+        args.extend([
+            "--wallet-id".into(),
+            wallet.into(),
+            "--recovery-generation".into(),
+            recovery.into(),
+        ]);
+    } else {
+        args.push("--locked".into());
+    }
+    args.extend(["--method".into(), method.into()]);
+    if let Some(params) = params {
+        args.extend(["--params".into(), params.into()]);
+    }
+    args
+}
+
+fn start_bound_runtime(args: &[OsString], state: &Path, label: &str) -> Process {
+    let mut process = Process::spawn(command(args));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        assert!(
+            process.child.try_wait().unwrap().is_none(),
+            "{label} exited before bind"
+        );
+        if state.join("owner.sock").exists() && state.join("agent.sock").exists() {
+            return process;
+        }
+        assert!(Instant::now() < deadline, "{label} bind timed out");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn run_with_input(command: Command, input: Option<&[u8]>) -> Output {
+    match input {
+        Some(input) => initialize::protected_input::piped_input(command, input, true),
+        None => Process::spawn(command).finish(),
+    }
 }
 
 struct Process {

@@ -17,16 +17,9 @@ use super::initialize::{Store, Temporary, control};
 const RECOVERED: &[u8] = b"{\"ok\":true,\"data\":{\"recovered\":true}}\n";
 
 fn arguments(state: &Path, package: &Path, profile: &str) -> Vec<OsString> {
-    vec![
-        "runtime".into(),
-        "recover".into(),
-        "--profile".into(),
-        profile.into(),
-        "--state-dir".into(),
-        state.as_os_str().to_owned(),
-        "--recovery-package".into(),
-        package.as_os_str().to_owned(),
-    ]
+    let mut args = runtime_arguments("recover", profile, state);
+    args.extend(["--recovery-package".into(), package.as_os_str().to_owned()]);
+    args
 }
 fn recover(state: &Path, package: &Path, case: &cases::StateCase, new: &[u8]) -> Output {
     piped_input(

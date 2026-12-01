@@ -174,20 +174,14 @@ fn old_integration_read(
     key: &[u8],
 ) -> Output {
     let credential_generation = u64::from_le_bytes(binding[16..24].try_into().unwrap());
-    let mut command = command(&[
-        "runtime".into(),
-        "agent".into(),
-        "--profile".into(),
-        "mainnet".into(),
-        "--state-dir".into(),
-        wallet.as_os_str().to_owned(),
-        "--wallet-id".into(),
-        wallet_id.into(),
-        "--recovery-generation".into(),
-        generation.into(),
-        "--method".into(),
-        "list_wallets".into(),
-    ]);
+    let mut command = command(&runtime_client_arguments(
+        wallet,
+        Profile::Mainnet,
+        "agent",
+        Some((wallet_id, generation)),
+        "list_wallets",
+        None,
+    ));
     command
         .env("OLIVINE_INTEGRATION_ID", hex(&binding[..16]))
         .env(

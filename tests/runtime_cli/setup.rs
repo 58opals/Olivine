@@ -42,21 +42,7 @@ pub(super) fn setup(state: &Path, action: &str, args: &[&str]) -> Command {
 }
 
 pub(super) fn invoke(state: &Path, action: &str, args: &[&str], input: Option<&[u8]>) -> Output {
-    let mut command = setup(state, action, args);
-    if input.is_some() {
-        command.stdin(Stdio::piped());
-    }
-    let mut process = Process::spawn(command);
-    if let Some(bytes) = input {
-        process
-            .child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(bytes)
-            .unwrap();
-    }
-    process.finish()
+    run_with_input(setup(state, action, args), input)
 }
 
 pub(super) fn success(output: Output) -> Vec<u8> {

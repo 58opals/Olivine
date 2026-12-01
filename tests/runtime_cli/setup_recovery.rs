@@ -47,18 +47,13 @@ fn request(directory: &Path, context: OwnerContext, command: wire::Command) -> V
 }
 
 fn verify_address(directory: &Path, role: &str, context: OwnerContext, params: &str) -> Output {
-    let mut args = vec![
-        "runtime".into(),
-        role.into(),
-        "--profile".into(),
-        "mainnet".into(),
-        "--state-dir".into(),
-        directory.as_os_str().to_owned(),
+    let mut args = runtime_arguments(role, "mainnet", directory);
+    args.extend([
         "--method".into(),
         "verify_recovered_receive_address".into(),
         "--params".into(),
         params.into(),
-    ];
+    ]);
     match context {
         OwnerContext::Locked => args.push("--locked".into()),
         OwnerContext::Unlocked {

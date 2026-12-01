@@ -142,18 +142,14 @@ fn exact_native_argv_and_help_expectations_run_before_input_or_authority() {
 }
 
 fn bridge_command(directory: &Path, profile: Profile, wallet: &str, recovery: &str) -> Command {
-    let mut cmd = command(&[
-        "runtime".into(),
-        "mcp".into(),
-        "--profile".into(),
-        name(profile).into(),
-        "--state-dir".into(),
-        directory.as_os_str().to_owned(),
+    let mut args = runtime_arguments("mcp", name(profile), directory);
+    args.extend([
         "--wallet-id".into(),
         wallet.into(),
         "--recovery-generation".into(),
         recovery.into(),
     ]);
+    let mut cmd = command(&args);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1111,19 +1107,9 @@ fn fresh_wallet_exposes_owner_approval_policy_through_real_mcp() {
     let root = Temporary::new();
     let profile = Profile::Mainnet;
     let state = root.0.join("fresh");
-    let mut initialize = command(&[
-        "runtime".into(),
-        "initialize".into(),
-        "--profile".into(),
-        name(profile).into(),
-        "--state-dir".into(),
-        state.as_os_str().to_owned(),
-    ]);
-    initialize.stdin(Stdio::piped());
-    let mut creator = Process::spawn(initialize);
-    creator.child.stdin.take().unwrap().write_all(PASS).unwrap();
+    let initialize = command(&runtime_arguments("initialize", name(profile), &state));
     assert_output(
-        creator.finish(),
+        run_with_input(initialize, Some(PASS)),
         0,
         b"{\"ok\":true,\"data\":{\"initialized\":true}}\n",
         b"",
@@ -1159,22 +1145,14 @@ fn fresh_wallet_exposes_owner_approval_policy_through_real_mcp() {
     let wallet = super::initialize::hex(&status.wallet_id.unwrap());
     let recovery = super::initialize::hex(&status.recovery_generation.unwrap());
     let owner = |method: &str, params: &str| {
-        command(&[
-            "runtime".into(),
-            "owner".into(),
-            "--profile".into(),
-            name(profile).into(),
-            "--state-dir".into(),
-            runtime.directory.as_os_str().to_owned(),
-            "--wallet-id".into(),
-            wallet.as_str().into(),
-            "--recovery-generation".into(),
-            recovery.as_str().into(),
-            "--method".into(),
-            method.into(),
-            "--params".into(),
-            params.into(),
-        ])
+        command(&runtime_client_arguments(
+            &runtime.directory,
+            profile,
+            "owner",
+            Some((&wallet, &recovery)),
+            method,
+            Some(params),
+        ))
     };
     let wallet_params = format!(r#"{{"wallet_id":"{wallet}"}}"#);
     let owner_account = Process::spawn(owner("list_accounts", &wallet_params)).finish();
