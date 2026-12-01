@@ -105,7 +105,7 @@ Usage:
   olivine setup backup-words [--directory ABS]
   olivine setup restore-words --directory NEW_ABS --profile mainnet|chipnet [--account-path M] [--seed-passphrase] [--expected-first-receive ADDRESS] [--passphrase-stdin]
   olivine setup restore-saved-words --directory NEW_ABS --pairing-directory ABS --backup-directory ABS --invitation HEX
-  olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--passphrase-stdin]
+  olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N
   olivine setup funding-address --directory ABS --client NAME [--stdio-unlock-fifo ABS [--peer IP:PORT]]
   olivine setup funding-readiness --directory ABS --profile mainnet|chipnet --client NAME --pairing-directory ABS --operation-id ID [--retain-evidence yes]
@@ -180,8 +180,8 @@ and m/44'/1'/0' (Chipnet). Use --account-path for an absolute BIP32 account path
 On an owner-controlled device, restore-words and prove-recovery-words accept
 --passphrase-stdin with protected FIFO input containing the words and local vault
 passphrase in the same two-field format as restore.
-With --seed-passphrase, restore-words takes words, BIP39 seed passphrase and vault
-passphrase through the same FIFO, or asks privately in Terminal. Init with
+With --seed-passphrase, restore-words and prove-recovery-words take words, BIP39
+seed passphrase and vault passphrase by FIFO, or ask privately in Terminal. Init with
 --seed-passphrase takes vault passphrase, seed passphrase and seed confirmation by
 FIFO. The seed passphrase uses UTF-8. Each field starts with a u16 little-endian
 byte length and the last field ends at EOF. Use separate vault and seed passphrases.
@@ -453,8 +453,10 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             || (matches!(action.to_str(), Some("dedicated" | "onboard" | "launcher"))
                 && flag == "--discover-peers")
             || (action == "onboard" && flag == "--offline")
-            || (matches!(action.to_str(), Some("init" | "restore-words"))
-                && flag == "--seed-passphrase")
+            || (matches!(
+                action.to_str(),
+                Some("init" | "restore-words" | "prove-recovery-words")
+            ) && flag == "--seed-passphrase")
             || (matches!(
                 action.to_str(),
                 Some("restore-words" | "prove-recovery-words" | "recovery-sweep")

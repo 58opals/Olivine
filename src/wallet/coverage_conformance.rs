@@ -876,7 +876,13 @@ fn failed_scope_publication_and_reopen_never_promote_cache_or_stored_currentness
     // A recovery-words check on this active wallet must leave the retained
     // preparation for ordinary startup to reconcile.
     assert!(matches!(
-        reopened.verify_words_receive_address(old::PASS, profile, 0, &[0; 20], &[0; 32]),
+        reopened.verify_words_receive_address(
+            old::PASS,
+            profile,
+            0,
+            &[0; 20],
+            &bip32::Seed::Words([0; 32]),
+        ),
         Err(Error::AuthorityUnavailable)
     ));
     assert!(reopened.is_locked());

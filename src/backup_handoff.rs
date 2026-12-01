@@ -708,7 +708,7 @@ pub fn acknowledge_saved_backup(
 pub(crate) struct SavedWords {
     owner: Identity,
     request: VerifiedRequest,
-    pub(crate) entropy: Secret<32>,
+    seed: crate::bip32::Seed,
 }
 
 impl SavedWords {
@@ -716,14 +716,18 @@ impl SavedWords {
         self.request.binding().profile
     }
 
+    pub(crate) fn seed_for_restore(&self) -> crate::bip32::Seed {
+        self.seed.clone()
+    }
+
     pub(crate) fn prove(self, wallet: &Wallet, local_phrase: &[u8]) -> Result<String> {
-        prove_restored_words(
-            &self.request,
-            &self.owner,
-            wallet,
-            local_phrase,
-            self.entropy.as_bytes(),
-        )
+        prove_restored_words(&self.request, &self.owner, wallet, local_phrase, &self.seed)
+    }
+}
+
+impl Drop for SavedWords {
+    fn drop(&mut self) {
+        self.seed.clear();
     }
 }
 
@@ -741,7 +745,7 @@ pub(crate) fn saved_words(
         return Err(Unavailable);
     }
     let address = binding.address();
-    let entropy = saved_receive_words(
+    let seed = saved_receive_words(
         &package,
         binding.profile,
         phrase,
@@ -754,7 +758,7 @@ pub(crate) fn saved_words(
     Ok(SavedWords {
         owner,
         request,
-        entropy,
+        seed,
     })
 }
 
@@ -785,7 +789,7 @@ pub(crate) fn prove_recovery_words(
     request_hex: &str,
     wallet: &Wallet,
     local_phrase: &[u8],
-    entropy: &[u8; 32],
+    seed: &crate::bip32::Seed,
 ) -> Result<String> {
     let invitation =
         wallet_state::unhex::<INVITATION_LEN>(invitation_hex).map_err(|_| Unavailable)?;
@@ -810,7 +814,7 @@ pub(crate) fn prove_recovery_words(
     if request.invitation() != invitation {
         return Err(Error::InvitationMismatch);
     }
-    prove_restored_words(&verified, &identity, wallet, local_phrase, entropy)
+    prove_restored_words(&verified, &identity, wallet, local_phrase, seed)
 }
 
 fn prove_restored_words(
@@ -818,7 +822,7 @@ fn prove_restored_words(
     identity: &Identity,
     wallet: &Wallet,
     local_phrase: &[u8],
-    entropy: &[u8; 32],
+    seed: &crate::bip32::Seed,
 ) -> Result<String> {
     let binding = verified.binding();
     wallet
@@ -827,13 +831,178 @@ fn prove_restored_words(
             binding.profile,
             binding.child_index,
             &binding.address_hash,
-            entropy,
+            seed,
         )
         .map_err(|_| Unavailable)?;
     let proof = verified
         .sign_words_proof(identity.secret.as_bytes())
         .map_err(|_| Unavailable)?;
     Ok(wallet_state::hex(&proof.encode()))
+}
+
+#[cfg(test)]
+#[test]
+fn configured_saved_backup_reconstructs_the_indexed_receive_proof() {
+    use crate::{
+        authority::Policy,
+        bip32, bip39,
+        custody::{Header, Key, Kind},
+        test_fixture::ScratchDirectory,
+    };
+
+    let scratch = ScratchDirectory::new("olivine-saved-words");
+    let source_pairing = scratch.path("source-pairing");
+    let owner_pairing = scratch.path("owner-pairing");
+    let received = scratch.path("received");
+    let saved_path = scratch.path("saved-copy");
+    for directory in [&source_pairing, &owner_pairing, &received] {
+        ensure_private_directory(directory).unwrap();
+    }
+    let source = Identity::from_secret(Secret::from_bytes([7; 32])).unwrap();
+    let owner = Identity::from_secret(Secret::from_bytes([8; 32])).unwrap();
+    for (directory, local, peer) in [
+        (&source_pairing, &source, &owner),
+        (&owner_pairing, &owner, &source),
+    ] {
+        establish(directory, KEY, local.secret.as_bytes()).unwrap();
+        establish(directory, PEER, &peer.public).unwrap();
+    }
+
+    // Independent Electron Cash vector using an NFKD passphrase and a mixed path.
+    const ADDRESS: &str = "bitcoincash:qpjran3yzzg0cn7jgv3qf5zva9n3m06qfyu9k4x5ez";
+    const CODE: &[u8] = b"public configured backup recovery code";
+    const VAULT: &[u8] = b"public configured restored vault fixture";
+    let profile = Profile::Mainnet;
+    let entropy = bip39::Entropy::from_slice(&(0..24).collect::<Vec<u8>>()).unwrap();
+    let seed = bip32::Seed::from_mnemonic(
+        entropy,
+        "Caf\u{e9} \u{212b} \u{d55c}\u{ae00}",
+        Some("m/2'/7/1'".parse().unwrap()),
+        false,
+    );
+    let recovery = wallet_state::Recovery {
+        account: [2; 16],
+        seed,
+        receive_next: 6,
+        receive_watch_next: None,
+        change_next: 0,
+        change_watch_next: None,
+        default_policy: Policy::Autonomous,
+        policy_revision: 1,
+        frontiers_complete: true,
+        source_sequence: 3,
+        source_hash: [9; 32],
+    };
+    let header = Header {
+        profile,
+        wallet_id: [1; 16],
+        recovery_generation: [3; 16],
+        salt: [4; 16],
+        nonce: [5; 24],
+        sequence: recovery.source_sequence,
+        kind: Kind::Recovery,
+        plaintext_schema: recovery.recovery_schema(),
+    };
+    let package = Key::derive(CODE, &header.salt)
+        .unwrap()
+        .seal(&header, &recovery.encode(profile).unwrap())
+        .unwrap();
+    let binding = Binding {
+        profile,
+        wallet_id: header.wallet_id,
+        account_id: recovery.account,
+        operation_id: [4; 16],
+        child_index: 5,
+        address_hash: cashaddr::decode(cashaddr::Network::Mainnet, ADDRESS).unwrap(),
+        package_sha256: sha256(&package),
+    };
+    let invitation = InvitationId::new([6; 32]).unwrap();
+    let request = SignedRequest::sign(
+        invitation,
+        binding,
+        source.secret.as_bytes(),
+        &source.public,
+        &owner.public,
+    )
+    .unwrap();
+    establish(&source_pairing, REQUEST, &request.encode()).unwrap();
+    deliver(&received, &request, &package).unwrap();
+    save_selected_for_owner(
+        &owner_pairing,
+        invitation.encode(),
+        &received.join(REQUEST),
+        &received.join(BACKUP),
+        &saved_path,
+    )
+    .unwrap();
+    assert!(matches!(
+        saved_words(&owner_pairing, invitation.encode(), &saved_path, VAULT),
+        Err(Unavailable)
+    ));
+
+    let saved = saved_words(&owner_pairing, invitation.encode(), &saved_path, CODE).unwrap();
+    let destination = scratch.path("restored");
+    let (wallet, addresses) = Wallet::recover_mnemonic_after_validation(
+        || Ok(destination.clone()),
+        saved.profile(),
+        saved.seed_for_restore(),
+        VAULT,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        addresses,
+        [
+            "bitcoincash:qz8a6n67a70w7yrtyc68cf7gec675908cc292jap5e",
+            "bitcoincash:qp0wgcwel8qee0dpy3qdka8t4r6f94slwsm8sqtf02"
+        ]
+    );
+    drop(wallet);
+    let mut wallet = Wallet::open(&destination, profile).unwrap();
+    let proof = saved.prove(&wallet, VAULT).unwrap();
+    assert!(wallet.is_locked());
+    let expected = format!(
+        r#"{{"network":"mainnet","wallet_id":"{}","account_id":"{}","operation_id":"{}","child_index":"5","address":"{ADDRESS}","proof":"{proof}"}}"#,
+        wallet_state::hex(&binding.wallet_id),
+        wallet_state::hex(&binding.account_id),
+        wallet_state::hex(&binding.operation_id)
+    );
+    verify_words_proof(&source_pairing, expected.as_bytes()).unwrap();
+    wallet.unlock(VAULT).unwrap();
+    let info = wallet.info().unwrap();
+    assert!(info.restricted && !info.authority_history_complete);
+    assert_eq!((info.receive_next, info.change_next), (0, 0));
+}
+
+#[test]
+fn words_proof_accepts_equivalent_legacy_and_configured_default_accounts() {
+    use crate::{bip32, bip39, test_fixture::ScratchDirectory};
+
+    const VAULT: &[u8] = b"public equivalent default account fixture";
+    let scratch = ScratchDirectory::new("olivine-equivalent-words");
+    let profile = Profile::Mainnet;
+    let configured = bip32::Seed::Configured(Box::new(bip32::ConfiguredSeed {
+        entropy: bip39::Entropy::from_slice(&[0; 32]).unwrap(),
+        path: bip32::AccountPath::for_network(false),
+        uses_passphrase: false,
+        derived: bip39::seed(&[0; 32]),
+    }));
+    let (wallet, _) = Wallet::recover_mnemonic_after_validation(
+        || Ok(scratch.path("restored")),
+        profile,
+        configured,
+        VAULT,
+        None,
+    )
+    .unwrap();
+    let address = cashaddr::decode(
+        cashaddr::Network::Mainnet,
+        "bitcoincash:qrlx08e6d7t26h3sl0k7m0xpvnsgjj62cyuprdfldg",
+    )
+    .unwrap();
+    wallet
+        .verify_words_receive_address(VAULT, profile, 5, &address, &bip32::Seed::Words([0; 32]))
+        .unwrap();
 }
 
 fn authenticate_request(pairing: &Path, request: SignedRequest) -> Result<VerifiedRequest> {

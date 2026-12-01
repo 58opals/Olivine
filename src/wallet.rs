@@ -606,8 +606,8 @@ fn authenticate_saved_receive(
     Ok(recovery)
 }
 
-/// Reconstruct the standard English words from an authenticated package and
-/// parse them through the same checksum path as a manual words-only restore.
+/// Verify the mnemonic round trip in an authenticated package, preserving
+/// the saved account path and derived material for a configured wallet.
 pub(crate) fn saved_receive_words(
     package: &[u8],
     profile: Profile,
@@ -616,7 +616,7 @@ pub(crate) fn saved_receive_words(
     account_id: [u8; 16],
     child_index: u32,
     expected_address: &str,
-) -> Result<Secret<32>> {
+) -> Result<bip32::Seed> {
     passphrase(recovery_phrase)?;
     let recovery = authenticate_saved_receive(
         package,
@@ -627,13 +627,17 @@ pub(crate) fn saved_receive_words(
         child_index,
         expected_address,
     )?;
-    let bip32::Seed::Words(entropy) = &recovery.seed else {
-        return Err(Error::UnsupportedData);
-    };
-    let words = crate::bip39::mnemonic(entropy);
-    crate::bip39::parse(words.as_bytes())
-        .map(Secret::from_bytes)
-        .map_err(|_| Error::InvalidState)
+    let words = recovery.seed.mnemonic().ok_or(Error::UnsupportedData)?;
+    if matches!(&recovery.seed, bip32::Seed::Words(_)) {
+        return crate::bip39::parse(words.as_bytes())
+            .map(bip32::Seed::Words)
+            .map_err(|_| Error::InvalidState);
+    }
+    let entropy = crate::bip39::parse_entropy(words.as_bytes()).map_err(|_| Error::InvalidState)?;
+    if entropy.as_bytes() != recovery.seed.bytes() {
+        return Err(Error::InvalidState);
+    }
+    Ok(recovery.seed.clone())
 }
 fn bootstrap(directory: &Directory) -> Result<Secret<32>> {
     let mut bytes = Plaintext(directory.read(OWNER_FILE, 32).map_err(Error::Storage)?);
@@ -1812,7 +1816,7 @@ impl Wallet {
         profile: Profile,
         child_index: u32,
         address_hash: &[u8; 20],
-        entropy: &[u8; 32],
+        candidate: &bip32::Seed,
     ) -> Result<()> {
         let (state, _, _) = self.authenticate_locked_snapshot(local_phrase)?;
         if state.profile != profile
@@ -1820,15 +1824,21 @@ impl Wallet {
             || state.authority_complete
             || state.restore.is_some()
             || !state.seed.is_words()
+            || !candidate.is_words()
             || child_index >= bip32::EXHAUSTED
             || receive_child_hash(&state.seed, profile, child_index)? != *address_hash
         {
             return Err(Error::AuthorityUnavailable);
         }
-        let mut candidate = bip32::Seed::Words(*entropy);
-        let hash = receive_child_hash(&candidate, profile, child_index);
-        candidate.clear();
-        if hash? != *address_hash {
+        // Compare canonical options rather than the persisted profile tag.
+        let default_path = bip32::AccountPath::for_network(profile == Profile::Chipnet);
+        let options = |seed: &bip32::Seed| match seed {
+            bip32::Seed::Configured(seed) => (seed.path.clone(), seed.uses_passphrase),
+            _ => (default_path.clone(), false),
+        };
+        if options(&state.seed) != options(candidate)
+            || receive_child_hash(candidate, profile, child_index)? != *address_hash
+        {
             return Err(Error::AuthorityUnavailable);
         }
         self.current_bytes().map(drop)

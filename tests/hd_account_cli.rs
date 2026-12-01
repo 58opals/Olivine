@@ -1,7 +1,10 @@
 //! Independent BCH address vectors through the ordinary protected setup CLI.
 
 use olivine::{
+    cashaddr::{self, Network},
     contextual::Profile,
+    hash::sha256,
+    schnorr, secp256k1,
     wallet::{Error as WalletError, Wallet},
 };
 use std::{
@@ -288,4 +291,141 @@ fn init_requires_seed_confirmation_and_reopens_with_only_the_vault_passphrase() 
     let expected_path = format!("Account path: {ACCOUNT}");
     assert!(stdout.lines().any(|line| line == expected_path), "{stdout}");
     reopen(&destination, Profile::Chipnet, false);
+}
+
+#[test]
+fn prove_recovery_words_binds_the_configured_nonzero_receive_child() {
+    const WORDS: &str = "abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rib";
+    const PATH: &str = "m/2'/7/1'";
+    const PHRASE: &str = "Caf\u{00e9} \u{212b} \u{d55c}\u{ae00}";
+    const NFKD: &str = "Cafe\u{0301} A\u{030a} \u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}";
+    // Wallet's pinned Electron Cash 4.4.6 Unicode fixture, receive child 5.
+    const INDEX: u32 = 5;
+    const ADDRESS: &str = "bitcoincash:qpjran3yzzg0cn7jgv3qf5zva9n3m06qfyu9k4x5ez";
+    let parent = PrivateParent::new();
+    let destination = parent.0.join("restore");
+    let pairing = parent.0.join("pairing");
+    let mut restore = restore(&destination, Profile::Mainnet);
+    restore.args(["--account-path", PATH, "--seed-passphrase"]);
+    assert_restored(
+        protected(
+            restore,
+            &framed(&[WORDS.as_bytes(), PHRASE.as_bytes(), VAULT.as_bytes()]),
+        ),
+        [
+            "bitcoincash:qz8a6n67a70w7yrtyc68cf7gec675908cc292jap5e",
+            "bitcoincash:qp0wgcwel8qee0dpy3qdka8t4r6f94slwsm8sqtf02",
+        ],
+    );
+
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+    fs::DirBuilder::new().mode(0o700).create(&pairing).unwrap();
+    let issuer = [3; 32];
+    let owner = [4; 32];
+    let issuer_public = secp256k1::public_key(&issuer).unwrap();
+    let owner_public = secp256k1::public_key(&owner).unwrap();
+    for (file, contents) in [
+        ("signing.key", owner.as_slice()),
+        ("peer.key", &issuer_public),
+    ] {
+        fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(pairing.join(file))
+            .unwrap()
+            .write_all(contents)
+            .unwrap();
+    }
+    let invitation = [&[1], &[9; 32][..]].concat();
+    let hash = cashaddr::decode(Network::Mainnet, ADDRESS).unwrap();
+    let signed = |index: u32| {
+        let payload = [
+            &[3],
+            &invitation[1..],
+            &[1],
+            &[1; 16],
+            &[2; 16],
+            &[3; 16],
+            &index.to_be_bytes(),
+            &hash,
+        ]
+        .concat();
+        let digest = sha256(
+            &[
+                b"olivine/backup-handoff/source-request/v3\0".as_slice(),
+                &issuer_public,
+                &owner_public,
+                &payload,
+            ]
+            .concat(),
+        );
+        let signature = schnorr::sign(&issuer, &digest).unwrap();
+        let proof_digest = sha256(
+            &[
+                b"olivine/backup-handoff/owner-words-proof/v1\0".as_slice(),
+                &digest,
+                &signature,
+            ]
+            .concat(),
+        );
+        let proof = [
+            &invitation[..],
+            &schnorr::sign(&owner, &proof_digest).unwrap(),
+        ]
+        .concat();
+        ([payload, signature.to_vec()].concat(), proof)
+    };
+    let run = |request: &[u8], path: &str, phrase: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_olivine"));
+        command
+            .env_clear()
+            .args(["setup", "prove-recovery-words", "--directory"])
+            .arg(&destination)
+            .arg("--pairing-directory")
+            .arg(&pairing)
+            .args([
+                "--invitation",
+                &hex(&invitation),
+                "--signed-request",
+                &hex(request),
+            ])
+            .args([
+                "--account-path",
+                path,
+                "--seed-passphrase",
+                "--passphrase-stdin",
+            ]);
+        protected(
+            command,
+            &framed(&[WORDS.as_bytes(), phrase.as_bytes(), VAULT.as_bytes()]),
+        )
+    };
+
+    let snapshot = destination.join("wallet/wallet.oliv");
+    let original = fs::read(&snapshot).unwrap();
+    let (request, proof) = signed(INDEX);
+    let expected = format!(
+        "{{\"schema_version\":1,\"status\":\"wordsVerified\",\"proof\":\"{}\"}}\n",
+        hex(&proof)
+    );
+    for (path, phrase) in [(PATH, PHRASE), ("m/2h/7/1h", NFKD)] {
+        let result = run(&request, path, phrase);
+        assert!(result.status.success());
+        assert!(result.stderr.is_empty());
+        assert_eq!(result.stdout, expected.as_bytes());
+    }
+    for refused in [
+        run(&request, "m/2'/8/1'", PHRASE),
+        run(&request, PATH, "wrong seed"),
+        run(&signed(1).0, PATH, PHRASE),
+    ] {
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(refused.stdout.is_empty());
+        assert_eq!(
+            refused.stderr,
+            b"Could not verify the recovery words for this receive request.\n"
+        );
+    }
+    assert_eq!(fs::read(snapshot).unwrap(), original);
 }
