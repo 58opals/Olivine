@@ -317,13 +317,7 @@ fn write_unlock_fifo(fifo: &Path, phrase: &[u8]) -> Process {
         .arg(fifo)
         .stdin(Stdio::piped());
     let mut writer = Process::spawn(writer);
-    writer
-        .child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(phrase)
-        .unwrap();
+    super::initialize::protected_input::write_input(&mut writer, phrase, true);
     writer
 }
 

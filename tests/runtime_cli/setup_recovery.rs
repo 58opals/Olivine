@@ -3,7 +3,7 @@
 use super::{
     initialize::{Temporary, hex},
     recover::cases::pair,
-    setup::{invoke, setup, start, success},
+    setup::{init_wallet, invoke, setup, start, stop_runtime, success, unlock_wallet},
     *,
 };
 use olivine::{
@@ -345,12 +345,7 @@ fn guided_recovery_preserves_source_and_restores_restricted_without_grants() {
         package.to_str().unwrap(),
     ];
 
-    success(invoke(
-        &source,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&source, Profile::Mainnet);
     // Establish a known nonzero frontier before running the guided flow.
     let (original_info, first_receive) = {
         let mut wallet = Wallet::open(&original_wallet, Profile::Mainnet).unwrap();
@@ -378,7 +373,7 @@ fn guided_recovery_preserves_source_and_restores_restricted_without_grants() {
     assert_eq!(locked.status.code(), Some(1));
     assert!(String::from_utf8(locked.stderr).unwrap().contains("locked"));
     assert!(!package.exists());
-    success(invoke(&source, "unlock", &[], Some(PASS)));
+    unlock_wallet(&source);
     success(invoke(&source, "connect", &[], None));
 
     let (original_context, original_id) = owner(&original_wallet);
@@ -679,10 +674,8 @@ fn guided_recovery_preserves_source_and_restores_restricted_without_grants() {
             .unwrap()
             .contains("\"policy\":\"approvalRequired\"")
     );
-    success(invoke(&destination, "stop", &[], None));
-    assert!(restored_runtime.finish().status.success());
-    success(invoke(&source, "stop", &[], None));
-    assert!(original_runtime.finish().status.success());
+    stop_runtime(&destination, restored_runtime);
+    stop_runtime(&source, original_runtime);
 
     let mut wallet = Wallet::open(&restored_wallet, Profile::Mainnet).unwrap();
     wallet.unlock(NEW_PHRASE).unwrap();

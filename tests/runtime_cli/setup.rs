@@ -309,12 +309,7 @@ fn dedicated_setup_refuses_an_existing_ordinary_wallet_before_starting_it() {
 
     let parent = Temporary::new();
     let state = parent.0.join("ordinary");
-    success(invoke(
-        &state,
-        "init",
-        &["--profile", "chipnet"],
-        Some(PASS),
-    ));
+    init_wallet(&state, Profile::Chipnet);
     let wallet = state.join("wallet/wallet.oliv");
     let snapshot = fs::read(&wallet).unwrap();
     let args = [

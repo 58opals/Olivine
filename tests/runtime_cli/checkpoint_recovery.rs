@@ -4,7 +4,7 @@ use super::{
     initialize::Temporary,
     mcp::{Bridge, Value, call_tool, fixture, member, string},
     recover::cases::pair,
-    setup::{invoke, setup, start, success},
+    setup::{init_wallet, invoke, setup, start, stop_runtime, success, unlock_wallet},
     *,
 };
 use olivine::{
@@ -57,14 +57,10 @@ fn owner_data(wallet: &Path, context: OwnerContext, command: wire::Command) -> S
 }
 
 fn bridge(state: &Path, client: &str) -> Bridge {
-    let mut command = setup(state, "mcp", &["--client", client]);
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut bridge = Bridge::spawn(command);
-    bridge.initialize(member(&fixture(), "frames"));
-    bridge
+    Bridge::open(
+        setup(state, "mcp", &["--client", client]),
+        member(&fixture(), "frames"),
+    )
 }
 
 fn receive(bridge: &mut Bridge, wallet_id: &str, account_id: &str, key: &str) -> (String, String) {
@@ -202,12 +198,7 @@ fn final_checkpoint_restores_without_the_source_and_replays_authoritative_histor
     let restored_wallet = destination.join("wallet");
     let artifact = root_path.join("checkpoint.oliv");
     let resumed = root_path.join("resumed.oliv");
-    success(invoke(
-        &source,
-        "init",
-        &["--profile", "mainnet"],
-        Some(PASS),
-    ));
+    init_wallet(&source, Profile::Mainnet);
 
     // A nonempty contextual graph distinguishes restoring the artifact's store
     // from initializing a new store at the profile checkpoint.
@@ -226,7 +217,7 @@ fn final_checkpoint_restores_without_the_source_and_replays_authoritative_histor
         );
     }
     let source_runtime = start(&source);
-    success(invoke(&source, "unlock", &[], Some(PASS)));
+    unlock_wallet(&source);
     let original = context(&source_wallet, wire::ProcessState::Unlocked);
     let wallet_id = original.wallet_id.unwrap();
     let generation = original.recovery_generation.unwrap();
@@ -271,8 +262,7 @@ fn final_checkpoint_restores_without_the_source_and_replays_authoritative_histor
         &hex(&account_id),
         INTEGRATION_REQUEST,
     );
-    old_bridge.close_input();
-    old_bridge.finish(0, b"");
+    old_bridge.finish_cleanly();
     let old_operation = || {
         wire::Command::Read(ReadRequest::GetOperation {
             wallet_id,
@@ -290,8 +280,7 @@ fn final_checkpoint_restores_without_the_source_and_replays_authoritative_histor
     assert!(old_integration_before.status.success());
     let source_frontiers = owner_data(&source_wallet, unlocked, frontiers());
     assert!(source_frontiers.contains(r#""receive_next":"2""#));
-    success(invoke(&source, "stop", &[], None));
-    assert!(source_runtime.finish().status.success());
+    stop_runtime(&source, source_runtime);
 
     let sealed = point(success(invoke(
         &source,
@@ -571,10 +560,8 @@ fn final_checkpoint_restores_without_the_source_and_replays_authoritative_histor
         owner_data(&restored_wallet, unlocked, old_operation()),
         integration_history
     );
-    fresh.close_input();
-    fresh.finish(0, b"");
-    success(invoke(&destination, "stop", &[], None));
-    assert!(restored_runtime.finish().status.success());
+    fresh.finish_cleanly();
+    stop_runtime(&destination, restored_runtime);
 
     let store =
         ChainStore::open(&destination.join("headers.dat"), PROFILE, context_headers).unwrap();
