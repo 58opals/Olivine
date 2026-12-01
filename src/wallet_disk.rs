@@ -113,9 +113,12 @@ fn pin_existing(path: &Path, owner: u32) -> io::Result<Option<File>> {
 }
 fn read_at_zero(file: &File, out: &mut [u8]) -> io::Result<()> {
     file.read_exact_at(out, 0)?;
+    require_eof(|extra| file.read_at(extra, out.len() as u64))
+}
+fn require_eof(mut read: impl FnMut(&mut [u8]) -> io::Result<usize>) -> io::Result<()> {
     let mut extra = [0; 1];
     loop {
-        match file.read_at(&mut extra, out.len() as u64) {
+        match read(&mut extra) {
             Ok(0) => return Ok(()),
             Ok(_) => {
                 extra.fill(0);
@@ -676,18 +679,7 @@ pub(crate) fn read_owner_bootstrap(path: &Path) -> io::Result<[u8; 32]> {
 }
 fn read_bootstrap_bytes<const N: usize>(file: &mut File, bytes: &mut [u8; N]) -> io::Result<()> {
     file.read_exact(bytes)?;
-    let mut extra = [0; 1];
-    loop {
-        match file.read(&mut extra) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {
-                extra.fill(0);
-                return Err(invalid());
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
+    require_eof(|extra| file.read(extra))
 }
 fn read_owner_bootstrap_with(
     path: &Path,
