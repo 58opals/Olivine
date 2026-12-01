@@ -169,13 +169,8 @@ private struct WalletDashboard: View {
                 }
                 ForEach(wallet.transactions) { transaction in
                     VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent(transaction.label, value: "Block \(transaction.height)")
-                        if transaction.incoming > 0 {
-                            LabeledContent("Received", value: satoshis(transaction.incoming))
-                        }
-                        if transaction.outgoing > 0 {
-                            LabeledContent("Sent", value: satoshis(transaction.outgoing))
-                        }
+                        LabeledContent("Balance change", value: transaction.balanceChange())
+                        LabeledContent("Confirmed in block", value: String(transaction.height))
                         if let fee = transaction.fee {
                             LabeledContent("Miner fee", value: satoshis(fee))
                         }

@@ -29,11 +29,23 @@ struct WalletOverview: Decodable {
 
 struct WalletTransaction: Decodable, Identifiable {
     let id: String
-    let label: String
     let height: UInt64
     let incoming: UInt64
     let outgoing: UInt64
     let fee: UInt64?
+
+    func balanceChange(locale: Locale = .current) -> String {
+        let amount: UInt64
+        let sign: String
+        if incoming >= outgoing {
+            amount = incoming - outgoing
+            sign = amount == 0 ? "" : "+"
+        } else {
+            amount = outgoing - incoming
+            sign = "−"
+        }
+        return "\(sign)\(amount.formatted(.number.locale(locale))) sat"
+    }
 }
 
 struct WalletPayment: Decodable {
