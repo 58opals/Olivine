@@ -4,6 +4,7 @@ use crate::test_fixture::{array, field, integer as number, text};
 mod receive;
 use super::payments::conformance as old;
 use super::*;
+use crate::test_fixture::archived_wallet::seal_with_root;
 use crate::{
     hash::sha256,
     json::{self, Limits, Value},
@@ -50,15 +51,7 @@ fn wrap_input(profile: Profile, plain: &[u8]) -> Vec<u8> {
         kind: Kind::Snapshot,
         plaintext_schema: 3,
     };
-    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &bytes(row[4]));
-    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
-    info.extend((if profile == Profile::Mainnet { 1u32 } else { 2 }).to_le_bytes());
-    info.extend(header.recovery_generation);
-    let mut key = [0; 32];
-    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
-    let mut encoded = header.encode(plain.len()).unwrap().to_vec();
-    encoded.extend(crate::chacha20poly1305::seal(&key, &header.nonce, &encoded, plain).unwrap());
-    encoded
+    seal_with_root(&header, &bytes(row[4]), plain)
 }
 
 struct Fixture {

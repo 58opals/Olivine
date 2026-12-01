@@ -2,6 +2,7 @@
 use super::*;
 use crate::authority::{OperationDetail, PaymentDetail};
 use crate::runtime::conformance::array;
+use crate::test_fixture::archived_wallet::seal_snapshot as snapshot_envelope;
 use crate::wallet::OperationRequest;
 use crate::wallet::payments::conformance as pc;
 use std::net::TcpListener;
@@ -41,15 +42,6 @@ fn open_fixture_runtime(
         })
         .unwrap(),
     )
-}
-
-fn snapshot_envelope(header: &Header, plaintext: &[u8]) -> Vec<u8> {
-    let mut envelope = header.encode(plaintext.len()).unwrap().to_vec();
-    envelope.extend(
-        crate::chacha20poly1305::seal(&envelope_key(header), &header.nonce, &envelope, plaintext)
-            .unwrap(),
-    );
-    envelope
 }
 
 fn payment(state: &State) -> &PaymentDetail {

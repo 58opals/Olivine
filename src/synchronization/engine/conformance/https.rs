@@ -90,11 +90,7 @@ fn mainnet_https_first_receive_requires_the_starting_body_and_a_new_tip_check() 
 
     let scratch = Scratch::new();
     let profile = Profile::Mainnet;
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/mainnet-970882-970892.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(profile);
     let raw = bytes(include_str!(
         "../../../../tests/fixtures/mainnet-970893.block.hex"
     ));
@@ -253,11 +249,7 @@ fn mainnet_https_refuses_a_pending_scan_start_for_a_payment_wallet() {
 
     let scratch = Scratch::new();
     let profile = Profile::Mainnet;
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/mainnet-970882-970892.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(profile);
     let mut store = ChainStore::create(&scratch.0.join("headers"), profile, &context).unwrap();
     let wallet_path = scratch.0.join("wallet");
     Wallet::create_dedicated(&wallet_path, profile, PASS, true).unwrap();
@@ -363,11 +355,7 @@ fn respond(
 
 #[test]
 fn https_scan_needs_a_new_tip_check_even_when_the_body_budget_is_exactly_spent() {
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(Profile::Chipnet);
     let header = context.last().unwrap();
     let raw = bytes(include_str!(
         "../../../../tests/fixtures/chipnet-325627.block.hex"

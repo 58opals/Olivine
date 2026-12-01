@@ -81,10 +81,7 @@ fn open_snapshot_with(
 ) -> Fixture {
     let profile = header.profile;
     let (scratch, store) = directory(profile, false);
-    let mut encoded = header.encode(raw.len()).unwrap().to_vec();
-    encoded.extend(
-        crate::chacha20poly1305::seal(&key(&header), &header.nonce, &encoded, raw).unwrap(),
-    );
+    let encoded = seal_snapshot(&header, raw);
     file(&scratch.0.join("w/wallet.oliv"), &encoded);
     let mut wallet = Wallet::open(&scratch.0.join("w"), profile).unwrap();
     wallet

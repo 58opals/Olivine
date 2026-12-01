@@ -1,6 +1,10 @@
 //! Independent read/cursor/retained-sync acceptance using only exposed fixtures.
 use super::*;
-pub(super) use crate::test_fixture::trimmed_hex_pairs as bytes;
+use crate::test_fixture::archived_wallet::{publish_snapshot, snapshot_header};
+pub(super) use crate::test_fixture::{
+    archived_wallet::{archived_store as store, checkpoint_store},
+    trimmed_hex_pairs as bytes,
+};
 use crate::{json, runtime_clock::ClockMonitor};
 use std::{
     fs,
@@ -149,30 +153,21 @@ pub(super) fn integration(
 }
 
 fn fixture(profile: Profile, partial: bool) -> (&'static [u8], Header, u64) {
-    let (name, data): (&str, &[u8]) = match (profile, partial) {
-        (Profile::Mainnet, false) => (
-            "mainnet-snapshot\t",
-            include_bytes!("../../tests/fixtures/reads-mainnet-complete-plaintext-v1.json"),
-        ),
-        (Profile::Mainnet, true) => (
-            "mainnet-snapshot\t",
-            include_bytes!("../../tests/fixtures/reads-mainnet-partial-plaintext-v1.json"),
-        ),
-        (Profile::Chipnet, false) => (
-            "chipnet-snapshot\t",
-            include_bytes!("../../tests/fixtures/reads-chipnet-complete-plaintext-v1.json"),
-        ),
-        (Profile::Chipnet, true) => (
-            "chipnet-snapshot\t",
-            include_bytes!("../../tests/fixtures/reads-chipnet-partial-plaintext-v1.json"),
-        ),
+    let data: &[u8] = match (profile, partial) {
+        (Profile::Mainnet, false) => {
+            include_bytes!("../../tests/fixtures/reads-mainnet-complete-plaintext-v1.json")
+        }
+        (Profile::Mainnet, true) => {
+            include_bytes!("../../tests/fixtures/reads-mainnet-partial-plaintext-v1.json")
+        }
+        (Profile::Chipnet, false) => {
+            include_bytes!("../../tests/fixtures/reads-chipnet-complete-plaintext-v1.json")
+        }
+        (Profile::Chipnet, true) => {
+            include_bytes!("../../tests/fixtures/reads-chipnet-partial-plaintext-v1.json")
+        }
     };
-    let line = include_str!("../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with(name))
-        .unwrap();
-    let c: Vec<_> = line.split('\t').collect();
-    let mut header = Header::parse(&bytes(c[11]), profile, Kind::Snapshot).unwrap();
+    let mut header = snapshot_header(profile);
     header.sequence = 42;
     header.plaintext_schema = 2;
     header.nonce = [0xc2; 24];
@@ -189,15 +184,7 @@ pub(super) fn protected_fixture(path: &Path, profile: Profile, partial: bool) ->
 }
 
 pub(super) fn open_locked_envelope(path: &Path, profile: Profile, sealed: &[u8]) -> Wallet {
-    let dir = Directory::create(path).unwrap();
-    dir.write_new_checked(
-        OWNER_FILE,
-        &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
-    )
-    .map_err(|e| e.error)
-    .unwrap();
-    dir.publish(sealed, true).map_err(|e| e.error).unwrap();
-    drop(dir);
+    publish_snapshot(path, || sealed);
     Wallet::open(path, profile).unwrap()
 }
 
@@ -246,28 +233,6 @@ fn protected_receive_covered_fixture(path: &Path, profile: Profile) -> (Wallet, 
     assert_eq!(state.receive_watch_next, Some(64));
     assert!(state.scan.complete());
     (wallet, utc)
-}
-pub(super) fn checkpoint_store(path: &Path, profile: Profile) -> ChainStore {
-    let context = match profile {
-        Profile::Mainnet => include_str!("../../tests/fixtures/mainnet-970882-970892.headers.hex"),
-        Profile::Chipnet => include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex"),
-    };
-    let context: Vec<[u8; 80]> = context
-        .lines()
-        .map(|l| bytes(l).try_into().unwrap())
-        .collect();
-    ChainStore::create(path, profile, &context).unwrap()
-}
-
-pub(super) fn store(path: &Path, profile: Profile) -> ChainStore {
-    let desc = match profile {
-        Profile::Mainnet => include_str!("../../tests/fixtures/mainnet-970893-970900.hex"),
-        Profile::Chipnet => include_str!("../../tests/fixtures/chipnet-325628-325635.headers.hex"),
-    };
-    let desc: Vec<[u8; 80]> = desc.lines().map(|l| bytes(l).try_into().unwrap()).collect();
-    let mut store = checkpoint_store(path, profile);
-    store.replay_batch(&desc).unwrap();
-    store
 }
 pub(super) fn monitor(utc: u64) -> (ClockMonitor, Instant) {
     let start = Instant::now();
@@ -459,17 +424,7 @@ pub(super) fn protected_extra(path: &Path, profile: Profile, variant: &str) -> (
     let data = data.strip_suffix(b"\n").unwrap();
     State::decode(data, &header).unwrap();
     let key = Key::derive(PASS, &header.salt).unwrap();
-    let dir = Directory::create(path).unwrap();
-    dir.write_new_checked(
-        OWNER_FILE,
-        &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
-    )
-    .map_err(|e| e.error)
-    .unwrap();
-    dir.publish(&key.seal(&header, data).unwrap(), true)
-        .map_err(|e| e.error)
-        .unwrap();
-    drop(dir);
+    publish_snapshot(path, || key.seal(&header, data).unwrap());
     let mut wallet = Wallet::open(path, profile).unwrap();
     wallet.unlock(PASS).unwrap();
     (wallet, utc)

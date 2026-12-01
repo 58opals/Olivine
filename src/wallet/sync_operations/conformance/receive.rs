@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_fixture::archived_wallet::context_headers;
 use crate::{hash::sha256d, peer::wire, wallet_scan::ReceiptEvidence};
 use std::{
     net::{TcpListener, TcpStream},
@@ -57,11 +58,7 @@ fn fresh_receiver_acquires_and_scans_without_a_synchronize_operation() {
     let receive = wallet
         .receive(account, PROFILE, [0x31; 32], system_clock())
         .unwrap();
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-            .lines()
-            .map(|line| fixtures::bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(PROFILE);
     let mut store = ChainStore::create(&scratch.path("headers"), PROFILE, &context).unwrap();
     let peer = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = peer.local_addr().unwrap();
@@ -165,11 +162,7 @@ fn words_restore_catches_up_its_watches_in_bounded_background_runs() {
     )
     .unwrap();
     wallet.unlock(fixtures::PASS).unwrap();
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-            .lines()
-            .map(|line| fixtures::bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(PROFILE);
     let mut store = ChainStore::create(&scratch.path("headers"), PROFILE, &context).unwrap();
     let second = fixtures::bytes(include_str!(
         "../../../../tests/fixtures/chipnet-325628.block.hex"

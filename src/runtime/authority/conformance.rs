@@ -2,6 +2,7 @@
 //! These accepted clock samples are private production-boundary witnesses,
 //! not real-host timing, credential entropy or funded custody qualification.
 use super::*;
+use crate::test_fixture::archived_wallet::{decrypt_snapshot, seal_snapshot};
 mod enable;
 mod export_recovery;
 mod payments;
@@ -224,52 +225,12 @@ fn sample(
         .unwrap()
 }
 
-// Fixed independently known KDF roots decrypt only disposable test output.
-// This avoids another 64MiB KDF for every durable-record assertion. No expected
-// logical answer is derived from these crypto or state encoders.
-fn root(profile: Profile) -> [u8; 32] {
-    let prefix = if profile == Profile::Mainnet {
-        "mainnet-snapshot\t"
-    } else {
-        "chipnet-snapshot\t"
-    };
-    let row: Vec<_> = include_str!("../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with(prefix))
-        .unwrap()
-        .split('\t')
-        .collect();
-    bytes(row[4]).try_into().unwrap()
-}
-fn envelope_key(header: &Header) -> [u8; 32] {
-    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root(header.profile));
-    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
-    info.extend_from_slice(
-        &(if header.profile == Profile::Mainnet {
-            1u32
-        } else {
-            2u32
-        })
-        .to_le_bytes(),
-    );
-    info.extend_from_slice(&header.recovery_generation);
-    let mut key = [0; 32];
-    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
-    key
-}
 fn saved(authority: &Authority) -> State {
     let envelope = fs::read(authority.spool.join("wallet.oliv")).unwrap();
     decode_saved(authority.profile(), &envelope)
 }
 fn decode_saved(profile: Profile, envelope: &[u8]) -> State {
-    let header = Header::parse(envelope, profile, Kind::Snapshot).unwrap();
-    let plaintext = crate::chacha20poly1305::open(
-        &envelope_key(&header),
-        &header.nonce,
-        &envelope[..128],
-        &envelope[128..],
-    )
-    .unwrap();
+    let (header, plaintext) = decrypt_snapshot(profile, envelope);
     State::decode(&plaintext, &header).unwrap()
 }
 fn enroll(
@@ -384,12 +345,7 @@ fn with_historical_refusals(scratch: &Scratch, profile: Profile) -> Runtime {
     let path = scratch.path("w").join("wallet.oliv");
     let mut header = Header::parse(&fs::read(&path).unwrap(), profile, Kind::Snapshot).unwrap();
     header.nonce = [0xf0; 24];
-    let mut envelope = header.encode(plaintext.len()).unwrap().to_vec();
-    let ciphertext =
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, &plaintext)
-            .unwrap();
-    envelope.extend(ciphertext);
-    fs::write(path, envelope).unwrap();
+    fs::write(path, seal_snapshot(&header, &plaintext)).unwrap();
     unlock_existing(
         Runtime::open(Config {
             profile,

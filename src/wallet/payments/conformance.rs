@@ -1,6 +1,7 @@
 //! Actual payment owner/publisher over independent, permanently exposed inputs.
 //! Canonical accepted samples qualify private policy only, never live funding.
 use super::*;
+use crate::test_fixture::archived_wallet::{archived_store, decrypt_snapshot, seal_snapshot};
 pub(crate) use crate::test_fixture::hex_pairs as bytes;
 mod lifecycle;
 mod submission;
@@ -98,32 +99,6 @@ fn file(p: &Path, b: &[u8]) {
     fs::write(p, b).unwrap();
     fs::set_permissions(p, fs::Permissions::from_mode(0o600)).unwrap();
 }
-fn root_key(profile: Profile) -> [u8; 32] {
-    let prefix = format!("{}-snapshot\t", name(profile));
-    let r = include_str!("../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|s| s.starts_with(&prefix))
-        .unwrap()
-        .split('\t')
-        .collect::<Vec<_>>();
-    bytes(r[4]).try_into().unwrap()
-}
-fn key(header: &Header) -> [u8; 32] {
-    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root_key(header.profile));
-    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
-    info.extend(
-        (if header.profile == Profile::Mainnet {
-            1u32
-        } else {
-            2u32
-        })
-        .to_le_bytes(),
-    );
-    info.extend(header.recovery_generation);
-    let mut key = [0; 32];
-    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
-    key
-}
 pub(crate) fn directory(profile: Profile, prepared: bool) -> (Scratch, ChainStore) {
     let s = Scratch::new();
     let w = s.0.join("w");
@@ -152,38 +127,15 @@ pub(crate) fn directory(profile: Profile, prepared: bool) -> (Scratch, ChainStor
             kind: Kind::Snapshot,
             plaintext_schema: 2,
         };
-        let mut envelope = h.encode(plaintext.len()).unwrap().to_vec();
-        envelope.extend(
-            crate::chacha20poly1305::seal(&key(&h), &h.nonce, &envelope, &plaintext).unwrap(),
-        );
+        let envelope = seal_snapshot(&h, &plaintext);
         file(&w.join("wallet.oliv"), &envelope);
     }
-    let (context, desc) = if profile == Profile::Mainnet {
-        (
-            include_str!("../../../tests/fixtures/mainnet-970882-970892.headers.hex"),
-            include_str!("../../../tests/fixtures/mainnet-970893-970900.hex"),
-        )
-    } else {
-        (
-            include_str!("../../../tests/fixtures/chipnet-325617-325627.headers.hex"),
-            include_str!("../../../tests/fixtures/chipnet-325628-325635.headers.hex"),
-        )
-    };
-    let parse = |s: &str| {
-        s.lines()
-            .map(|l| bytes(l).try_into().unwrap())
-            .collect::<Vec<[u8; 80]>>()
-    };
-    let mut store = ChainStore::create(&s.0.join("headers"), profile, &parse(context)).unwrap();
-    store.replay_batch(&parse(desc)).unwrap();
+    let store = archived_store(&s.0.join("headers"), profile);
     (s, store)
 }
 pub(crate) fn disk(s: &Scratch, profile: Profile) -> (Header, Vec<u8>) {
     let raw = fs::read(s.0.join("w/wallet.oliv")).unwrap();
-    let h = Header::parse(&raw, profile, Kind::Snapshot).unwrap();
-    let plain =
-        crate::chacha20poly1305::open(&key(&h), &h.nonce, &raw[..128], &raw[128..]).unwrap();
-    (h, plain)
+    decrypt_snapshot(profile, &raw)
 }
 pub(crate) struct FixedEntropy {
     ids: VecDeque<[u8; 16]>,

@@ -1,6 +1,9 @@
 //! Real receipt/effect kernels at fixed private clock observations; no public
 //! Completion/time/ready constructor and no synthetic header admission.
 use super::*;
+use crate::test_fixture::archived_wallet::{
+    archived_store, context_headers, publish_snapshot, snapshot_header,
+};
 use crate::{
     custody::{Header, Key, Kind},
     wallet_disk::Directory,
@@ -48,13 +51,7 @@ fn fixture(root: &Path) -> (Wallet, ChainStore, u64) {
     fixture_with(root, false)
 }
 fn fixture_with(root: &Path, unscanned: bool) -> (Wallet, ChainStore, u64) {
-    let c = include_str!("../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|l| l.starts_with("mainnet-snapshot\t"))
-        .unwrap()
-        .split('\t')
-        .collect::<Vec<_>>();
-    let mut header = Header::parse(&bytes(c[11]), Profile::Mainnet, Kind::Snapshot).unwrap();
+    let mut header = snapshot_header(Profile::Mainnet);
     header.sequence = 42;
     header.plaintext_schema = 2;
     header.nonce = [0xc3; 24];
@@ -68,30 +65,10 @@ fn fixture_with(root: &Path, unscanned: bool) -> (Wallet, ChainStore, u64) {
     let utc = state.last_effect;
     drop(state);
     let key = Key::derive(PASS, &header.salt).unwrap();
-    let dir = Directory::create(&root.join("wallet")).unwrap();
-    dir.write_new_checked(
-        "owner.bootstrap",
-        &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
-    )
-    .map_err(|e| e.error)
-    .unwrap();
-    dir.publish(&key.seal(&header, p).unwrap(), true)
-        .map_err(|e| e.error)
-        .unwrap();
-    drop(dir);
+    publish_snapshot(&root.join("wallet"), || key.seal(&header, p).unwrap());
     let mut wallet = Wallet::open(&root.join("wallet"), Profile::Mainnet).unwrap();
     wallet.unlock(PASS).unwrap();
-    let c: Vec<[u8; 80]> =
-        include_str!("../../../tests/fixtures/mainnet-970882-970892.headers.hex")
-            .lines()
-            .map(|l| bytes(l).try_into().unwrap())
-            .collect();
-    let d: Vec<[u8; 80]> = include_str!("../../../tests/fixtures/mainnet-970893-970900.hex")
-        .lines()
-        .map(|l| bytes(l).try_into().unwrap())
-        .collect();
-    let mut store = ChainStore::create(&root.join("headers"), Profile::Mainnet, &c).unwrap();
-    store.replay_batch(&d).unwrap();
+    let store = archived_store(&root.join("headers"), Profile::Mainnet);
     (wallet, store, utc)
 }
 #[test]
@@ -281,11 +258,7 @@ fn pending_start_resumes_headers_without_requesting_a_historical_body() {
     let wallet_path = root.join("wallet");
     let headers_path = root.join("headers");
     let profile = Profile::Chipnet;
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(profile);
     let descendant: [u8; 80] = bytes(
         include_str!("../../../tests/fixtures/chipnet-325628-325635.headers.hex")
             .lines()

@@ -1,8 +1,8 @@
 //! Actual local descriptors and real worker holds; no synthetic scheduler or
 //! historical-clock Current claim is inferred from these OS/socket witnesses.
 use super::*;
+use crate::test_fixture::archived_wallet::{archived_store, decrypt_snapshot, seal_snapshot};
 use crate::{
-    chain_store::ChainStore,
     contextual::Profile,
     custody::{Header, Kind},
     runtime::Config,
@@ -10,32 +10,9 @@ use crate::{
 };
 use std::os::unix::fs::DirBuilderExt;
 
-fn envelope_key(header: &Header) -> [u8; 32] {
-    let row: Vec<_> = include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with("mainnet-snapshot\t"))
-        .unwrap()
-        .split('\t')
-        .collect();
-    let root: [u8; 32] = bytes(row[4]).try_into().unwrap();
-    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root);
-    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
-    info.extend_from_slice(&1u32.to_le_bytes());
-    info.extend_from_slice(&header.recovery_generation);
-    let mut key = [0; 32];
-    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
-    key
-}
 fn saved(s: &Scratch) -> State {
     let envelope = fs::read(s.path("w/wallet.oliv")).unwrap();
-    let header = Header::parse(&envelope, Profile::Mainnet, Kind::Snapshot).unwrap();
-    let raw = crate::chacha20poly1305::open(
-        &envelope_key(&header),
-        &header.nonce,
-        &envelope[..128],
-        &envelope[128..],
-    )
-    .unwrap();
+    let (header, raw) = decrypt_snapshot(Profile::Mainnet, &envelope);
     State::decode(&raw, &header).unwrap()
 }
 fn passive_runtime(s: &Scratch) -> runtime::Runtime {
@@ -61,28 +38,14 @@ fn passive_runtime(s: &Scratch) -> runtime::Runtime {
     state.scan.receipts = Some(crate::wallet_scan::ReceiptBook::default());
     header.plaintext_schema = state.snapshot_schema();
     let plain = state.encode().unwrap();
-    let mut envelope = header.encode(plain.len()).unwrap().to_vec();
-    envelope.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &envelope, &plain)
-            .unwrap(),
-    );
+    let envelope = seal_snapshot(&header, &plain);
     write(&root.join("wallet.oliv"), &envelope);
     write(&root.join("wallet.lock"), b"");
     write(
         &root.join("owner.bootstrap"),
         &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
     );
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/mainnet-970882-970892.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
-    let more: Vec<[u8; 80]> = include_str!("../../../../tests/fixtures/mainnet-970893-970900.hex")
-        .lines()
-        .map(|line| bytes(line).try_into().unwrap())
-        .collect();
-    let mut headers = ChainStore::create(&s.path("headers"), Profile::Mainnet, &context).unwrap();
-    headers.replay_batch(&more).unwrap();
+    let headers = archived_store(&s.path("headers"), Profile::Mainnet);
     runtime::Runtime::open(Config {
         profile: Profile::Mainnet,
         state_dir: root,

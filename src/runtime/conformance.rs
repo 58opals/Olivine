@@ -1,6 +1,7 @@
 //! Actual socket/session/lifecycle composition over independently sealed exposed
 //! stores. No wallet creation, OS credential enrollment or public peer is used.
 use super::*;
+use crate::test_fixture::archived_wallet::archived_store;
 pub(super) use crate::test_fixture::{
     array, field, text_field as text, trimmed_hex_pairs as bytes,
 };
@@ -74,27 +75,16 @@ pub(super) fn fixture_runtime_for_peer(
         &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
     );
     let headers = if with_headers {
-        let (context, desc, expected) = if profile == Profile::Mainnet {
-            (
-                include_str!("../../tests/fixtures/mainnet-970882-970892.headers.hex"),
-                include_str!("../../tests/fixtures/mainnet-970893-970900.hex"),
-                include_str!("../../tests/fixtures/sync-contextual-mainnet-eight-v2.hex"),
-            )
-        } else {
-            (
-                include_str!("../../tests/fixtures/chipnet-325617-325627.headers.hex"),
-                include_str!("../../tests/fixtures/chipnet-325628-325635.headers.hex"),
-                include_str!("../../tests/fixtures/sync-contextual-chipnet-eight-v2.hex"),
-            )
+        let expected = match profile {
+            Profile::Mainnet => {
+                include_str!("../../tests/fixtures/sync-contextual-mainnet-eight-v2.hex")
+            }
+            Profile::Chipnet => {
+                include_str!("../../tests/fixtures/sync-contextual-chipnet-eight-v2.hex")
+            }
         };
-        let context: Vec<[u8; 80]> = context
-            .lines()
-            .map(|l| bytes(l).try_into().unwrap())
-            .collect();
-        let desc: Vec<[u8; 80]> = desc.lines().map(|l| bytes(l).try_into().unwrap()).collect();
         let p = s.path("headers");
-        let mut store = ChainStore::create(&p, profile, &context).unwrap();
-        store.replay_batch(&desc).unwrap();
+        let store = archived_store(&p, profile);
         assert_eq!(fs::read(p).unwrap(), bytes(expected));
         Some(store)
     } else {

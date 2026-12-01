@@ -1,17 +1,10 @@
 use super::*;
+use crate::test_fixture::archived_wallet::descendants;
 use crate::{hash::sha256d, peer::AcquireError};
 
 fn chipnet() -> (chain::Chain, Vec<[u8; 80]>) {
-    let context: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
-    let headers: Vec<[u8; 80]> =
-        include_str!("../../../../tests/fixtures/chipnet-325628-325635.headers.hex")
-            .lines()
-            .map(|line| bytes(line).try_into().unwrap())
-            .collect();
+    let context = context_headers(Profile::Chipnet);
+    let headers = descendants(Profile::Chipnet);
     (
         chain::Chain::new(Profile::Chipnet, &context).unwrap(),
         headers,

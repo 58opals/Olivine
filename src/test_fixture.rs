@@ -1,5 +1,7 @@
 //! Test-only support for independent reference fixtures.
 
+pub(crate) mod archived_wallet;
+
 use crate::json::Value;
 use std::{
     fs::DirBuilder,

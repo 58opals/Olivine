@@ -1,10 +1,8 @@
 //! Actual protected controller state; exact monotonic scheduling is a private
 //! production-kernel witness, not an OS elapsed-time or public-host claim.
 use super::*;
-use crate::{
-    custody::{Header, Kind},
-    json::{self, Limits, Value},
-};
+use crate::json::{self, Limits, Value};
+use crate::test_fixture::archived_wallet::{publish_snapshot, reconciliation_snapshot};
 
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
     let Value::Object(fields) = value else {
@@ -32,34 +30,6 @@ fn scheduling_case(id: &str) -> Value {
         .find(|row| field(row, "id") == &Value::String(id.to_owned()))
         .unwrap()
         .clone()
-}
-fn envelope_key(header: &Header) -> [u8; 32] {
-    let prefix = if header.profile == Profile::Mainnet {
-        "mainnet-snapshot\t"
-    } else {
-        "chipnet-snapshot\t"
-    };
-    let row: Vec<_> = include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with(prefix))
-        .unwrap()
-        .split('\t')
-        .collect();
-    let root: [u8; 32] = fixtures::bytes(row[4]).try_into().unwrap();
-    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root);
-    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
-    info.extend_from_slice(
-        &(if header.profile == Profile::Mainnet {
-            1u32
-        } else {
-            2
-        })
-        .to_le_bytes(),
-    );
-    info.extend_from_slice(&header.recovery_generation);
-    let mut key = [0; 32];
-    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
-    key
 }
 fn known(profile: Profile, legacy: bool) -> (fixtures::Scratch, Wallet, ChainStore) {
     let network = if profile == Profile::Mainnet {
@@ -97,56 +67,9 @@ fn protected_source_with_receive_scope(
     receive_covered: bool,
 ) -> (fixtures::Scratch, Wallet, ChainStore) {
     let scratch = fixtures::Scratch::new();
-    let network = if profile == Profile::Mainnet {
-        "mainnet"
-    } else {
-        "chipnet"
-    };
-    let prefix = format!("{network}-snapshot\t");
-    let row: Vec<_> = include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with(&prefix))
-        .unwrap()
-        .split('\t')
-        .collect();
-    let mut header = Header::parse(&fixtures::bytes(row[11]), profile, Kind::Snapshot).unwrap();
-    header.sequence = 61;
-    header.plaintext_schema = schema;
-    header.nonce = [0xe7; 24];
-    let raw = fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(file),
-    )
-    .unwrap();
-    let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
-    let mut state = State::decode(raw, &header).expect("sealed admitted fixture");
-    let covered;
-    let raw = if receive_covered {
-        // A declared conditional input for scheduling kernels, not a scan or
-        // live proof. Retain the independent legacy vector without rewriting it.
-        state.receive_watch_next = Some(64);
-        header.plaintext_schema = 4;
-        header.nonce = [0xe5; 24];
-        covered = state.encode().unwrap();
-        State::decode(&covered, &header).unwrap();
-        covered.as_slice()
-    } else {
-        raw
-    };
-    let mut sealed = header.encode(raw.len()).unwrap().to_vec();
-    sealed.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &sealed, raw).unwrap(),
-    );
-    let dir = Directory::create(&scratch.path("wallet")).unwrap();
-    dir.write_new_checked(
-        "owner.bootstrap",
-        &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
-    )
-    .map_err(|e| e.error)
-    .unwrap();
-    dir.publish(&sealed, true).map_err(|e| e.error).unwrap();
-    drop(dir);
+    let sealed =
+        reconciliation_snapshot(profile, file, schema, 0xe7, receive_covered.then_some(0xe5));
+    publish_snapshot(&scratch.path("wallet"), || sealed);
     let mut wallet = Wallet::open(&scratch.path("wallet"), profile).unwrap();
     wallet.unlock(fixtures::PASS).unwrap();
     let store = fixtures::store(&scratch.path("headers"), profile);

@@ -1,5 +1,8 @@
 //! Sealed scheduling kernels and actual owned historical-body acquisition.
 use super::*;
+use crate::test_fixture::archived_wallet::{
+    archived_store, decrypt_snapshot, publish_snapshot, reconciliation_snapshot,
+};
 use crate::{
     json::{self, Limits, Value},
     test_fixture::{array, field, find_field, integer, text, text_field},
@@ -25,38 +28,6 @@ fn logical_point(value: &Value) -> ChainPoint {
     let mut hash = [0; 32];
     hash[..4].copy_from_slice(&height.to_le_bytes());
     ChainPoint { height, hash }
-}
-fn custody_row(profile: Profile) -> Vec<&'static str> {
-    let prefix = if profile == Profile::Mainnet {
-        "mainnet-snapshot\t"
-    } else {
-        "chipnet-snapshot\t"
-    };
-    include_str!("../../../../tests/fixtures/custody-envelope-v1.tsv")
-        .lines()
-        .find(|line| line.starts_with(prefix))
-        .unwrap()
-        .split('\t')
-        .collect()
-}
-
-fn envelope_key(header: &Header) -> [u8; 32] {
-    let row = custody_row(header.profile);
-    let root: [u8; 32] = bytes(row[4]).try_into().unwrap();
-    let prk = crate::hkdf::hkdf_sha256_extract(&header.wallet_id, &root);
-    let mut info = b"olivine/custody/v1/snapshot\0".to_vec();
-    info.extend_from_slice(
-        &(if header.profile == Profile::Mainnet {
-            1u32
-        } else {
-            2
-        })
-        .to_le_bytes(),
-    );
-    info.extend_from_slice(&header.recovery_generation);
-    let mut key = [0; 32];
-    crate::hkdf::hkdf_sha256_expand(&prk, &info, &mut key).unwrap();
-    key
 }
 pub(super) fn protected(
     root: &Path,
@@ -84,87 +55,19 @@ fn protected_with_receive_scope(
     receive_covered: bool,
 ) -> (Wallet, ChainStore) {
     use std::os::unix::fs::PermissionsExt;
-    let row = custody_row(profile);
-    let mut header = Header::parse(&bytes(row[11]), profile, Kind::Snapshot).unwrap();
-    header.sequence = 61;
-    header.plaintext_schema = schema;
-    header.nonce = [0xe6; 24];
-    let raw = fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(file),
-    )
-    .unwrap();
-    let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
-    let mut state = State::decode(raw, &header).expect("sealed conditional wallet input");
-    let covered;
-    let raw = if receive_covered {
-        // This kernel assumes pre-existing coverage of the wider receive
-        // range. It does not establish historical backfill or live freshness.
-        state.receive_watch_next = Some(64);
-        header.plaintext_schema = 4;
-        header.nonce = [0xe8; 24];
-        covered = state.encode().unwrap();
-        State::decode(&covered, &header).unwrap();
-        covered.as_slice()
-    } else {
-        raw
-    };
-    let mut sealed = header.encode(raw.len()).unwrap().to_vec();
-    sealed.extend(
-        crate::chacha20poly1305::seal(&envelope_key(&header), &header.nonce, &sealed, raw).unwrap(),
-    );
-    let directory = Directory::create(&root.join("wallet")).unwrap();
-    directory
-        .write_new_checked(
-            "owner.bootstrap",
-            &std::array::from_fn::<_, 32, _>(|i| 0x60 + i as u8),
-        )
-        .map_err(|error| error.error)
-        .unwrap();
-    directory
-        .publish(&sealed, true)
-        .map_err(|error| error.error)
-        .unwrap();
-    drop(directory);
+    let sealed =
+        reconciliation_snapshot(profile, file, schema, 0xe6, receive_covered.then_some(0xe8));
+    publish_snapshot(&root.join("wallet"), || sealed);
     fs::create_dir(root.join("spool")).unwrap();
     fs::set_permissions(root.join("spool"), fs::Permissions::from_mode(0o700)).unwrap();
     let mut wallet = Wallet::open(&root.join("wallet"), profile).unwrap();
     wallet.unlock(PASS).unwrap();
-    let (context, descendants) = if profile == Profile::Mainnet {
-        (
-            include_str!("../../../../tests/fixtures/mainnet-970882-970892.headers.hex"),
-            include_str!("../../../../tests/fixtures/mainnet-970893-970900.hex"),
-        )
-    } else {
-        (
-            include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex"),
-            include_str!("../../../../tests/fixtures/chipnet-325628-325635.headers.hex"),
-        )
-    };
-    let headers: Vec<[u8; 80]> = context
-        .lines()
-        .map(|line| bytes(line).try_into().unwrap())
-        .collect();
-    let more: Vec<[u8; 80]> = descendants
-        .lines()
-        .map(|line| bytes(line).try_into().unwrap())
-        .collect();
-    let mut store = ChainStore::create(&root.join("headers"), profile, &headers).unwrap();
-    store.replay_batch(&more).unwrap();
-    (wallet, store)
+    (wallet, archived_store(&root.join("headers"), profile))
 }
 fn saved(root: &Path, profile: Profile) -> State {
-    let bytes = fs::read(root.join("wallet/wallet.oliv")).unwrap();
-    let header = Header::parse(&bytes, profile, Kind::Snapshot).unwrap();
-    let plain = crate::chacha20poly1305::open(
-        &envelope_key(&header),
-        &header.nonce,
-        &bytes[..128],
-        &bytes[128..],
-    )
-    .unwrap();
-    State::decode(&plain, &header).unwrap()
+    let envelope = fs::read(root.join("wallet/wallet.oliv")).unwrap();
+    let (header, raw) = decrypt_snapshot(profile, &envelope);
+    State::decode(&raw, &header).unwrap()
 }
 fn historical_run(root: &Path, wallet: &Wallet, clock: &mut ClockMonitor) -> SyncRun {
     let mut run = SyncRun::for_purpose(
