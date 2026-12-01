@@ -895,9 +895,7 @@ impl Wallet {
 fn visible_payment(state: &State, actor: ReadSession<'_>, id: [u8; 16]) -> Result<()> {
     let operation = state
         .authority
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == id)
+        .find_operation(&id)
         .ok_or(Error::AuthorityUnavailable)?;
     if !matches!(operation.detail, OperationDetail::Payment(_))
         || matches!(actor, ReadSession::Integration(_))

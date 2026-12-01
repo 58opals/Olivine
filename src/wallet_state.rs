@@ -678,11 +678,7 @@ impl State {
         let Some(crate::authority::Operation {
             detail: crate::authority::OperationDetail::Payment(payment),
             ..
-        }) = self
-            .authority
-            .operations
-            .iter()
-            .find(|op| op.operation_id == operation_id)
+        }) = self.authority.find_operation(&operation_id)
         else {
             return false;
         };

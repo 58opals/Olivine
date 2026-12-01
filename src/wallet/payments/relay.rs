@@ -141,9 +141,7 @@ impl RelayWait {
         let delay = Duration::from_secs(if self.count == 1 { 30 } else { 120 });
         let Some(OperationDetail::Payment(payment)) = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == id)
+            .find_operation(&id)
             .map(|operation| &operation.detail)
         else {
             return false;
@@ -235,9 +233,7 @@ fn scoped<'a>(state: &'a State, candidate: &RelayCandidate) -> Result<&'a Paymen
     }
     let operation = state
         .authority
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == candidate.operation_id)
+        .find_operation(&candidate.operation_id)
         .ok_or(Error::StaleState)?;
     let OperationDetail::Payment(payment) = &operation.detail else {
         return Err(Error::StaleState);
@@ -267,9 +263,7 @@ fn authorization_matches(state: &State, candidate: &RelayCandidate) -> Result<()
     }
     let operation = state
         .authority
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == candidate.operation_id)
+        .find_operation(&candidate.operation_id)
         .ok_or(Error::StaleState)?;
     let generation = candidate
         .retry()
@@ -430,9 +424,7 @@ impl Wallet {
         }
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::InvalidState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Ok(None);
@@ -497,9 +489,7 @@ impl Wallet {
         }
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == target.operation_id)
+            .find_operation(&target.operation_id)
             .ok_or(Error::StaleState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::StaleState);
@@ -554,9 +544,7 @@ impl Wallet {
         }
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == target.operation_id)
+            .find_operation(&target.operation_id)
             .ok_or(Error::InvalidState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Ok(None);
@@ -650,9 +638,7 @@ impl Wallet {
         // time publication or keyless work request.
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == operation_id)
+            .find_operation(&operation_id)
             .ok_or(Error::AuthorityUnavailable)?;
         if !matches!(operation.detail, OperationDetail::Payment(_)) {
             return Err(Error::AuthorityUnavailable);
@@ -671,9 +657,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == operation_id)
+            .find_operation(&operation_id)
             .ok_or(Error::AuthorityUnavailable)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::AuthorityUnavailable);
@@ -822,9 +806,7 @@ impl Wallet {
         }
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::InvalidState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Ok(None);
@@ -840,9 +822,7 @@ impl Wallet {
         }
         let Some(current_generation) = state
             .authority
-            .integrations
-            .iter()
-            .find(|i| i.integration_id == operation.origin_principal_id)
+            .find_integration(&operation.origin_principal_id)
             .map(|i| i.credential_generation)
         else {
             return Ok(None);

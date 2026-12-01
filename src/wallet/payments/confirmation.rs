@@ -126,12 +126,7 @@ pub(super) fn conflict_accounting(
 /// Structural retained support, also used by decoding/common publication.
 /// Current proof and actual selected-source checks belong to the effect barrier.
 pub(crate) fn resolution_supported(state: &State, operation_id: [u8; 16]) -> bool {
-    let Some(operation) = state
-        .authority
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == operation_id)
-    else {
+    let Some(operation) = state.authority.find_operation(&operation_id) else {
         return false;
     };
     let OperationDetail::Payment(payment) = &operation.detail else {
@@ -301,9 +296,7 @@ pub(crate) fn settle_confirmed_at(
     for id in liability_ids(state) {
         let OperationDetail::Payment(payment) = &state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::InvalidState)?
             .detail
         else {

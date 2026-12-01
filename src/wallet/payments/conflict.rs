@@ -33,9 +33,7 @@ pub(crate) fn settle_conflicts_at(
     for id in liability_ids(state) {
         let OperationDetail::Payment(payment) = &state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::InvalidState)?
             .detail
         else {

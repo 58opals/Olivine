@@ -628,9 +628,7 @@ fn bootstrap(directory: &Directory) -> Result<Secret<32>> {
 fn projection(state: &State, allocation: &Allocation) -> Result<Receive> {
     let binding = state
         .authority
-        .request_bindings
-        .iter()
-        .find(|binding| binding.payload_digest == allocation.binding_digest)
+        .find_binding_by_digest(&allocation.binding_digest)
         .ok_or(Error::InvalidState)?;
     let BindingResult::Operation { operation_id } = binding.result else {
         return Err(Error::InvalidState);
@@ -808,11 +806,7 @@ fn preserves_payment_history(old: &State, candidate: &State) -> bool {
         let OperationDetail::Payment(before) = &operation.detail else {
             return true;
         };
-        let Some(after_operation) = candidate
-            .authority
-            .operations
-            .iter()
-            .find(|op| op.operation_id == operation.operation_id)
+        let Some(after_operation) = candidate.authority.find_operation(&operation.operation_id)
         else {
             return false;
         };
@@ -929,9 +923,7 @@ fn preserves_owner_admissions(old: &State, candidate: &State) -> bool {
         };
         let before = old
             .authority
-            .operations
-            .iter()
-            .find(|previous| previous.operation_id == operation.operation_id)
+            .find_operation(&operation.operation_id)
             .and_then(|previous| match &previous.detail {
                 OperationDetail::Payment(payment) => Some(payment),
                 _ => None,
@@ -948,12 +940,7 @@ fn preserves_owner_admissions(old: &State, candidate: &State) -> bool {
             let Some(cause) = attempt.owner_request_binding_digest else {
                 return false;
             };
-            let Some(binding) = candidate
-                .authority
-                .request_bindings
-                .iter()
-                .find(|binding| binding.payload_digest == cause)
-            else {
+            let Some(binding) = candidate.authority.find_binding_by_digest(&cause) else {
                 return false;
             };
             if added != 1

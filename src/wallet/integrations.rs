@@ -660,9 +660,7 @@ impl Wallet {
                 .utc();
             let integration = state
                 .authority
-                .integrations
-                .iter()
-                .find(|row| row.integration_id == issue.integration_id)
+                .find_integration(&issue.integration_id)
                 .ok_or(Error::AuthorityUnavailable)?;
             let grant = state
                 .authority

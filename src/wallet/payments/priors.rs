@@ -164,9 +164,7 @@ pub(crate) fn attach_block_priors(
     for observation in &observations {
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == observation.operation_id)
+            .find_operation(&observation.operation_id)
             .ok_or(Error::InvalidState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::InvalidState);
@@ -204,9 +202,7 @@ pub(crate) fn reconcile_detached_observations(
     for observation in observations {
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == observation.operation_id)
+            .find_operation(&observation.operation_id)
             .ok_or(Error::InvalidState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::InvalidState);

@@ -207,9 +207,7 @@ pub(crate) fn reserved_sat(state: &State) -> Result<u64> {
 fn detail_mut(state: &mut State, id: [u8; 16]) -> Result<&mut PaymentDetail> {
     match &mut state
         .authority
-        .operations
-        .iter_mut()
-        .find(|o| o.operation_id == id)
+        .find_operation_mut(&id)
         .ok_or(Error::InvalidState)?
         .detail
     {
@@ -370,15 +368,9 @@ pub(crate) fn invalidate_authority(state: &mut State) -> Result<bool> {
     };
     let op = state
         .authority
-        .operations
-        .iter()
-        .find(|o| o.operation_id == id)
+        .find_operation(&id)
         .ok_or(Error::InvalidState)?;
-    let integration = state
-        .authority
-        .integrations
-        .iter()
-        .find(|i| i.integration_id == op.origin_principal_id);
+    let integration = state.authority.find_integration(&op.origin_principal_id);
     let grant = state
         .authority
         .grants
@@ -457,11 +449,7 @@ fn expiry_reason(
     now: Option<&Sample>,
 ) -> Option<ClosureReason> {
     let id = active_id(state)?;
-    let op = state
-        .authority
-        .operations
-        .iter()
-        .find(|o| o.operation_id == id)?;
+    let op = state.authority.find_operation(&id)?;
     let OperationDetail::Payment(detail) = &op.detail else {
         return None;
     };
@@ -572,9 +560,7 @@ fn selected_inputs_current(state: &State, id: [u8; 16], chain: &Chain) -> Result
     }
     let op = state
         .authority
-        .operations
-        .iter()
-        .find(|op| op.operation_id == id)
+        .find_operation(&id)
         .ok_or(Error::InvalidState)?;
     let OperationDetail::Payment(payment) = &op.detail else {
         return Err(Error::InvalidState);
@@ -956,9 +942,7 @@ impl Wallet {
         let mut state = self.authority()?.state.clone();
         let op = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == work.operation_id)
+            .find_operation(&work.operation_id)
             .ok_or(Error::AuthorityUnavailable)?;
         if op.origin_principal_id != session.principal_id() {
             return Err(Error::AuthorityUnavailable);
@@ -1006,9 +990,7 @@ impl Wallet {
             {
                 let op = state
                     .authority
-                    .operations
-                    .iter()
-                    .find(|o| o.operation_id == work.operation_id)
+                    .find_operation(&work.operation_id)
                     .ok_or(Error::InvalidState)?;
                 let OperationDetail::Payment(old) = &op.detail else {
                     return Err(Error::InvalidState);
@@ -1110,9 +1092,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|op| op.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::AuthorityUnavailable)?;
         if operation.origin_recovery_generation != state.generation
             || operation.account_id != state.account
@@ -1299,9 +1279,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == operation_id)
+            .find_operation(&operation_id)
             .ok_or(Error::AuthorityUnavailable)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::AuthorityUnavailable);
@@ -1346,9 +1324,7 @@ impl Wallet {
                 let sample = now.ok_or(Error::AuthorityUnavailable)?;
                 let generation = state
                     .authority
-                    .integrations
-                    .iter()
-                    .find(|integration| integration.integration_id == operation.origin_principal_id)
+                    .find_integration(&operation.origin_principal_id)
                     .ok_or(Error::AuthorityUnavailable)?
                     .credential_generation;
                 auth::validate_current_integration(
@@ -1426,9 +1402,7 @@ impl Wallet {
         };
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|op| op.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::InvalidState)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::InvalidState);
@@ -1479,9 +1453,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|op| op.operation_id == work.operation_id)
+            .find_operation(&work.operation_id)
             .ok_or(Error::AuthorityUnavailable)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::InvalidState);
@@ -1568,9 +1540,7 @@ impl Wallet {
         }
         let op = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == command.operation_id)
+            .find_operation(&command.operation_id)
             .filter(|o| principal == [0; 16] || o.origin_principal_id == principal)
             .ok_or(Error::AuthorityUnavailable)?;
         let OperationDetail::Payment(payment) = &op.detail else {

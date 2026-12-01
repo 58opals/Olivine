@@ -251,9 +251,7 @@ pub(super) fn sync_operation_view(
 ) -> Result<SyncOperationView> {
     let binding = state
         .authority
-        .request_bindings
-        .iter()
-        .find(|binding| binding.payload_digest == operation.request_binding_digest)
+        .find_binding_by_digest(&operation.request_binding_digest)
         .ok_or(Error::InvalidState)?;
     let OperationDetail::Synchronize {
         state: sync_state,
@@ -313,9 +311,7 @@ impl Wallet {
         };
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::InvalidState)?;
         if id != command.operation_id
             || matches!(actor, ReadSession::Integration(_))
@@ -920,9 +916,7 @@ fn operation_json(
     let operation = match selector {
         OperationSelector::ById(id) => state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == *id)
+            .find_operation(id)
             .ok_or(Error::AuthorityUnavailable)?,
         OperationSelector::ByRequest {
             effect_kind,
@@ -956,9 +950,7 @@ fn operation_json(
             };
             state
                 .authority
-                .operations
-                .iter()
-                .find(|operation| operation.operation_id == *operation_id)
+                .find_operation(operation_id)
                 .ok_or(Error::InvalidState)?
         }
     };
@@ -1057,9 +1049,7 @@ fn displayed_txid(mut txid: [u8; 32]) -> Value {
 fn payment_relay_context(state: &State, operation_id: &[u8; 16]) -> Result<Value> {
     let operation = state
         .authority
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == *operation_id)
+        .find_operation(operation_id)
         .ok_or(Error::AuthorityUnavailable)?;
     let OperationDetail::Payment(payment) = &operation.detail else {
         return Err(Error::AuthorityUnavailable);
@@ -1105,9 +1095,7 @@ fn payment_json(
 ) -> Result<Value> {
     let binding = state
         .authority
-        .request_bindings
-        .iter()
-        .find(|binding| binding.payload_digest == operation.request_binding_digest)
+        .find_binding_by_digest(&operation.request_binding_digest)
         .ok_or(Error::InvalidState)?;
     if binding.effect_tag != EffectTag::Prepare
         || binding.principal_id != operation.origin_principal_id
@@ -1190,9 +1178,7 @@ impl Wallet {
         }
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == receipt.operation_id)
+            .find_operation(&receipt.operation_id)
             .ok_or(Error::AuthorityUnavailable)?;
         let OperationDetail::Payment(payment) = &operation.detail else {
             return Err(Error::AuthorityUnavailable);

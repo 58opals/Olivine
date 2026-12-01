@@ -653,9 +653,7 @@ pub(in crate::wallet) fn current_integration_grant(
     }
     let integration = state
         .authority
-        .integrations
-        .iter()
-        .find(|row| row.integration_id == principal)
+        .find_integration(&principal)
         .ok_or(Error::AuthorityUnavailable)?;
     let grant = state
         .authority
@@ -736,9 +734,7 @@ fn integration_key<'a>(wallet: &'a Wallet, principal: &[u8; 16]) -> Result<&'a M
         .authority()?
         .state
         .authority
-        .integrations
-        .iter()
-        .find(|row| row.integration_id == *principal)
+        .find_integration(principal)
         .and_then(|row| row.mac_key.as_ref())
         .ok_or(Error::AuthorityUnavailable)
 }

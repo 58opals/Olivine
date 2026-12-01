@@ -620,9 +620,7 @@ pub(super) fn validate(state: &State, receive: &bip32::Key, change: &bip32::Key)
         if let Some(approval) = &p.approval {
             let current_generation = state
                 .authority
-                .integrations
-                .iter()
-                .find(|integration| integration.integration_id == op.origin_principal_id)
+                .find_integration(&op.origin_principal_id)
                 .ok_or(())?
                 .credential_generation;
             if !p.submission_requested
@@ -749,9 +747,7 @@ pub(super) fn validate(state: &State, receive: &bip32::Key, change: &bip32::Key)
                 }
                 let current_generation = state
                     .authority
-                    .integrations
-                    .iter()
-                    .find(|integration| integration.integration_id == op.origin_principal_id)
+                    .find_integration(&op.origin_principal_id)
                     .ok_or(())?
                     .credential_generation;
                 let mut previous_generation = op.origin_credential_generation;
@@ -961,9 +957,7 @@ pub(super) fn validate(state: &State, receive: &bip32::Key, change: &bip32::Key)
         if unsubmitted {
             let integration = state
                 .authority
-                .integrations
-                .iter()
-                .find(|i| i.integration_id == op.origin_principal_id)
+                .find_integration(&op.origin_principal_id)
                 .ok_or(())?;
             let grant = state
                 .authority
@@ -992,9 +986,7 @@ pub(super) fn validate(state: &State, receive: &bip32::Key, change: &bip32::Key)
         }
         let binding = state
             .authority
-            .request_bindings
-            .iter()
-            .find(|b| b.payload_digest == op.request_binding_digest)
+            .find_binding_by_digest(&op.request_binding_digest)
             .ok_or(())?;
         let Payload::Prepare {
             script,
@@ -1174,12 +1166,7 @@ pub(super) fn validate(state: &State, receive: &bip32::Key, change: &bip32::Key)
                 return Err(());
             }
             previous = Some(observation.operation_id);
-            let Some(operation) = state
-                .authority
-                .operations
-                .iter()
-                .find(|operation| operation.operation_id == observation.operation_id)
-            else {
+            let Some(operation) = state.authority.find_operation(&observation.operation_id) else {
                 return Err(());
             };
             let OperationDetail::Payment(payment) = &operation.detail else {

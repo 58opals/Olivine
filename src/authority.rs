@@ -726,6 +726,28 @@ impl AuthorityState {
         if self.approval_at_creation { 2 } else { 1 }
     }
 
+    pub(crate) fn find_operation(&self, id: &Id) -> Option<&Operation> {
+        self.operations.iter().find(|row| row.operation_id == *id)
+    }
+
+    pub(crate) fn find_operation_mut(&mut self, id: &Id) -> Option<&mut Operation> {
+        self.operations
+            .iter_mut()
+            .find(|row| row.operation_id == *id)
+    }
+
+    pub(crate) fn find_integration(&self, id: &Id) -> Option<&Integration> {
+        self.integrations
+            .iter()
+            .find(|row| row.integration_id == *id)
+    }
+
+    pub(crate) fn find_binding_by_digest(&self, digest: &Digest) -> Option<&RequestBinding> {
+        self.request_bindings
+            .iter()
+            .find(|row| row.payload_digest == *digest)
+    }
+
     /// Lookup preserves the full namespace even before canonical sorting of a
     /// newly constructed candidate. Generations are deliberately not identity.
     pub(crate) fn find_binding(

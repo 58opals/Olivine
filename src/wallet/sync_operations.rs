@@ -164,9 +164,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::AuthorityUnavailable)?;
         reads::sync_operation_view(state, operation)
     }
@@ -366,9 +364,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let operation = state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::AuthorityUnavailable)?;
         if !matches!(
             operation.detail,
@@ -408,9 +404,7 @@ impl Wallet {
             .authority()?
             .state
             .authority
-            .operations
-            .iter()
-            .find(|o| o.operation_id == id)
+            .find_operation(&id)
             .ok_or(Error::AuthorityUnavailable)?;
         if !matches!(
             operation.detail,
@@ -436,9 +430,7 @@ impl Wallet {
         let state = &self.authority()?.state;
         let mut authority = state.authority.clone();
         let op = authority
-            .operations
-            .iter_mut()
-            .find(|o| o.operation_id == id)
+            .find_operation_mut(&id)
             .ok_or(Error::AuthorityUnavailable)?;
         let OperationDetail::Synchronize {
             state: previous,
