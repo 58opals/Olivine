@@ -1,6 +1,7 @@
 //! Actual terminal packets and production completion provenance, under private
 //! accepted-time premises. Historical fixture tips are not Current at OS time.
 use super::*;
+use crate::test_fixture::peer_handshake::standard_handshake;
 use crate::{
     json::{self, Limits},
     test_fixture::number_field,
@@ -37,21 +38,7 @@ fn headers_peer(
             .set_write_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut budget = 2 * 1024 * 1024;
-        let version = crate::peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
-        assert_eq!(version.command(), "version");
-        let payload = crate::peer::wire::read_control_payload(&mut stream, &version).unwrap();
-        let nonce = u64::from_le_bytes(payload[72..80].try_into().unwrap());
-        let mut version = crate::peer::wire::encode_version(!nonce, 0);
-        version[4..12].copy_from_slice(&1u64.to_le_bytes());
-        crate::peer::wire::write_message(&mut stream, profile, "version", &version).unwrap();
-        let ack = crate::peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
-        assert_eq!(ack.command(), "verack");
-        assert!(
-            crate::peer::wire::read_control_payload(&mut stream, &ack)
-                .unwrap()
-                .is_empty()
-        );
-        crate::peer::wire::write_message(&mut stream, profile, "verack", &[]).unwrap();
+        standard_handshake(&mut stream, profile, &mut budget);
         let request = crate::peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
         assert_eq!(request.command(), "getheaders");
         crate::peer::wire::read_control_payload(&mut stream, &request).unwrap();

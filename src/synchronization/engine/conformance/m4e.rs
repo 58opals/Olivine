@@ -1,10 +1,11 @@
 //! Real Chipnet peer acquisition with the M4-E historical clock witnesses.
 
 use super::*;
-use crate::{hash::sha256d, peer::wire};
+use crate::hash::sha256d;
+use crate::test_fixture::peer_handshake::{expect_control, standard_handshake};
 use std::{
     io::{self, Write},
-    net::{Ipv4Addr, TcpListener, TcpStream},
+    net::{Ipv4Addr, TcpListener},
     thread,
 };
 
@@ -48,12 +49,6 @@ fn headers_request(store: &ChainStore, cursor: chain::Hash) -> Vec<u8> {
     payload
 }
 
-fn receive(stream: &mut TcpStream, budget: &mut u64, command: &str) -> Vec<u8> {
-    let header = wire::read_header(stream, PROFILE, budget).unwrap();
-    assert_eq!(header.command(), command);
-    wire::read_control_payload(stream, &header).unwrap()
-}
-
 fn serve(listener: &TcpListener, command: &str, request: &[u8], response: &[u8]) {
     let deadline = Instant::now() + IO_TIMEOUT;
     let mut stream = loop {
@@ -73,14 +68,11 @@ fn serve(listener: &TcpListener, command: &str, request: &[u8], response: &[u8])
     stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
     stream.set_write_timeout(Some(IO_TIMEOUT)).unwrap();
     let mut budget = 2 * 1024 * 1024;
-    let version = receive(&mut stream, &mut budget, "version");
-    let nonce = u64::from_le_bytes(version[72..80].try_into().unwrap());
-    let mut version = wire::encode_version(!nonce, 0);
-    version[4..12].copy_from_slice(&1_u64.to_le_bytes());
-    wire::write_message(&mut stream, PROFILE, "version", &version).unwrap();
-    assert!(receive(&mut stream, &mut budget, "verack").is_empty());
-    wire::write_message(&mut stream, PROFILE, "verack", &[]).unwrap();
-    assert_eq!(receive(&mut stream, &mut budget, command), request);
+    standard_handshake(&mut stream, PROFILE, &mut budget);
+    assert_eq!(
+        expect_control(&mut stream, PROFILE, &mut budget, command),
+        request
+    );
     stream.write_all(response).unwrap();
 }
 

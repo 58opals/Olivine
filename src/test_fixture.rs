@@ -1,6 +1,7 @@
 //! Test-only support for independent reference fixtures.
 
 pub(crate) mod archived_wallet;
+pub(crate) mod peer_handshake;
 
 use crate::json::Value;
 use std::{

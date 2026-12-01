@@ -346,35 +346,7 @@ fn prepared_sender(
     profile: Profile,
     frame: crate::peer::relay::TxFrame,
 ) -> (crate::peer::relay::Sender, std::net::TcpStream) {
-    use std::net::TcpListener;
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let worker = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        let mut budget = 2 * 1024 * 1024;
-        let header = crate::peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
-        assert_eq!(header.command(), "version");
-        let local = crate::peer::wire::read_control_payload(&mut stream, &header).unwrap();
-        let nonce = u64::from_le_bytes(local[72..80].try_into().unwrap());
-        let mut version = crate::peer::wire::encode_version(!nonce, 0);
-        version[4..12].copy_from_slice(&1u64.to_le_bytes());
-        crate::peer::wire::write_message(&mut stream, profile, "version", &version).unwrap();
-        let header = crate::peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
-        assert_eq!(header.command(), "verack");
-        assert!(
-            crate::peer::wire::read_control_payload(&mut stream, &header)
-                .unwrap()
-                .is_empty()
-        );
-        crate::peer::wire::write_message(&mut stream, profile, "verack", &[]).unwrap();
-        stream
-    });
+    let (address, worker) = crate::test_fixture::peer_handshake::relay_peer(profile);
     let connection =
         crate::peer::Connection::open(address, profile, Duration::from_secs(30), 2 * 1024 * 1024)
             .unwrap();

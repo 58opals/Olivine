@@ -3,6 +3,7 @@
 use super::*;
 use crate::json::{self, Limits, Value};
 use crate::test_fixture::archived_wallet::{publish_snapshot, reconciliation_snapshot};
+use crate::test_fixture::peer_handshake::standard_handshake;
 
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
     let Value::Object(fields) = value else {
@@ -414,22 +415,7 @@ fn public_request(listener: &std::net::TcpListener) -> (std::net::TcpStream, Str
         .set_write_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let mut budget = 2 * 1024 * 1024;
-    let version =
-        crate::peer::wire::read_header(&mut stream, Profile::Mainnet, &mut budget).unwrap();
-    assert_eq!(version.command(), "version");
-    let payload = crate::peer::wire::read_control_payload(&mut stream, &version).unwrap();
-    let nonce = u64::from_le_bytes(payload[72..80].try_into().unwrap());
-    let mut version = crate::peer::wire::encode_version(!nonce, 0);
-    version[4..12].copy_from_slice(&1u64.to_le_bytes());
-    crate::peer::wire::write_message(&mut stream, Profile::Mainnet, "version", &version).unwrap();
-    let ack = crate::peer::wire::read_header(&mut stream, Profile::Mainnet, &mut budget).unwrap();
-    assert_eq!(ack.command(), "verack");
-    assert!(
-        crate::peer::wire::read_control_payload(&mut stream, &ack)
-            .unwrap()
-            .is_empty()
-    );
-    crate::peer::wire::write_message(&mut stream, Profile::Mainnet, "verack", &[]).unwrap();
+    standard_handshake(&mut stream, Profile::Mainnet, &mut budget);
     let (command, body) = public_next_request(&mut stream);
     (stream, command, body)
 }

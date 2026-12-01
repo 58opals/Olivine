@@ -3,6 +3,7 @@ use super::*;
 use crate::test_fixture::archived_wallet::{
     archived_store, decrypt_snapshot, publish_snapshot, reconciliation_snapshot,
 };
+use crate::test_fixture::peer_handshake::standard_handshake;
 use crate::{
     json::{self, Limits, Value},
     test_fixture::{array, field, find_field, integer, text, text_field},
@@ -69,6 +70,30 @@ fn saved(root: &Path, profile: Profile) -> State {
     let (header, raw) = decrypt_snapshot(profile, &envelope);
     State::decode(&raw, &header).unwrap()
 }
+fn current_held_wallet(root: &Path) -> (Wallet, ChainStore) {
+    protected(
+        root,
+        Profile::Mainnet,
+        "reconciliation-mainnet-authentic-current-held-plaintext-v1.json",
+        3,
+    )
+}
+
+fn historical_payment(state: &State) -> &crate::authority::PaymentDetail {
+    state
+        .authority
+        .operations
+        .iter()
+        .find_map(|operation| {
+            if let crate::authority::OperationDetail::Payment(payment) = &operation.detail {
+                Some(payment)
+            } else {
+                None
+            }
+        })
+        .unwrap()
+}
+
 fn historical_run(root: &Path, wallet: &Wallet, clock: &mut ClockMonitor) -> SyncRun {
     let mut run = SyncRun::for_purpose(
         "127.0.0.1:1".parse().unwrap(),
@@ -138,12 +163,7 @@ fn sealed_successor_rotation_reaches_beyond_one_budget_and_handles_changed_sets(
 #[test]
 fn historical_dispatch_charges_shared_budget_and_failure_keeps_advanced_cursor() {
     let scratch = Scratch::new();
-    let (mut wallet, mut store) = protected(
-        &scratch.0,
-        Profile::Mainnet,
-        "reconciliation-mainnet-authentic-current-held-plaintext-v1.json",
-        3,
-    );
+    let (mut wallet, mut store) = current_held_wallet(&scratch.0);
     let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
     let points = historical_points(&store, &wallet).unwrap();
     assert!(points.len() >= 2);
@@ -201,12 +221,7 @@ fn historical_dispatch_charges_shared_budget_and_failure_keeps_advanced_cursor()
 #[test]
 fn each_body_needs_its_probe_and_last_probe_preserves_public_progress() {
     let scratch = Scratch::new();
-    let (mut wallet, mut store) = protected(
-        &scratch.0,
-        Profile::Mainnet,
-        "reconciliation-mainnet-authentic-current-held-plaintext-v1.json",
-        3,
-    );
+    let (mut wallet, mut store) = current_held_wallet(&scratch.0);
     let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
     let raw = bytes(include_str!(
         "../../../../tests/fixtures/mainnet-970892.block.hex"
@@ -300,24 +315,7 @@ fn body_peer(wrong_profile: bool) -> (SocketAddr, thread::JoinHandle<()>) {
             .set_write_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut budget = 2 * 1024 * 1024;
-        let version =
-            crate::peer::wire::read_header(&mut stream, Profile::Mainnet, &mut budget).unwrap();
-        assert_eq!(version.command(), "version");
-        let payload = crate::peer::wire::read_control_payload(&mut stream, &version).unwrap();
-        let nonce = u64::from_le_bytes(payload[72..80].try_into().unwrap());
-        let mut version = crate::peer::wire::encode_version(!nonce, 0);
-        version[4..12].copy_from_slice(&1u64.to_le_bytes());
-        crate::peer::wire::write_message(&mut stream, Profile::Mainnet, "version", &version)
-            .unwrap();
-        let ack =
-            crate::peer::wire::read_header(&mut stream, Profile::Mainnet, &mut budget).unwrap();
-        assert_eq!(ack.command(), "verack");
-        assert!(
-            crate::peer::wire::read_control_payload(&mut stream, &ack)
-                .unwrap()
-                .is_empty()
-        );
-        crate::peer::wire::write_message(&mut stream, Profile::Mainnet, "verack", &[]).unwrap();
+        standard_handshake(&mut stream, Profile::Mainnet, &mut budget);
         let request =
             crate::peer::wire::read_header(&mut stream, Profile::Mainnet, &mut budget).unwrap();
         assert_eq!(request.command(), "getdata");
@@ -341,56 +339,96 @@ fn body_peer(wrong_profile: bool) -> (SocketAddr, thread::JoinHandle<()>) {
     (address, server)
 }
 
+struct HistoricalBodyPeer {
+    address: SocketAddr,
+    server: thread::JoinHandle<()>,
+    header: [u8; 80],
+    expected: Vec<u8>,
+}
+
+impl HistoricalBodyPeer {
+    fn start() -> Self {
+        let expected = bytes(include_str!(
+            "../../../../tests/fixtures/mainnet-970892.block.hex"
+        ));
+        let header = expected[..80].try_into().unwrap();
+        let (address, server) = body_peer(false);
+        Self {
+            address,
+            server,
+            header,
+            expected,
+        }
+    }
+
+    fn run(&self, root: &Path) -> SyncRun {
+        SyncRun::for_purpose(
+            self.address,
+            root.join("spool"),
+            SyncLimits::default(),
+            RunPurpose::Passive { resume: None },
+            None,
+            None,
+        )
+        .unwrap()
+    }
+
+    fn acquire(
+        self,
+        run: &mut SyncRun,
+        root: &Path,
+        wallet: &Wallet,
+        dispatch: Sample,
+        label: &str,
+    ) -> Completion {
+        let header = self.header;
+        let Step::Acquire(work) = run
+            .dispatch(
+                Request::Block {
+                    profile: Profile::Mainnet,
+                    header,
+                    spool: root.join("spool"),
+                },
+                Expected::Historical { header },
+                dispatch,
+                wallet,
+            )
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        let acquired = work.execute();
+        self.server.join().unwrap();
+        if let Ok(Acquired::Block(payload)) = &acquired.outcome {
+            crate::wallet_state::fixture_support::assert_exact_bytes(
+                payload.bytes(),
+                &self.expected,
+                label,
+            );
+        }
+        acquired
+    }
+}
+
 #[test]
 fn actual_work_acquires_authentic_body_then_private_current_kernel_matches_conditional_claim() {
     let scratch = Scratch::new();
-    let (mut wallet, mut store) = protected(
-        &scratch.0,
-        Profile::Mainnet,
-        "reconciliation-mainnet-authentic-current-held-plaintext-v1.json",
-        3,
-    );
-    let raw = bytes(include_str!(
-        "../../../../tests/fixtures/mainnet-970892.block.hex"
-    ));
-    let header: [u8; 80] = raw[..80].try_into().unwrap();
-    let (address, server) = body_peer(false);
+    let (mut wallet, mut store) = current_held_wallet(&scratch.0);
+    let peer = HistoricalBodyPeer::start();
+    let header = peer.header;
     let mut os_clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
     let dispatch = os_clock.sample(wallet.effect_floor().unwrap()).unwrap();
-    let mut run = SyncRun::for_purpose(
-        address,
-        scratch.0.join("spool"),
-        SyncLimits::default(),
-        RunPurpose::Passive { resume: None },
-        None,
-        None,
-    )
-    .unwrap();
-    let Step::Acquire(work) = run
-        .dispatch(
-            Request::Block {
-                profile: Profile::Mainnet,
-                header,
-                spool: scratch.0.join("spool"),
-            },
-            Expected::Historical { header },
-            dispatch,
-            &wallet,
-        )
-        .unwrap()
-    else {
-        unreachable!()
-    };
-    let result = work.execute();
-    server.join().unwrap();
-    let Acquired::Block(payload) = result.outcome.unwrap() else {
-        panic!("actual complete body")
-    };
-    crate::wallet_state::fixture_support::assert_exact_bytes(
-        payload.bytes(),
-        &raw,
+    let mut run = peer.run(&scratch.0);
+    let result = peer.acquire(
+        &mut run,
+        &scratch.0,
+        &wallet,
+        dispatch,
         "actual historical acquisition",
     );
+    let Acquired::Block(payload) = result.outcome.unwrap() else {
+        panic!("actual complete body");
+    };
     assert!(
         fs::read_dir(scratch.0.join("spool"))
             .unwrap()
@@ -423,18 +461,7 @@ fn actual_work_acquires_authentic_body_then_private_current_kernel_matches_condi
     )
     .unwrap();
     let state = saved(&scratch.0, Profile::Mainnet);
-    let payment = state
-        .authority
-        .operations
-        .iter()
-        .find_map(|op| {
-            if let crate::authority::OperationDetail::Payment(payment) = &op.detail {
-                Some(payment)
-            } else {
-                None
-            }
-        })
-        .unwrap();
+    let payment = historical_payment(&state);
     assert_eq!(payment.state, crate::authority::PaymentState::Conflicted);
     assert!(!payment.liability_held());
     let before = fs::read(scratch.0.join("wallet/wallet.oliv")).unwrap();
@@ -485,65 +512,23 @@ fn historical_apply_keeps_original_terminal_at_sixty_seconds_and_rejects_one_nan
             panic!("sealed release decision")
         };
         let scratch = Scratch::new();
-        let (mut wallet, mut store) = protected(
-            &scratch.0,
-            Profile::Mainnet,
-            "reconciliation-mainnet-authentic-current-held-plaintext-v1.json",
-            3,
-        );
-        let before = saved(&scratch.0, Profile::Mainnet)
-            .authority
-            .operations
-            .iter()
-            .find_map(|operation| {
-                if let crate::authority::OperationDetail::Payment(payment) = &operation.detail {
-                    Some(payment.clone())
-                } else {
-                    None
-                }
-            })
-            .unwrap();
-        let raw = bytes(include_str!(
-            "../../../../tests/fixtures/mainnet-970892.block.hex"
-        ));
-        let header = raw[..80].try_into().unwrap();
-        let (address, server) = body_peer(false);
+        let (mut wallet, mut store) = current_held_wallet(&scratch.0);
+        let before = historical_payment(&saved(&scratch.0, Profile::Mainnet)).clone();
+        let peer = HistoricalBodyPeer::start();
+        let header = peer.header;
         let floor = wallet.effect_floor().unwrap();
         let mut os_clock = ClockMonitor::new(floor).unwrap();
-        let mut run = SyncRun::for_purpose(
-            address,
-            scratch.0.join("spool"),
-            SyncLimits::default(),
-            RunPurpose::Passive { resume: None },
-            None,
-            None,
-        )
-        .unwrap();
-        let Step::Acquire(work) = run
-            .dispatch(
-                Request::Block {
-                    profile: Profile::Mainnet,
-                    header,
-                    spool: scratch.0.join("spool"),
-                },
-                Expected::Historical { header },
-                os_clock.sample(floor).unwrap(),
-                &wallet,
-            )
-            .unwrap()
-        else {
-            unreachable!()
-        };
-        let acquired = work.execute();
-        server.join().unwrap();
-        let Acquired::Block(payload) = acquired.outcome.unwrap() else {
-            panic!("authentic acquired body")
-        };
-        crate::wallet_state::fixture_support::assert_exact_bytes(
-            payload.bytes(),
-            &raw,
+        let mut run = peer.run(&scratch.0);
+        let acquired = peer.acquire(
+            &mut run,
+            &scratch.0,
+            &wallet,
+            os_clock.sample(floor).unwrap(),
             "receipt-boundary actual acquisition",
         );
+        let Acquired::Block(payload) = acquired.outcome.unwrap() else {
+            panic!("authentic acquired body");
+        };
         // The body acquisition above is real. These historical accepted times
         // and the owned-coin claim are explicit conditional kernel premises.
         // The frozen negative contract rejects every monotonic excess; use
@@ -583,18 +568,7 @@ fn historical_apply_keeps_original_terminal_at_sixty_seconds_and_rejects_one_nan
         )
         .unwrap();
         let state = saved(&scratch.0, Profile::Mainnet);
-        let payment = state
-            .authority
-            .operations
-            .iter()
-            .find_map(|operation| {
-                if let crate::authority::OperationDetail::Payment(payment) = &operation.detail {
-                    Some(payment)
-                } else {
-                    None
-                }
-            })
-            .unwrap();
+        let payment = historical_payment(&state);
         assert_eq!(
             payment.resolution_history.len(),
             before.resolution_history.len() + usize::from(*fresh_release),

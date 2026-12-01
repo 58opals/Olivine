@@ -1,5 +1,6 @@
 //! Held-source and descriptor cuts over an actual local acquisition.
 use super::*;
+use crate::test_fixture::peer_handshake::{expect_control, standard_handshake};
 use crate::{
     chain_store::ChainStore,
     contextual::Profile,
@@ -182,20 +183,9 @@ fn serve_a(listener: &TcpListener, after_getdata: impl FnOnce()) {
     stream.set_read_timeout(Some(WAIT)).unwrap();
     stream.set_write_timeout(Some(WAIT)).unwrap();
     let mut budget = 4096;
-    let mut receive = |stream: &mut _, command| {
-        let frame = peer_wire::read_header(stream, PROFILE, &mut budget).unwrap();
-        assert_eq!(frame.command(), command);
-        peer_wire::read_control_payload(stream, &frame).unwrap()
-    };
-    let version = receive(&mut stream, "version");
-    let nonce = u64::from_le_bytes(version[72..80].try_into().unwrap());
-    let mut version = peer_wire::encode_version(!nonce, 0);
-    version[4..12].copy_from_slice(&1_u64.to_le_bytes());
-    peer_wire::write_message(&mut stream, PROFILE, "version", &version).unwrap();
-    assert!(receive(&mut stream, "verack").is_empty());
-    peer_wire::write_message(&mut stream, PROFILE, "verack", &[]).unwrap();
+    standard_handshake(&mut stream, PROFILE, &mut budget);
     assert_eq!(
-        receive(&mut stream, "getdata"),
+        expect_control(&mut stream, PROFILE, &mut budget, "getdata"),
         bytes(&format!("0102000000{A_HASH}"))
     );
     after_getdata();

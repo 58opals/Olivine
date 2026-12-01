@@ -7,11 +7,7 @@ use crate::{
     runtime::authority::relay::RelaySlot,
     wallet::payments::{RelayCandidate, RelayCheckpoint, RelayWriteStage},
 };
-use std::{
-    io::Read,
-    net::{TcpListener, TcpStream},
-    thread,
-};
+use std::{io::Read, net::TcpStream, thread};
 
 struct Fixture {
     _scratch: pc::Scratch,
@@ -153,39 +149,8 @@ pub(super) fn handoff_first_byte(
     prefix
 }
 
-pub(super) fn handshake_peer(
-    profile: Profile,
-) -> (std::net::SocketAddr, thread::JoinHandle<TcpStream>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        let mut budget = 2 * 1024 * 1024;
-        let header = peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
-        assert_eq!(header.command(), "version");
-        let local = peer::wire::read_control_payload(&mut stream, &header).unwrap();
-        let nonce = u64::from_le_bytes(local[72..80].try_into().unwrap());
-        let mut version = peer::wire::encode_version(!nonce, 0);
-        version[4..12].copy_from_slice(&1u64.to_le_bytes());
-        peer::wire::write_message(&mut stream, profile, "version", &version).unwrap();
-        let header = peer::wire::read_header(&mut stream, profile, &mut budget).unwrap();
-        assert_eq!(header.command(), "verack");
-        assert!(
-            peer::wire::read_control_payload(&mut stream, &header)
-                .unwrap()
-                .is_empty()
-        );
-        peer::wire::write_message(&mut stream, profile, "verack", &[]).unwrap();
-        stream
-    });
-    (address, server)
-}
+pub(super) use crate::test_fixture::peer_handshake::relay_peer as handshake_peer;
+
 pub(super) fn no_bytes(remote: &mut TcpStream) {
     remote.set_nonblocking(true).unwrap();
     assert_eq!(
