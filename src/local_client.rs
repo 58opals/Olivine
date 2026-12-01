@@ -319,6 +319,7 @@ fn read_recovery_file(file: File) -> Result<(UnlockMaterial, UnlockMaterial)> {
     read_recovery_bytes(&mut fifo_file(file)?)
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn read_terminal_passphrase(
     reader: &mut impl Read,
     canonical: bool,
@@ -327,14 +328,17 @@ pub(crate) fn read_terminal_passphrase(
     UnlockMaterial::from_raw(std::mem::take(&mut line.0)).map_err(|_| ClientError)
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) struct PrivateLine(Vec<u8>);
 
+#[cfg(not(target_os = "macos"))]
 impl PrivateLine {
     pub(crate) fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 impl Drop for PrivateLine {
     fn drop(&mut self) {
         self.0.fill(0);
@@ -342,6 +346,7 @@ impl Drop for PrivateLine {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn read_terminal_line(reader: &mut impl Read, canonical: bool) -> Result<PrivateLine> {
     if canonical {
         // Linux N_TTY returns at most one canonical line per read. A buffer
@@ -415,6 +420,7 @@ pub(crate) fn discard_terminal_input(reader: &mut impl Read) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn terminal_erase_boundary(bytes: &[u8]) -> usize {
     let end = bytes.len();
     (end.saturating_sub(4)..end)

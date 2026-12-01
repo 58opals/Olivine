@@ -52,6 +52,7 @@ mod coverage_conformance;
 mod enable_conformance;
 mod integrations;
 mod local_endpoints;
+pub(crate) mod paired;
 pub(crate) mod payment_attention;
 pub(crate) mod payments;
 pub(crate) mod runtime_bridge;
@@ -289,6 +290,7 @@ struct Unlocked {
 struct WatchCache {
     receive_watch_next: u32,
     change_watch_next: u32,
+    pairing: Option<wallet_state::paired_allocation::PairedAllocation>,
     last_change_child: Option<u32>,
     watches: Vec<Watch>,
 }
@@ -297,11 +299,19 @@ impl WatchCache {
     fn index(&mut self, expanded: bool) -> Result<()> {
         // Derivation orders receive then change by child index. Capture the
         // last valid change child before indexing by script.
-        self.last_change_child = self
-            .watches
-            .last()
-            .filter(|watch| watch.chain == DerivationChain::Change)
-            .map(|watch| watch.child_index);
+        self.last_change_child = self.watches.iter().rev().find_map(|watch| {
+            if watch.chain != DerivationChain::Change {
+                return None;
+            }
+            self.pairing
+                .is_none_or(|pairing| {
+                    pairing
+                        .plan()
+                        .branch(DerivationChain::Change)
+                        .is_local_candidate(pairing.role(), watch.child_index)
+                })
+                .then_some(watch.child_index)
+        });
         self.watches.sort_unstable_by_key(|watch| watch.script);
         if expanded
             && self
@@ -317,6 +327,7 @@ impl WatchCache {
     fn matches(&self, state: &State) -> bool {
         self.receive_watch_next == state.receive_watch_end()
             && self.change_watch_next == state.change_watch_end()
+            && self.pairing == state.pairing
     }
 
     fn change_covered(&self, state: &State) -> bool {
@@ -382,6 +393,10 @@ enum Initialization<'a> {
         account: Option<MnemonicOptions<'a>>,
     },
     RecoveryWords(bip32::Seed, Option<[u8; 20]>),
+    PairedOwner(
+        bip32::Seed,
+        wallet_state::paired_allocation::PairedAllocation,
+    ),
     #[cfg(test)]
     LegacyFixture,
 }
@@ -395,6 +410,34 @@ pub(crate) struct MnemonicBackup {
     pub(crate) words: bip39::Mnemonic,
     pub(crate) path: bip32::AccountPath,
     pub(crate) uses_passphrase: bool,
+}
+
+fn mnemonic_backup(state: &State) -> Result<MnemonicBackup> {
+    if !state.seed.is_words() {
+        return Err(Error::UnsupportedData);
+    }
+    if state.scan.start == wallet_scan::ScanStart::Pending {
+        return Err(Error::StaleState);
+    }
+    let (path, uses_passphrase) = match &state.seed {
+        bip32::Seed::Configured(seed) => (seed.path.clone(), seed.uses_passphrase),
+        _ => (
+            bip32::AccountPath::for_network(state.profile == Profile::Chipnet),
+            false,
+        ),
+    };
+    Ok(MnemonicBackup {
+        words: state.seed.mnemonic().ok_or(Error::UnsupportedData)?,
+        path,
+        uses_passphrase,
+    })
+}
+
+pub(crate) struct AuthenticatedOwnerSnapshot {
+    pub(crate) wallet_id: [u8; 16],
+    pub(crate) generation: [u8; 16],
+    pub(crate) mnemonic: Option<MnemonicBackup>,
+    pub(crate) accounted_balance: Option<(ChainPoint, u64)>,
 }
 
 impl MnemonicOptions<'_> {
@@ -499,7 +542,7 @@ fn effect_time(clock: Clock, previous: u64) -> Result<u64> {
     }
     Ok(now)
 }
-fn system_clock() -> Clock {
+pub(crate) fn system_clock() -> Clock {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(Clock::Unavailable, |t| Clock::Healthy(t.as_secs()))
@@ -728,6 +771,14 @@ fn watch_scripts(state: &State) -> Result<Vec<Watch>> {
         append_watch_scripts(&state.seed, state.profile, chain, 0..end, &mut watches)?;
     }
     Ok(watches)
+}
+
+fn paired_allocation_error(error: wallet_state::paired_allocation::NextError) -> Error {
+    use wallet_state::paired_allocation::NextError;
+    match error {
+        NextError::InvalidFrontier => Error::InvalidState,
+        NextError::Derivation(_) => Error::Derivation,
+    }
 }
 
 const RECOVERY_ADDRESS_GAP: usize = 20;
@@ -1500,8 +1551,9 @@ impl Wallet {
             _ => (authority::Policy::ApprovalRequired, false),
         };
         let now = effect_time(clock, 0)?;
-        let (seed, restricted, expected_receive) = match initialization {
-            Initialization::RecoveryWords(seed, expected) => (seed, true, expected),
+        let (seed, restricted, expected_receive, pairing) = match initialization {
+            Initialization::RecoveryWords(seed, expected) => (seed, true, expected, None),
+            Initialization::PairedOwner(seed, pairing) => (seed, false, None, Some(pairing)),
             Initialization::Fresh { account, .. } => {
                 let generated = random::<32>(entropy)?;
                 let seed = if let Some(options) = account {
@@ -1511,12 +1563,13 @@ impl Wallet {
                 } else {
                     bip32::Seed::Words(*generated.as_bytes())
                 };
-                (seed, false, None)
+                (seed, false, None, None)
             }
             #[cfg(test)]
             Initialization::LegacyFixture => (
                 bip32::Seed::Raw(*random::<32>(entropy)?.as_bytes()),
                 false,
+                None,
                 None,
             ),
         };
@@ -1542,6 +1595,14 @@ impl Wallet {
         if fast_start {
             scan.start = wallet_scan::ScanStart::Pending;
         }
+        let frontier = |chain| {
+            pairing.map_or((0, None), |paired| {
+                let branch = paired.plan().branch(chain);
+                (branch.start(paired.role()), Some(branch.watch_end()))
+            })
+        };
+        let (receive_next, receive_watch_next) = frontier(DerivationChain::Receive);
+        let (change_next, change_watch_next) = frontier(DerivationChain::Change);
         let state = State {
             profile,
             wallet_id,
@@ -1549,10 +1610,11 @@ impl Wallet {
             sequence: 1,
             account,
             seed,
-            receive_next: 0,
-            receive_watch_next: None,
-            change_next: 0,
-            change_watch_next: None,
+            pairing,
+            receive_next,
+            receive_watch_next,
+            change_next,
+            change_watch_next,
             discovery_complete: !restricted,
             authority_complete: !restricted,
             restore: None,
@@ -1774,26 +1836,59 @@ impl Wallet {
     }
 
     /// Available only to the local owner of an authenticated word-based wallet.
+    #[cfg(any(not(target_os = "macos"), test))]
     pub(crate) fn recovery_words(&self) -> Result<MnemonicBackup> {
         let state = &self.authority()?.state;
-        if !state.seed.is_words() {
-            return Err(Error::UnsupportedData);
-        }
-        if state.scan.start == wallet_scan::ScanStart::Pending {
-            return Err(Error::StaleState);
-        }
         self.current_bytes()?;
-        let (path, uses_passphrase) = match &state.seed {
-            bip32::Seed::Configured(seed) => (seed.path.clone(), seed.uses_passphrase),
-            _ => (
-                bip32::AccountPath::for_network(state.profile == Profile::Chipnet),
-                false,
-            ),
-        };
-        Ok(MnemonicBackup {
-            words: state.seed.mnemonic().ok_or(Error::UnsupportedData)?,
+        mnemonic_backup(state)
+    }
+
+    /// Authenticate the current encrypted snapshot while a separate local
+    /// authority holds the writer lock. A browser session still has to pin
+    /// subsequent authenticated requests to the returned local identity.
+    pub(crate) fn authenticate_owner_snapshot(
+        path: &Path,
+        profile: Profile,
+        phrase: &[u8],
+        reveal_words: bool,
+    ) -> Result<AuthenticatedOwnerSnapshot> {
+        passphrase(phrase)?;
+        let bytes = crate::wallet_disk::read_private_bounded(
             path,
-            uses_passphrase,
+            "wallet.oliv",
+            custody::MAX_PLAINTEXT + custody::ENVELOPE_OVERHEAD,
+        )
+        .map_err(Error::Storage)?;
+        let header = Header::parse(&bytes, profile, Kind::Snapshot)?;
+        let key = Key::derive(phrase, &header.salt)?;
+        let plaintext = Plaintext(key.open(&header, &bytes)?);
+        let state = State::decode(&plaintext.0, &header).map_err(|_| Error::InvalidState)?;
+        let owner = crate::wallet_disk::read_owner_bootstrap(path).map_err(Error::Storage)?;
+        let owner = Secret::from_bytes(owner);
+        if wallet_state::owner_commitment(owner.as_bytes()) != state.owner_commitment {
+            return Err(Error::OwnerMismatch);
+        }
+        Ok(AuthenticatedOwnerSnapshot {
+            wallet_id: state.wallet_id,
+            generation: state.generation,
+            mnemonic: reveal_words.then(|| mnemonic_backup(&state)).transpose()?,
+            accounted_balance: if state.discovery_complete
+                && state.authority_complete
+                && !state.restricted
+            {
+                state
+                    .scan
+                    .scan_tip
+                    .map(|point| {
+                        state
+                            .scan
+                            .totals()
+                            .map(|totals| (point, totals.confirmed_sat))
+                    })
+                    .transpose()?
+            } else {
+                None
+            },
         })
     }
 
@@ -2051,6 +2146,7 @@ impl Wallet {
             let mut cache = WatchCache {
                 receive_watch_next: state.receive_watch_end(),
                 change_watch_next: state.change_watch_end(),
+                pairing: state.pairing,
                 watches: watch_scripts(state)?,
                 last_change_child: None,
             };
@@ -2215,32 +2311,36 @@ impl Wallet {
         let mut state = self.sync_candidate(chain, sample)?;
         let old_receive_end = state.receive_watch_end();
         let old_end = state.change_watch_end();
-        if state.needs_recovery_watch_scan() {
-            if state.receive_watch_next.is_none() {
-                state.receive_watch_next = Some(recovery_receive_end(
-                    &state,
-                    old_receive_end,
-                    RECOVERY_ADDRESS_GAP,
-                )?);
+        // An offline pair shares immutable bounds, including when one lane
+        // has no remaining candidates. Only an unpaired wallet can refill.
+        if state.pairing.is_none() {
+            if state.needs_recovery_watch_scan() {
+                if state.receive_watch_next.is_none() {
+                    state.receive_watch_next = Some(recovery_receive_end(
+                        &state,
+                        old_receive_end,
+                        RECOVERY_ADDRESS_GAP,
+                    )?);
+                }
+            } else if payments::active_id(&state).is_none()
+                && (state.receive_watch_next.is_none() || state.receive_next == old_receive_end)
+            {
+                let maximum =
+                    (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.change_watch_end());
+                let end = old_receive_end
+                    .saturating_add(64)
+                    .min(maximum)
+                    .max(old_receive_end);
+                state.receive_watch_next = Some(end);
             }
-        } else if payments::active_id(&state).is_none()
-            && (state.receive_watch_next.is_none() || state.receive_next == old_receive_end)
-        {
-            let maximum =
-                (wallet_scan::MAX_WATCHES as u32).saturating_sub(state.change_watch_end());
-            let end = old_receive_end
-                .saturating_add(64)
-                .min(maximum)
-                .max(old_receive_end);
-            state.receive_watch_next = Some(end);
-        }
-        if payments::active_id(&state).is_none()
-            && (state.change_watch_next.is_none() || !payments::change_covered(&state))
-        {
-            // Refill outside any preparation lifetime. At the local limit,
-            // continue synchronizing the existing scope without claiming that
-            // another change candidate exists.
-            state.change_watch_next = Some(next_change_watch_end(&state));
+            if payments::active_id(&state).is_none()
+                && (state.change_watch_next.is_none() || !payments::change_covered(&state))
+            {
+                // Refill outside any preparation lifetime. At the local limit,
+                // continue synchronizing the existing scope without claiming that
+                // another change candidate exists.
+                state.change_watch_next = Some(next_change_watch_end(&state));
+            }
         }
         if state.change_watch_end() != old_end || state.receive_watch_end() != old_receive_end {
             payments::invalidate_watch(&mut state)?;
@@ -2705,13 +2805,19 @@ impl Wallet {
             .seed
             .account(self.profile == Profile::Chipnet, false)
             .map_err(|_| Error::Derivation)?;
-        let (child, index, next) = branch.next(state.receive_next).map_err(|e| {
-            if e == bip32::Error::Exhausted {
-                Error::AddressExhausted
+        let (child, index, next) =
+            if let Some((plan, role)) = state.paired_branch(DerivationChain::Receive) {
+                plan.next_child(role, state.receive_next, &branch)
+                    .map_err(paired_allocation_error)?
+                    .ok_or(Error::AddressExhausted)?
             } else {
-                Error::Derivation
-            }
-        })?;
+                branch
+                    .next(state.receive_next)
+                    .map_err(|error| match error {
+                        bip32::Error::Exhausted => Error::AddressExhausted,
+                        _ => Error::Derivation,
+                    })?
+            };
         let used = |id: &[u8; 16]| retained_identity_in_use(&state, id);
         let id = identity(entropy, used)?;
         let operation = identity(entropy, |candidate| *candidate == id || used(candidate))?;
@@ -3033,6 +3139,7 @@ impl Wallet {
             sequence,
             account: recovery.account,
             seed: recovery.seed.clone(),
+            pairing: None,
             receive_next: recovery.receive_next,
             receive_watch_next: recovery.receive_watch_next,
             change_next: recovery.change_next,
@@ -3239,6 +3346,7 @@ impl Wallet {
     ) -> Result<()> {
         let old = &self.authority()?.state;
         if !old.scan.start.preserves(state.scan.start)
+            || !paired::preserves_pairing(old, &state)
             || !recovery_sweep::preserves(&old.recovery_sweeps, &state.recovery_sweeps)
             || !preserves_payment_history(old, &state)
             || !preserves_owner_payment_bindings(old, &state)
@@ -3336,6 +3444,7 @@ impl Wallet {
             && state.account == unlocked.state.account
             && state.generation == unlocked.state.generation
             && state.seed == unlocked.state.seed
+            && state.pairing == unlocked.state.pairing
             && state.receive_watch_end() == unlocked.state.receive_watch_end()
             && state.receive_watch_next == unlocked.state.receive_watch_next
             && state.change_watch_next == unlocked.state.change_watch_next

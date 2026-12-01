@@ -19,6 +19,8 @@ use crate::{
 };
 use std::net::TcpStream;
 
+mod paired_wallet;
+
 const CHIPNET: Profile = Profile::Chipnet;
 // The last fixture timestamp is within the age limit of all three selected tips.
 const UTC: u64 = 1_790_837_164;

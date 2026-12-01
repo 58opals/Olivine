@@ -3,6 +3,8 @@
 mod code_check;
 mod funding;
 mod hpke;
+mod ordinary_pair;
+pub(crate) mod ordinary_pair_delivery;
 mod owner_location;
 mod proof;
 mod shared;

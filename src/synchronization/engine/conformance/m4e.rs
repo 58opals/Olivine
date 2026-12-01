@@ -30,13 +30,12 @@ fn response_kind(frame: &[u8]) -> Response {
 }
 
 fn headers_request(store: &ChainStore, cursor: chain::Hash) -> Vec<u8> {
-    // The three request tips are the maturity tip, inclusion tip and winner.
-    // For these path lengths the independently specified locator positions
+    // Through the owner successor, these path lengths use locator positions
     // are eleven unit gaps, then gaps of 2, 4, 8, 16, 32 and the checkpoint.
     const OFFSETS: [usize; 17] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 17, 25, 41, 73];
     let path = store.chain().path_to(&cursor).unwrap();
     let tip = path.len() - 1;
-    assert!((101..=103).contains(&tip));
+    assert!((101..=104).contains(&tip));
     assert_eq!(path[0], PROFILE.checkpoint_hash());
     assert_eq!(path[tip], cursor);
     let mut payload = 70_016_i32.to_le_bytes().to_vec();
@@ -207,4 +206,149 @@ pub(crate) fn run_loopback(
     assert!(progress.header_complete);
     assert_eq!(progress.scanned_blocks, body_count as u32);
     progress
+}
+
+/// Refetch both selected transaction-history blocks in a passive run.
+/// Each acquisition and intervening terminal probe crosses the real peer.
+pub(crate) fn passive_history_on_loopback(
+    wallet: &mut Wallet,
+    store: &mut ChainStore,
+    spool: &Path,
+    samples: [&Sample; 6],
+    terminal: &[u8],
+    bodies: [&[u8]; 2],
+) -> SyncProgress {
+    let [
+        start,
+        first_terminal,
+        first_body,
+        probe_terminal,
+        second_body,
+        finish,
+    ] = samples;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut run = SyncRun::for_purpose(
+        listener.local_addr().unwrap(),
+        spool.to_path_buf(),
+        SyncLimits::default(),
+        RunPurpose::Passive { resume: None },
+        None,
+        None,
+    )
+    .unwrap();
+    wallet.claim_sync_run(&run.marker).unwrap();
+    run.context = Some(wallet.capture_runtime_context().unwrap());
+    run.start_sampled(store, wallet, start).unwrap();
+
+    let cursor = store.download_tip().hash;
+    passive_acquire(
+        &mut run,
+        wallet,
+        store,
+        &listener,
+        Expected::Headers { cursor },
+        first_terminal,
+        terminal,
+    );
+    assert!(next_header(store, wallet).unwrap().is_none());
+    let view = wallet.scan_view().unwrap();
+    assert!(view.scan_complete && view.discovery_complete);
+    assert!(wallet.has_reconciliation_history().unwrap());
+    run.phase = Phase::Evidence;
+
+    for (sample, frame) in [first_body, second_body].into_iter().zip(bodies) {
+        if run.evidence_probe_needed {
+            run.phase = Phase::EvidenceProbe;
+            let cursor = store.download_tip().hash;
+            passive_acquire(
+                &mut run,
+                wallet,
+                store,
+                &listener,
+                Expected::Probe { cursor },
+                probe_terminal,
+                terminal,
+            );
+        }
+        assert!(matches!(run.phase, Phase::Evidence));
+        let (_, observed) = run.live_terminal(PROFILE).unwrap();
+        let (utc, monotonic) = sample.elapsed_since(observed).unwrap();
+        assert!(utc <= Duration::from_secs(60) && monotonic <= Duration::from_secs(60));
+        let points = historical_points(store, wallet).unwrap();
+        assert_eq!(points.len(), bodies.len());
+        let point = successor(&points, run.evidence_cursor);
+        let header = *store.chain().header(&point.hash).unwrap();
+        assert_eq!(&frame[24..104], &header);
+        passive_acquire(
+            &mut run,
+            wallet,
+            store,
+            &listener,
+            Expected::Historical { header },
+            sample,
+            frame,
+        );
+        run.evidence_cursor = Some(point);
+        run.evidence_attempts += 1;
+    }
+    assert_eq!(run.evidence_attempts, 2);
+    assert_eq!(
+        (run.scanned_blocks, run.body_requests, run.header_batches),
+        (0, 2, 2)
+    );
+    run.finish_sampled(store, wallet, finish).unwrap()
+}
+
+fn passive_acquire(
+    run: &mut SyncRun,
+    wallet: &mut Wallet,
+    store: &mut ChainStore,
+    listener: &TcpListener,
+    expected: Expected,
+    receipt: &Sample,
+    frame: &[u8],
+) {
+    let (command, request) = match expected {
+        Expected::Headers { cursor } | Expected::Probe { cursor } => {
+            ("getheaders", headers_request(store, cursor))
+        }
+        Expected::Historical { header } => {
+            let mut request = vec![1, 2, 0, 0, 0];
+            request.extend_from_slice(&sha256d(&header));
+            ("getdata", request)
+        }
+        _ => unreachable!("this passive run already has complete accounting"),
+    };
+    run.validate_context(wallet).unwrap();
+    store.verify_current().unwrap();
+    let Step::Acquire(work) = run
+        .schedule(expected, receipt.clone(), store, wallet)
+        .unwrap()
+    else {
+        panic!("expected one passive acquisition");
+    };
+    let completion = thread::scope(|scope| {
+        let peer = scope.spawn(|| serve(listener, command, &request, frame));
+        let completion = work.execute();
+        peer.join().unwrap();
+        completion
+    });
+    assert!(run.is_expected_completion(&completion));
+    assert!(completion.receipt.is_err()); // Host time differs from fixture time.
+    let acquired = completion.outcome.unwrap();
+    let parsed = match &acquired {
+        Acquired::Headers(headers) => {
+            assert_eq!(&frame[24..], &[0]);
+            assert!(headers.is_empty());
+            Parsed::Headers(headers)
+        }
+        Acquired::Block(body) => {
+            assert_eq!(body.bytes(), &frame[24..]);
+            Parsed::Block(body.parse(Default::default()).unwrap())
+        }
+    };
+    let expected = run.flight.take().unwrap().expected;
+    run.apply_sampled(expected, parsed, receipt.clone(), receipt, store, wallet)
+        .unwrap();
 }

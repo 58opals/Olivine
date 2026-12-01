@@ -1,12 +1,8 @@
 //! An owner-controlled recovery operation over the local wallet and chain store.
 
-use std::{
-    ffi::OsStr,
-    fs,
-    io::{self, IsTerminal},
-    net::SocketAddr,
-    path::PathBuf,
-};
+#[cfg(not(target_os = "macos"))]
+use std::io::IsTerminal;
+use std::{ffi::OsStr, fs, io, net::SocketAddr, path::PathBuf};
 
 use crate::{
     chain_store::ChainStore,
@@ -24,11 +20,16 @@ use crate::{
     wallet_state::{hex, unhex},
 };
 
+#[cfg(not(target_os = "macos"))]
+use super::first_run;
 use super::{
     Flags, Layout, Result, USAGE, checkpoint_context, create_layout,
-    first_run::{self, TerminalInput, object, string},
+    first_run::{TerminalInput, object, string},
     output, parse_peer, setup_path,
 };
+
+#[cfg(target_os = "macos")]
+const PROTECTED_ONLY: &str = "On macOS, use --passphrase-stdin and provide the recovery sweep passphrases through a protected FIFO.";
 
 pub(super) struct Options {
     peer: SocketAddr,
@@ -72,7 +73,7 @@ impl Options {
     }
 
     pub(super) fn uses_terminal(&self) -> bool {
-        !self.protected
+        cfg!(not(target_os = "macos")) && !self.protected
     }
 }
 
@@ -103,9 +104,13 @@ fn open_destination(path: PathBuf, phrase: Option<UnlockMaterial>) -> Result<Wal
     };
     let phrase = match phrase {
         Some(phrase) => phrase,
+        #[cfg(target_os = "macos")]
+        None => return Err(PROTECTED_ONLY),
+        #[cfg(not(target_os = "macos"))]
         None if exists => {
             first_run::read_hidden_line("Enter the separate destination wallet passphrase: ")?
         }
+        #[cfg(not(target_os = "macos"))]
         None => {
             let phrase = first_run::read_hidden_line(
                 "Choose a passphrase for the new destination wallet: ",
@@ -133,11 +138,19 @@ pub(super) fn run(layout: &Layout, options: Options, terminal: TerminalInput<'_>
         );
     }
     if !options.protected {
-        if !io::stdin().is_terminal() {
-            return Err("Use an owner-controlled Terminal or the protected owner input pipe.");
+        #[cfg(target_os = "macos")]
+        {
+            let _ = terminal;
+            return Err(PROTECTED_ONLY);
         }
-        if let TerminalInput::Unguarded(args) = terminal {
-            return first_run::guard_terminal(args);
+        #[cfg(not(target_os = "macos"))]
+        {
+            if !io::stdin().is_terminal() {
+                return Err("Use an owner-controlled Terminal or the protected owner input pipe.");
+            }
+            if let TerminalInput::Unguarded(args) = terminal {
+                return first_run::guard_terminal(args);
+            }
         }
     }
     let preparing = matches!(options.action, Action::Prepare(_));
@@ -152,6 +165,9 @@ pub(super) fn run(layout: &Layout, options: Options, terminal: TerminalInput<'_>
                 |_| "Provide the restored wallet passphrase through a protected FIFO on stdin.",
             )?
         } else {
+            #[cfg(target_os = "macos")]
+            return Err(PROTECTED_ONLY);
+            #[cfg(not(target_os = "macos"))]
             first_run::read_hidden_line("Enter the restored wallet passphrase: ")?
         };
         (source, None)

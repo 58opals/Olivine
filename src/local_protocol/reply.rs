@@ -401,18 +401,36 @@ impl Reply {
         expected_wallet: [u8; 16],
         expected_operation: [u8; 16],
     ) -> Result<SetupPayment> {
+        self.into_scoped_setup_payment(
+            expected_profile,
+            expected_wallet,
+            None,
+            Some(expected_operation),
+        )
+    }
+
+    pub(crate) fn into_scoped_setup_payment(
+        self,
+        expected_profile: Profile,
+        expected_wallet: [u8; 16],
+        expected_account: Option<[u8; 16]>,
+        expected_operation: Option<[u8; 16]>,
+    ) -> Result<SetupPayment> {
         let mut data = Obj::new(self.into_data()?)?;
         let mut operation = Obj::new(data.take("operation")?)?;
         data.finish()?;
         let operation_id = identifier(operation.take("operation_id")?)?;
         let profile = network(operation.take("network")?)?;
         if text(operation.take("kind")?)? != "payment"
-            || operation_id != expected_operation
+            || expected_operation.is_some_and(|expected| operation_id != expected)
             || profile != expected_profile
         {
             return Err(CodecError::InvalidArguments);
         }
         let account_id = identifier(operation.take("account_id")?)?;
+        if expected_account.is_some_and(|expected| expected != account_id) {
+            return Err(CodecError::InvalidArguments);
+        }
         let state = PaymentState::try_from(text(operation.take("state")?)?.as_str())
             .map_err(|_| CodecError::InvalidArguments)?;
         let closure_reason = optional_enum(operation.take("closure_reason")?)?;

@@ -30,6 +30,10 @@ mod checkpoint;
 mod connection;
 mod dedicated;
 mod embedded;
+mod everyday;
+#[cfg(any(target_os = "macos", test))]
+mod everyday_launch;
+mod everyday_payment;
 mod first_run;
 mod funding;
 mod install;
@@ -38,6 +42,7 @@ mod layout;
 mod lifecycle;
 mod mode;
 mod owner_browser;
+mod pairing;
 mod peer_discovery;
 mod peer_witness;
 #[cfg(test)]
@@ -59,9 +64,9 @@ Usage:
   olivine setup paths
   olivine setup install --archive ABS --sha256 HEX [--destination ABS] [--format text]
   olivine setup uninstall --archive ABS --sha256 HEX [--destination ABS]
-  olivine setup onboard [--directory ABS] [--client NAME] [--discover-peers | --offline | --peer IP:PORT]
+  olivine setup onboard [--directory ABS] [--client NAME] [--passphrase-stdin] [--discover-peers | --offline | --peer IP:PORT]
   olivine setup prepare [--directory ABS] [--client NAME]
-  olivine setup authorize [--directory ABS] [--expected-directory ABS]
+  olivine setup authorize [--directory ABS] [--expected-directory ABS] [--passphrase-stdin]
   olivine setup dedicated --directory ABS --profile mainnet|chipnet --client NAME [--peer IP:PORT]
   olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --receive-directory ABS
   olivine setup dedicated --directory ABS --profile mainnet|chipnet --client NAME --stdio-unlock-fifo ABS --peer IP:PORT [--scan-start current]
@@ -70,6 +75,7 @@ Usage:
   olivine setup dedicated --directory ABS --profile mainnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--scan-start current]
   olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL [--scan-start current]
   olivine setup start [--directory ABS] [--peer IP:PORT]
+  olivine setup wallet [--directory ABS] [--print-url]
   olivine setup init [--directory ABS] --profile mainnet|chipnet [--account-path M] [--seed-passphrase]
   olivine setup serve [--directory ABS] --peer IP:PORT
   olivine setup serve [--directory ABS] --receive-directory ABS
@@ -105,6 +111,9 @@ Usage:
   olivine setup backup-words [--directory ABS]
   olivine setup restore-words --directory NEW_ABS --profile mainnet|chipnet [--account-path M] [--seed-passphrase] [--expected-first-receive ADDRESS] [--passphrase-stdin]
   olivine setup restore-saved-words --directory NEW_ABS --pairing-directory ABS --backup-directory ABS --invitation HEX
+  olivine setup pair-wallet-offer --directory ABS --pairing-directory ABS --owner-code-key ABS --outbox ABS --operation-id ID --receive-end N --change-end N
+  olivine setup pair-wallet-accept --directory NEW_ABS --pairing-directory ABS --inbox ABS --expected-first-receive ADDRESS --ack-directory ABS
+  olivine setup pair-wallet-verify --pairing-directory ABS --outbox ABS --acknowledgment ABS
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N
   olivine setup funding-address --directory ABS --client NAME [--stdio-unlock-fifo ABS [--peer IP:PORT]]
@@ -126,10 +135,14 @@ On Linux, specify --directory under an existing local parent. Keep live state ou
 Initialize a fresh private directory or select an existing setup of the same profile.
 Fresh init and unlock read the vault passphrase through a protected FIFO on stdin.
 Start runs a locked local authority without keeping a Terminal window open.
-Onboard creates or unlocks the wallet privately in a macOS or Linux terminal and shows how to
-connect a local MCP host for wallet reads and receive requests.
+Onboard creates or unlocks the wallet and shows how to connect a local MCP host for wallet reads
+and receive requests. Linux supports private Terminal entry. On macOS use protected FIFO input
+or open the Olivine browser wallet with setup wallet.
 Prepare returns the next setup action as JSON for automated use.
-Authorize prompts privately in Terminal to create or unlock the selected wallet.
+Authorize accepts protected FIFO input with --passphrase-stdin. Linux can also prompt privately
+in Terminal. For authorize and onboard, send a raw vault passphrase for an existing wallet or
+two matching length-prefixed passphrases for a fresh wallet. With protected input, fresh onboard
+requires an explicit network choice.
 Dedicated provisions a fresh autonomous wallet for one named local payment client and
 uses protected FIFO input when the wallet needs a vault passphrase.
 With an explicit stdio unlock FIFO and Chipnet receive directory, the returned launcher
@@ -165,15 +178,16 @@ For a socket-free payment client, deliberately select both --scope payments and
 Stop and wait for the authority to exit before sealing. Sealing retires the source.
 Seal uses protected restore input with the current vault phrase and a recovery phrase.
 Resume uses only the recovery phrase. Restore-checkpoint uses it and a new vault phrase.
-Restore prompts privately in the owner Terminal for the backup recovery code and a
-new vault passphrase with confirmation. Trusted hosts can use protected two-phrase input.
+Restore accepts the backup recovery code and new vault passphrase as two length-prefixed
+fields on a protected FIFO. Linux also supports a private Terminal prompt.
 For socket-free export, use --stdio-unlock-fifo with the same --peer or Chipnet HTTPS
 options as the saved launcher. Stop that launcher first. Export reads the separate
 recovery phrase on protected FIFO stdin. Handoff issuance reads the saved receive operation
 and prints only its invitation. It also supports a socket-free receive-directory launcher.
 Activate only after confirming all other writers are fenced and none advanced past the point.
-Backup-words displays the wallet's English BIP39 words only in the owner Terminal.
-Stop the selected wallet first. Restore-words accepts checksum-valid 12, 15, 18, 21
+On macOS, open the selected wallet with setup wallet to view its recovery words.
+On Linux, stop the selected wallet before using setup backup-words in the owner Terminal.
+Restore-words accepts checksum-valid 12, 15, 18, 21
 or 24 words and creates a restricted wallet. New wallets default to 24 words and an
 empty BIP39 seed passphrase. The default account paths are m/44'/145'/0' (Mainnet)
 and m/44'/1'/0' (Chipnet). Use --account-path for an absolute BIP32 account path.
@@ -181,7 +195,7 @@ On an owner-controlled device, restore-words and prove-recovery-words accept
 --passphrase-stdin with protected FIFO input containing the words and local vault
 passphrase in the same two-field format as restore.
 With --seed-passphrase, restore-words and prove-recovery-words take words, BIP39
-seed passphrase and vault passphrase by FIFO, or ask privately in Terminal. Init with
+seed passphrase and vault passphrase by FIFO. Linux also supports a private Terminal prompt. Init with
 --seed-passphrase takes vault passphrase, seed passphrase and seed confirmation by
 FIFO. The seed passphrase uses UTF-8. Each field starts with a u16 little-endian
 byte length and the last field ends at EOF. Use separate vault and seed passphrases.
@@ -197,6 +211,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 enum Invocation {
     Help,
     Paths,
+    DesktopWallet(Option<OsString>, bool),
+    PairWallet(pairing::Action),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
 }
@@ -224,9 +240,9 @@ enum Action {
     AuthorityServe(SocketAddr),
     AuthorityProbe,
     Start(Option<SocketAddr>),
-    Onboard(String, first_run::OnboardRoute),
+    Onboard(String, first_run::OnboardRoute, bool),
     Prepare(String),
-    Authorize(Option<PathBuf>),
+    Authorize(Option<PathBuf>, bool),
     Dedicated(dedicated::Options),
     CorroborateTip(peer_witness::Options),
     Unlock,
@@ -298,7 +314,7 @@ impl Action {
             | Self::Start(_)
             | Self::Onboard(..)
             | Self::Prepare(_)
-            | Self::Authorize(_)
+            | Self::Authorize(..)
             | Self::Unlock
             | Self::Stop
             | Self::RecoverEndpoints
@@ -453,13 +469,20 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             || (matches!(action.to_str(), Some("dedicated" | "onboard" | "launcher"))
                 && flag == "--discover-peers")
             || (action == "onboard" && flag == "--offline")
+            || (action == "wallet" && flag == "--print-url")
             || (matches!(
                 action.to_str(),
                 Some("init" | "restore-words" | "prove-recovery-words")
             ) && flag == "--seed-passphrase")
             || (matches!(
                 action.to_str(),
-                Some("restore-words" | "prove-recovery-words" | "recovery-sweep")
+                Some(
+                    "onboard"
+                        | "authorize"
+                        | "restore-words"
+                        | "prove-recovery-words"
+                        | "recovery-sweep"
+                )
             ) && flag == "--passphrase-stdin")
         {
             options.insert(flag, OsString::new())?;
@@ -470,6 +493,20 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     }
     if action == "paths" && options.is_empty() {
         return Ok(Invocation::Paths);
+    }
+    if action == "wallet" {
+        let directory = options.take("--directory");
+        let print_url = options.take("--print-url").is_some();
+        return if options.is_empty() {
+            Ok(Invocation::DesktopWallet(directory, print_url))
+        } else {
+            Err(USAGE)
+        };
+    }
+    if let Some(action @ ("pair-wallet-offer" | "pair-wallet-accept" | "pair-wallet-verify")) =
+        action.to_str()
+    {
+        return pairing::Action::parse(action, options).map(Invocation::PairWallet);
     }
     if matches!(action.to_str(), Some("install" | "uninstall")) {
         let archive = checkpoint::absolute_file(options.take("--archive"))?;
@@ -655,11 +692,12 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             }
         }
         Some("__authority-probe") if directory.is_some() => Action::AuthorityProbe,
-        Some("authorize") => {
-            Action::Authorize(options.parse_optional("--expected-directory", |value| {
+        Some("authorize") => Action::Authorize(
+            options.parse_optional("--expected-directory", |value| {
                 checkpoint::absolute_file(Some(value))
-            })?)
-        }
+            })?,
+            options.take("--passphrase-stdin").is_some(),
+        ),
         Some("unlock") => Action::Unlock,
         Some("set-payment-mode") => {
             if directory.is_none() {
@@ -810,7 +848,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                         (false, false, None) => OnboardRoute::Saved,
                         _ => return Err("Choose one network option for setup onboard."),
                     };
-                    Action::Onboard(client, route)
+                    Action::Onboard(client, route, options.take("--passphrase-stdin").is_some())
                 }
                 "prepare" => Action::Prepare(client),
                 "status" | "revoke" => {
@@ -949,10 +987,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         .is_some_and(|arg| arg == terminal_linux::SUPERVISOR);
     #[cfg(not(target_os = "linux"))]
     let terminal_supervisor = false;
-    let terminal_child = MANAGED_SETUP_AVAILABLE
-        && args
-            .first()
-            .is_some_and(|arg| arg == first_run::TERMINAL_CHILD);
+    #[cfg(target_os = "linux")]
+    let terminal_child = args
+        .first()
+        .is_some_and(|arg| arg == first_run::TERMINAL_CHILD);
+    #[cfg(not(target_os = "linux"))]
+    let terminal_child = false;
     let forwarded = &args[usize::from(terminal_child || terminal_supervisor)..];
     let invocation = match parse(forwarded.iter().cloned()) {
         Ok(invocation) => invocation,
@@ -965,8 +1005,8 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         &invocation,
         Invocation::At(
             _,
-            Action::Onboard(..)
-                | Action::Authorize(_)
+            Action::Onboard(_, _, false)
+                | Action::Authorize(_, false)
                 | Action::BackupWords
                 | Action::ProveRecoveryWords(_, false)
                 | Action::Restore(..)
@@ -989,7 +1029,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             Some(("uninstallRefused", "inspectInstallation"))
         }
         Invocation::At(_, Action::Prepare(_)) => Some(("prepareRefused", "inspectSetup")),
-        Invocation::At(_, Action::Authorize(_)) => Some(("authorizationRefused", "inspectSetup")),
+        Invocation::At(_, Action::Authorize(..)) => Some(("authorizationRefused", "inspectSetup")),
         Invocation::At(_, Action::Dedicated(_)) => Some(("dedicatedSetupRefused", "inspectSetup")),
         Invocation::At(_, Action::CorroborateTip(_)) => {
             Some(("tipCorroborationRefused", "inspectSetup"))
@@ -1053,6 +1093,10 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
     let (directory, action) = match invocation {
         Invocation::Help => return output(HELP.as_bytes()),
         Invocation::Paths => return show_paths(),
+        Invocation::DesktopWallet(directory, print_url) => {
+            return everyday::open(directory, print_url);
+        }
+        Invocation::PairWallet(action) => return action.run(),
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
             return install::install(&archive, digest, destination.as_deref(), text);
         }
@@ -1090,18 +1134,25 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         Action::RestoreCheckpoint(profile, package, point) => {
             return checkpoint::restore(directory, profile, package, point);
         }
-        Action::Onboard(name, route) => {
-            return first_run::onboard(directory, &name, use_default, terminal, route);
+        Action::Onboard(name, route, protected_stdin) => {
+            return first_run::onboard(
+                directory,
+                &name,
+                use_default,
+                terminal,
+                route,
+                protected_stdin,
+            );
         }
         Action::Prepare(name) => return first_run::prepare(directory, &name, use_default),
         Action::Dedicated(options) => return dedicated::provision(directory, options),
-        Action::Authorize(expected) => {
+        Action::Authorize(expected, protected_stdin) => {
             if expected.as_ref().is_some_and(|path| path != &directory) {
                 return Err(
-                    "The owner Terminal resolved a different wallet directory. Return to the setup that requested owner input.",
+                    "The owner command resolved a different wallet directory. Return to the setup that requested owner input.",
                 );
             }
-            return first_run::authorize(directory, use_default, terminal);
+            return first_run::authorize(directory, use_default, terminal, protected_stdin);
         }
         action => action,
     };
@@ -1115,7 +1166,7 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         | Action::Onboard(..)
         | Action::Prepare(_)
         | Action::Dedicated(_)
-        | Action::Authorize(_) => {
+        | Action::Authorize(..) => {
             unreachable!("creator handled before opening the layout")
         }
         Action::BackupWords => recovery::backup_words(&layout, terminal),

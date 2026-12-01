@@ -14,7 +14,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-mod http;
+pub(super) mod http;
 use http::{Page, Request, Server};
 
 pub(super) enum Action {

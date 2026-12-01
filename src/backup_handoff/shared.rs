@@ -85,7 +85,7 @@ fn context(
     hash.finalize()
 }
 
-fn portable(raw: Secret<32>) -> Secret<64> {
+pub(super) fn portable(raw: Secret<32>) -> Secret<64> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = Secret::from_bytes([0; 64]);
     let (pairs, _) = text.as_mut_bytes().as_chunks_mut::<2>();

@@ -87,7 +87,7 @@ pub(super) fn install(
                 .as_bytes(),
             );
         }
-        return output(format!("Olivine is installed. To set up your wallet, run in your Terminal:\n  {} setup onboard\n", shell_quote(executable)).as_bytes());
+        return output(format!("Olivine is installed. To open the local wallet interface, run:\n  {} setup wallet\n", shell_quote(executable)).as_bytes());
     }
     report(
         status,

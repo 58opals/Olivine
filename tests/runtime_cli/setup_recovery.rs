@@ -95,10 +95,12 @@ fn restore_words_requires_explicit_protected_input_outside_terminal() {
 
     let default = invoke(&destination, "restore-words", &terminal, Some(&input));
     assert_eq!(default.status.code(), Some(1));
-    assert_eq!(
-        default.stderr,
+    let expected: &[u8] = if cfg!(target_os = "macos") {
+        b"On macOS, use 'olivine setup wallet' to restore recovery words, or use --passphrase-stdin with a protected FIFO.\n"
+    } else {
         b"Use an owner-controlled Terminal for recovery words.\n"
-    );
+    };
+    assert_eq!(default.stderr, expected);
     assert!(default.stdout.is_empty());
     assert!(!destination.exists());
 
@@ -220,6 +222,74 @@ fn restore_saved_words_requires_a_protected_pipe_and_authenticated_backup() {
     assert!(fs::read_dir(backup).unwrap().next().is_none());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_recovery_guides_backup_to_the_selected_browser_wallet_and_sweep_to_fifo() {
+    let root = Temporary::new();
+    let named = root.0.join("Named wallet");
+    let destination = root.0.join("Never created");
+    init_wallet(&named, Profile::Mainnet);
+    let snapshot = named.join("wallet/wallet.oliv");
+    let before = fs::read(&snapshot).unwrap();
+
+    let backup = invoke(&named, "backup-words", &[], Some(PASS));
+    assert_eq!(backup.status.code(), Some(1));
+    assert!(backup.stdout.is_empty());
+    assert_eq!(backup.stderr, b"On macOS, run 'olivine setup wallet --directory ABS' with the parent of the selected wallet directory. Open the same wallet and choose Back up recovery words.\n");
+
+    let restore = invoke(
+        &destination,
+        "restore",
+        &[
+            "--profile",
+            "mainnet",
+            "--recovery-package",
+            named.join("missing.oliv").to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(restore.status.code(), Some(1));
+    assert!(restore.stdout.is_empty());
+    assert!(
+        String::from_utf8(restore.stderr)
+            .unwrap()
+            .contains("protected restore input pipe")
+    );
+
+    let sweep = [
+        "--peer",
+        "127.0.0.1:1",
+        "--destination",
+        destination.to_str().unwrap(),
+    ];
+    let framed = pair(PASS, NEW_PHRASE);
+    let denied = invoke(&named, "recovery-sweep", &sweep, Some(&framed));
+    assert_eq!(denied.status.code(), Some(1));
+    assert!(denied.stdout.is_empty());
+    assert_eq!(denied.stderr, b"On macOS, use --passphrase-stdin and provide the recovery sweep passphrases through a protected FIFO.\n");
+
+    let prepare = [&sweep[..], &["--passphrase-stdin"]].concat();
+    let read = [
+        "--peer",
+        "127.0.0.1:1",
+        "--operation-id",
+        "01010101010101010101010101010101",
+        "--passphrase-stdin",
+    ];
+    for (arguments, input) in [(&prepare[..], &framed[..]), (&read[..], PASS)] {
+        let refused = invoke(&named, "recovery-sweep", arguments, Some(input));
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(refused.stdout.is_empty());
+        assert!(
+            String::from_utf8(refused.stderr)
+                .unwrap()
+                .contains("Select a restricted backup restore")
+        );
+        assert!(!destination.exists());
+    }
+    assert_eq!(fs::read(snapshot).unwrap(), before);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn terminal_guard_supervisor_rejects_redirected_input() {
@@ -286,7 +356,11 @@ fn prove_words_requires_explicit_protected_input_before_proof_validation() {
     refuse(
         invoke(&destination, "prove-recovery-words", &proof, Some(&input)),
         1,
-        "Use an owner-controlled Terminal for recovery words.",
+        if cfg!(target_os = "macos") {
+            "On macOS, use --passphrase-stdin and provide the recovery words and passphrases through a protected FIFO."
+        } else {
+            "Use an owner-controlled Terminal for recovery words."
+        },
     );
     let mut child = command(&[
         "setup".into(),

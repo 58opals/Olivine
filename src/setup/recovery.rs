@@ -17,9 +17,13 @@ use crate::{
 };
 use std::{
     fs,
-    io::{self, ErrorKind, IsTerminal, Write},
-    os::fd::AsFd,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
+};
+#[cfg(not(target_os = "macos"))]
+use std::{
+    io::{self, IsTerminal},
+    os::fd::AsFd,
 };
 
 pub(super) fn export(
@@ -199,7 +203,7 @@ pub(super) fn issue_words_request(
     )
 }
 
-fn require_fresh_destination(directory: &std::path::Path) -> Result<()> {
+pub(super) fn require_fresh_destination(directory: &std::path::Path) -> Result<()> {
     match fs::symlink_metadata(directory) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         _ => Err(
@@ -211,7 +215,7 @@ fn require_fresh_destination(directory: &std::path::Path) -> Result<()> {
 const PARTIAL: &str = "Restore could not complete. Preserve the input package and all existing files. Use a new destination after checking the failure.";
 const WORDS_PARTIAL: &str = "Restore could not complete. Preserve the recovery words and any existing files. Use a new destination after checking the failure.";
 
-fn finish_restore(
+pub(super) fn finish_restore(
     layout: Option<Layout>,
     profile: Profile,
     context: &[[u8; 80]; CONTEXT_HEADERS],
@@ -231,18 +235,7 @@ pub(super) fn restore(
 ) -> Result<()> {
     require_fresh_destination(&directory)?;
     let context = checkpoint_context(profile)?;
-    let (recovery, new) = if super::MANAGED_SETUP_AVAILABLE && io::stdin().is_terminal() {
-        if let first_run::TerminalInput::Unguarded(args) = terminal {
-            return first_run::guard_terminal(args);
-        }
-        let recovery = first_run::read_hidden_line("Enter the backup recovery code: ")?;
-        let new = first_run::read_private_terminal(true, terminal)?;
-        (recovery, new)
-    } else {
-        local_client::read_recovery_stdin().map_err(|_| {
-            "Provide the recovery package passphrase and a new wallet passphrase through the protected restore input pipe. Each must contain 16–1024 bytes."
-        })?
-    };
+    let (recovery, new) = recovery_input(terminal)?;
     let bytes = local_client::read_recovery_package(&package).map_err(|_| {
         "Could not read the selected recovery package. Use the path to an intact regular package file."
     })?;
@@ -273,8 +266,29 @@ pub(super) fn restore(
     output(b"Restored a locked, restricted wallet into the new setup. See the installation guide for local and socket-free status checks. Preserve the original wallet for payment and authorization history.\n")
 }
 
+fn recovery_input(
+    terminal: first_run::TerminalInput<'_>,
+) -> Result<(UnlockMaterial, UnlockMaterial)> {
+    #[cfg(not(target_os = "macos"))]
+    if super::MANAGED_SETUP_AVAILABLE && io::stdin().is_terminal() {
+        if let first_run::TerminalInput::Unguarded(args) = terminal {
+            return first_run::guard_terminal(args);
+        }
+        let recovery = first_run::read_hidden_line("Enter the backup recovery code: ")?;
+        let new = first_run::read_private_terminal(true, terminal)?;
+        return Ok((recovery, new));
+    }
+    #[cfg(target_os = "macos")]
+    let _ = terminal;
+    local_client::read_recovery_stdin().map_err(|_| {
+        "Provide the recovery package passphrase and a new wallet passphrase through the protected restore input pipe. Each must contain 16–1024 bytes."
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
 const OWNER_TERMINAL: &str = "Use an owner-controlled Terminal for recovery words.";
 
+#[cfg(not(target_os = "macos"))]
 fn owner_terminal() -> Result<fs::File> {
     let input = io::stdin();
     if !super::MANAGED_SETUP_AVAILABLE || !input.is_terminal() {
@@ -287,6 +301,17 @@ fn owner_terminal() -> Result<fs::File> {
         .map_err(|_| OWNER_TERMINAL)
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn backup_words(
+    _layout: &Layout,
+    _terminal: first_run::TerminalInput<'_>,
+) -> Result<()> {
+    Err(
+        "On macOS, run 'olivine setup wallet --directory ABS' with the parent of the selected wallet directory. Open the same wallet and choose Back up recovery words.",
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(super) fn backup_words(layout: &Layout, terminal: first_run::TerminalInput<'_>) -> Result<()> {
     let mut tty = owner_terminal()?;
     if let first_run::TerminalInput::Unguarded(args) = terminal {
@@ -403,6 +428,7 @@ fn read_protected_mnemonic(
     Ok((derive(words.as_bytes(), b"")?, vault))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn read_terminal_mnemonic(
     options: &SeedSetup,
     profile: Profile,
@@ -428,6 +454,8 @@ pub(super) fn prove_words(
     terminal: first_run::TerminalInput<'_>,
 ) -> Result<()> {
     const INVALID_WORDS: &str = "The English recovery words failed BIP39 validation.";
+    #[cfg(target_os = "macos")]
+    const PROTECTED_ONLY: &str = "On macOS, use --passphrase-stdin and provide the recovery words and passphrases through a protected FIFO.";
     // Finish reading the framed input before acquiring the restored wallet.
     let input = if protected_stdin {
         Some(read_protected_mnemonic(
@@ -437,11 +465,19 @@ pub(super) fn prove_words(
             INVALID_WORDS,
         )?)
     } else {
-        owner_terminal()?;
-        if let first_run::TerminalInput::Unguarded(args) = terminal {
-            return first_run::guard_terminal(args);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = terminal;
+            return Err(PROTECTED_ONLY);
         }
-        None
+        #[cfg(not(target_os = "macos"))]
+        {
+            owner_terminal()?;
+            if let first_run::TerminalInput::Unguarded(args) = terminal {
+                return first_run::guard_terminal(args);
+            }
+            None
+        }
     };
     layout.check_existing()?;
     let wallet = Wallet::open(&layout.wallet(), layout.profile)
@@ -449,11 +485,16 @@ pub(super) fn prove_words(
     let (mut seed, phrase) = match input {
         Some(input) => input,
         None => {
-            let phrase = first_run::read_private_terminal(false, terminal)?;
-            (
-                read_terminal_mnemonic(&proof.seed, layout.profile, INVALID_WORDS)?,
-                phrase,
-            )
+            #[cfg(target_os = "macos")]
+            return Err(PROTECTED_ONLY);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let phrase = first_run::read_private_terminal(false, terminal)?;
+                (
+                    read_terminal_mnemonic(&proof.seed, layout.profile, INVALID_WORDS)?,
+                    phrase,
+                )
+            }
         }
     };
     let proof = backup_handoff::prove_recovery_words(
@@ -526,18 +567,28 @@ pub(super) fn restore_words(
     const INVALID_WORDS: &str = "Use checksum-valid English BIP39 recovery words (12, 15, 18, 21 or 24 words). No wallet was created.";
     const INVALID_INPUT: &str = "Provide the recovery words and passphrases through the protected restore input pipe. No wallet was created.";
     require_fresh_destination(&directory)?;
-    let (seed, vault, tty) = if protected_stdin {
+    let (seed, vault, tty): (_, _, Option<fs::File>) = if protected_stdin {
         let (seed, vault) =
             read_protected_mnemonic(&options, profile, INVALID_INPUT, INVALID_WORDS)?;
         (seed, vault, None)
     } else {
-        let tty = owner_terminal()?;
-        if let first_run::TerminalInput::Unguarded(args) = terminal {
-            return first_run::guard_terminal(args);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = terminal;
+            return Err(
+                "On macOS, use 'olivine setup wallet' to restore recovery words, or use --passphrase-stdin with a protected FIFO.",
+            );
         }
-        let seed = read_terminal_mnemonic(&options, profile, INVALID_WORDS)?;
-        let vault = first_run::read_private_terminal(true, terminal)?;
-        (seed, vault, Some(tty))
+        #[cfg(not(target_os = "macos"))]
+        {
+            let tty = owner_terminal()?;
+            if let first_run::TerminalInput::Unguarded(args) = terminal {
+                return first_run::guard_terminal(args);
+            }
+            let seed = read_terminal_mnemonic(&options, profile, INVALID_WORDS)?;
+            let vault = first_run::read_private_terminal(true, terminal)?;
+            (seed, vault, Some(tty))
+        }
     };
     let configured = matches!(seed, bip32::Seed::Configured(_));
     let [receive, change] =
@@ -564,7 +615,7 @@ pub(super) fn restore_words(
     }
 }
 
-fn create_words_wallet(
+pub(super) fn create_words_wallet(
     directory: PathBuf,
     profile: Profile,
     seed: bip32::Seed,

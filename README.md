@@ -4,7 +4,7 @@
 
 A local MCP wallet runtime built in safe Rust, with zero third-party Cargo dependencies and owner-controlled payment modes.
 
-Run `olivine` for setup instructions. In your terminal, run `olivine setup onboard` on macOS or `olivine setup onboard --directory "$HOME/olivine-wallet"` on Linux. Guided setup grants a local MCP client wallet reads and receive requests. New ordinary wallets start in **Owner Approval**.
+On macOS, open `Olivine.app` or run `olivine setup wallet` to choose, create or pair a wallet in the local browser interface. On Linux, run `olivine setup onboard --directory "$HOME/olivine-wallet"` for guided setup and a read-and-receive MCP grant. New ordinary wallets start in **Owner Approval**.
 
 For a fresh wallet that one named client can spend from, explicitly choose `olivine setup dedicated` with a new wallet directory and protected input. A dedicated payment wallet starts in **Yolo Mode** (`autonomous`). Its payment grant covers the full eligible BCH balance, including later receipts, without per-payment approval from Olivine. Existing wallets keep their stored payment policy. [Dedicated payment setup](Documentation/Install.md#provision-a-dedicated-payment-wallet) · [Product contract](Documentation/Product.md)
 

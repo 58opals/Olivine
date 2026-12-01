@@ -433,6 +433,152 @@ fn wait_for_managed_offline(state: &Path) {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
+fn guided_setup_uses_protected_fifo_for_vault_confirmation_and_reopen() {
+    use std::io::Seek as _;
+
+    struct Stop<'a>(&'a Path);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            if self.0.join("wallet/owner.sock").exists() {
+                let _ = invoke(self.0, "stop", &[], None);
+                if !thread::panicking() {
+                    wait_for_managed_offline(self.0);
+                }
+            }
+        }
+    }
+
+    let parent = Temporary::new();
+    let confirmation = |second: &[u8]| {
+        let mut bytes = Vec::new();
+        for field in [PASS, second] {
+            bytes.extend_from_slice(&u16::try_from(field.len()).unwrap().to_le_bytes());
+            bytes.extend_from_slice(field);
+        }
+        bytes
+    };
+    let record = confirmation(PASS);
+    let rejected = |output: Output, reason: &str| {
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            [&output.stdout, &output.stderr]
+                .iter()
+                .any(|bytes| { String::from_utf8_lossy(bytes).contains(reason) })
+        );
+        for channel in [&output.stdout, &output.stderr] {
+            assert!(!channel.windows(PASS.len()).any(|bytes| bytes == PASS));
+        }
+    };
+    let absent = parent.0.join("absent");
+    rejected(
+        invoke(&absent, "onboard", &["--passphrase-stdin"], Some(&record)),
+        "Choose --offline",
+    );
+    assert!(!absent.exists());
+
+    let redirected = parent.0.join("regular");
+    fs::write(&redirected, &record).unwrap();
+    let mut input = fs::File::open(redirected).unwrap();
+    let mut redirected = setup(&absent, "authorize", &["--passphrase-stdin"]);
+    redirected.stdin(input.try_clone().unwrap());
+    rejected(Process::spawn(redirected).finish(), "protected FIFO");
+    assert_eq!(input.stream_position().unwrap(), 0);
+    assert!(!absent.exists());
+    for (input, reason) in [
+        (
+            confirmation(b"synthetic different confirmation"),
+            "Passphrases did not match",
+        ),
+        ([record.as_slice(), b"x"].concat(), "two length-prefixed"),
+    ] {
+        rejected(
+            invoke(&absent, "authorize", &["--passphrase-stdin"], Some(&input)),
+            reason,
+        );
+        assert!(!absent.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let obsolete = command(&[
+            "setup".into(),
+            "--terminal-guard-child".into(),
+            "authorize".into(),
+            "--directory".into(),
+            absent.as_os_str().to_owned(),
+        ])
+        .output()
+        .unwrap();
+        assert_eq!(obsolete.status.code(), Some(2));
+        assert!(obsolete.stdout.is_empty());
+        assert!(!absent.exists());
+    }
+
+    for (verb, options, marker) in [
+        (
+            "authorize",
+            &["--passphrase-stdin"][..],
+            "\"status\":\"ownerReady\"",
+        ),
+        (
+            "onboard",
+            &["--offline", "--passphrase-stdin"][..],
+            "Wallet ready for reads and receive requests.",
+        ),
+    ] {
+        let state = parent.0.join(verb);
+        let guard = Stop(&state);
+        let first = success(invoke(&state, verb, options, Some(&record)));
+        let first = std::str::from_utf8(&first).unwrap();
+        assert!(first.contains(marker));
+        let status = || {
+            olivine::runtime_client::inspect_owner(&state.join("wallet"), Profile::Mainnet)
+                .unwrap()
+                .into_owner_status()
+                .unwrap()
+        };
+        let initial = status();
+        assert_eq!(initial.process_state, wire::ProcessState::Unlocked);
+        rejected(
+            invoke(
+                &state,
+                "authorize",
+                &["--passphrase-stdin"],
+                Some(b"synthetic wrong authority vault"),
+            ),
+            "Could not authenticate the selected wallet",
+        );
+        assert_eq!(status(), initial);
+        success(invoke(&state, "stop", &[], None));
+        wait_for_managed_offline(&state);
+        rejected(
+            invoke(
+                &state,
+                "authorize",
+                &["--passphrase-stdin"],
+                Some(b"synthetic wrong authority vault"),
+            ),
+            "Could not authenticate the selected wallet",
+        );
+        assert!(!state.join("wallet/owner.sock").exists());
+        let reopened = success(invoke(
+            &state,
+            "authorize",
+            &["--passphrase-stdin"],
+            Some(PASS),
+        ));
+        assert!(
+            std::str::from_utf8(&reopened)
+                .unwrap()
+                .contains("\"status\":\"ownerReady\"")
+        );
+        assert_eq!(status(), initial);
+        drop(guard);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
 fn managed_setup_reports_held_writers_before_restarting_the_same_wallet() {
     use super::mcp::object;
 
@@ -606,6 +752,13 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
             r#""--expected-directory""#,
         ],
     );
+    if cfg!(target_os = "macos") {
+        check(
+            "initial-owner-input",
+            "prepare",
+            &[r#""next_action":"privateFifo""#, "--passphrase-stdin"],
+        );
+    }
     let other = parent.0.join("different wallet");
     let refused = invoke(
         &state,
@@ -624,7 +777,13 @@ fn managed_setup_resumes_a_detached_locked_wallet_and_keeps_one_receive_grant() 
     assert!(!state.exists());
     let refused = invoke(&state, "onboard", &[], Some(PASS));
     assert_eq!(refused.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("in an interactive terminal"));
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains(if cfg!(target_os = "macos") {
+            "setup onboard --passphrase-stdin"
+        } else {
+            "in an interactive terminal"
+        })
+    );
     assert!(refused.stdout.is_empty());
     assert!(!state.exists());
     invocation("init-wallet", "init", &["--profile", "mainnet"], Some(PASS));

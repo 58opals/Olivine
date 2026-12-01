@@ -3,7 +3,7 @@ use crate::{
     authority::{AuthorityState, EffectTag, OperationDetail, Policy},
     bip32, block, cashaddr,
     contextual::Profile,
-    custody::{Header, Kind, network},
+    custody::{Header, Kind, PAIRED_SNAPSHOT_SCHEMA, network},
     hash::sha256,
     json::{self, Limits, Value, object as obj, string},
     transaction::{AssetKind, Outpoint},
@@ -17,10 +17,12 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 mod authority;
+pub(crate) mod paired_allocation;
 mod payment;
 mod receipts;
 mod recovery_sweep;
 
+use paired_allocation::{AllocationPlan, BranchPlan, PairedAllocation, Role};
 pub(crate) use recovery_sweep::{MAX_RECOVERY_SWEEP_ATTEMPTS, MAX_RECOVERY_SWEEPS, RecoverySweep};
 
 #[cfg(test)]
@@ -155,6 +157,7 @@ pub(crate) struct State {
     pub receive_watch_next: Option<u32>,
     pub change_next: u32,
     pub change_watch_next: Option<u32>,
+    pub pairing: Option<PairedAllocation>,
     pub discovery_complete: bool,
     pub authority_complete: bool,
     pub restricted: bool,
@@ -278,6 +281,11 @@ impl State {
         self.change_watch_next.unwrap_or(self.change_next)
     }
 
+    pub(crate) fn paired_branch(&self, chain: DerivationChain) -> Option<(BranchPlan, Role)> {
+        self.pairing
+            .map(|pairing| (pairing.plan().branch(chain), pairing.role()))
+    }
+
     pub(crate) fn recovery_scan_is_limited(&self) -> bool {
         self.restricted && !self.authority_complete
     }
@@ -303,6 +311,14 @@ impl State {
     }
 
     pub(crate) fn snapshot_schema(&self) -> u32 {
+        if self.pairing.is_some() {
+            PAIRED_SNAPSHOT_SCHEMA
+        } else {
+            self.snapshot_schema_without_pairing()
+        }
+    }
+
+    fn snapshot_schema_without_pairing(&self) -> u32 {
         if self.recovery_sweeps.is_empty() {
             self.snapshot_schema_without_recovery_sweeps()
         } else {
@@ -388,6 +404,81 @@ impl State {
         Ok(())
     }
 
+    fn validate_pairing(&self) -> Result<()> {
+        let Some(pairing) = self.pairing else {
+            return Ok(());
+        };
+        if self.restricted
+            || !self.discovery_complete
+            || !self.authority_complete
+            || !self.recovery_sweeps.is_empty()
+            || self.scan.start == ScanStart::Pending
+        {
+            return Err(());
+        }
+        for (chain, candidate, watched) in [
+            (
+                DerivationChain::Receive,
+                self.receive_next,
+                self.receive_watch_next,
+            ),
+            (
+                DerivationChain::Change,
+                self.change_next,
+                self.change_watch_next,
+            ),
+        ] {
+            let branch = pairing.plan().branch(chain);
+            if watched != Some(branch.watch_end())
+                || (candidate != branch.watch_end()
+                    && !branch.is_local_candidate(pairing.role(), candidate))
+            {
+                return Err(());
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_allocation_frontiers(
+        &self,
+        receive: &bip32::Key,
+        change: &bip32::Key,
+    ) -> Result<()> {
+        if !self.authority_complete {
+            return Ok(());
+        }
+        for (chain, derived, frontier) in [
+            (DerivationChain::Receive, receive, self.receive_next),
+            (DerivationChain::Change, change, self.change_next),
+        ] {
+            let mut ordered: Vec<_> = self
+                .allocations
+                .iter()
+                .filter(|a| a.chain == chain)
+                .collect();
+            ordered.sort_by_key(|a| a.index);
+            let lane = self.paired_branch(chain);
+            let mut candidate = lane.map_or(0, |(branch, role)| branch.replay_start(role));
+            for allocation in ordered {
+                let (_, index, next) = match lane {
+                    Some((branch, role)) => branch
+                        .replay_child(role, candidate, derived)
+                        .map_err(|_| ())?
+                        .ok_or(())?,
+                    None => derived.next(candidate).map_err(|_| ())?,
+                };
+                if index != allocation.index {
+                    return Err(());
+                }
+                candidate = next;
+            }
+            if candidate != frontier {
+                return Err(());
+            }
+        }
+        Ok(())
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.policy_revision < self.authority.initial_policy_revision()
             || Policy::at_revision(self.policy_revision) != Some(self.default_policy)
@@ -395,6 +486,7 @@ impl State {
             return Err(());
         }
         self.validate_scan_start()?;
+        self.validate_pairing()?;
         authority::validate_restore(self)?;
         for operation in &self.authority.operations {
             if let crate::authority::OperationDetail::Payment(payment) = &operation.detail {
@@ -628,6 +720,12 @@ impl State {
                 ),
             ));
         }
+        if let Some(pairing) = self.pairing {
+            root.push((
+                "paired_allocation",
+                encode_paired_allocation(self.snapshot_schema_without_pairing(), pairing),
+            ));
+        }
         let mut bytes = json::encode(&obj(root), Limits::SNAPSHOT).map_err(|_| ())?;
         let payments =
             self.authority
@@ -728,17 +826,25 @@ impl State {
     }
 
     pub fn decode(bytes: &[u8], header: &Header) -> Result<Self> {
-        if header.kind != Kind::Snapshot || !matches!(header.plaintext_schema, 1..=9) {
+        if header.kind != Kind::Snapshot
+            || !matches!(header.plaintext_schema, 1..=PAIRED_SNAPSHOT_SCHEMA)
+        {
             return Err(());
         }
         let mut root = Object::new(json::parse(bytes, Limits::SNAPSHOT).map_err(|_| ())?)?;
         if root.take("schema_version")? != Value::Number(header.plaintext_schema.to_string()) {
             return Err(());
         }
-        let (snapshot_schema, recovery_sweeps) = if header.plaintext_schema == 9 {
+        let (inner_schema, pairing) = if header.plaintext_schema == PAIRED_SNAPSHOT_SCHEMA {
+            let (inner, pairing) = decode_paired_allocation(root.take("paired_allocation")?)?;
+            (inner, Some(pairing))
+        } else {
+            (header.plaintext_schema, None)
+        };
+        let (snapshot_schema, recovery_sweeps) = if inner_schema == 9 {
             recovery_sweep::decode(root.take("recovery_sweeps")?)?
         } else {
-            (header.plaintext_schema, Vec::new())
+            (inner_schema, Vec::new())
         };
         let (wrapped_schema, scan_start) = if snapshot_schema == 8 {
             decode_scan_start(root.take("body_scan_start")?)?
@@ -906,26 +1012,6 @@ impl State {
                 binding_digest,
             });
         }
-        if authority_complete {
-            for (chain, derived, frontier) in [
-                (DerivationChain::Receive, &branch, receive_next),
-                (DerivationChain::Change, &change, change_next),
-            ] {
-                let mut ordered: Vec<_> = allocations.iter().filter(|a| a.chain == chain).collect();
-                ordered.sort_by_key(|a| a.index);
-                let mut candidate = 0;
-                for allocation in ordered {
-                    let (_, index, next) = derived.next(candidate).map_err(|_| ())?;
-                    if index != allocation.index {
-                        return Err(());
-                    }
-                    candidate = next;
-                }
-                if candidate != frontier {
-                    return Err(());
-                }
-            }
-        }
         validate_scan_paths(
             &scan,
             &branch,
@@ -945,6 +1031,7 @@ impl State {
             receive_watch_next,
             change_next,
             change_watch_next,
+            pairing,
             discovery_complete,
             authority_complete,
             restricted,
@@ -963,12 +1050,15 @@ impl State {
         };
         if (wrapped_schema == 7 && state.base_snapshot_schema() != base_schema)
             || (snapshot_schema == 8 && state.legacy_snapshot_schema() != wrapped_schema)
-            || (header.plaintext_schema == 9
+            || (inner_schema == 9
                 && state.snapshot_schema_without_recovery_sweeps() != snapshot_schema)
+            || (pairing.is_some() && state.snapshot_schema_without_pairing() != inner_schema)
         {
             return Err(());
         }
         state.validate_scan_start()?;
+        state.validate_pairing()?;
+        state.validate_allocation_frontiers(&branch, &change)?;
         authority::validate(&state, base_schema)?;
         payment::validate(&state, &branch, &change)?;
         recovery_sweep::validate(&state, &branch, &change)?;
@@ -982,6 +1072,56 @@ impl State {
         }
         Ok(state)
     }
+}
+
+fn encode_paired_allocation(schema: u32, pairing: PairedAllocation) -> Value {
+    let branch = |chain| {
+        let plan = pairing.plan().branch(chain);
+        obj([
+            ("cutover", uint(plan.cutover())),
+            ("watch_end", uint(plan.watch_end())),
+        ])
+    };
+    obj([
+        ("snapshot_schema", Value::Number(schema.to_string())),
+        ("transcript_digest", hx(&pairing.transcript_digest())),
+        (
+            "role",
+            string(match pairing.role() {
+                Role::Runner => "runner",
+                Role::Owner => "owner",
+            }),
+        ),
+        ("receive", branch(DerivationChain::Receive)),
+        ("change", branch(DerivationChain::Change)),
+    ])
+}
+
+fn decode_paired_allocation(value: Value) -> Result<(u32, PairedAllocation)> {
+    let mut row = Object::new(value)?;
+    let Value::Number(schema_text) = row.take("snapshot_schema")? else {
+        return Err(());
+    };
+    let schema: u32 = schema_text.parse().map_err(|_| ())?;
+    if !(1..PAIRED_SNAPSHOT_SCHEMA).contains(&schema) || schema.to_string() != schema_text {
+        return Err(());
+    }
+    let digest = row.id("transcript_digest")?;
+    let role = match row.text("role")?.as_str() {
+        "runner" => Role::Runner,
+        "owner" => Role::Owner,
+        _ => return Err(()),
+    };
+    let branch = |value| -> Result<BranchPlan> {
+        let mut row = Object::new(value)?;
+        let plan = BranchPlan::new(row.u32("cutover")?, row.u32("watch_end")?).ok_or(())?;
+        row.finish()?;
+        Ok(plan)
+    };
+    let plan = AllocationPlan::new(branch(row.take("receive")?)?, branch(row.take("change")?)?)
+        .ok_or(())?;
+    row.finish()?;
+    Ok((schema, PairedAllocation::new(plan, role, digest).ok_or(())?))
 }
 
 fn decode_scan_start(value: Value) -> Result<(u32, ScanStart)> {
@@ -1730,6 +1870,117 @@ mod tests {
         };
         &mut rows[index]
     }
+
+    #[test]
+    fn paired_snapshot_replays_runner_prefix_and_opens_owner_in_its_own_lane() {
+        let (mut runner, mut header) = sample();
+        let (mut owner, _) = sample();
+        add_allocation(&mut runner, 0);
+        add_allocation(&mut runner, 1);
+        let plan = AllocationPlan::new(
+            BranchPlan::new(1, 8).unwrap(),
+            BranchPlan::new(0, 7).unwrap(),
+        )
+        .unwrap();
+        for (state, role, receive_next, change_next) in [
+            (&mut runner, Role::Runner, 3, 0),
+            (&mut owner, Role::Owner, 2, 1),
+        ] {
+            state.pairing = PairedAllocation::new(plan, role, [0x4d; 32]);
+            state.receive_watch_next = Some(8);
+            state.change_watch_next = Some(7);
+            state.receive_next = receive_next;
+            state.change_next = change_next;
+            header.plaintext_schema = 10;
+            let encoded = state.encode().unwrap();
+            let restored = State::decode(&encoded, &header).unwrap();
+            assert_eq!(restored.pairing, state.pairing);
+            assert_eq!(restored.encode().unwrap(), encoded);
+            assert_eq!(
+                (restored.receive_next, restored.change_next),
+                (receive_next, change_next)
+            );
+            let value = json::parse(&encoded, Limits::SNAPSHOT).unwrap();
+            let wrapper = fixture_support::field(&value, "paired_allocation").unwrap();
+            assert_eq!(
+                fixture_support::field(wrapper, "snapshot_schema"),
+                Ok(&Value::Number("4".into()))
+            );
+        }
+
+        // Index 1 is a real derivation with a valid retained operation. A
+        // putative runner with cutover zero may issue only 0, 2, 4, and so on.
+        let mut invalid = json::parse(&runner.encode().unwrap(), Limits::SNAPSHOT).unwrap();
+        *field(field(&mut invalid, "wallet"), "receive_next") = uint(2u32);
+        let pairing = field(&mut invalid, "paired_allocation");
+        *field(field(pairing, "receive"), "cutover") = uint(0u32);
+        assert!(
+            State::decode(&json::encode(&invalid, Limits::SNAPSHOT).unwrap(), &header).is_err()
+        );
+
+        // A new owner must never import an otherwise valid legacy allocation.
+        add_allocation(&mut owner, 0);
+        assert!(State::decode(&owner.encode().unwrap(), &header).is_err());
+    }
+
+    #[test]
+    fn paired_snapshot_wrapper_is_closed_and_requires_both_complete_watch_ends() {
+        let (mut state, mut header) = sample();
+        let plan = AllocationPlan::new(
+            BranchPlan::new(0, 8).unwrap(),
+            BranchPlan::new(0, 7).unwrap(),
+        )
+        .unwrap();
+        state.pairing = PairedAllocation::new(plan, Role::Runner, [0x4d; 32]);
+        state.receive_watch_next = Some(8);
+        state.change_watch_next = Some(7);
+        header.plaintext_schema = 10;
+        let encoded = state.encode().unwrap();
+        assert!(State::decode(&encoded, &header).is_ok());
+
+        for (key, replacement) in [
+            ("snapshot_schema", Value::Number("10".into())),
+            ("snapshot_schema", Value::Number("4.0".into())),
+            ("transcript_digest", hx(&[0; 32])),
+            ("role", string("other")),
+        ] {
+            let mut value = json::parse(&encoded, Limits::SNAPSHOT).unwrap();
+            *field(field(&mut value, "paired_allocation"), key) = replacement;
+            assert!(
+                State::decode(&json::encode(&value, Limits::SNAPSHOT).unwrap(), &header).is_err()
+            );
+        }
+        for (key, replacement) in [
+            ("receive_watch_next", uint(9u32)),
+            ("change_watch_next", uint(6u32)),
+            ("recovery_state", string("restricted")),
+            ("discovery_complete", Value::Bool(false)),
+            ("authority_history_complete", Value::Bool(false)),
+        ] {
+            let mut value = json::parse(&encoded, Limits::SNAPSHOT).unwrap();
+            *field(field(&mut value, "wallet"), key) = replacement;
+            assert!(
+                State::decode(&json::encode(&value, Limits::SNAPSHOT).unwrap(), &header).is_err()
+            );
+        }
+        let mut value = json::parse(&encoded, Limits::SNAPSHOT).unwrap();
+        let Value::Object(rows) = field(&mut value, "paired_allocation") else {
+            unreachable!();
+        };
+        rows.push(("unknown".into(), Value::Null));
+        assert!(State::decode(&json::encode(&value, Limits::SNAPSHOT).unwrap(), &header).is_err());
+
+        let mut legacy = header.clone();
+        legacy.plaintext_schema = 4;
+        let mut value = json::parse(&encoded, Limits::SNAPSHOT).unwrap();
+        *field(&mut value, "schema_version") = Value::Number("4".into());
+        assert!(State::decode(&json::encode(&value, Limits::SNAPSHOT).unwrap(), &legacy).is_err());
+        state.pairing = None;
+        let unpaired = state.encode().unwrap();
+        assert!(State::decode(&unpaired, &legacy).is_ok());
+        assert!(State::decode(&unpaired, &header).is_err());
+    }
+
     #[test]
     fn chipnet_scan_start_round_trips_with_and_without_receipt_history() {
         let line = include_str!("../tests/fixtures/custody-envelope-v1.tsv")

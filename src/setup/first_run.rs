@@ -7,44 +7,66 @@ use super::{
 use crate::{
     contextual::Profile,
     json::{self, Limits, Value},
-    local_client::{self, read_terminal_passphrase},
-    local_protocol::{Command, ProcessState, SetupAccount, UnlockMaterial},
+    local_client,
+    local_protocol::{Command, OwnerStatus, ProcessState, SetupAccount, UnlockMaterial},
     wallet::Wallet,
     wallet_freshness::Blocker,
 };
-#[cfg(target_os = "macos")]
-use std::os::unix::process::CommandExt;
 use std::{
     env,
     ffi::OsString,
-    fs::{self, File},
-    io::{self, IsTerminal, Write},
+    fs,
+    io::{self, IsTerminal},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
-    os::fd::AsFd,
     path::{Path, PathBuf},
-    process::{Command as Process, Stdio},
     thread,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "linux")]
+use std::{
+    io::Write,
+    os::fd::AsFd,
+    process::{Command as Process, Stdio},
+};
+#[cfg(not(target_os = "macos"))]
+use {crate::local_client::read_terminal_passphrase, std::fs::File};
 
 pub(super) use crate::json::{object, string};
 
 mod network;
 pub(super) use network::OnboardRoute;
 
+pub(super) fn desktop_peer(layout: &Layout, peer: Option<SocketAddr>) -> Result<SocketAddr> {
+    if let Some(peer) = peer {
+        let route = OnboardRoute::Peer(peer);
+        route.existing_peer(layout)?;
+        if OnboardRoute::Saved.existing_peer(layout)? == peer {
+            return Ok(peer);
+        }
+        if let Some(saved) = route.fresh_peer()? {
+            saved.save(layout)?;
+        }
+        Ok(peer)
+    } else {
+        OnboardRoute::Saved.existing_peer(layout)
+    }
+}
+
 pub(super) const OFFLINE: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
 const VERIFY_WAIT: Duration = Duration::from_secs(150);
 const RECOVERY_REQUIRED: &str =
     "This wallet is restricted. Follow its owner recovery procedure before connecting a host.";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(target_os = "linux")]
 pub(super) const PRIVATE_INPUT: &str =
     "Enter the passphrase privately in Terminal. Use 16–1024 bytes.";
+#[cfg(not(target_os = "linux"))]
+pub(super) const PRIVATE_INPUT: &str =
+    "Use the Olivine browser wallet or the command's protected FIFO input.";
+#[cfg(target_os = "linux")]
 pub(super) const TERMINAL_CHILD: &str = "--terminal-guard-child";
-pub(super) const STTY: &str = if cfg!(target_os = "macos") {
-    "/bin/stty"
-} else {
-    "/usr/bin/stty"
-};
+#[cfg(target_os = "linux")]
+pub(super) const STTY: &str = "/usr/bin/stty";
 
 #[derive(Clone, Copy)]
 pub(super) enum TerminalInput<'a> {
@@ -143,6 +165,9 @@ fn owner_command(directory: &Path, use_default: bool) -> Result<Value> {
     if !use_default {
         args.extend([string("--directory"), string(path)]);
     }
+    if cfg!(target_os = "macos") {
+        args.push(string("--passphrase-stdin"));
+    }
     Ok(object([
         ("command", string(executable)),
         ("args", Value::Array(args)),
@@ -169,7 +194,14 @@ fn owner_input_needed(
         ),
         ("network_configuration", string(network)),
         ("spend_ready", Value::Null),
-        ("next_action", string("privateTerminal")),
+        (
+            "next_action",
+            string(if cfg!(target_os = "macos") {
+                "privateFifo"
+            } else {
+                "privateTerminal"
+            }),
+        ),
         ("owner_command", owner_command(directory, use_default)?),
     ]))
 }
@@ -184,13 +216,25 @@ pub(super) fn onboard(
     use_default: bool,
     terminal: TerminalInput<'_>,
     route: OnboardRoute,
+    protected_stdin: bool,
 ) -> Result<()> {
-    if !super::MANAGED_SETUP_AVAILABLE || !io::stdin().is_terminal() {
+    if cfg!(target_os = "macos") && !protected_stdin {
         return Err(
-            "Run setup onboard in an interactive terminal on macOS or Linux. For automated setup, use setup prepare.",
+            "Open Olivine with setup wallet or run setup onboard --passphrase-stdin with a protected FIFO on stdin.",
         );
     }
-    let (state, network) = authorize_wallet(&directory, use_default, terminal, Some(route))?;
+    if !super::MANAGED_SETUP_AVAILABLE || (!protected_stdin && !io::stdin().is_terminal()) {
+        return Err(
+            "Run setup onboard in an interactive terminal on Linux or provide a protected FIFO with --passphrase-stdin. For automated setup, use setup prepare.",
+        );
+    }
+    let (state, network) = authorize_wallet(
+        &directory,
+        use_default,
+        terminal,
+        Some(route),
+        protected_stdin,
+    )?;
     if state != ProcessState::Unlocked {
         return Err(
             "The wallet is busy. Wait for the current action to finish, then run setup onboard again.",
@@ -206,7 +250,7 @@ fn prepare_with_output(
     terminal_online: Option<bool>,
 ) -> Result<()> {
     const LOCKED: &str =
-        "The wallet locked during setup. Run setup onboard again in your Terminal.";
+        "The wallet locked during setup. Run setup onboard again with protected input.";
     const BUSY: &str =
         "The wallet is busy. Wait for the current action to finish, then run setup onboard again.";
     const CLOCK: &str =
@@ -405,53 +449,17 @@ pub(super) fn guard_terminal<T>(args: &[OsString]) -> Result<T> {
     super::terminal_linux::start(args)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(target_os = "linux"))]
 pub(super) fn guard_terminal<T>(_: &[OsString]) -> Result<T> {
     Err(PRIVATE_INPUT)
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn guard_terminal<T>(args: &[OsString]) -> Result<T> {
-    // Replace the foreground PID so Ctrl-C cannot report completion while
-    // the terminal restore is pending. The Rust child reads the passphrase
-    // directly from the protected terminal. This guard handles no secret.
-    let executable = env::current_exe().map_err(|_| PRIVATE_INPUT)?;
-    let _ = Process::new("/bin/zsh")
-        .env_remove("ENV")
-        .env_remove("BASH_ENV")
-        .env_remove("ZDOTDIR")
-        .args([
-            "-dfc",
-            r#"
-            stty=$1
-            shift
-            mode=$("$stty" -g) || exit 1
-            zmodload zsh/system || exit 1
-            restore_terminal() {
-                trap '' HUP INT QUIT TERM
-                # Discard queued input while it is still hidden. On Darwin,
-                # returning to canonical mode can retype pending input.
-                while sysread -t 0 -s 4096 -o 1 >/dev/null; do :; done
-                "$stty" "$mode" -echo -echonl || return 1
-                sysread -t 0 -s 4096 -o 1 >/dev/null
-                "$stty" "$mode"
-            }
-            trap 'restore_terminal || exit 1' 0
-            trap 'exit 130' INT
-            trap 'exit 1' HUP QUIT TERM
-            "$stty" -icanon min 1 time 0 isig -echo -echonl -noflsh -istrip -parmrk || exit 1
-            "$@"
-            "#,
-            "olivine-terminal-guard",
-            STTY,
-        ])
-        .arg(executable)
-        .args(["setup", TERMINAL_CHILD])
-        .args(args)
-        .exec();
+#[cfg(not(target_os = "linux"))]
+pub(super) fn check_guarded_terminal() -> Result<()> {
     Err(PRIVATE_INPUT)
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn check_guarded_terminal() -> Result<()> {
     if !io::stdin().is_terminal() {
         return Err(PRIVATE_INPUT);
@@ -465,13 +473,8 @@ pub(super) fn check_guarded_terminal() -> Result<()> {
         .output()
         .map_err(|_| PRIVATE_INPUT)?;
     let flags = std::str::from_utf8(&mode.stdout).map_err(|_| PRIVATE_INPUT)?;
-    let line_mode = if cfg!(target_os = "macos") {
-        "-icanon"
-    } else {
-        "icanon"
-    };
     if !mode.status.success()
-        || ![line_mode, "isig", "-echo", "-echonl"].iter().all(|flag| {
+        || !["icanon", "isig", "-echo", "-echonl"].iter().all(|flag| {
             flags
                 .split_ascii_whitespace()
                 .any(|field| field.trim_end_matches(';') == *flag)
@@ -482,6 +485,7 @@ pub(super) fn check_guarded_terminal() -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(super) fn read_private_terminal(
     creating: bool,
     terminal: TerminalInput<'_>,
@@ -507,6 +511,7 @@ pub(super) fn read_private_terminal(
     Ok(material)
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(super) fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
     prompt_hidden(
         prompt,
@@ -515,6 +520,7 @@ pub(super) fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
     )
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(super) fn read_seed_passphrase() -> Result<local_client::PrivateLine> {
     prompt_hidden(
         "Enter the BIP39 seed passphrase (separate from the vault passphrase): ",
@@ -523,23 +529,64 @@ pub(super) fn read_seed_passphrase() -> Result<local_client::PrivateLine> {
     )
 }
 
+#[cfg(not(target_os = "macos"))]
 fn prompt_hidden<T>(
     prompt: &str,
     read: impl FnOnce(&mut File, bool) -> std::result::Result<T, local_client::ClientError>,
     invalid: &'static str,
 ) -> Result<T> {
-    let tty = io::stdin()
-        .as_fd()
-        .try_clone_to_owned()
-        .map_err(|_| PRIVATE_INPUT)?;
-    let mut stderr = io::stderr().lock();
-    stderr
-        .write_all(prompt.as_bytes())
-        .and_then(|()| stderr.flush())
-        .map_err(|_| PRIVATE_INPUT)?;
-    let material = read(&mut File::from(tty), !cfg!(target_os = "macos"));
-    stderr.write_all(b"\n").map_err(|_| PRIVATE_INPUT)?;
-    material.map_err(|_| invalid)
+    #[cfg(target_os = "linux")]
+    {
+        let tty = io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|_| PRIVATE_INPUT)?;
+        let mut stderr = io::stderr().lock();
+        stderr
+            .write_all(prompt.as_bytes())
+            .and_then(|()| stderr.flush())
+            .map_err(|_| PRIVATE_INPUT)?;
+        let material = read(&mut File::from(tty), true);
+        stderr.write_all(b"\n").map_err(|_| PRIVATE_INPUT)?;
+        material.map_err(|_| invalid)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (prompt, read, invalid);
+        Err(PRIVATE_INPUT)
+    }
+}
+
+fn read_guided_fifo(creating: bool) -> Result<UnlockMaterial> {
+    if !creating {
+        return local_client::read_unlock_stdin().map_err(|_| {
+            "Provide 16–1024 raw vault passphrase bytes on a protected FIFO on stdin, then close it."
+        });
+    }
+    let (vault, confirmation) = local_client::read_recovery_stdin().map_err(|_| {
+        "Provide two length-prefixed 16–1024 byte vault passphrases on a protected FIFO on stdin, then close it."
+    })?;
+    if vault.as_bytes() != confirmation.as_bytes() {
+        return Err("Passphrases did not match.");
+    }
+    Ok(vault)
+}
+
+const GUIDED_IDENTITY_MISMATCH: &str =
+    "The authenticated wallet changed. Reopen the intended wallet before continuing.";
+
+fn checked_authority_state(
+    status: OwnerStatus,
+    expected: Option<([u8; 16], [u8; 16])>,
+) -> Result<ProcessState> {
+    if status.process_state == ProcessState::Unlocked
+        && expected.is_some_and(|(wallet, generation)| {
+            status.wallet_id != Some(wallet) || status.recovery_generation != Some(generation)
+        })
+    {
+        return Err(GUIDED_IDENTITY_MISMATCH);
+    }
+    Ok(status.process_state)
 }
 
 fn authorize_wallet(
@@ -547,9 +594,15 @@ fn authorize_wallet(
     use_default: bool,
     terminal: TerminalInput<'_>,
     onboard_route: Option<OnboardRoute>,
+    protected_stdin: bool,
 ) -> Result<(ProcessState, &'static str)> {
     let layout = open_layout(directory)?;
     let route = if layout.is_none() && matches!(onboard_route, Some(OnboardRoute::Saved)) {
+        if protected_stdin {
+            return Err(
+                "Choose --offline, --discover-peers or --peer IP:PORT for a new wallet with protected setup onboard input.",
+            );
+        }
         if let TerminalInput::Unguarded(args) = terminal {
             return guard_terminal(args);
         }
@@ -557,10 +610,44 @@ fn authorize_wallet(
     } else {
         onboard_route.unwrap_or(OnboardRoute::Saved)
     };
+    // Read and verify protected input even when an authority is already
+    // unlocked. A refusal must precede startup or a network configuration change.
+    let mut protected = protected_stdin
+        .then(|| read_guided_fifo(layout.is_none()))
+        .transpose()?;
+    let expected = match (&protected, &layout) {
+        (Some(vault), Some(layout)) => {
+            let authenticated = Wallet::authenticate_owner_snapshot(
+                &layout.wallet(),
+                layout.profile,
+                vault.as_bytes(),
+                false,
+            )
+            .map_err(
+                |_| "Could not authenticate the selected wallet with that vault passphrase.",
+            )?;
+            Some((authenticated.wallet_id, authenticated.generation))
+        }
+        _ => None,
+    };
+    let mut read_vault = |creating: bool| {
+        if protected_stdin {
+            return protected.take().ok_or(PRIVATE_INPUT);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            read_private_terminal(creating, terminal)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = creating;
+            Err(PRIVATE_INPUT)
+        }
+    };
     if let Some(layout) = &layout
         && route.needs_public_peer(layout)?
     {
-        let material = read_private_terminal(false, terminal)?;
+        let material = read_vault(false)?;
         let peer = network::attach_public_peer(layout, material.as_bytes())?;
         if matches!(
             lifecycle::ensure(layout, peer)?,
@@ -570,7 +657,10 @@ fn authorize_wallet(
                 "The public peer is saved. Stop the running authority and run setup onboard to use the saved route.",
             );
         }
-        return Ok((unlock_with(layout, material)?.process_state, "configured"));
+        return Ok((
+            checked_authority_state(unlock_with(layout, material)?, expected)?,
+            "configured",
+        ));
     }
     let mut peer = match &layout {
         Some(layout) => route.existing_peer(layout)?,
@@ -578,7 +668,8 @@ fn authorize_wallet(
     };
     let (state, mut network) = match &layout {
         Some(layout)
-            if matches!(terminal, TerminalInput::Unguarded(_))
+            if !protected_stdin
+                && matches!(terminal, TerminalInput::Unguarded(_))
                 && super::MANAGED_SETUP_AVAILABLE
                 && io::stdin().is_terminal() =>
         {
@@ -607,7 +698,7 @@ fn authorize_wallet(
     };
     let state = match state {
         ProcessState::Locked => {
-            let material = read_private_terminal(layout.is_none(), terminal)?;
+            let material = read_vault(layout.is_none())?;
             let layout = match layout {
                 Some(layout) => layout,
                 None => {
@@ -641,7 +732,11 @@ fn authorize_wallet(
                     layout
                 }
             };
-            unlock_with(&layout, material)?.process_state
+            checked_authority_state(unlock_with(&layout, material)?, expected)?
+        }
+        ProcessState::Unlocked if expected.is_some() => {
+            let layout = layout.as_ref().ok_or(GUIDED_IDENTITY_MISMATCH)?;
+            checked_authority_state(layout.status()?, expected)?
         }
         state => state,
     };
@@ -652,8 +747,18 @@ pub(super) fn authorize(
     directory: PathBuf,
     use_default: bool,
     terminal: TerminalInput<'_>,
+    protected_stdin: bool,
 ) -> Result<()> {
-    let (state, network) = authorize_wallet(&directory, use_default, terminal, None)?;
+    if !super::MANAGED_SETUP_AVAILABLE {
+        return Err(PRIVATE_INPUT);
+    }
+    if cfg!(target_os = "macos") && !protected_stdin {
+        return Err(
+            "Open Olivine with setup wallet or run setup authorize --passphrase-stdin with a protected FIFO on stdin.",
+        );
+    }
+    let (state, network) =
+        authorize_wallet(&directory, use_default, terminal, None, protected_stdin)?;
     emit(object([
         ("schema_version", Value::Number("1".into())),
         (

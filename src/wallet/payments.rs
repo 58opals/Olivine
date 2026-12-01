@@ -100,6 +100,11 @@ pub(crate) fn next_watched_change(state: &State) -> Result<Option<(bip32::Key, u
         .seed
         .account(state.profile == Profile::Chipnet, true)
         .map_err(|_| Error::Derivation)?;
+    if let Some((plan, role)) = state.paired_branch(DerivationChain::Change) {
+        return plan
+            .next_child(role, state.change_next, &branch)
+            .map_err(paired_allocation_error);
+    }
     for index in state.change_next..end {
         match branch.child(index) {
             Ok(key) => return Ok(Some((key, index, index + 1))),
@@ -851,6 +856,9 @@ impl Wallet {
                 return Err(Error::PaymentBlocked(PublicErrorCode::AllocationExhausted));
             }
             if next_watched_change(state)?.is_none() {
+                if state.pairing.is_some() {
+                    return Err(Error::PaymentBlocked(PublicErrorCode::AllocationExhausted));
+                }
                 if u64::from(state.receive_watch_end()) + u64::from(state.change_watch_end())
                     >= wallet_scan::MAX_WATCHES as u64
                 {

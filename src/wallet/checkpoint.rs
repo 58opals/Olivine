@@ -156,6 +156,9 @@ impl Wallet {
         };
         let bootstrap_key = bootstrap(&directory)?;
         let old = decode(payload)?;
+        if old.pairing.is_some() {
+            return Err(Error::UnsupportedData);
+        }
         if wallet_state::owner_commitment(&bootstrap_key.0)
             .iter()
             .zip(old.owner_commitment)

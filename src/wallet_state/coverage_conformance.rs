@@ -380,6 +380,12 @@ fn independent_closed_format_and_range_boundaries_preserve_large_recovery_bounds
                     *at(&mut v, "schema_version") = Value::Number("6".into());
                     assert!(decode(&v, &h).is_err());
                     h.plaintext_schema = 10;
+                    // Pairing metadata has its own closed wrapper. Existing
+                    // bodies cannot acquire it by claiming the schema.
+                    assert!(h.encode(1).is_ok());
+                    *at(&mut v, "schema_version") = Value::Number("10".into());
+                    assert!(decode(&v, &h).is_err());
+                    h.plaintext_schema = 11;
                     assert!(h.encode(1).is_err());
                     h.kind = Kind::Recovery;
                     h.plaintext_schema = 3;

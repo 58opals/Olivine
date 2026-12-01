@@ -655,6 +655,10 @@ impl<'a> FundingClient<'a> {
     }
 
     pub(super) fn read(&self, request: ReadRequest) -> Result<Reply> {
+        self.request(Command::Read(request))
+    }
+
+    pub(super) fn request(&self, command: Command) -> Result<Reply> {
         self.layout.root.verify().map_err(|_| BAD_RECORD)?;
         let wallet = self.layout.wallet();
         runtime_client::bridge_integration_with(
@@ -665,7 +669,7 @@ impl<'a> FundingClient<'a> {
             || self.credential.read(&wallet),
             Request {
                 id: CorrelationId::new("setup-funding").expect("fixed ASCII ID"),
-                command: Command::Read(request),
+                command,
             },
             BridgeControl {
                 stopped: &|| false,

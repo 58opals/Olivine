@@ -7,6 +7,7 @@ use crate::{
 };
 
 pub(crate) const MAX_PLAINTEXT: usize = 67_108_864;
+pub(crate) const PAIRED_SNAPSHOT_SCHEMA: u32 = 10;
 pub(crate) const HEADER_LEN: usize = 128;
 const TAG_LEN: usize = 16;
 pub(crate) const ENVELOPE_OVERHEAD: usize = HEADER_LEN + TAG_LEN;
@@ -53,6 +54,41 @@ mod tests {
             .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
             .collect()
     }
+
+    #[test]
+    fn paired_schema_is_an_authenticated_snapshot_only() {
+        let mut header = Header {
+            profile: Profile::Mainnet,
+            wallet_id: [1; 16],
+            recovery_generation: [2; 16],
+            salt: [3; 16],
+            nonce: [4; 24],
+            sequence: 1,
+            kind: Kind::Snapshot,
+            plaintext_schema: 10,
+        };
+        let key = Key {
+            root: [5; 32],
+            salt: header.salt,
+        };
+        let payload = b"synthetic authenticated pairing payload";
+        let cipher = key.seal(&header, payload).unwrap();
+        assert_eq!(key.open(&header, &cipher).unwrap(), payload);
+
+        let mut changed = cipher.clone();
+        changed[HEADER_LEN] ^= 1;
+        assert_eq!(key.open(&header, &changed), Err(Error::Authentication));
+
+        header.plaintext_schema = 4;
+        let mut downgraded = cipher;
+        downgraded[..HEADER_LEN].copy_from_slice(&header.encode(payload.len()).unwrap());
+        assert_eq!(key.open(&header, &downgraded), Err(Error::Authentication));
+
+        header.plaintext_schema = 10;
+        header.kind = Kind::Recovery;
+        assert_eq!(key.seal(&header, payload), Err(Error::Format));
+    }
+
     #[test]
     fn independently_generated_complete_production_envelopes_and_epoch_binding() {
         let mut count = 0;
@@ -123,7 +159,7 @@ mod tests {
                 key.open(&changed_header, &changed),
                 Err(Error::Authentication)
             );
-            for schema in 5u32..=9 {
+            for schema in 5u32..=10 {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
                 if kind == Kind::Snapshot {
                     let changed_header = Header::parse(&changed, profile, kind).unwrap();
@@ -139,7 +175,7 @@ mod tests {
                     ));
                 }
             }
-            for schema in [0u32, 10] {
+            for schema in [0u32, 11] {
                 changed[120..124].copy_from_slice(&schema.to_le_bytes());
                 assert!(Header::parse(&changed, profile, kind).is_err());
             }
@@ -271,7 +307,7 @@ impl Header {
             || self.recovery_generation == [0; 16]
             || !matches!(
                 (self.kind, self.plaintext_schema),
-                (Kind::Snapshot, 1..=9)
+                (Kind::Snapshot, 1..=PAIRED_SNAPSHOT_SCHEMA)
                     | (Kind::Recovery, 1..=4)
                     | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
             )
