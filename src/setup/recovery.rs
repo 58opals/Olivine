@@ -1,7 +1,7 @@
 //! Guided commands over authenticated export and offline, create-only restore.
 
 use super::{
-    Owner, Result, USAGE, checkpoint, embedded, first_run,
+    Flags, Owner, Result, USAGE, checkpoint, embedded, first_run,
     layout::{Layout, PrivateDirectory, checkpoint_context},
     output,
 };
@@ -16,8 +16,6 @@ use crate::{
     wallet_state::{hex, unhex},
 };
 use std::{
-    collections::BTreeMap,
-    ffi::OsString,
     fs,
     io::{self, ErrorKind, IsTerminal, Write},
     os::fd::AsFd,
@@ -79,18 +77,18 @@ enum HandoffInput {
 }
 
 impl HandoffReceive {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
         let child_index = options
-            .remove(std::ffi::OsStr::new("--child-index"))
+            .take("--child-index")
             .and_then(|value| {
                 let value = value.to_str()?;
                 let index: u32 = value.parse().ok()?;
                 (index < bip32::EXHAUSTED && index.to_string() == value).then_some(index)
             })
             .ok_or("Supply the exact non-hardened receive child index as a decimal number.")?;
-        let mut take = |name: &str| options.remove(std::ffi::OsStr::new(name));
         let mut id = |name| {
-            take(name)
+            options
+                .take(name)
                 .as_deref()
                 .and_then(std::ffi::OsStr::to_str)
                 .and_then(|text| unhex(text).ok())
@@ -102,7 +100,7 @@ impl HandoffReceive {
         let account_id = id("--account-id")?;
         let operation_id = id("--operation-id")?;
         Ok(Self {
-            pairing: checkpoint::absolute_file(take("--pairing-directory"))?,
+            pairing: checkpoint::absolute_file(options.take("--pairing-directory"))?,
             wallet_id,
             recovery_generation,
             account_id,
@@ -125,10 +123,12 @@ impl HandoffReceive {
 }
 
 impl Handoff {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
         let receive = HandoffReceive::take(options)?;
-        let mut take = |name: &str| options.remove(std::ffi::OsStr::new(name));
-        let input = match (take("--recovery-package"), take("--owner-code-key")) {
+        let input = match (
+            options.take("--recovery-package"),
+            options.take("--owner-code-key"),
+        ) {
             (Some(package), None) => {
                 HandoffInput::RecoveryPackage(checkpoint::absolute_file(Some(package))?)
             }
@@ -139,7 +139,7 @@ impl Handoff {
         };
         Ok(Self {
             receive,
-            outbox: checkpoint::absolute_file(take("--outbox"))?,
+            outbox: checkpoint::absolute_file(options.take("--outbox"))?,
             input,
         })
     }
@@ -331,12 +331,12 @@ pub(super) struct WordsFromBackup {
 }
 
 impl WordsFromBackup {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
-        let mut path = |flag| checkpoint::absolute_file(options.remove(&OsString::from(flag)));
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
+        let mut path = |flag| checkpoint::absolute_file(options.take(flag));
         let pairing = path("--pairing-directory")?;
         let backup = path("--backup-directory")?;
         let invitation = options
-            .remove(&OsString::from("--invitation"))
+            .take("--invitation")
             .and_then(|value| unhex(value.to_str()?).ok())
             .ok_or("Use the original backup invitation in hexadecimal.")?;
         Ok(Self {
@@ -348,12 +348,11 @@ impl WordsFromBackup {
 }
 
 impl WordsProof {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
-        let pairing =
-            checkpoint::absolute_file(options.remove(&OsString::from("--pairing-directory")))?;
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
+        let pairing = checkpoint::absolute_file(options.take("--pairing-directory"))?;
         let mut take = |name: &str| {
             options
-                .remove(&OsString::from(name))
+                .take(name)
                 .and_then(|value| value.into_string().ok())
                 .ok_or(USAGE)
         };

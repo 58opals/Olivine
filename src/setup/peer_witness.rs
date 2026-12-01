@@ -1,17 +1,13 @@
 //! Independent public Mainnet header evidence for a saved discovery route.
 
 use super::{
-    Layout, Result, dedicated,
+    Flags, Layout, Result, dedicated,
     first_run::{emit, object, string},
     parse_peer,
     peer_discovery::{self, WitnessError},
 };
 use crate::{contextual::Profile, json::Value, wallet_scan::ChainPoint, wallet_state};
-use std::{
-    collections::BTreeMap,
-    ffi::{OsStr, OsString},
-    net::SocketAddr,
-};
+use std::net::SocketAddr;
 
 const DISCOVERY_REQUIRED: &str = "This wallet has no usable saved public Mainnet discovery route. Keep its selected route and use a separately permitted source to corroborate its tip.";
 const PRIMARY_MISMATCH: &str = "The registered peer differs from the saved public Mainnet peer. Check the current registration before requesting corroboration.";
@@ -26,10 +22,10 @@ pub(super) struct Options {
 }
 
 impl Options {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
-        let primary = parse_peer(&options.remove(OsStr::new("--peer")).ok_or(super::USAGE)?)?;
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
+        let primary = parse_peer(&options.required("--peer")?)?;
         let height = options
-            .remove(OsStr::new("--height"))
+            .take("--height")
             .and_then(|value| value.to_str()?.parse::<u32>().ok())
             .filter(|height| {
                 (Profile::Mainnet.checkpoint_height() + 1..=i32::MAX as u32).contains(height)
@@ -37,8 +33,7 @@ impl Options {
             .ok_or(
                 "Supply the wallet's verified Mainnet tip height above the built-in checkpoint.",
             )?;
-        let mut hash = options
-            .remove(OsStr::new("--hash"))
+        let mut hash = options.take("--hash")
             .and_then(|value| wallet_state::unhex::<32>(value.to_str()?).ok())
             .ok_or("Supply the wallet's verified tip hash as 64 lowercase hexadecimal digits in display order.")?;
         hash.reverse();

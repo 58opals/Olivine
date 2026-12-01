@@ -1,8 +1,8 @@
 //! Durable fulfillment intents from a pinned, authenticated local MCP client.
 
-use super::{Layout, Result, USAGE, checkpoint, connection, embedded, receipts};
+use super::{Flags, Layout, Result, USAGE, checkpoint, connection, embedded, receipts};
 use crate::{contextual::Profile, runtime_client::CredentialName, wallet_state::unhex};
-use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, thread, time::Duration};
+use std::{ffi::OsString, path::PathBuf, thread, time::Duration};
 
 mod bridge;
 mod state;
@@ -31,16 +31,14 @@ impl Options {
         self.source.is_some()
     }
 
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
         let source = embedded::Options::take(options)?;
-        let mut take = |flag: &str| options.remove(&OsString::from(flag));
-        let path = checkpoint::absolute_file(take("--state"))?;
-        let wallet = identity(take("--wallet-id"))?;
-        let account = identity(take("--account-id"))?;
-        let receive = receipts::receive_operation_id(take("--receive-operation-id").ok_or(USAGE)?)?;
-        let client = take("--client")
-            .map(|value| value.into_string().map_err(|_| USAGE))
-            .transpose()?
+        let path = checkpoint::absolute_file(options.take("--state"))?;
+        let wallet = identity(options.take("--wallet-id"))?;
+        let account = identity(options.take("--account-id"))?;
+        let receive = receipts::receive_operation_id(options.required("--receive-operation-id")?)?;
+        let client = options
+            .parse_optional("--client", |value| value.into_string().map_err(|_| USAGE))?
             .unwrap_or_else(connection::default_client);
         CredentialName::new(client.clone()).map_err(|_| USAGE)?;
         Ok(Self {
@@ -50,8 +48,8 @@ impl Options {
             receive,
             client,
             source,
-            new: take("--new").is_some(),
-            once: take("--once").is_some(),
+            new: options.take("--new").is_some(),
+            once: options.take("--once").is_some(),
         })
     }
 }

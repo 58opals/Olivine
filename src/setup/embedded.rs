@@ -1,16 +1,14 @@
 //! A launcher-owned wallet authority with separate protected input.
 
 use super::{
-    Layout, Owner, PrivateDirectory, Result, authority_config, check_https_profile, checkpoint,
-    first_run, parse_peer, shutdown, take_https_routes, unlock_with,
+    Flags, Layout, Owner, PrivateDirectory, Result, authority_config, check_https_profile,
+    checkpoint, first_run, parse_peer, shutdown, take_https_routes, unlock_with,
 };
 use crate::{
     chain_https::ChainSource, contextual::Profile, https::Endpoint, local_client::read_unlock_file,
     local_protocol::UnlockMaterial, runtime::EmbeddedRuntime,
 };
 use std::{
-    collections::BTreeMap,
-    ffi::OsString,
     fs::{self, File, Metadata},
     net::SocketAddr,
     os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
@@ -33,37 +31,37 @@ pub(super) enum Source {
 }
 
 impl Options {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
+    pub(super) fn take(options: &mut Flags) -> Result<Option<Self>> {
         match Self::take_live(options)? {
             Some(source) => Ok(Some(source)),
             None => Self::take_directory(options),
         }
     }
 
-    pub(super) fn take_peer(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
-        if !options.contains_key(std::ffi::OsStr::new("--stdio-unlock-fifo")) {
+    pub(super) fn take_peer(options: &mut Flags) -> Result<Option<Self>> {
+        if !options.has("--stdio-unlock-fifo") {
             return Ok(None);
         }
-        let Some(peer) = options.remove(std::ffi::OsStr::new("--peer")) else {
+        let Some(peer) = options.take("--peer") else {
             return Ok(None);
         };
-        let fifo = options.remove(std::ffi::OsStr::new("--stdio-unlock-fifo"));
+        let fifo = options.take("--stdio-unlock-fifo");
         Ok(Some(Self {
             unlock_fifo: checkpoint::absolute_file(fifo)?,
             source: Source::Peer(parse_peer(&peer)?),
         }))
     }
 
-    pub(super) fn take_live(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
+    pub(super) fn take_live(options: &mut Flags) -> Result<Option<Self>> {
         match Self::take_peer(options)? {
             Some(peer) => Ok(Some(peer)),
             None => Self::take_https(options),
         }
     }
 
-    fn take_directory(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
-        let fifo = options.remove(&OsString::from("--stdio-unlock-fifo"));
-        let directory = options.remove(&OsString::from("--receive-directory"));
+    fn take_directory(options: &mut Flags) -> Result<Option<Self>> {
+        let fifo = options.take("--stdio-unlock-fifo");
+        let directory = options.take("--receive-directory");
         match (fifo, directory) {
             (None, None) => Ok(None),
             (Some(fifo), Some(directory)) => Ok(Some(Self {
@@ -74,12 +72,12 @@ impl Options {
         }
     }
 
-    fn take_https(options: &mut BTreeMap<OsString, OsString>) -> Result<Option<Self>> {
-        if !options.contains_key(&OsString::from("--https-tip")) {
+    fn take_https(options: &mut Flags) -> Result<Option<Self>> {
+        if !options.has("--https-tip") {
             return Ok(None);
         }
         let fifo = options
-            .remove(&OsString::from("--stdio-unlock-fifo"))
+            .take("--stdio-unlock-fifo")
             .ok_or("Embedded HTTPS requires --stdio-unlock-fifo.")?;
         let (source, broadcast) = take_https_routes(options)?;
         Ok(Some(Self {

@@ -303,16 +303,14 @@ impl Action {
     }
 }
 
-fn take_https_routes(
-    options: &mut BTreeMap<OsString, OsString>,
-) -> Result<(ChainSource, Option<Endpoint>)> {
-    let binary = options.contains_key(OsStr::new("--https-binary-headers"));
-    if binary && options.contains_key(OsStr::new("--https-headers")) {
+fn take_https_routes(options: &mut Flags) -> Result<(ChainSource, Option<Endpoint>)> {
+    let binary = options.has("--https-binary-headers");
+    if binary && options.has("--https-headers") {
         return Err("Choose one HTTPS header source.");
     }
     let mut take_url = |flag: &str| {
         options
-            .remove(OsStr::new(flag))
+            .take(flag)
             .and_then(|value| value.into_string().ok())
             .ok_or(USAGE)
     };
@@ -329,15 +327,12 @@ fn take_https_routes(
         ChainSource::new(&tip, &headers, &block)
     }
     .map_err(|_| "Choose valid HTTPS routes for the BCH tip, headers and raw blocks.")?;
-    let broadcast = options
-        .remove(OsStr::new("--https-broadcast"))
-        .map(|value| {
-            value
-                .to_str()
-                .and_then(|url| Endpoint::parse(url).ok())
-                .ok_or("Choose a valid HTTPS route for Chipnet broadcast.")
-        })
-        .transpose()?;
+    let broadcast = options.parse_optional("--https-broadcast", |value| {
+        value
+            .to_str()
+            .and_then(|url| Endpoint::parse(url).ok())
+            .ok_or("Choose a valid HTTPS route for Chipnet broadcast.")
+    })?;
     Ok((source, broadcast))
 }
 
@@ -349,8 +344,44 @@ fn check_https_profile(profile: Profile, broadcast: bool) -> Result<()> {
     }
 }
 
-fn take_required(options: &mut BTreeMap<OsString, OsString>, flag: &str) -> Result<OsString> {
-    options.remove(OsStr::new(flag)).ok_or(USAGE)
+#[derive(Default)]
+struct Flags(BTreeMap<OsString, OsString>);
+
+impl Flags {
+    fn insert(&mut self, flag: OsString, value: OsString) -> Result<()> {
+        if self.0.insert(flag, value).is_some() {
+            return Err(USAGE);
+        }
+        Ok(())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn names(&self) -> impl Iterator<Item = &OsStr> {
+        self.0.keys().map(OsString::as_os_str)
+    }
+
+    fn take(&mut self, flag: &str) -> Option<OsString> {
+        self.0.remove(OsStr::new(flag))
+    }
+
+    fn has(&self, flag: &str) -> bool {
+        self.0.contains_key(OsStr::new(flag))
+    }
+
+    fn required(&mut self, flag: &str) -> Result<OsString> {
+        self.take(flag).ok_or(USAGE)
+    }
+
+    fn parse_optional<T>(
+        &mut self,
+        flag: &str,
+        parse: impl FnOnce(OsString) -> Result<T>,
+    ) -> Result<Option<T>> {
+        self.take(flag).map(parse).transpose()
+    }
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
@@ -360,7 +391,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     if matches!(action.to_str(), Some("--help" | "-h")) && args.next().is_none() {
         return Ok(Invocation::Help);
     }
-    let mut options = BTreeMap::new();
+    let mut options = Flags::default();
     let mut follow = false;
     while let Some(flag) = args.next() {
         if (action == "receipts" && flag == "--follow")
@@ -381,32 +412,26 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Some("restore-words" | "prove-recovery-words" | "recovery-sweep")
             ) && flag == "--passphrase-stdin")
         {
-            if options.insert(flag, OsString::new()).is_some() {
-                return Err(USAGE);
-            }
+            options.insert(flag, OsString::new())?;
             continue;
         }
         let value = args.next().ok_or(USAGE)?;
-        if options.insert(flag, value).is_some() {
-            return Err(USAGE);
-        }
+        options.insert(flag, value)?;
     }
     if action == "paths" && options.is_empty() {
         return Ok(Invocation::Paths);
     }
     if matches!(action.to_str(), Some("install" | "uninstall")) {
-        let archive = checkpoint::absolute_file(options.remove(OsStr::new("--archive")))?;
+        let archive = checkpoint::absolute_file(options.take("--archive"))?;
         let digest = options
-            .remove(&OsString::from("--sha256"))
+            .take("--sha256")
             .as_deref()
             .and_then(|value| value.to_str())
             .and_then(|value| crate::wallet_state::unhex::<32>(value).ok())
             .ok_or("Supply the archive's trusted SHA-256 as 64 lowercase hexadecimal digits.")?;
-        let destination = options
-            .remove(OsStr::new("--destination"))
-            .map(PathBuf::from);
+        let destination = options.take("--destination").map(PathBuf::from);
         let operation = if action == "install" {
-            let text = match options.remove(OsStr::new("--format")).as_deref() {
+            let text = match options.take("--format").as_deref() {
                 None => false,
                 Some(format) if format == "text" => true,
                 Some(_) => return Err(USAGE),
@@ -420,7 +445,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         }
         return Ok(Invocation::Install(operation, archive, digest, destination));
     }
-    let directory = options.remove(OsStr::new("--directory"));
+    let directory = options.take("--directory");
     let action = match action.to_str() {
         Some("recovery-sweep") if directory.is_some() => {
             Action::RecoverySweep(recovery_sweep::Options::take(&mut options)?)
@@ -432,7 +457,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             action @ ("init" | "restore" | "restore-words" | "restore-checkpoint" | "dedicated"),
         ) => {
             let profile = match options
-                .remove(OsStr::new("--profile"))
+                .take("--profile")
                 .as_deref()
                 .and_then(|s| s.to_str())
             {
@@ -445,21 +470,16 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     return Err("Choose an explicit directory for the dedicated wallet.");
                 }
                 let client = options
-                    .remove(OsStr::new("--client"))
+                    .take("--client")
                     .and_then(|name| name.into_string().ok())
                     .ok_or("Choose an explicit client for the dedicated wallet.")?;
                 CredentialName::new(client.clone()).map_err(|_| "Choose a client name of 1–64 ASCII letters, digits, periods, underscores or hyphens that starts with a letter or digit.")?;
                 let retry_peer = options
-                    .remove(OsStr::new("--retry-discovered-peer"))
-                    .map(|value| parse_peer(&value))
-                    .transpose()?;
-                let (embedded, discovery_fifo) = if options
-                    .remove(OsStr::new("--discover-peers"))
-                    .is_some()
-                {
+                    .parse_optional("--retry-discovered-peer", |value| parse_peer(&value))?;
+                let (embedded, discovery_fifo) = if options.take("--discover-peers").is_some() {
                     const DISCOVERY_USAGE: &str = "Use --discover-peers with a dedicated Mainnet wallet and --stdio-unlock-fifo. Choose only one chain source.";
                     if profile != Profile::Mainnet
-                        || options.keys().any(|flag| {
+                        || options.names().any(|flag| {
                             flag == "--peer"
                                 || flag == "--receive-directory"
                                 || flag
@@ -469,21 +489,14 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     {
                         return Err(DISCOVERY_USAGE);
                     }
-                    let fifo = checkpoint::absolute_file(
-                        options.remove(OsStr::new("--stdio-unlock-fifo")),
-                    )
-                    .map_err(|_| DISCOVERY_USAGE)?;
+                    let fifo = checkpoint::absolute_file(options.take("--stdio-unlock-fifo"))
+                        .map_err(|_| DISCOVERY_USAGE)?;
                     (None, Some(fifo))
                 } else {
                     (embedded::Options::take(&mut options)?, None)
                 };
-                let peer = options
-                    .remove(OsStr::new("--peer"))
-                    .map(|value| parse_peer(&value))
-                    .transpose()?;
-                if retry_peer.is_some()
-                    && (discovery_fifo.is_none()
-                        || options.contains_key(OsStr::new("--scan-start")))
+                let peer = options.parse_optional("--peer", |value| parse_peer(&value))?;
+                if retry_peer.is_some() && (discovery_fifo.is_none() || options.has("--scan-start"))
                 {
                     return Err(
                         "Use --retry-discovered-peer only with --discover-peers on an existing wallet. Keep its original scan start.",
@@ -495,7 +508,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     }
                     embedded.check_profile(profile)?;
                 }
-                let fast_start = match options.remove(OsStr::new("--scan-start")).as_deref() {
+                let fast_start = match options.take("--scan-start").as_deref() {
                     None => false,
                     Some(value)
                         if value == "current"
@@ -525,17 +538,17 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     fast_start,
                 })
             } else if action == "restore-checkpoint" {
-                let package = checkpoint::absolute_file(options.remove(OsStr::new("--package")))?;
-                let point = checkpoint::point(options.remove(OsStr::new("--point")))?;
+                let package = checkpoint::absolute_file(options.take("--package"))?;
+                let point = checkpoint::point(options.take("--point"))?;
                 Action::RestoreCheckpoint(profile, package, point)
             } else if action == "restore" {
                 let package = options
-                    .remove(OsStr::new("--recovery-package"))
+                    .take("--recovery-package")
                     .filter(|path| !path.is_empty())
                     .ok_or(USAGE)?;
                 Action::Restore(profile, package.into())
             } else if action == "restore-words" {
-                let protected_stdin = options.remove(OsStr::new("--passphrase-stdin")).is_some();
+                let protected_stdin = options.take("--passphrase-stdin").is_some();
                 Action::RestoreWords(profile, protected_stdin)
             } else {
                 Action::Init(profile)
@@ -546,30 +559,27 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             Action::RestoreSavedWords(recovery::WordsFromBackup::take(&mut options)?)
         }
         Some("prove-recovery-words") if directory.is_some() => {
-            let protected_stdin = options.remove(OsStr::new("--passphrase-stdin")).is_some();
+            let protected_stdin = options.take("--passphrase-stdin").is_some();
             Action::ProveRecoveryWords(recovery::WordsProof::take(&mut options)?, protected_stdin)
         }
-        Some("serve") if options.contains_key(OsStr::new("--receive-directory")) => {
-            let path = PathBuf::from(take_required(&mut options, "--receive-directory")?);
+        Some("serve") if options.has("--receive-directory") => {
+            let path = PathBuf::from(options.required("--receive-directory")?);
             if !path.is_absolute() {
                 return Err("Choose an absolute directory for confirmed Chipnet blocks.");
             }
             Action::ServeDirectory(path)
         }
-        Some("serve") if options.contains_key(OsStr::new("--https-tip")) => {
+        Some("serve") if options.has("--https-tip") => {
             let (source, broadcast) = take_https_routes(&mut options)?;
             Action::ServeHttps(source, broadcast)
         }
         Some(action @ ("serve" | "start" | "__authority-serve")) => {
-            let peer: Option<SocketAddr> = options
-                .remove(OsStr::new("--peer"))
-                .map(|value| {
-                    value
-                        .to_str()
-                        .and_then(|s| s.parse().ok())
-                        .ok_or("Choose a numeric peer IP and port.")
-                })
-                .transpose()?;
+            let peer: Option<SocketAddr> = options.parse_optional("--peer", |value| {
+                value
+                    .to_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("Choose a numeric peer IP and port.")
+            })?;
             if peer.is_some_and(|peer| peer.port() == 0 && !peer.ip().is_loopback()) {
                 return Err("Port zero is reserved for an explicit loopback rehearsal target.");
             }
@@ -585,31 +595,27 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             }
         }
         Some("__authority-probe") if directory.is_some() => Action::AuthorityProbe,
-        Some("authorize") => Action::Authorize(
-            options
-                .remove(OsStr::new("--expected-directory"))
-                .map(|value| checkpoint::absolute_file(Some(value)))
-                .transpose()?,
-        ),
+        Some("authorize") => {
+            Action::Authorize(options.parse_optional("--expected-directory", |value| {
+                checkpoint::absolute_file(Some(value))
+            })?)
+        }
         Some("unlock") => Action::Unlock,
         Some("set-payment-mode") => {
             if directory.is_none() {
                 return Err("Select the wallet explicitly with --directory ABS.");
             }
-            let policy = mode::parse(options.remove(OsStr::new("--mode")).as_deref())?;
-            let acknowledgment = options.remove(OsStr::new("--acknowledge-wallet-wide-spending"));
+            let policy = mode::parse(options.take("--mode").as_deref())?;
+            let acknowledgment = options.take("--acknowledge-wallet-wide-spending");
             match (policy, acknowledgment.as_deref()) {
                 (Policy::Autonomous, Some(value)) if value == "yes" => {}
                 (Policy::Autonomous, _) => return Err(mode::ACKNOWLEDGMENT_REQUIRED),
                 (Policy::ApprovalRequired, None) => {}
                 _ => return Err(USAGE),
             }
-            let expected_revision = mode::revision(
-                options
-                    .remove(OsStr::new("--expected-policy-revision"))
-                    .as_deref(),
-            )?;
-            let request_key = payment::request_key(take_required(&mut options, "--request-key")?)?;
+            let expected_revision =
+                mode::revision(options.take("--expected-policy-revision").as_deref())?;
+            let request_key = payment::request_key(options.required("--request-key")?)?;
             Action::SetPaymentMode(mode::Change {
                 policy,
                 expected_revision,
@@ -618,22 +624,16 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         }
         Some("stop") => Action::Stop,
         Some("recover-endpoints") => Action::RecoverEndpoints,
-        Some("payments") => Action::Payments(
-            options
-                .remove(OsStr::new("--cursor"))
-                .map(payment::cursor)
-                .transpose()?,
-        ),
+        Some("payments") => Action::Payments(options.parse_optional("--cursor", payment::cursor)?),
         Some("owner-review") => {
-            let review = if let Some(id) = options.remove(OsStr::new("--operation-id")) {
+            let review = if let Some(id) = options.take("--operation-id") {
                 owner_browser::Action::Payment(payment::operation_id(id)?)
             } else {
-                let (name, revoke) =
-                    if let Some(name) = options.remove(OsStr::new("--grant-client")) {
-                        (name, false)
-                    } else {
-                        (take_required(&mut options, "--revoke-client")?, true)
-                    };
+                let (name, revoke) = if let Some(name) = options.take("--grant-client") {
+                    (name, false)
+                } else {
+                    (options.required("--revoke-client")?, true)
+                };
                 let name = name.into_string().map_err(|_| USAGE)?;
                 CredentialName::new(name.clone()).map_err(|_| USAGE)?;
                 if revoke {
@@ -642,7 +642,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     owner_browser::Action::Grant(name)
                 }
             };
-            let print_url = match options.remove(OsStr::new("--print-url")).as_deref() {
+            let print_url = match options.take("--print-url").as_deref() {
                 None => false,
                 Some(value) if value == "yes" => true,
                 _ => return Err(USAGE),
@@ -652,15 +652,13 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         Some("receipts") => Action::Receipts {
             follow,
             receive_operation_id: options
-                .remove(OsStr::new("--receive-operation-id"))
-                .map(receipts::receive_operation_id)
-                .transpose()?,
+                .parse_optional("--receive-operation-id", receipts::receive_operation_id)?,
         },
         Some("receipt-client") if directory.is_some() => {
             Action::ReceiptClient(receipt_client::Options::take(&mut options)?)
         }
         Some(action @ ("seal-recovery" | "resume-sealed-recovery")) => {
-            let path = checkpoint::absolute_file(options.remove(OsStr::new("--output")))?;
+            let path = checkpoint::absolute_file(options.take("--output"))?;
             if action == "seal-recovery" {
                 Action::SealCheckpoint(path)
             } else {
@@ -668,9 +666,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             }
         }
         Some("activate-recovery") => {
-            let point = checkpoint::point(options.remove(OsStr::new("--point")))?;
+            let point = checkpoint::point(options.take("--point"))?;
             if !options
-                .remove(OsStr::new("--confirm-exclusive"))
+                .take("--confirm-exclusive")
                 .is_some_and(|value| value == "yes")
             {
                 return Err(
@@ -681,7 +679,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         }
         Some("export-recovery") => {
             let filename = options
-                .remove(OsStr::new("--filename"))
+                .take("--filename")
                 .and_then(|name| name.into_string().ok())
                 .filter(|name| crate::wallet::valid_filename(name))
                 .ok_or(
@@ -712,13 +710,12 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             }
         }
         Some(action @ ("payment" | "approve-payment" | "reject-payment")) => {
-            let operation = payment::operation_id(take_required(&mut options, "--operation-id")?)?;
+            let operation = payment::operation_id(options.required("--operation-id")?)?;
             if action == "payment" {
                 Action::Payment(operation)
             } else {
-                let digest =
-                    payment::preview_digest(take_required(&mut options, "--preview-digest")?)?;
-                let key = payment::request_key(take_required(&mut options, "--request-key")?)?;
+                let digest = payment::preview_digest(options.required("--preview-digest")?)?;
+                let key = payment::request_key(options.required("--request-key")?)?;
                 let decision = if action == "approve-payment" {
                     payment::Decision::Approve
                 } else {
@@ -730,7 +727,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         Some(
             action @ ("status" | "connect" | "launcher" | "revoke" | "mcp" | "prepare" | "onboard"),
         ) => {
-            let client = options.remove(OsStr::new("--client"));
+            let client = options.take("--client");
             let explicit_client = client.is_some();
             let client = match client {
                 Some(value) => value.into_string().map_err(|_| USAGE)?,
@@ -743,9 +740,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             match action {
                 "onboard" => {
                     use first_run::OnboardRoute;
-                    let discover = options.remove(OsStr::new("--discover-peers")).is_some();
-                    let offline = options.remove(OsStr::new("--offline")).is_some();
-                    let peer = options.remove(OsStr::new("--peer"));
+                    let discover = options.take("--discover-peers").is_some();
+                    let offline = options.take("--offline").is_some();
+                    let peer = options.take("--peer");
                     let route = match (discover, offline, peer) {
                         (true, false, None) => OnboardRoute::Discover,
                         (false, true, None) => OnboardRoute::Offline,
@@ -768,15 +765,13 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     }
                 }
                 "launcher" => {
-                    let json = match options.remove(OsStr::new("--format")).as_deref() {
+                    let json = match options.take("--format").as_deref() {
                         None => false,
                         Some(format) if format == "json" => true,
                         _ => return Err(USAGE),
                     };
-                    if options.remove(OsStr::new("--discover-peers")).is_some() {
-                        let fifo = checkpoint::absolute_file(
-                            options.remove(OsStr::new("--stdio-unlock-fifo")),
-                        )?;
+                    if options.take("--discover-peers").is_some() {
+                        let fifo = checkpoint::absolute_file(options.take("--stdio-unlock-fifo"))?;
                         if directory.is_none() {
                             return Err(
                                 "Choose the original wallet directory for the discovery launcher.",
@@ -794,16 +789,14 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     }
                 }
                 "connect" => {
-                    let scope = match options.remove(OsStr::new("--scope")).as_deref() {
+                    let scope = match options.take("--scope").as_deref() {
                         None => None,
                         Some(value) if value == "receive" => Some(connection::Scope::Receive),
                         Some(value) if value == "payments" => Some(connection::Scope::Payments),
                         Some(_) => return Err("Choose receive or payments for the client scope."),
                     };
                     let expected_mode = options
-                        .remove(OsStr::new("--payment-mode"))
-                        .map(|mode| mode::parse(Some(&mode)))
-                        .transpose()?;
+                        .parse_optional("--payment-mode", |mode| mode::parse(Some(&mode)))?;
                     if expected_mode.is_some() && scope != Some(connection::Scope::Payments) {
                         return Err("Use --payment-mode only with --scope payments.");
                     }
@@ -829,13 +822,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                     Action::Connect(client, scope, expected_mode, embedded)
                 }
                 _ => {
-                    let expected = options
-                        .remove(OsStr::new("--expected-connection"))
-                        .map(|value| {
-                            crate::wallet_state::unhex(value.to_str().ok_or(USAGE)?)
-                                .map_err(|_| USAGE)
-                        })
-                        .transpose()?;
+                    let expected = options.parse_optional("--expected-connection", |value| {
+                        crate::wallet_state::unhex(value.to_str().ok_or(USAGE)?).map_err(|_| USAGE)
+                    })?;
                     let embedded = embedded::Options::take(&mut options)?;
                     if embedded.is_some() && (expected.is_none() || directory.is_none()) {
                         return Err("Use the generated embedded stdio launcher for this wallet.");

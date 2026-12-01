@@ -1,8 +1,7 @@
 //! An owner-controlled recovery operation over the local wallet and chain store.
 
 use std::{
-    collections::BTreeMap,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs,
     io::{self, IsTerminal},
     net::SocketAddr,
@@ -26,7 +25,7 @@ use crate::{
 };
 
 use super::{
-    Layout, Result, USAGE, checkpoint_context, create_layout,
+    Flags, Layout, Result, USAGE, checkpoint_context, create_layout,
     first_run::{self, TerminalInput, object, string},
     output, parse_peer, setup_path,
 };
@@ -45,21 +44,20 @@ enum Action {
 }
 
 impl Options {
-    pub(super) fn take(options: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
-        let mut take = |flag| options.remove(OsStr::new(flag));
-        let peer = parse_peer(&take("--peer").ok_or(USAGE)?)?;
+    pub(super) fn take(options: &mut Flags) -> Result<Self> {
+        let peer = parse_peer(&options.required("--peer")?)?;
         let action = match (
-            take("--destination"),
-            take("--approve"),
-            take("--operation-id"),
+            options.take("--destination"),
+            options.take("--approve"),
+            options.take("--operation-id"),
         ) {
             (Some(path), None, None) => Action::Prepare(setup_path(&path)?),
             (None, Some(digest), None) => Action::Approve(parse_id(&digest)?),
             (None, None, Some(operation)) => Action::Read(parse_id(&operation)?),
             _ => return Err(USAGE),
         };
-        let protected = take("--passphrase-stdin").is_some();
-        let json = match take("--format").as_deref() {
+        let protected = options.take("--passphrase-stdin").is_some();
+        let json = match options.take("--format").as_deref() {
             None => false,
             Some(value) if value == "text" => false,
             Some(value) if value == "json" => true,

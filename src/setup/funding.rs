@@ -1,7 +1,7 @@
 //! Local funding address checks over the named client and paired owner evidence.
 
 use super::{
-    Layout, Owner, Result, USAGE, checkpoint,
+    Flags, Layout, Owner, Result, USAGE, checkpoint,
     connection::{self, FundingClient},
     dedicated, embedded,
     first_run::emit,
@@ -18,8 +18,7 @@ use crate::{
     wallet_state::address_network,
 };
 use std::{
-    collections::BTreeMap,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     io::{self, IsTerminal, Read},
     net::SocketAddr,
     path::PathBuf,
@@ -37,20 +36,20 @@ pub(super) struct Options {
 }
 
 impl Options {
-    pub(super) fn take(values: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
-        let mut take = |flag: &str| values.remove(OsStr::new(flag));
-        let profile = match take("--profile").as_deref().and_then(OsStr::to_str) {
+    pub(super) fn take(values: &mut Flags) -> Result<Self> {
+        let profile = match values.take("--profile").as_deref().and_then(OsStr::to_str) {
             Some("mainnet") => Profile::Mainnet,
             Some("chipnet") => Profile::Chipnet,
             _ => return Err(USAGE),
         };
-        let client = take("--client")
+        let client = values
+            .take("--client")
             .and_then(|name| name.into_string().ok())
             .ok_or(USAGE)?;
         CredentialName::new(client.clone()).map_err(|_| USAGE)?;
-        let pairing = checkpoint::absolute_file(take("--pairing-directory"))?;
-        let operation = payment::operation_id(take("--operation-id").ok_or(USAGE)?)?;
-        let retain_evidence = match take("--retain-evidence") {
+        let pairing = checkpoint::absolute_file(values.take("--pairing-directory"))?;
+        let operation = payment::operation_id(values.required("--operation-id")?)?;
+        let retain_evidence = match values.take("--retain-evidence") {
             None => false,
             Some(value) if value == "yes" => true,
             Some(_) => return Err(USAGE),
@@ -252,17 +251,14 @@ pub(super) struct AddressOptions {
 }
 
 impl AddressOptions {
-    pub(super) fn take(values: &mut BTreeMap<OsString, OsString>) -> Result<Self> {
+    pub(super) fn take(values: &mut Flags) -> Result<Self> {
         let client = values
-            .remove(OsStr::new("--client"))
+            .take("--client")
             .and_then(|name| name.into_string().ok())
             .ok_or(USAGE)?;
         CredentialName::new(client.clone()).map_err(|_| USAGE)?;
-        let peer = values
-            .remove(OsStr::new("--peer"))
-            .map(|value| parse_peer(&value))
-            .transpose()?;
-        let fifo = values.remove(OsStr::new("--stdio-unlock-fifo"));
+        let peer = values.parse_optional("--peer", |value| parse_peer(&value))?;
+        let fifo = values.take("--stdio-unlock-fifo");
         let embedded = match (fifo, peer) {
             (None, None) => None,
             (Some(fifo), peer) => Some((checkpoint::absolute_file(Some(fifo))?, peer)),
