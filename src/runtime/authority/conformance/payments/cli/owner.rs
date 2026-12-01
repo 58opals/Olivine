@@ -164,13 +164,7 @@ fn assert_binding(driver: &Driver, case: &Value) {
 fn observe(driver: &mut Driver, ns: u64) -> Sample {
     assert!(ns >= driver.ns);
     driver.ns = ns;
-    sample(
-        &mut driver.monitor,
-        &driver.runtime.authority,
-        driver.utc,
-        driver.instant,
-        ns,
-    )
+    driver.time.at(&driver.runtime.authority, ns)
 }
 
 fn catalog(name: &str) -> Value {
@@ -242,7 +236,7 @@ fn actual_owner_cli_receive_sync_cancel_and_revoke_use_exact_public_results() {
             let after = saved(&driver.runtime.authority);
             assert_eq!(after.sequence, before.sequence + 1);
             assert_eq!(
-                driver.utc + driver.ns / 1_000_000_000,
+                driver.time.utc + driver.ns / 1_000_000_000,
                 text(case, "effect_utc").parse::<u64>().unwrap()
             );
             if method == "create_receive_request" {
@@ -748,7 +742,7 @@ fn browser_owner_review_requires_the_exact_live_view_and_records_one_approval() 
         let expires = detail.preparation_expires_at_utc;
         let snapshot = driver.runtime.authority.spool.join("wallet.oliv");
         let before = fs::read(&snapshot).unwrap();
-        let clock = AtomicU64::new(driver.utc + driver.ns / 1_000_000_000);
+        let clock = AtomicU64::new(driver.time.utc + driver.ns / 1_000_000_000);
         let done = AtomicBool::new(false);
         let (tx, rx) = mpsc::channel();
         let owner = OwnerContext::Unlocked {
@@ -1142,8 +1136,9 @@ fn reopened_owner(profile: Profile) -> Driver {
     let mut driver = Driver::from_runtime(runtime, scratch, utc);
     // Automatic post-write observations stay conservative for this historical
     // fixture; the separately accepted monitor is never reset during the run.
-    driver.runtime.authority.clock =
-        Some(ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), driver.instant).unwrap());
+    driver.runtime.authority.clock = Some(
+        ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), driver.time.instant).unwrap(),
+    );
     let anchor = observe(&mut driver, 0);
     driver
         .runtime
@@ -1280,7 +1275,7 @@ fn retry_driver(profile: Profile) -> Driver {
     let unused = TcpListener::bind("127.0.0.1:0").unwrap();
     let (scratch, runtime, utc) = open_ended_retry(profile, &unused);
     let mut driver = Driver::from_runtime(runtime, scratch, utc);
-    set_retry_runtime_clock(&mut driver.runtime.authority, utc, driver.instant);
+    set_retry_runtime_clock(&mut driver.runtime.authority, utc, driver.time.instant);
     let anchor = observe(&mut driver, 0);
     driver
         .runtime

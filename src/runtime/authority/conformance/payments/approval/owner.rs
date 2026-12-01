@@ -77,20 +77,8 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
         // R11's independent required_active transcript observes at floor+31s
         // and consumes at floor+32s; the older ordinary captures stay gen2.
         let started = f.at(31);
-        let terminal = sample(
-            &mut f.monitor,
-            &f.runtime.authority,
-            f.utc,
-            f.instant,
-            31_250_000_000,
-        );
-        let finished = sample(
-            &mut f.monitor,
-            &f.runtime.authority,
-            f.utc,
-            f.instant,
-            31_500_000_000,
-        );
+        let terminal = f.time.at(&f.runtime.authority, 31_250_000_000);
+        let finished = f.time.at(&f.runtime.authority, 31_500_000_000);
         let a = &mut f.runtime.authority;
         let evidence = completion_for_operation(
             &mut a.wallet,

@@ -75,9 +75,7 @@ impl Entropy for ApprovalEntropy {
 struct Fixture {
     scratch: pc::Scratch,
     runtime: Runtime,
-    monitor: ClockMonitor,
-    instant: Instant,
-    utc: u64,
+    time: AcceptedClock,
     entropy: ApprovalEntropy,
 }
 impl Fixture {
@@ -86,12 +84,11 @@ impl Fixture {
     fn pending(profile: Profile) -> Self {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let (mut monitor, instant, utc, initial) = warm_submission(a);
+        let (mut time, initial) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
         require_approval(a, &initial, &mut entropy);
-        let PreparedChange { actor, .. } =
-            prepare_change(a, &mut monitor, utc, instant, &mut entropy);
-        let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
+        let PreparedChange { actor, .. } = prepare_change(a, &mut time, &mut entropy);
+        let submitted = time.at(a, 3_000_000_000);
         a.payment_reply(
             &actor,
             Command::SubmitPayment(submission_request(WALLET)),
@@ -101,9 +98,7 @@ impl Fixture {
         Self {
             scratch,
             runtime,
-            monitor,
-            instant,
-            utc,
+            time,
             entropy: ApprovalEntropy {
                 inner: entropy,
                 attempt: 0xb2,
@@ -128,17 +123,16 @@ impl Fixture {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut runtime = open_fixture_runtime(profile, &scratch, store, &listener);
         let utc = runtime.authority.wallet.effect_floor().unwrap();
-        let (monitor, instant) = clock(&runtime.authority, utc);
+        let time = AcceptedClock::new(&runtime.authority, utc);
         // Keep automatic post-write samples conservative under this historical
         // accepted-clock premise instead of importing current host wall time.
-        runtime.authority.clock =
-            Some(ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap());
+        runtime.authority.clock = Some(
+            ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), time.instant).unwrap(),
+        );
         let mut fixture = Self {
             scratch,
             runtime,
-            monitor,
-            instant,
-            utc,
+            time,
             entropy: ApprovalEntropy {
                 inner: pc::FixedEntropy::new(),
                 attempt: 0xb4,
@@ -155,13 +149,8 @@ impl Fixture {
         fixture
     }
     fn at(&mut self, seconds: u64) -> Sample {
-        sample(
-            &mut self.monitor,
-            &self.runtime.authority,
-            self.utc,
-            self.instant,
-            seconds * 1_000_000_000,
-        )
+        self.time
+            .at(&self.runtime.authority, seconds * 1_000_000_000)
     }
     fn owner_action(&mut self, name: &str, sample: Option<&Sample>) -> (Frame, ReplyRecipe) {
         let a = &mut self.runtime.authority;

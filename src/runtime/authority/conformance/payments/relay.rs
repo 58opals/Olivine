@@ -16,9 +16,7 @@ use std::{
 struct Fixture {
     _scratch: pc::Scratch,
     runtime: Runtime,
-    monitor: ClockMonitor,
-    instant: Instant,
-    utc: u64,
+    time: AcceptedClock,
     entropy: RelayEntropy,
 }
 
@@ -42,11 +40,10 @@ impl Fixture {
     fn new(profile: Profile) -> Self {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let (mut monitor, instant, utc, _) = warm_submission(a);
+        let (mut time, _) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
-        let PreparedChange { actor, command, .. } =
-            prepare_change(a, &mut monitor, utc, instant, &mut entropy);
-        let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
+        let PreparedChange { actor, command, .. } = prepare_change(a, &mut time, &mut entropy);
+        let submitted = time.at(a, 3_000_000_000);
         a.payment_reply(
             &actor,
             Command::SubmitPayment(submission_request(command.wallet_id)),
@@ -58,16 +55,14 @@ impl Fixture {
             .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submitted)
             .unwrap()
             .unwrap();
-        let signed = sample(&mut monitor, a, utc, instant, 4_000_000_000);
+        let signed = time.at(a, 4_000_000_000);
         a.wallet
             .runtime_sign_ready_finish(work, a.headers.as_ref().unwrap(), &signed, &mut entropy)
             .unwrap();
         Self {
             _scratch: scratch,
             runtime,
-            monitor,
-            instant,
-            utc,
+            time,
             entropy: RelayEntropy {
                 inner: entropy,
                 attempt_pending: true,
@@ -75,13 +70,7 @@ impl Fixture {
         }
     }
     fn at(&mut self, ns: u64) -> Sample {
-        sample(
-            &mut self.monitor,
-            &self.runtime.authority,
-            self.utc,
-            self.instant,
-            ns,
-        )
+        self.time.at(&self.runtime.authority, ns)
     }
     fn attach(&mut self) -> TcpStream {
         self.attach_with_timeout(Duration::from_secs(3))

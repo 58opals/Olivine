@@ -173,21 +173,17 @@ struct Driver {
     // Runtime listeners/writer retire before the disposable directory.
     runtime: Runtime,
     scratch: pc::Scratch,
-    monitor: ClockMonitor,
-    instant: Instant,
-    utc: u64,
+    time: AcceptedClock,
     ns: u64,
 }
 
 impl Driver {
     fn from_runtime(runtime: Runtime, scratch: pc::Scratch, utc: u64) -> Self {
-        let (monitor, instant) = clock(&runtime.authority, utc);
+        let time = AcceptedClock::new(&runtime.authority, utc);
         Self {
             runtime,
             scratch,
-            monitor,
-            instant,
-            utc,
+            time,
             ns: 0,
         }
     }
@@ -195,26 +191,18 @@ impl Driver {
     fn new(profile: Profile) -> Self {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let (monitor, instant, utc, _) = warm_submission(a);
+        let (time, _) = warm_submission(a);
         Self {
             runtime,
             scratch,
-            monitor,
-            instant,
-            utc,
+            time,
             ns: 1_000_000_000,
         }
     }
 
     fn tick(&mut self) -> Sample {
         self.ns += 1;
-        sample(
-            &mut self.monitor,
-            &self.runtime.authority,
-            self.utc,
-            self.instant,
-            self.ns,
-        )
+        self.time.at(&self.runtime.authority, self.ns)
     }
 
     fn accepted(&mut self) -> Option<Sample> {

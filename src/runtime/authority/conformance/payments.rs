@@ -77,12 +77,12 @@ fn reconcile_submission(a: &mut Authority, initial: &Sample) {
     a.wallet.complete_sync(chain, initial, initial).unwrap();
 }
 
-fn warm_submission(a: &mut Authority) -> (ClockMonitor, Instant, u64, Sample) {
+fn warm_submission(a: &mut Authority) -> (AcceptedClock, Sample) {
     let utc = a.wallet.effect_floor().unwrap();
-    let (mut monitor, instant) = clock(a, utc);
-    let initial = sample(&mut monitor, a, utc, instant, 0);
+    let mut time = AcceptedClock::new(a, utc);
+    let initial = time.at(a, 0);
     reconcile_submission(a, &initial);
-    (monitor, instant, utc, initial)
+    (time, initial)
 }
 
 struct PreparedChange {
@@ -95,18 +95,16 @@ struct PreparedChange {
 
 fn prepare_change(
     a: &mut Authority,
-    monitor: &mut ClockMonitor,
-    utc: u64,
-    instant: Instant,
+    time: &mut AcceptedClock,
     entropy: &mut dyn Entropy,
 ) -> PreparedChange {
-    let before = sample(monitor, a, utc, instant, 1_000_000_000);
+    let before = time.at(a, 1_000_000_000);
     let actor = agent_session(a, &before);
     let command = pc::request(a.profile(), "change");
     let admission = a
         .start_prepare_with(&actor, command, Some(&before), entropy)
         .unwrap();
-    let at = sample(monitor, a, utc, instant, 2_000_000_000);
+    let at = time.at(a, 2_000_000_000);
     let (reply, recipe) = ok(a.prepare_reply_with(
         &actor,
         wire::CorrelationId::new("r").unwrap(),
@@ -176,8 +174,8 @@ fn mainnet_https_refuses_payment_grants_and_existing_client_effects() {
     );
     let a = &mut runtime.authority;
     let utc = a.wallet.effect_floor().unwrap();
-    let (mut clock, instant) = clock(a, utc);
-    let now = sample(&mut clock, a, utc, instant, 0);
+    let mut time = AcceptedClock::new(a, utc);
+    let now = time.at(a, 0);
     let owner = owner_session(a, Some(&now));
     let actor = agent_session(a, &now);
     let info = a.wallet.info().unwrap();
@@ -244,8 +242,8 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
         let mut runtime = open_fixture_runtime(profile, &scratch, store, &peer);
         let a = &mut runtime.authority;
         let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
+        let mut time = AcceptedClock::new(a, utc);
+        let initial = time.at(a, 0);
         a.wallet
             .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
             .unwrap();
@@ -253,7 +251,7 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
             pc::disk(&scratch, profile).1,
             pc::literal(profile, "current-base")
         );
-        let before = sample(&mut monitor, a, utc, instant, 1_000_000_000);
+        let before = time.at(a, 1_000_000_000);
         let actor = agent_session(a, &before);
         let mut entropy = pc::FixedEntropy::new();
         let command = pc::request(profile, "change");
@@ -264,7 +262,7 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
             pc::disk(&scratch, profile).1,
             pc::literal(profile, "preparing")
         );
-        let after = sample(&mut monitor, a, utc, instant, 2_000_000_000);
+        let after = time.at(a, 2_000_000_000);
         let (frame, recipe) = ok(a.prepare_reply_with(
             &actor,
             wire::CorrelationId::new("r").unwrap(),
@@ -287,7 +285,7 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
             pc::literal(profile, "prepared")
         );
         let owner = owner_session(a, None);
-        let after = sample(&mut monitor, a, utc, instant, 3_000_000_000);
+        let after = time.at(a, 3_000_000_000);
         let cancel = OperationRequest {
             wallet_id: command.wallet_id,
             operation_id: pc::OP,
@@ -350,13 +348,13 @@ fn active_payment_runtime_lock_and_shutdown_close_before_specific_acknowledgment
         let mut runtime = open_fixture_runtime(profile, &scratch, store, &peer);
         let a = &mut runtime.authority;
         let utc = a.wallet.effect_floor().unwrap();
-        let (mut monitor, instant) = clock(a, utc);
-        let initial = sample(&mut monitor, a, utc, instant, 0);
+        let mut time = AcceptedClock::new(a, utc);
+        let initial = time.at(a, 0);
         a.wallet
             .complete_sync(a.headers.as_ref().unwrap().chain(), &initial, &initial)
             .unwrap();
         let mut entropy = pc::FixedEntropy::new();
-        prepare_change(a, &mut monitor, utc, instant, &mut entropy);
+        prepare_change(a, &mut time, &mut entropy);
         let owner = owner_session(a, None);
         let command = if r[1] == "lock" {
             Command::Lock
@@ -468,8 +466,8 @@ fn owner_rotation_expires_unsubmitted_preparation_in_its_single_snapshot() {
     let profile = Profile::Mainnet;
     let (_scratch, mut runtime) = submission_runtime(profile, 63);
     let a = &mut runtime.authority;
-    let (mut monitor, instant, utc, _) = warm_submission(a);
-    prepare_change(a, &mut monitor, utc, instant, &mut pc::FixedEntropy::new());
+    let (mut time, _) = warm_submission(a);
+    prepare_change(a, &mut time, &mut pc::FixedEntropy::new());
     let prior = saved(a);
     let payment = self::payment(&prior);
     let point = payment.preview.as_ref().unwrap().inputs[0].outpoint;
@@ -478,13 +476,7 @@ fn owner_rotation_expires_unsubmitted_preparation_in_its_single_snapshot() {
         Some(pc::OP)
     );
     let expiry = payment.preparation_expires_at_utc;
-    let expired = sample(
-        &mut monitor,
-        a,
-        utc,
-        instant,
-        (expiry - utc) * 1_000_000_000,
-    );
+    let expired = time.at(a, (expiry - time.utc) * 1_000_000_000);
     let owner = owner_session(a, Some(&expired));
     let new_phrase = b"olivine public expired-preparation rotation";
     let mut entropy = FixtureEntropy::new();
@@ -553,17 +545,17 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let (scratch, mut runtime) = submission_runtime(profile, 63);
         let a = &mut runtime.authority;
-        let (mut monitor, instant, utc, _) = warm_submission(a);
+        let (mut time, _) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
         let PreparedChange {
             actor,
             command,
             recipe,
             ..
-        } = prepare_change(a, &mut monitor, utc, instant, &mut entropy);
+        } = prepare_change(a, &mut time, &mut entropy);
         assert!(!recipe.defers_signing());
         let submit = submission_request(command.wallet_id);
-        let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
+        let submitted = time.at(a, 3_000_000_000);
         let (frame, mut recipe) = a.payment_reply(
             &actor,
             Command::SubmitPayment(submit),
@@ -627,7 +619,7 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
             .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submitted)
             .unwrap()
             .expect("eligible retained intent produces owned signing work");
-        let signed = sample(&mut monitor, a, utc, instant, 4_000_000_000);
+        let signed = time.at(a, 4_000_000_000);
         a.wallet
             .runtime_sign_ready_finish(work, a.headers.as_ref().unwrap(), &signed, &mut entropy)
             .unwrap();
@@ -689,10 +681,10 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
         );
         assert_eq!(inspection.as_bytes(), replay.as_bytes());
         assert!(!owner_recipe.defers_signing());
-        let boundary = sample(&mut monitor, a, utc, instant, 60_000_000_000);
+        let boundary = time.at(a, 60_000_000_000);
         ok(a.check_reply_time_with(&actor, &recipe, Some(&boundary), &mut entropy));
         ok(a.check_reply_time_with(&owner, &owner_recipe, Some(&boundary), &mut entropy));
-        let beyond = sample(&mut monitor, a, utc, instant, 60_000_000_001);
+        let beyond = time.at(a, 60_000_000_001);
         assert!(
             a.check_reply_time_with(&actor, &recipe, Some(&beyond), &mut entropy)
                 .is_err(),
@@ -712,7 +704,7 @@ fn submit_dispatch_requires_submit_capability_while_prepare_remains_authorized()
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         let (scratch, mut runtime) = submission_runtime(profile, 63 & !16);
         let a = &mut runtime.authority;
-        let (mut monitor, instant, utc, _) = warm_submission(a);
+        let (mut time, _) = warm_submission(a);
         let mut entropy = pc::FixedEntropy::new();
         let PreparedChange {
             actor,
@@ -720,7 +712,7 @@ fn submit_dispatch_requires_submit_capability_while_prepare_remains_authorized()
             at: after,
             reply: prepared,
             mut recipe,
-        } = prepare_change(a, &mut monitor, utc, instant, &mut entropy);
+        } = prepare_change(a, &mut time, &mut entropy);
         assert_eq!(
             text(field(&data(&prepared), "operation"), "state"),
             "prepared"
@@ -728,7 +720,7 @@ fn submit_dispatch_requires_submit_capability_while_prepare_remains_authorized()
         ok(a.check_reply_with(&actor, &mut recipe, Some(&after), &mut entropy));
         let original = fs::read(scratch.0.join("w/wallet.oliv")).unwrap();
         let submit = submission_request(command.wallet_id);
-        let after = sample(&mut monitor, a, utc, instant, 3_000_000_000);
+        let after = time.at(a, 3_000_000_000);
         let (denied, recipe) = a.payment_reply(
             &actor,
             Command::SubmitPayment(submit),

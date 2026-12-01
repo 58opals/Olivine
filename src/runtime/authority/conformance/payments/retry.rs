@@ -56,9 +56,7 @@ impl Entropy for RetryEntropy {
 struct Fixture {
     _scratch: pc::Scratch,
     runtime: Runtime,
-    monitor: ClockMonitor,
-    instant: Instant,
-    utc: u64,
+    time: AcceptedClock,
     entropy: RetryEntropy,
 }
 
@@ -132,14 +130,12 @@ impl Fixture {
     fn new(profile: Profile) -> Self {
         let unused_peer = TcpListener::bind("127.0.0.1:0").unwrap();
         let (scratch, mut runtime, utc) = open_ended_retry(profile, &unused_peer);
-        let (monitor, instant) = clock(&runtime.authority, utc);
-        set_retry_runtime_clock(&mut runtime.authority, utc, instant);
+        let time = AcceptedClock::new(&runtime.authority, utc);
+        set_retry_runtime_clock(&mut runtime.authority, utc, time.instant);
         let mut fixture = Self {
             _scratch: scratch,
             runtime,
-            monitor,
-            instant,
-            utc,
+            time,
             entropy: RetryEntropy::new(0xd2, 0xd0),
         };
         let anchor = fixture.at(0);
@@ -153,13 +149,7 @@ impl Fixture {
     }
 
     fn at(&mut self, ns: u64) -> Sample {
-        sample(
-            &mut self.monitor,
-            &self.runtime.authority,
-            self.utc,
-            self.instant,
-            ns,
-        )
+        self.time.at(&self.runtime.authority, ns)
     }
 
     fn payment(&self) -> PaymentDetail {

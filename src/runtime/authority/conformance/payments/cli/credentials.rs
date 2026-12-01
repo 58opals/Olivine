@@ -447,7 +447,7 @@ fn world(profile: Profile, kind: &str, refs: &Value) -> (usize, usize) {
         assert_state(&driver, refs, row[8], &base);
         driver.advance(number(field(support, "effect_seconds_after_floor")));
         assert_eq!(
-            driver.utc + driver.ns / 1_000_000_000,
+            driver.time.utc + driver.ns / 1_000_000_000,
             row[11].parse::<u64>().unwrap()
         );
         let before = fs::read(driver.scratch.0.join("w/wallet.oliv")).unwrap();

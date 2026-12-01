@@ -30,9 +30,7 @@ const APPROVE_KEY: [u8; 32] = [0xa4; 32];
 const CHECKPOINT_PHRASE: &[u8] = b"public m4e final recovery phrase";
 
 struct FixtureTime {
-    monitor: ClockMonitor,
-    anchor: Instant,
-    utc: u64,
+    clock: AcceptedClock,
     seconds: u64,
 }
 
@@ -43,23 +41,14 @@ impl FixtureTime {
 
     fn starting_at(authority: &Authority, utc: u64) -> Self {
         let utc = utc.max(authority.wallet.effect_floor().unwrap());
-        let (monitor, anchor) = clock(authority, utc);
         Self {
-            monitor,
-            anchor,
-            utc,
+            clock: AcceptedClock::new(authority, utc),
             seconds: 0,
         }
     }
 
     fn next(&mut self, authority: &Authority) -> Sample {
-        let now = sample(
-            &mut self.monitor,
-            authority,
-            self.utc,
-            self.anchor,
-            self.seconds * 1_000_000_000,
-        );
+        let now = self.clock.at(authority, self.seconds * 1_000_000_000);
         self.seconds += 1;
         now
     }

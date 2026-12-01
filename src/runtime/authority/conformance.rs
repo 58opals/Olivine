@@ -237,6 +237,29 @@ fn sample(
         .unwrap()
 }
 
+/// One accepted-time origin for a conformance scenario. Each sample still
+/// checks the current durable effect floor at the caller's exact offset.
+struct AcceptedClock {
+    monitor: ClockMonitor,
+    instant: Instant,
+    utc: u64,
+}
+
+impl AcceptedClock {
+    fn new(authority: &Authority, utc: u64) -> Self {
+        let (monitor, instant) = clock(authority, utc);
+        Self {
+            monitor,
+            instant,
+            utc,
+        }
+    }
+
+    fn at(&mut self, authority: &Authority, ns: u64) -> Sample {
+        sample(&mut self.monitor, authority, self.utc, self.instant, ns)
+    }
+}
+
 fn saved(authority: &Authority) -> State {
     let envelope = fs::read(authority.spool.join("wallet.oliv")).unwrap();
     decode_saved(authority.profile(), &envelope)
