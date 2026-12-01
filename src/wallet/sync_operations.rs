@@ -209,20 +209,7 @@ impl Wallet {
             sample.map_or(Clock::Unavailable, |s| Clock::Healthy(s.utc())),
             state.last_effect,
         )?;
-        let operation_id = identity(entropy, |id| {
-            [state.wallet_id, state.account, state.generation].contains(id)
-                || state.allocations.iter().any(|row| row.id == *id)
-                || state
-                    .authority
-                    .integrations
-                    .iter()
-                    .any(|row| row.integration_id == *id)
-                || state
-                    .authority
-                    .operations
-                    .iter()
-                    .any(|row| row.operation_id == *id)
-        })?;
+        let operation_id = identity(entropy, |id| retained_identity_in_use(state, id))?;
         let digest = authority::binding_digest(
             &state.wallet_id,
             &principal,

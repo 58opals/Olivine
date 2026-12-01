@@ -884,20 +884,7 @@ impl Wallet {
         }
         let now_utc = effect_time(Clock::Healthy(now.utc()), state.last_effect)?;
         let expires = now_utc.checked_add(300).ok_or(Error::InvalidArguments)?;
-        let id = identity(entropy, |id| {
-            [state.wallet_id, state.account, state.generation].contains(id)
-                || state.allocations.iter().any(|a| a.id == *id)
-                || state
-                    .authority
-                    .integrations
-                    .iter()
-                    .any(|i| i.integration_id == *id)
-                || state
-                    .authority
-                    .operations
-                    .iter()
-                    .any(|o| o.operation_id == *id)
-        })?;
+        let id = identity(entropy, |id| retained_identity_in_use(state, id))?;
         let digest = authority::binding_digest(
             &state.wallet_id,
             &session.principal_id(),
@@ -1027,20 +1014,7 @@ impl Wallet {
                     return Err(Error::InvalidState);
                 };
                 let change = if let Some(amount_sat) = planned.plan.change_sat() {
-                    let id = identity(entropy, |id| {
-                        [state.wallet_id, state.account, state.generation].contains(id)
-                            || state.allocations.iter().any(|a| a.id == *id)
-                            || state
-                                .authority
-                                .integrations
-                                .iter()
-                                .any(|i| i.integration_id == *id)
-                            || state
-                                .authority
-                                .operations
-                                .iter()
-                                .any(|o| o.operation_id == *id)
-                    })?;
+                    let id = identity(entropy, |id| retained_identity_in_use(&state, id))?;
                     Some(PaymentChange {
                         allocation_id: id,
                         child_index: planned.change_index,

@@ -451,6 +451,23 @@ fn identity(entropy: &mut dyn Entropy, used: impl Fn(&[u8; 16]) -> bool) -> Resu
     }
     Ok(id)
 }
+fn retained_identity_in_use(state: &State, id: &[u8; 16]) -> bool {
+    [state.wallet_id, state.account, state.generation].contains(id)
+        || state
+            .allocations
+            .iter()
+            .any(|allocation| allocation.id == *id)
+        || state
+            .authority
+            .integrations
+            .iter()
+            .any(|integration| integration.integration_id == *id)
+        || state
+            .authority
+            .operations
+            .iter()
+            .any(|operation| operation.operation_id == *id)
+}
 fn effect_time(clock: Clock, previous: u64) -> Result<u64> {
     let Clock::Healthy(now) = clock else {
         return Err(Error::ClockUnavailable);
@@ -2631,23 +2648,7 @@ impl Wallet {
                 Error::Derivation
             }
         })?;
-        let used = |id: &[u8; 16]| {
-            [state.wallet_id, state.account, state.generation].contains(id)
-                || state
-                    .allocations
-                    .iter()
-                    .any(|allocation| allocation.id == *id)
-                || state
-                    .authority
-                    .integrations
-                    .iter()
-                    .any(|integration| integration.integration_id == *id)
-                || state
-                    .authority
-                    .operations
-                    .iter()
-                    .any(|operation| operation.operation_id == *id)
-        };
+        let used = |id: &[u8; 16]| retained_identity_in_use(&state, id);
         let id = identity(entropy, used)?;
         let operation = identity(entropy, |candidate| *candidate == id || used(candidate))?;
         let public_key = child.public_key();

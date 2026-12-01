@@ -759,20 +759,7 @@ impl Wallet {
         if command.expires_at.is_some_and(|expiry| expiry <= now) {
             return Err(Error::InvalidArguments);
         }
-        let integration_id = identity(entropy, |id| {
-            [state.wallet_id, state.account, state.generation].contains(id)
-                || state.allocations.iter().any(|row| row.id == *id)
-                || state
-                    .authority
-                    .integrations
-                    .iter()
-                    .any(|row| row.integration_id == *id)
-                || state
-                    .authority
-                    .operations
-                    .iter()
-                    .any(|row| row.operation_id == *id)
-        })?;
+        let integration_id = identity(entropy, |id| retained_identity_in_use(state, id))?;
         let key = self.credential_key(entropy)?;
         let mut authority = state.authority.clone();
         authority.integrations.push(Integration {
