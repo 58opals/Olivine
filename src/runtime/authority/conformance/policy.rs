@@ -89,16 +89,16 @@ fn checked_client_spending_activates_only_the_reviewed_sole_grant_and_replays_on
         ok(a.dispatch_with(&owner, wire_request(selection), Some(&now), &mut entropy));
     assert_eq!(error(&refusal), RefusalCode::StaleState);
     assert_eq!(saved(a).policy_revision, reviewed_revision);
-    ok(a.dispatch_with(
+    a.kernel_reply(
         &owner,
-        request(Command::RevokeIntegration(Revocation {
+        Command::RevokeIntegration(Revocation {
             wallet_id: WALLET,
             request_key: [0xa4; 32],
             integration_id: rival,
-        })),
+        }),
         Some(&now),
         &mut entropy,
-    ));
+    );
     let (replayed_refusal, _) =
         ok(a.dispatch_with(&owner, wire_request(selection), Some(&now), &mut entropy));
     assert_eq!(error(&replayed_refusal), RefusalCode::StaleState);
@@ -335,45 +335,45 @@ fn frozen_policy_frames_dispatch_with_lost_reply_replay_and_permanent_tombstones
         assert_eq!(saved(a).sequence, sequence + 4);
         assert_eq!(saved(a).policy_revision, 3);
 
-        let (legacy, _) = ok(a.dispatch_with(
+        let (legacy, _) = a.kernel_reply(
             &owner,
-            request(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: legacy_key(),
                 expected_policy_revision: 1,
                 policy: PaymentPolicy::ApprovalRequired,
-            })),
+            }),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&legacy), RefusalCode::UnsupportedData);
-        let (conflict, _) = ok(a.dispatch_with(
+        let (conflict, _) = a.kernel_reply(
             &owner,
-            request(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: legacy_key(),
                 expected_policy_revision: 3,
                 policy: PaymentPolicy::ApprovalRequired,
-            })),
+            }),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&conflict), RefusalCode::RequestConflict);
         assert_eq!(saved(a).sequence, sequence + 4);
 
         // Increasing without time authority fails; reducing and no-opting use
         // the owner safety path and publish exactly one retained intention.
-        let (reduced, _) = ok(a.dispatch_with(
+        let (reduced, _) = a.kernel_reply(
             &owner,
-            request(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: [0xf1; 32],
                 expected_policy_revision: 3,
                 policy: PaymentPolicy::ApprovalRequired,
-            })),
+            }),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(
             wire::decode_reply(reduced.as_bytes())
                 .unwrap()
@@ -382,17 +382,17 @@ fn frozen_policy_frames_dispatch_with_lost_reply_replay_and_permanent_tombstones
                 .resulting_revision,
             4
         );
-        let (noop, _) = ok(a.dispatch_with(
+        let (noop, _) = a.kernel_reply(
             &owner,
-            request(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: [0xf2; 32],
                 expected_policy_revision: 4,
                 policy: PaymentPolicy::ApprovalRequired,
-            })),
+            }),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(
             wire::decode_reply(noop.as_bytes())
                 .unwrap()
@@ -401,17 +401,17 @@ fn frozen_policy_frames_dispatch_with_lost_reply_replay_and_permanent_tombstones
                 .resulting_revision,
             4
         );
-        let (increase, _) = ok(a.dispatch_with(
+        let (increase, _) = a.kernel_reply(
             &owner,
-            request(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: [0xf3; 32],
                 expected_policy_revision: 4,
                 policy: PaymentPolicy::Autonomous,
-            })),
+            }),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&increase), RefusalCode::ClockUncertain);
         assert_eq!(saved(a).sequence, sequence + 6);
         assert_eq!(saved(a).policy_revision, 4);

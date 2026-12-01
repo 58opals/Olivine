@@ -86,14 +86,14 @@ fn owner_for(a: &mut Authority, world: &Value, sample: Option<&Sample>) -> Sessi
 fn unlock(runtime: &mut Runtime, world: &Value) {
     let a = &mut runtime.authority;
     let locked = owner_for(a, world, None);
-    let (frame, recipe) = ok(a.dispatch_with(
+    let (frame, recipe) = a.kernel_reply(
         &locked,
-        request(Command::Unlock(
+        Command::Unlock(
             wire::UnlockMaterial::from_raw(bytes(text(world, "source_unlock_phrase_hex"))).unwrap(),
-        )),
+        ),
         None,
         &mut FixtureEntropy::new(),
-    ));
+    );
     assert_eq!(text(&data(&frame), "process_state"), "unlocked");
     assert!(recipe.retires_connection() && recipe.retires_others());
     assert!(a.headers.is_none());
@@ -148,12 +148,12 @@ fn frozen_sources_export_without_mutation_or_redispatch_including_restricted_col
         let owner = owner_for(a, world, Some(&accepted));
         let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
         let mut entropy = FixtureEntropy::new();
-        let (frame, mut recipe) = ok(a.dispatch_with(
+        let (frame, mut recipe) = a.kernel_reply(
             &owner,
-            request(export(phrase(&reference, world))),
+            export(phrase(&reference, world)),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         let receipt = wire::decode_reply(frame.as_bytes())
             .unwrap()
             .into_recovery_receipt()
@@ -213,12 +213,12 @@ fn frozen_sources_export_without_mutation_or_redispatch_including_restricted_col
             // Deliberate reconnect and retry is create-only refusal, not a
             // request-key replay or automatic redelivery of the first receipt.
             let reconnected = owner_for(a, world, Some(&accepted));
-            let (failure, failure_recipe) = ok(a.dispatch_with(
+            let (failure, failure_recipe) = a.kernel_reply(
                 &reconnected,
-                request(export(vec![0x71; 16])),
+                export(vec![0x71; 16]),
                 Some(&accepted),
                 &mut entropy,
-            ));
+            );
             assert!(
                 wire::decode_reply(failure.as_bytes())
                     .unwrap()
@@ -257,12 +257,12 @@ fn export_denials_require_unlocked_owner_and_healthy_time_and_drop_material() {
     let mut runtime = prepared(&scratch, world);
     let locked = owner_for(&mut runtime.authority, world, None);
     let mut entropy = FixtureEntropy::new();
-    let (_, recipe) = ok(runtime.authority.dispatch_with(
+    let (_, recipe) = runtime.authority.kernel_reply(
         &locked,
-        request(export(phrase(&reference, world))),
+        export(phrase(&reference, world)),
         None,
         &mut entropy,
-    ));
+    );
     refused_without_command(&recipe);
     unlock(&mut runtime, world);
     let a = &mut runtime.authority;
@@ -271,12 +271,12 @@ fn export_denials_require_unlocked_owner_and_healthy_time_and_drop_material() {
     let owner = owner_for(a, world, Some(&accepted));
     let used = counters(&entropy);
     for time in [None, Some(below_floor(floor))] {
-        let (frame, recipe) = ok(a.dispatch_with(
+        let (frame, recipe) = a.kernel_reply(
             &owner,
-            request(export(phrase(&reference, world))),
+            export(phrase(&reference, world)),
             time.as_ref(),
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&frame), RefusalCode::ClockUncertain);
         refused_without_command(&recipe);
     }
@@ -316,12 +316,12 @@ fn export_denials_require_unlocked_owner_and_healthy_time_and_drop_material() {
     let accepted = at(a, base(Profile::Mainnet));
     let agent = agent_session(a, &accepted);
     let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
-    let (_, recipe) = ok(a.dispatch_with(
+    let (_, recipe) = a.kernel_reply(
         &agent,
-        request(export(vec![0x71; 16])),
+        export(vec![0x71; 16]),
         Some(&accepted),
         &mut entropy,
-    ));
+    );
     refused_without_command(&recipe);
     assert!(!a.spool.join("backup.oliv").exists());
     assert_eq!(fs::read(a.spool.join("wallet.oliv")).unwrap(), before);
@@ -338,24 +338,24 @@ fn captured_receipt_rejects_a_later_source_publication_without_reexport() {
     let accepted = at(a, a.wallet.effect_floor().unwrap());
     let owner = owner_for(a, world, Some(&accepted));
     let mut entropy = FixtureEntropy::new();
-    let (_, mut recipe) = ok(a.dispatch_with(
+    let (_, mut recipe) = a.kernel_reply(
         &owner,
-        request(export(phrase(&reference, world))),
+        export(phrase(&reference, world)),
         Some(&accepted),
         &mut entropy,
-    ));
+    );
     let package = fs::read(a.spool.join("backup.oliv")).unwrap();
-    ok(a.dispatch_with(
+    a.kernel_reply(
         &owner,
-        request(Command::SetPaymentPolicy(PolicyRequest {
+        Command::SetPaymentPolicy(PolicyRequest {
             wallet_id: WALLET,
             request_key: [0x79; 32],
             expected_policy_revision: 1,
             policy: PaymentPolicy::ApprovalRequired,
-        })),
+        }),
         Some(&accepted),
         &mut entropy,
-    ));
+    );
     let used = counters(&entropy);
     assert!(
         a.check_reply_time_with(&owner, &recipe, Some(&accepted), &mut entropy)

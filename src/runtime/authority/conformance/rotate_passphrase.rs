@@ -90,14 +90,12 @@ fn owner(a: &mut Authority, world: &Value, sample: Option<&Sample>) -> Session {
 fn unlock(runtime: &mut Runtime, world: &Value) {
     let a = &mut runtime.authority;
     let actor = owner(a, world, None);
-    ok(a.dispatch_with(
+    a.kernel_reply(
         &actor,
-        request(Command::Unlock(
-            wire::UnlockMaterial::from_raw(credentials(world).0).unwrap(),
-        )),
+        Command::Unlock(wire::UnlockMaterial::from_raw(credentials(world).0).unwrap()),
         None,
         &mut FixtureEntropy::new(),
-    ));
+    );
     assert_eq!(a.phase(), ProcessState::Unlocked);
     assert!(a.headers.is_none());
     assert_eq!(
@@ -163,12 +161,12 @@ fn independent_complete_states_rekey_once_preserve_sessions_and_reject_stale_ack
         let had_controller = a.controller.is_some();
         let phrase = bytes(text(world, "new_phrase_hex"));
         let mut entropy = FixtureEntropy::new();
-        let (frame, mut recipe) = ok(a.dispatch_with(
+        let (frame, mut recipe) = a.kernel_reply(
             &actor,
-            request(rotate(phrase.clone())),
+            rotate(phrase.clone()),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         let committed = fs::read(a.spool.join("wallet.oliv")).unwrap();
         assert_eq!(
             wire::decode_reply(frame.as_bytes())
@@ -248,12 +246,7 @@ fn independent_complete_states_rekey_once_preserve_sessions_and_reject_stale_ack
         if mode == "equality_floor" {
             // Same phrase and same accepted time still means a fresh epoch.
             // The first captured reply must not silently follow that epoch.
-            let (_, second) = ok(a.dispatch_with(
-                &actor,
-                request(rotate(phrase)),
-                Some(&accepted),
-                &mut entropy,
-            ));
+            let (_, second) = a.kernel_reply(&actor, rotate(phrase), Some(&accepted), &mut entropy);
             let repeated = fs::read(a.spool.join("wallet.oliv")).unwrap();
             let next = Header::parse(&repeated, profile(world), Kind::Snapshot).unwrap();
             assert_eq!(next.sequence, header.sequence + 1);
@@ -289,12 +282,10 @@ fn denied_rotation_drops_material_before_refusal_without_a_new_epoch() {
     let mut entropy = FixtureEntropy::new();
     for phase in [ProcessState::Locked, ProcessState::Unlocking] {
         runtime.authority.phase = phase;
-        let (_, recipe) = ok(runtime.authority.dispatch_with(
-            &locked,
-            request(rotate(vec![0x71; 16])),
-            None,
-            &mut entropy,
-        ));
+        let (_, recipe) =
+            runtime
+                .authority
+                .kernel_reply(&locked, rotate(vec![0x71; 16]), None, &mut entropy);
         refused_without_command(&recipe);
     }
     runtime.authority.phase = ProcessState::Locked;
@@ -306,12 +297,8 @@ fn denied_rotation_drops_material_before_refusal_without_a_new_epoch() {
     let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
     let used = counters(&entropy);
     for time in [None, Some(below_floor(floor))] {
-        let (frame, recipe) = ok(a.dispatch_with(
-            &actor,
-            request(rotate(vec![0x71; 16])),
-            time.as_ref(),
-            &mut entropy,
-        ));
+        let (frame, recipe) =
+            a.kernel_reply(&actor, rotate(vec![0x71; 16]), time.as_ref(), &mut entropy);
         assert_eq!(error(&frame), RefusalCode::ClockUncertain);
         refused_without_command(&recipe);
     }
@@ -341,12 +328,12 @@ fn denied_rotation_drops_material_before_refusal_without_a_new_epoch() {
     let accepted = at(a, base(Profile::Mainnet));
     let integration = agent_session(a, &accepted);
     let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
-    let (_, recipe) = ok(a.dispatch_with(
+    let (_, recipe) = a.kernel_reply(
         &integration,
-        request(rotate(vec![0x71; 16])),
+        rotate(vec![0x71; 16]),
         Some(&accepted),
         &mut entropy,
-    ));
+    );
     refused_without_command(&recipe);
     assert_eq!(fs::read(a.spool.join("wallet.oliv")).unwrap(), before);
 }

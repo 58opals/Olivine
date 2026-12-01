@@ -295,16 +295,16 @@ fn actual_successful_reconciliations_drive_same_byte_attempts_two_three_and_no_f
         );
         let actor = agent_session(&mut f.runtime.authority, &now);
         for request_key in [std::array::from_fn(|i| 0xc0 + i as u8), [0xee; 32]] {
-            ok(f.runtime.authority.dispatch_with(
+            f.runtime.authority.payment_reply(
                 &actor,
-                rrequest(Command::SubmitPayment(OperationRequest {
+                Command::SubmitPayment(OperationRequest {
                     wallet_id: WALLET,
                     operation_id: pc::OP,
                     request_key,
-                })),
+                }),
                 Some(&now),
                 &mut f.entropy,
-            ));
+            );
         }
         assert!(!f.runtime.authority.relay_step(true).unwrap());
         assert_eq!(
@@ -540,8 +540,7 @@ fn owner_safety_disarms_each_retry_stage_before_ack_and_discards_old_generation_
                 _ => unreachable!(),
             };
             let a = &mut f.runtime.authority;
-            let (reply, recipe) =
-                ok(a.dispatch_with(&owner, rrequest(command), Some(&now), &mut f.entropy));
+            let (reply, recipe) = a.payment_reply(&owner, command, Some(&now), &mut f.entropy);
             assert!(
                 wire::decode_reply(reply.as_bytes())
                     .unwrap()

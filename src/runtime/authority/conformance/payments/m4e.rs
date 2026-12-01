@@ -307,17 +307,17 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     );
     assert_eq!(fresh.policy_revision, 2);
     let policy_at = time.next(a);
-    let (_, recipe) = ok(a.dispatch_with(
+    let (_, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::SetPaymentPolicy(PolicyRequest {
+        Command::SetPaymentPolicy(PolicyRequest {
             wallet_id: WALLET,
             request_key: [0xa8; 32],
             expected_policy_revision: 2,
             policy: PaymentPolicy::Autonomous,
-        })),
+        }),
         Some(&policy_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&owner, &recipe, Some(&policy_at), &mut entropy));
     let enrollment_at = time.next(a);
     let (credential, recipe) = enroll(a, &owner, &enrollment_at, &mut entropy, 0xa1, None);
@@ -341,17 +341,17 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
         credential.credential_generation,
         *credential.credential_key.as_ref().unwrap().as_bytes(),
     );
-    let (receive, recipe) = ok(a.dispatch_with(
+    let (receive, recipe) = a.payment_reply(
         &actor,
-        rrequest(Command::Receive(ReceiveRequest {
+        Command::Receive(ReceiveRequest {
             wallet_id: WALLET,
             account_id: ACCOUNT,
             profile: CHIPNET,
             request_key: [0xa0; 32],
-        })),
+        }),
         Some(&receive_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&actor, &recipe, Some(&receive_at), &mut entropy));
     assert_eq!(
         text(field(&data(&receive), "operation"), "script_hex"),
@@ -425,12 +425,12 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
         operation_id,
         request_key: SUBMIT_KEY,
     };
-    let (_, recipe) = ok(a.dispatch_with(
+    let (_, recipe) = a.payment_reply(
         &actor,
-        rrequest(Command::SubmitPayment(submit)),
+        Command::SubmitPayment(submit),
         Some(&submit_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&actor, &recipe, Some(&submit_at), &mut entropy));
     let intended = saved(a);
     let detail = payment(payment_operation(&intended));
@@ -483,12 +483,12 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     );
     let before_replay = fs::read(a.spool.join("wallet.oliv")).unwrap();
     let replay_at = time.next(a);
-    let (replay, recipe) = ok(a.dispatch_with(
+    let (replay, recipe) = a.payment_reply(
         &actor,
-        rrequest(Command::SubmitPayment(submit)),
+        Command::SubmitPayment(submit),
         Some(&replay_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&actor, &recipe, Some(&replay_at), &mut entropy));
     assert_eq!(
         bytes(text(field(&data(&replay), "operation"), "operation_id")),
@@ -590,17 +590,17 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     let mut entropy = FixtureEntropy::new();
     let owner = owner_session(a, None);
     let initial = time.next(a);
-    let (receive, recipe) = ok(a.dispatch_with(
+    let (receive, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::Receive(ReceiveRequest {
+        Command::Receive(ReceiveRequest {
             wallet_id: WALLET,
             account_id: ACCOUNT,
             profile: CHIPNET,
             request_key: [0xa0; 32],
-        })),
+        }),
         Some(&initial),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&owner, &recipe, Some(&initial), &mut entropy));
     assert_eq!(
         text(field(&data(&receive), "operation"), "script_hex"),
@@ -720,12 +720,12 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         operation_id,
         request_key: SUBMIT_KEY,
     };
-    let (reply, recipe) = ok(a.dispatch_with(
+    let (reply, recipe) = a.payment_reply(
         &actor,
-        rrequest(Command::SubmitPayment(submit)),
+        Command::SubmitPayment(submit),
         Some(&submit_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&actor, &recipe, Some(&submit_at), &mut entropy));
     assert_eq!(
         bytes(text(field(&data(&reply), "operation"), "operation_id")),
@@ -750,19 +750,19 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     );
 
     let approve_at = time.next(a);
-    let (approved, recipe) = ok(a.dispatch_with(
+    let (approved, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::ApprovePayment(wire::ApprovalRequest {
+        Command::ApprovePayment(wire::ApprovalRequest {
             wallet_id: WALLET,
             request_key: APPROVE_KEY,
             operation_id,
             preview_digest: detail.preview_digest.unwrap(),
             expected_policy_revision: 2,
             expected_recovery_generation: RECOVERY,
-        })),
+        }),
         Some(&approve_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&owner, &recipe, Some(&approve_at), &mut entropy));
     assert_eq!(
         bytes(text(field(&data(&approved), "operation"), "operation_id")),
@@ -872,12 +872,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     // One exact frame crossed loopback, and the handoff left a liability.
     // Close the writer and use only the released checkpoint for recovery.
     let stopped_at = time.next(a);
-    let (_, shutdown) = ok(a.dispatch_with(
-        &owner,
-        request(Command::Shutdown),
-        Some(&stopped_at),
-        &mut entropy,
-    ));
+    let (_, shutdown) = a.kernel_reply(&owner, Command::Shutdown, Some(&stopped_at), &mut entropy);
     assert_eq!(a.phase(), ProcessState::Stopping);
     assert!(shutdown.retires_connection());
     runtime.endpoints.close().unwrap();
@@ -969,14 +964,12 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     assert!(a.relay.is_none());
     let owner = session(a, None, [0; 16], 1, owner_key);
     let status = wire::decode_reply(
-        ok(a.dispatch_with(
+        a.kernel_reply(
             &owner,
-            request(Command::Read(wallet::ReadRequest::GetRecoveryStatus {
-                wallet_id: WALLET,
-            })),
+            Command::Read(wallet::ReadRequest::GetRecoveryStatus { wallet_id: WALLET }),
             None,
             &mut entropy,
-        ))
+        )
         .0
         .as_bytes(),
     )
@@ -996,31 +989,31 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         instance: restore.instance,
         confirm_exclusive: true,
     };
-    let (receipt, recipe) = ok(a.dispatch_with(
+    let (receipt, recipe) = a.kernel_reply(
         &owner,
-        request(Command::ActivateRecovery(activate)),
+        Command::ActivateRecovery(activate),
         Some(&activate_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut entropy));
     let activated = read_restored(a);
     assert!(!activated.restricted && activated.restore.unwrap().activation.is_some());
     assert_restored(&activated, ended_operation, &coins, &history);
     let activation_snapshot = fs::read(restored_wallet.join("wallet.oliv")).unwrap();
-    let (replay, recipe) = ok(a.dispatch_with(
+    let (replay, recipe) = a.kernel_reply(
         &owner,
-        request(Command::ActivateRecovery(activate)),
+        Command::ActivateRecovery(activate),
         Some(&activate_at),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut entropy));
     assert_eq!(receipt.as_bytes(), replay.as_bytes());
-    let (generic, _) = ok(a.dispatch_with(
+    let (generic, _) = a.kernel_reply(
         &owner,
-        request(Command::EnableWallet(enable)),
+        Command::EnableWallet(enable),
         Some(&activate_at),
         &mut entropy,
-    ));
+    );
     assert_eq!(error(&generic), RefusalCode::AccountRestricted);
     assert_eq!(
         fs::read(restored_wallet.join("wallet.oliv")).unwrap(),

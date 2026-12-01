@@ -76,12 +76,12 @@ fn owner_ready(f: &mut Fixture, name: &str, ns: u64) -> (TcpStream, Sample, Owne
     let now = f.at(ns);
     let a = &mut f.runtime.authority;
     let owner = owner_session(a, Some(&now));
-    let (pending, recipe) = ok(a.dispatch_with(
+    let (pending, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::AuthorizePaymentRelay(request)),
+        Command::AuthorizePaymentRelay(request),
         Some(&now),
         &mut f.entropy,
-    ));
+    );
     assert_eq!(error(&pending), RefusalCode::Busy);
     assert!(!recipe.defers_signing());
     assert!(a.relay.is_none());
@@ -146,12 +146,12 @@ fn consume(
     let a = &mut f.runtime.authority;
     let before = saved(a);
     let owner = owner_session(a, Some(now));
-    let (reply, recipe) = ok(a.dispatch_with(
+    let (reply, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::AuthorizePaymentRelay(request)),
+        Command::AuthorizePaymentRelay(request),
         Some(now),
         &mut f.entropy,
-    ));
+    );
     assert!(!recipe.defers_signing());
     assert!(matches!(a.relay, Some(RelaySlot::Sending { .. })));
     let mut expected_data = field(&expected, "owner_result_DATA").clone();
@@ -212,22 +212,22 @@ fn actual_owner_ready_requires_live_consumption_and_lost_reply_replays_without_a
         let a = &mut f.runtime.authority;
         let owner = owner_session(a, Some(&now));
         let bytes = fs::read(f._scratch.0.join("w/wallet.oliv")).unwrap();
-        let (replay, _) = ok(a.dispatch_with(
+        let (replay, _) = a.payment_reply(
             &owner,
-            rrequest(Command::AuthorizePaymentRelay(request)),
+            Command::AuthorizePaymentRelay(request),
             Some(&now),
             &mut f.entropy,
-        ));
+        );
         assert_eq!(replay.as_bytes(), reply.as_bytes());
         assert_eq!(fs::read(f._scratch.0.join("w/wallet.oliv")).unwrap(), bytes);
         let mut changed = request;
         changed.expected_policy_revision += 1;
-        let (conflict, _) = ok(a.dispatch_with(
+        let (conflict, _) = a.payment_reply(
             &owner,
-            rrequest(Command::AuthorizePaymentRelay(changed)),
+            Command::AuthorizePaymentRelay(changed),
             Some(&now),
             &mut f.entropy,
-        ));
+        );
         assert_eq!(error(&conflict), RefusalCode::RequestConflict);
         no_bytes(&mut remote);
         f.finish(&now, &mut remote, 2);
@@ -235,12 +235,12 @@ fn actual_owner_ready_requires_live_consumption_and_lost_reply_replays_without_a
         let a = &mut f.runtime.authority;
         let owner = owner_session(a, Some(&after));
         let before = fs::read(f._scratch.0.join("w/wallet.oliv")).unwrap();
-        let (replay, mut recipe) = ok(a.dispatch_with(
+        let (replay, mut recipe) = a.payment_reply(
             &owner,
-            rrequest(Command::AuthorizePaymentRelay(request)),
+            Command::AuthorizePaymentRelay(request),
             Some(&after),
             &mut f.entropy,
-        ));
+        );
         let expected = named("owner-relay-states-v1.json", profile, "ownerA/ended");
         assert_eq!(data(&replay), *field(&expected, "owner_result_DATA"));
         ok(a.check_reply_with(&owner, &mut recipe, Some(&after), &mut f.entropy));
@@ -317,12 +317,12 @@ fn actual_mixed_spine_keeps_three_ordinary_and_allows_four_deliberate_owner_invo
         assert_eq!(f.payment(), final_payment);
         let a = &mut f.runtime.authority;
         let owner = owner_session(a, Some(&now));
-        let (reply, _) = ok(a.dispatch_with(
+        let (reply, _) = a.payment_reply(
             &owner,
-            rrequest(Command::AuthorizePaymentRelay(original_request)),
+            Command::AuthorizePaymentRelay(original_request),
             Some(&now),
             &mut f.entropy,
-        ));
+        );
         let expected = named(
             "owner-relay-results-v1.json",
             profile,
@@ -344,17 +344,17 @@ fn origin_only_rotation_preserves_owner_ready_and_revocation_preserves_zero_or_p
             let a = &mut f.runtime.authority;
             let before = saved(a);
             let owner = owner_session(a, Some(&rotate_at));
-            ok(a.dispatch_with(
+            a.payment_reply(
                 &owner,
-                rrequest(Command::RotateIntegration(Rotation {
+                Command::RotateIntegration(Rotation {
                     wallet_id: WALLET,
                     integration_id: [0x11; 16],
                     expected_credential_generation: 2,
                     request_key: [0xed; 32],
-                })),
+                }),
                 Some(&rotate_at),
                 &mut f.entropy,
-            ));
+            );
             assert_eq!(saved(a).restriction_revision, before.restriction_revision);
             assert!(
                 matches!(&a.relay, Some(RelaySlot::Ready { candidate, .. }) if candidate.is_owner())
@@ -371,16 +371,16 @@ fn origin_only_rotation_preserves_owner_ready_and_revocation_preserves_zero_or_p
             let a = &mut f.runtime.authority;
             let before = saved(a);
             let owner = owner_session(a, Some(&revoke_at));
-            ok(a.dispatch_with(
+            a.payment_reply(
                 &owner,
-                rrequest(Command::RevokeIntegration(Revocation {
+                Command::RevokeIntegration(Revocation {
                     wallet_id: WALLET,
                     integration_id: [0x11; 16],
                     request_key: [0xee; 32],
-                })),
+                }),
                 Some(&revoke_at),
                 &mut f.entropy,
-            ));
+            );
             assert!(matches!(a.relay, Some(RelaySlot::Sending { .. })));
             assert_eq!(
                 payment(&saved(a)).attempts,
@@ -432,17 +432,17 @@ fn real_owner_policy_invalidation_stops_zero_or_positive_prefix_and_keeps_one_hi
         let a = &mut f.runtime.authority;
         let before = saved(a);
         let owner = owner_session(a, Some(&reduce_at));
-        let (reply, _) = ok(a.dispatch_with(
+        let (reply, _) = a.payment_reply(
             &owner,
-            rrequest(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: [0xef; 32],
                 expected_policy_revision: 1,
                 policy: PaymentPolicy::ApprovalRequired,
-            })),
+            }),
             Some(&reduce_at),
             &mut f.entropy,
-        ));
+        );
         assert!(
             wire::decode_reply(reply.as_bytes())
                 .unwrap()
@@ -549,12 +549,12 @@ fn failed_owner_end_has_no_ack_and_reopens_unknown_without_rearming_the_receipt(
     assert!(a.relay.is_none());
     let owner = owner_session(a, None);
     let before_replay = fs::read(f._scratch.0.join("w/wallet.oliv")).unwrap();
-    let (reply, recipe) = ok(a.dispatch_with(
+    let (reply, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::AuthorizePaymentRelay(request)),
+        Command::AuthorizePaymentRelay(request),
         None,
         &mut f.entropy,
-    ));
+    );
     assert!(!recipe.defers_signing());
     let literal = named("owner-relay-results-v1.json", profile, "ownerA");
     assert_eq!(

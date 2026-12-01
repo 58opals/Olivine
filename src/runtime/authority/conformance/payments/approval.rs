@@ -92,12 +92,12 @@ impl Fixture {
         let PreparedChange { actor, .. } =
             prepare_change(a, &mut monitor, utc, instant, &mut entropy);
         let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
-        ok(a.dispatch_with(
+        a.payment_reply(
             &actor,
-            rrequest(Command::SubmitPayment(submission_request(WALLET))),
+            Command::SubmitPayment(submission_request(WALLET)),
             Some(&submitted),
             &mut entropy,
-        ));
+        );
         Self {
             scratch,
             runtime,
@@ -661,8 +661,7 @@ fn exact_legacy_unsupported_approval_tombstones_remain_permanent_in_supported_ru
         let owner = owner_session(a, None);
         for (command, approval) in commands {
             let approve = matches!(command, Command::ApprovePayment(_));
-            let (reply, recipe) =
-                ok(a.dispatch_with(&owner, rrequest(command), None, &mut f.entropy));
+            let (reply, recipe) = a.payment_reply(&owner, command, None, &mut f.entropy);
             assert_eq!(error(&reply), RefusalCode::UnsupportedData);
             assert!(!recipe.defers_signing());
             ok(a.check_reply_time_with(&owner, &recipe, None, &mut f.entropy));
@@ -675,8 +674,7 @@ fn exact_legacy_unsupported_approval_tombstones_remain_permanent_in_supported_ru
             } else {
                 Command::RejectPayment(changed)
             };
-            let (conflict, _) =
-                ok(a.dispatch_with(&owner, rrequest(changed), None, &mut f.entropy));
+            let (conflict, _) = a.payment_reply(&owner, changed, None, &mut f.entropy);
             assert_eq!(error(&conflict), RefusalCode::RequestConflict);
         }
         assert_eq!(fs::read(f.scratch.0.join("w/wallet.oliv")).unwrap(), before);

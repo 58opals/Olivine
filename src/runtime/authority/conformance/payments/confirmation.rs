@@ -123,15 +123,15 @@ fn supported_confirmation_survives_actual_actor_startup_without_relay_or_spend_a
             assert!(!a.wallet.scan_view().unwrap().spend_ready);
 
             let owner = owner_session(a, None);
-            let (read, _) = ok(a.dispatch_with(
+            let (read, _) = a.payment_reply(
                 &owner,
-                rrequest(Command::Read(ReadRequest::GetOperation {
+                Command::Read(ReadRequest::GetOperation {
                     wallet_id: WALLET,
                     selector: OperationSelector::ById(pc::OP),
-                })),
+                }),
                 None,
                 &mut entropy,
-            ));
+            );
             assert_eq!(text(field(&data(&read), "operation"), "state"), "confirmed");
             assert!(!a.relay_step(true).unwrap());
             assert!(a.relay.is_none());

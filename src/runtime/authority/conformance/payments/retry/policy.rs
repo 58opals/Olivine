@@ -23,12 +23,8 @@ fn completed_handoff_survives_reduction_and_current_revision_guards_owner_intent
         let handed_off = f.payment();
         let a = &mut f.runtime.authority;
         let owner = owner_session(a, Some(&now));
-        let (ack, recipe) = ok(a.dispatch_with(
-            &owner,
-            rrequest(reduction([0xf6; 32])),
-            Some(&now),
-            &mut f.entropy,
-        ));
+        let (ack, recipe) =
+            a.payment_reply(&owner, reduction([0xf6; 32]), Some(&now), &mut f.entropy);
         let ack = wire::decode_reply(ack.as_bytes())
             .unwrap()
             .into_owner_acknowledged()
@@ -69,8 +65,7 @@ fn completed_handoff_survives_reduction_and_current_revision_guards_owner_intent
                 }),
             ] {
                 let owner_relay = matches!(command, Command::AuthorizePaymentRelay(_));
-                let (frame, _) =
-                    ok(a.dispatch_with(&owner, rrequest(command), Some(&now), &mut f.entropy));
+                let (frame, _) = a.payment_reply(&owner, command, Some(&now), &mut f.entropy);
                 if !owner_relay && policy_revision == 2 {
                     assert!(
                         wire::decode_reply(frame.as_bytes())
@@ -205,8 +200,7 @@ fn end_checkpoint_failure_keeps_committed_reduction_without_ack_then_reopens_unk
         assert!(recovered.liability_held());
         let owner = owner_session(a, None);
         let sequence = normalized.sequence;
-        let (reply, recipe) =
-            ok(a.dispatch_with(&owner, rrequest(reduction(key)), None, &mut f.entropy));
+        let (reply, recipe) = a.payment_reply(&owner, reduction(key), None, &mut f.entropy);
         let acknowledgment = wire::decode_reply(reply.as_bytes())
             .unwrap()
             .into_owner_acknowledged()

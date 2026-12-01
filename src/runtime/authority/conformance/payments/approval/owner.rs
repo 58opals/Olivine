@@ -115,12 +115,12 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
             .try_into()
             .unwrap();
         f.entropy.attempt_ids.push_back(id);
-        let (reply, recipe) = ok(a.dispatch_with(
+        let (reply, recipe) = a.payment_reply(
             &owner,
-            rrequest(Command::AuthorizePaymentRelay(request)),
+            Command::AuthorizePaymentRelay(request),
             Some(&admitted_at),
             &mut f.entropy,
-        ));
+        );
         assert_eq!(data(&reply), *field(literal, "owner_result_DATA"));
         assert!(!recipe.defers_signing());
         let admitted_snapshot = fs::read(a.spool.join("wallet.oliv")).unwrap();
@@ -130,19 +130,19 @@ fn required_generation_three_history_owner_generation_one_survives_ordinary_appr
         let a = &mut f.runtime.authority;
         let before_reduction_snapshot = fs::read(a.spool.join("wallet.oliv")).unwrap();
         let owner = owner_session(a, Some(&reduce_at));
-        let (reduced, _) = ok(a.dispatch_with(
+        let (reduced, _) = a.payment_reply(
             &owner,
-            rrequest(Command::RejectPayment(ApprovalRequest {
+            Command::RejectPayment(ApprovalRequest {
                 wallet_id: WALLET,
                 request_key: [0xf2; 32],
                 operation_id: pc::OP,
                 preview_digest: payment(&before).preview_digest.unwrap(),
                 expected_policy_revision: before.policy_revision,
                 expected_recovery_generation: before.generation,
-            })),
+            }),
             Some(&reduce_at),
             &mut f.entropy,
-        ));
+        );
         assert!(
             wire::decode_reply(reduced.as_bytes())
                 .unwrap()

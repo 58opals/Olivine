@@ -67,6 +67,7 @@ impl Entropy for FixtureEntropy {
         Ok(())
     }
 }
+#[track_caller]
 fn ok<T>(value: BoundaryResult<T>) -> T {
     match value {
         Ok(value) => value,
@@ -100,6 +101,19 @@ fn request(command: Command) -> Request {
         command,
     }
 }
+impl Authority {
+    #[track_caller]
+    fn kernel_reply(
+        &mut self,
+        actor: &Session,
+        command: Command,
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+    ) -> (Frame, ReplyRecipe) {
+        ok(self.dispatch_with(actor, request(command), sample, entropy))
+    }
+}
+
 fn data(frame: &Frame) -> Value {
     let value = json::parse(frame.as_bytes(), Limits::WIRE).unwrap();
     field(&value, "result").clone()
@@ -184,14 +198,12 @@ fn unlocked(scratch: &Scratch, profile: Profile) -> Runtime {
 }
 fn unlock_existing(mut runtime: Runtime) -> Runtime {
     let locked_owner = owner_session(&mut runtime.authority, None);
-    let (frame, recipe) = ok(runtime.authority.dispatch_with(
+    let (frame, recipe) = runtime.authority.kernel_reply(
         &locked_owner,
-        request(Command::Unlock(
-            wire::UnlockMaterial::from_raw(PASS.to_vec()).unwrap(),
-        )),
+        Command::Unlock(wire::UnlockMaterial::from_raw(PASS.to_vec()).unwrap()),
         None,
         &mut FixtureEntropy::new(),
-    ));
+    );
     assert_eq!(text(&data(&frame), "process_state"), "unlocked");
     assert!(recipe.retires_connection() && recipe.retires_others());
     assert_eq!(runtime.authority.phase(), ProcessState::Unlocked);
@@ -426,8 +438,7 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
                 RefusalCode::StaleState,
             ),
         ] {
-            let (frame, _) =
-                ok(a.dispatch_with(&owner, request(command), Some(&accepted), &mut entropy));
+            let (frame, _) = a.kernel_reply(&owner, command, Some(&accepted), &mut entropy);
             assert_eq!(error(&frame), expected);
         }
         let after = saved(a);
@@ -468,24 +479,24 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
         }
         let sequence = after.sequence;
         // Current capability/context checks come before any retained lookup.
-        let (denied, _) = ok(a.dispatch_with(
+        let (denied, _) = a.kernel_reply(
             &agent,
-            request(Command::PreparePayment(prepare)),
+            Command::PreparePayment(prepare),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&denied), RefusalCode::Unavailable);
-        let (denied, _) = ok(a.dispatch_with(
+        let (denied, _) = a.kernel_reply(
             &agent,
-            request(Command::EnableWallet(EnableRequest {
+            Command::EnableWallet(EnableRequest {
                 wallet_id: WALLET,
                 request_key: [0xa3; 32],
                 expected_recovery_generation: RECOVERY,
                 expected_state_commitment: [0xab; 32],
-            })),
+            }),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&denied), RefusalCode::Unavailable);
         for wrong_scope in [
             PrepareRequest {
@@ -505,40 +516,40 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
                 ..prepare
             },
         ] {
-            let (denied, _) = ok(a.dispatch_with(
+            let (denied, _) = a.kernel_reply(
                 &owner,
-                request(Command::PreparePayment(wrong_scope)),
+                Command::PreparePayment(wrong_scope),
                 Some(&accepted),
                 &mut entropy,
-            ));
+            );
             assert_eq!(
                 error(&denied),
                 RefusalCode::Unavailable,
                 "foreign scope cannot probe a retained intention"
             );
         }
-        let (clock_denied, _) = ok(a.dispatch_with(
+        let (clock_denied, _) = a.kernel_reply(
             &owner,
-            request(Command::PreparePayment(PrepareRequest {
+            Command::PreparePayment(PrepareRequest {
                 request_key: [0xb3; 32],
                 ..prepare
-            })),
+            }),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&clock_denied), RefusalCode::ClockUncertain);
         assert_eq!(a.wallet.info().unwrap().sequence, sequence);
-        let (version_denied, _) = ok(a.dispatch_with(
+        let (version_denied, _) = a.kernel_reply(
             &owner,
-            request(Command::SetPaymentPolicy(PolicyRequest {
+            Command::SetPaymentPolicy(PolicyRequest {
                 wallet_id: WALLET,
                 request_key: [0xb4; 32],
                 expected_policy_revision: 9,
                 policy: PaymentPolicy::ApprovalRequired,
-            })),
+            }),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&version_denied), RefusalCode::StaleState);
         assert!(matches!(
             saved(a)
@@ -580,8 +591,7 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
                 expected_account_restriction_revision: 0,
             }),
         ] {
-            let (denied, _) =
-                ok(a.dispatch_with(&owner, request(command), Some(&accepted), &mut entropy));
+            let (denied, _) = a.kernel_reply(&owner, command, Some(&accepted), &mut entropy);
             assert_eq!(
                 error(&denied),
                 RefusalCode::Unavailable,
@@ -647,8 +657,7 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
                 normalized.payload(),
                 bytes(text(&binding, "canonical_payload_hex"))
             );
-            let (retained, _) =
-                ok(a.dispatch_with(&owner, request(command), Some(&accepted), &mut entropy));
+            let (retained, _) = a.kernel_reply(&owner, command, Some(&accepted), &mut entropy);
             assert_eq!(
                 error(&retained),
                 RefusalCode::AuthorizationInvalidated,
@@ -656,17 +665,17 @@ fn unsupported_intentions_bind_once_and_historical_receipts_precede_new_checks()
                 row[0]
             );
             if tag == 32772 {
-                let (changed, _) = ok(a.dispatch_with(
+                let (changed, _) = a.kernel_reply(
                     &owner,
-                    request(Command::SetPaymentPolicy(PolicyRequest {
+                    Command::SetPaymentPolicy(PolicyRequest {
                         wallet_id: WALLET,
                         request_key,
                         expected_policy_revision: 10,
                         policy: PaymentPolicy::ApprovalRequired,
-                    })),
+                    }),
                     Some(&accepted),
                     &mut entropy,
-                ));
+                );
                 assert_eq!(
                     error(&changed),
                     RefusalCode::RequestConflict,
@@ -729,17 +738,17 @@ fn invalid_clock_and_queued_sync_check_sources_inside_idle_interval() {
         let accepted = authority.sample().unwrap();
         if queue_sync {
             let owner = owner_session(authority, Some(&accepted));
-            let (queued, _) = ok(authority.dispatch_with(
+            let (queued, _) = authority.kernel_reply(
                 &owner,
-                request(Command::Synchronize(SynchronizeRequest {
+                Command::Synchronize(SynchronizeRequest {
                     wallet_id: WALLET,
                     account_id: ACCOUNT,
                     profile,
                     request_key: [0xdd; 32],
-                })),
+                }),
                 Some(&accepted),
                 &mut FixtureEntropy::new(),
-            ));
+            );
             assert_eq!(text(field(&data(&queued), "operation"), "state"), "queued");
         } else {
             authority.clock = Some(
@@ -932,12 +941,8 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
             } else {
                 &agent
             };
-            let (frame, _) = ok(a.dispatch_with(
-                actor,
-                request(Command::Read(command)),
-                Some(&accepted),
-                &mut entropy,
-            ));
+            let (frame, _) =
+                a.kernel_reply(actor, Command::Read(command), Some(&accepted), &mut entropy);
             let mut public = wire::decode_reply(frame.as_bytes())
                 .unwrap()
                 .into_public_json()
@@ -949,12 +954,12 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
             ReadRequest::ListIntegrations { wallet_id: WALLET },
             ReadRequest::GetRecoveryStatus { wallet_id: WALLET },
         ] {
-            let (frame, _) = ok(a.dispatch_with(
+            let (frame, _) = a.kernel_reply(
                 &owner,
-                request(Command::Read(request_kind)),
+                Command::Read(request_kind),
                 Some(&accepted),
                 &mut entropy,
-            ));
+            );
             assert!(
                 wire::decode_reply(frame.as_bytes())
                     .unwrap()
@@ -962,8 +967,7 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
                     .is_none()
             );
         }
-        let (status, _) =
-            ok(a.dispatch_with(&owner, request(Command::GetOwnerStatus), None, &mut entropy));
+        let (status, _) = a.kernel_reply(&owner, Command::GetOwnerStatus, None, &mut entropy);
         assert_eq!(text(&data(&status), "process_state"), "unlocked");
         let sequence = a.wallet.info().unwrap().sequence;
         let (issued, old_issue) = enroll(a, &owner, &accepted, &mut entropy, 1, None);
@@ -984,12 +988,12 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
             expected_credential_generation: 1,
             request_key: [2; 32],
         };
-        let (frame, _) = ok(a.dispatch_with(
+        let (frame, _) = a.kernel_reply(
             &owner,
-            request(Command::RotateIntegration(rotate)),
+            Command::RotateIntegration(rotate),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         let rotated = wire::decode_reply(frame.as_bytes())
             .unwrap()
             .into_credential_issue()
@@ -1004,12 +1008,12 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
                 .is_err(),
             "old key cannot be disclosed after rotation"
         );
-        let (frame, _) = ok(a.dispatch_with(
+        let (frame, _) = a.kernel_reply(
             &owner,
-            request(Command::RotateIntegration(rotate)),
+            Command::RotateIntegration(rotate),
             None,
             &mut entropy,
-        ));
+        );
         assert!(
             wire::decode_reply(frame.as_bytes())
                 .unwrap()
@@ -1020,17 +1024,17 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
         );
         let mut operations = Vec::new();
         for actor in [&owner, &agent] {
-            let (frame, _) = ok(a.dispatch_with(
+            let (frame, _) = a.kernel_reply(
                 actor,
-                request(Command::Receive(ReceiveRequest {
+                Command::Receive(ReceiveRequest {
                     wallet_id: WALLET,
                     account_id: ACCOUNT,
                     profile,
                     request_key: [0x51; 32],
-                })),
+                }),
                 Some(&accepted),
                 &mut entropy,
-            ));
+            );
             let result = data(&frame);
             let operation = field(&result, "operation");
             operations.push(text(operation, "operation_id").to_owned());
@@ -1042,17 +1046,17 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
             .unwrap();
             assert_eq!(text(operation, "script_hex"), expected[3]);
             let count = a.wallet.info().unwrap().receive_next;
-            let (replay, _) = ok(a.dispatch_with(
+            let (replay, _) = a.kernel_reply(
                 actor,
-                request(Command::Receive(ReceiveRequest {
+                Command::Receive(ReceiveRequest {
                     wallet_id: WALLET,
                     account_id: ACCOUNT,
                     profile,
                     request_key: [0x51; 32],
-                })),
+                }),
                 Some(&accepted),
                 &mut entropy,
-            ));
+            );
             assert_eq!(data(&replay), result);
             assert_eq!(a.wallet.info().unwrap().receive_next, count);
         }
@@ -1060,29 +1064,29 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
             operations[0], operations[1],
             "same request bytes retain distinct principal namespaces"
         );
-        let (queued, _) = ok(a.dispatch_with(
+        let (queued, _) = a.kernel_reply(
             &agent,
-            request(Command::Synchronize(SynchronizeRequest {
+            Command::Synchronize(SynchronizeRequest {
                 wallet_id: WALLET,
                 account_id: ACCOUNT,
                 profile,
                 request_key: [0x52; 32],
-            })),
+            }),
             Some(&accepted),
             &mut entropy,
-        ));
+        );
         assert_eq!(text(field(&data(&queued), "operation"), "state"), "queued");
         let revoke = Revocation {
             wallet_id: WALLET,
             integration_id: issued.integration_id,
             request_key: [3; 32],
         };
-        let (ack, _) = ok(a.dispatch_with(
+        let (ack, _) = a.kernel_reply(
             &owner,
-            request(Command::RevokeIntegration(revoke)),
+            Command::RevokeIntegration(revoke),
             None,
             &mut entropy,
-        ));
+        );
         assert_eq!(text(&data(&ack), "resulting_revision"), "2");
         let persisted = saved(a);
         assert_issue_receipt(&persisted, 1);
@@ -1099,8 +1103,7 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
             matches!(scratch.1.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock),
             "dispatch alone performs no acquisition"
         );
-        let (locked, recipe) =
-            ok(a.dispatch_with(&owner, request(Command::Lock), None, &mut entropy));
+        let (locked, recipe) = a.kernel_reply(&owner, Command::Lock, None, &mut entropy);
         assert_eq!(text(&data(&locked), "process_state"), "locked");
         assert!(recipe.retires_others());
         assert!(
@@ -1108,12 +1111,7 @@ fn all_existing_handlers_use_current_sessions_and_retained_namespace_results() {
                 .is_err()
         );
         let locked_owner = owner_session(a, None);
-        let (stopping, _) = ok(a.dispatch_with(
-            &locked_owner,
-            request(Command::Shutdown),
-            None,
-            &mut entropy,
-        ));
+        let (stopping, _) = a.kernel_reply(&locked_owner, Command::Shutdown, None, &mut entropy);
         assert_eq!(text(&data(&stopping), "process_state"), "stopping");
         assert!(a.drained());
     }
@@ -1142,12 +1140,8 @@ fn runtime_version_requires_current_owner_context_through_reply_handoff() {
 
     let a = &mut runtime.authority;
     let old_session = owner_session(a, None);
-    let (_, mut old_reply) = ok(a.dispatch_with(
-        &old_session,
-        request(Command::GetRuntimeVersion),
-        None,
-        &mut entropy,
-    ));
+    let (_, mut old_reply) =
+        a.kernel_reply(&old_session, Command::GetRuntimeVersion, None, &mut entropy);
     unlock(&mut runtime, &scratch, profile);
     assert!(matches!(
         runtime
@@ -1173,12 +1167,8 @@ fn runtime_version_requires_current_owner_context_through_reply_handoff() {
     let wallet_path = scratch.path("w/wallet.oliv");
     let snapshot = fs::read(&wallet_path).unwrap();
     let session = owner_session(a, None);
-    let (clockless, mut reply) = ok(a.dispatch_with(
-        &session,
-        request(Command::GetRuntimeVersion),
-        None,
-        &mut entropy,
-    ));
+    let (clockless, mut reply) =
+        a.kernel_reply(&session, Command::GetRuntimeVersion, None, &mut entropy);
     assert_eq!(text(&data(&clockless), "runtime_version"), "0.1.0-rc.5");
     ok(a.check_reply_with(&session, &mut reply, None, &mut entropy));
     ok(a.check_reply_time_with(&session, &reply, None, &mut entropy));
@@ -1205,12 +1195,7 @@ fn owner_clock_diagnostic_only_discloses_current_accepted_time_category() {
     };
     let a = &mut runtime.authority;
     let locked_owner = owner_session(a, None);
-    let (locked, _) = ok(a.dispatch_with(
-        &locked_owner,
-        request(Command::GetClockStatus),
-        None,
-        &mut entropy,
-    ));
+    let (locked, _) = a.kernel_reply(&locked_owner, Command::GetClockStatus, None, &mut entropy);
     unavailable(&locked);
 
     let mut runtime = unlock_existing(runtime);
@@ -1223,20 +1208,20 @@ fn owner_clock_diagnostic_only_discloses_current_accepted_time_category() {
     let accepted = sample(&mut monitor, a, utc, anchor, 1_000_000_000);
     let owner = owner_session(a, Some(&accepted));
     let agent = agent_session(a, &accepted);
-    let (denied, _) = ok(a.dispatch_with(
+    let (denied, _) = a.kernel_reply(
         &agent,
-        request(Command::GetClockStatus),
+        Command::GetClockStatus,
         Some(&accepted),
         &mut entropy,
-    ));
+    );
     unavailable(&denied);
 
-    let (healthy, healthy_reply) = ok(a.dispatch_with(
+    let (healthy, healthy_reply) = a.kernel_reply(
         &owner,
-        request(Command::GetClockStatus),
+        Command::GetClockStatus,
         Some(&accepted),
         &mut entropy,
-    ));
+    );
     assert_eq!(
         healthy.as_bytes(),
         br#"{"version":1,"id":"kernel","result":{"clock_status":"accepted"}}"#
@@ -1254,12 +1239,12 @@ fn owner_clock_diagnostic_only_discloses_current_accepted_time_category() {
         a.check_reply_time_with(&owner, &healthy_reply, rejected.as_ref(), &mut entropy)
             .is_err()
     );
-    let (unhealthy, unhealthy_reply) = ok(a.dispatch_with(
+    let (unhealthy, unhealthy_reply) = a.kernel_reply(
         &owner,
-        request(Command::GetClockStatus),
+        Command::GetClockStatus,
         rejected.as_ref(),
         &mut entropy,
-    ));
+    );
     assert_eq!(
         unhealthy.as_bytes(),
         br#"{"version":1,"id":"kernel","result":{"clock_status":"notAccepted"}}"#
@@ -1277,12 +1262,12 @@ fn owner_clock_diagnostic_only_discloses_current_accepted_time_category() {
         a.check_reply_time_with(&owner, &unhealthy_reply, Some(&corrected), &mut entropy)
             .is_err()
     );
-    let (restored, _) = ok(a.dispatch_with(
+    let (restored, _) = a.kernel_reply(
         &owner,
-        request(Command::GetClockStatus),
+        Command::GetClockStatus,
         Some(&corrected),
         &mut entropy,
-    ));
+    );
     assert_eq!(restored.as_bytes(), healthy.as_bytes());
     assert_eq!(fs::read(wallet_path).unwrap(), wallet_before);
     assert_eq!(fs::read(scratch.path("headers")).unwrap(), headers_before);
@@ -1350,15 +1335,15 @@ fn post_work_accepted_time_consumes_all_independent_boundary_rows() {
                 ))
             };
             if kind == "read" {
-                let (frame, made) = ok(a.dispatch_with(
+                let (frame, made) = a.kernel_reply(
                     actor.as_ref().unwrap(),
-                    request(Command::Read(ReadRequest::GetBalance {
+                    Command::Read(ReadRequest::GetBalance {
                         wallet_id: WALLET,
                         account_id: ACCOUNT,
-                    })),
+                    }),
                     Some(&before),
                     &mut entropy,
-                ));
+                );
                 assert_eq!(
                     field(field(&data(&frame), "view"), "spend_ready"),
                     &Value::Bool(true),
@@ -1366,17 +1351,17 @@ fn post_work_accepted_time_consumes_all_independent_boundary_rows() {
                 );
                 recipe = Some(made);
             } else if kind == "receive" {
-                let (_, made) = ok(a.dispatch_with(
+                let (_, made) = a.kernel_reply(
                     actor.as_ref().unwrap(),
-                    request(Command::Receive(ReceiveRequest {
+                    Command::Receive(ReceiveRequest {
                         wallet_id: WALLET,
                         account_id: ACCOUNT,
                         profile,
                         request_key: [0x62; 32],
-                    })),
+                    }),
                     Some(&before),
                     &mut entropy,
-                ));
+                );
                 recipe = Some(made);
             }
             let sequence_before = a.wallet.info().unwrap().sequence;
@@ -1448,22 +1433,17 @@ fn post_work_accepted_time_consumes_all_independent_boundary_rows() {
     let agent = agent_session(a, &before);
     let mut entropy = FixtureEntropy::new();
     let (_, credential) = enroll(a, &owner, &before, &mut entropy, 0x63, None);
-    let (_, status) = ok(a.dispatch_with(
+    let (_, status) = a.kernel_reply(&owner, Command::GetOwnerStatus, Some(&before), &mut entropy);
+    let (_, acknowledgment) = a.kernel_reply(
         &owner,
-        request(Command::GetOwnerStatus),
-        Some(&before),
-        &mut entropy,
-    ));
-    let (_, acknowledgment) = ok(a.dispatch_with(
-        &owner,
-        request(Command::RevokeIntegration(Revocation {
+        Command::RevokeIntegration(Revocation {
             wallet_id: WALLET,
             integration_id: [0x22; 16],
             request_key: [0x64; 32],
-        })),
+        }),
         Some(&before),
         &mut entropy,
-    ));
+    );
     for row in rows(FINAL_TIME).filter(|row| row[5] == "none") {
         let verdict = match row[2] {
             "integration" => a.check_session_time_with(&agent, None, &mut entropy),

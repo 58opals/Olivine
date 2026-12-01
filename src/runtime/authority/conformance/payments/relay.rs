@@ -47,14 +47,12 @@ impl Fixture {
         let PreparedChange { actor, command, .. } =
             prepare_change(a, &mut monitor, utc, instant, &mut entropy);
         let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
-        ok(a.dispatch_with(
+        a.payment_reply(
             &actor,
-            rrequest(Command::SubmitPayment(submission_request(
-                command.wallet_id,
-            ))),
+            Command::SubmitPayment(submission_request(command.wallet_id)),
             Some(&submitted),
             &mut entropy,
-        ));
+        );
         let work = a
             .wallet
             .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submitted)
@@ -422,14 +420,14 @@ fn passphrase_rotation_keeps_sessions_but_disarms_old_proof_and_invalidates_ack_
         .unwrap();
     let new_phrase = b"olivine public relay rotation phrase";
     let mut entropy = FixtureEntropy::new();
-    let (_, mut recipe) = ok(a.dispatch_with(
+    let (_, mut recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::RotatePassphrase {
+        Command::RotatePassphrase {
             passphrase: wire::UnlockMaterial::from_raw(new_phrase.to_vec()).unwrap(),
-        }),
+        },
         Some(&now),
         &mut entropy,
-    ));
+    );
     let rotated = fs::read(a.spool.join("wallet.oliv")).unwrap();
     let rotated_header = Header::parse(&rotated, profile, Kind::Snapshot).unwrap();
     a.wallet.validate_runtime_context(&context).unwrap();
@@ -506,16 +504,16 @@ fn admitted_cancel_refuses_without_disarming_then_clock_loss_ends_conservatively
         let owner = owner_session(&mut f.runtime.authority, None);
         f.admit();
         let admitted = f.payment();
-        let (reply, recipe) = ok(f.runtime.authority.dispatch_with(
+        let (reply, recipe) = f.runtime.authority.payment_reply(
             &owner,
-            rrequest(Command::CancelOperation(OperationRequest {
+            Command::CancelOperation(OperationRequest {
                 wallet_id: pc::request(profile, "change").wallet_id,
                 operation_id: pc::OP,
                 request_key: [0xee; 32],
-            })),
+            }),
             None,
             &mut f.entropy,
-        ));
+        );
         assert_eq!(error(&reply), RefusalCode::StaleState);
         assert!(matches!(recipe.kind, ReplyKind::Cancellation { .. }));
         assert!(matches!(
@@ -549,9 +547,9 @@ fn lock_and_shutdown_close_sender_before_their_successful_acknowledgment() {
         let owner = owner_session(&mut f.runtime.authority, None);
         f.admit();
         let (reply, recipe) =
-            ok(f.runtime
+            f.runtime
                 .authority
-                .dispatch_with(&owner, rrequest(command), None, &mut f.entropy));
+                .payment_reply(&owner, command, None, &mut f.entropy);
         assert!(
             wire::decode_reply(reply.as_bytes())
                 .unwrap()
@@ -695,7 +693,7 @@ fn lock_retires_public_preparation_and_discards_its_late_completion() {
         context,
         worker,
     });
-    let (_, recipe) = ok(a.dispatch_with(&owner, rrequest(Command::Lock), None, &mut f.entropy));
+    let (_, recipe) = a.payment_reply(&owner, Command::Lock, None, &mut f.entropy);
     assert!(matches!(a.relay, Some(RelaySlot::Retiring { .. })));
     assert!(!a.drained());
     ok(a.check_reply_time_with(&owner, &recipe, None, &mut f.entropy));

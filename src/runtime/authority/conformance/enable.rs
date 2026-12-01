@@ -270,25 +270,17 @@ fn enabled_and_complete_restricted_frames_publish_exact_receipts_without_schedul
             assert_ack(&original, &ack);
             let mut changed = command(case);
             changed.expected_state_commitment[0] ^= 1;
-            let (conflict, _) = ok(a.dispatch_with(
-                &owner,
-                request(Command::EnableWallet(changed)),
-                None,
-                &mut entropy,
-            ));
+            let (conflict, _) =
+                a.kernel_reply(&owner, Command::EnableWallet(changed), None, &mut entropy);
             assert_eq!(error(&conflict), RefusalCode::RequestConflict);
             let mut foreign = command(case);
             foreign.wallet_id = [0xee; 16];
-            let (denied, _) = ok(a.dispatch_with(
-                &owner,
-                request(Command::EnableWallet(foreign)),
-                None,
-                &mut entropy,
-            ));
+            let (denied, _) =
+                a.kernel_reply(&owner, Command::EnableWallet(foreign), None, &mut entropy);
             assert_eq!(error(&denied), RefusalCode::Unavailable);
             assert_eq!(fs::read(a.spool.join("wallet.oliv")).unwrap(), published);
 
-            ok(a.dispatch_with(&owner, request(Command::Lock), None, &mut entropy));
+            a.kernel_reply(&owner, Command::Lock, None, &mut entropy);
             assert!(
                 a.dispatch_with(&owner, decoded(profile, case), None, &mut entropy)
                     .is_err()
@@ -330,12 +322,8 @@ fn old_refusals_and_success_on_later_restricted_input_replay_without_clock_or_pu
                     ok(a.check_reply_time_with(&owner, &recipe, None, &mut entropy));
                     let mut changed = command(legacy);
                     changed.expected_recovery_generation = [0xee; 16];
-                    let (conflict, _) = ok(a.dispatch_with(
-                        &owner,
-                        request(Command::EnableWallet(changed)),
-                        None,
-                        &mut entropy,
-                    ));
+                    let (conflict, _) =
+                        a.kernel_reply(&owner, Command::EnableWallet(changed), None, &mut entropy);
                     assert_eq!(error(&conflict), RefusalCode::RequestConflict);
                 }
             } else {

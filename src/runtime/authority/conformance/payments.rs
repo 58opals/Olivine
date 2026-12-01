@@ -27,6 +27,19 @@ fn rrequest(command: Command) -> Request {
     }
 }
 
+impl Authority {
+    #[track_caller]
+    fn payment_reply(
+        &mut self,
+        actor: &Session,
+        command: Command,
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+    ) -> (Frame, ReplyRecipe) {
+        ok(self.dispatch_with(actor, rrequest(command), sample, entropy))
+    }
+}
+
 fn open_fixture_runtime(
     profile: Profile,
     scratch: &pc::Scratch,
@@ -205,8 +218,7 @@ fn mainnet_https_refuses_payment_grants_and_existing_client_effects() {
             }),
         ),
     ] {
-        let (reply, recipe) =
-            ok(a.dispatch_with(session, rrequest(command), Some(&now), &mut entropy));
+        let (reply, recipe) = a.payment_reply(session, command, Some(&now), &mut entropy);
         assert_eq!(error(&reply), RefusalCode::Unavailable);
         assert!(!recipe.defers_signing());
     }
@@ -281,12 +293,12 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
             operation_id: pc::OP,
             request_key: std::array::from_fn(|i| 0xe0 + i as u8),
         };
-        let (frame, recipe) = ok(a.dispatch_with(
+        let (frame, recipe) = a.payment_reply(
             &owner,
-            rrequest(Command::CancelOperation(cancel)),
+            Command::CancelOperation(cancel),
             Some(&after),
             &mut entropy,
-        ));
+        );
         let expected = row(&states, &format!("{}-cancelled", pc::name(profile)));
         assert_eq!(
             frame.as_bytes(),
@@ -305,12 +317,8 @@ fn exact_prepared_and_clock_safe_cancel_use_real_dispatch_and_original_key() {
             assert!(!secret_free.contains(forbidden));
         }
         let before_bytes = std::fs::read(scratch.0.join("w/wallet.oliv")).unwrap();
-        let (replay, recipe) = ok(a.dispatch_with(
-            &owner,
-            rrequest(Command::CancelOperation(cancel)),
-            None,
-            &mut entropy,
-        ));
+        let (replay, recipe) =
+            a.payment_reply(&owner, Command::CancelOperation(cancel), None, &mut entropy);
         assert_eq!(replay.as_bytes(), frame.as_bytes());
         assert!(
             a.check_reply_time_with(&owner, &recipe, None, &mut entropy)
@@ -355,7 +363,7 @@ fn active_payment_runtime_lock_and_shutdown_close_before_specific_acknowledgment
         } else {
             Command::Shutdown
         };
-        let (frame, recipe) = ok(a.dispatch_with(&owner, rrequest(command), None, &mut entropy));
+        let (frame, recipe) = a.payment_reply(&owner, command, None, &mut entropy);
         assert_eq!(frame.as_bytes(), pc::bytes(r[5]));
         assert!(a.wallet.is_locked());
         assert!(recipe.retires_connection() && recipe.retires_others());
@@ -480,14 +488,14 @@ fn owner_rotation_expires_unsubmitted_preparation_in_its_single_snapshot() {
     let owner = owner_session(a, Some(&expired));
     let new_phrase = b"olivine public expired-preparation rotation";
     let mut entropy = FixtureEntropy::new();
-    let (_, recipe) = ok(a.dispatch_with(
+    let (_, recipe) = a.payment_reply(
         &owner,
-        rrequest(Command::RotatePassphrase {
+        Command::RotatePassphrase {
             passphrase: wire::UnlockMaterial::from_raw(new_phrase.to_vec()).unwrap(),
-        }),
+        },
         Some(&expired),
         &mut entropy,
-    ));
+    );
     ok(a.check_reply_time_with(&owner, &recipe, Some(&expired), &mut entropy));
     let envelope = fs::read(a.spool.join("wallet.oliv")).unwrap();
     let header = Header::parse(&envelope, profile, Kind::Snapshot).unwrap();
@@ -556,12 +564,12 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
         assert!(!recipe.defers_signing());
         let submit = submission_request(command.wallet_id);
         let submitted = sample(&mut monitor, a, utc, instant, 3_000_000_000);
-        let (frame, mut recipe) = ok(a.dispatch_with(
+        let (frame, mut recipe) = a.payment_reply(
             &actor,
-            rrequest(Command::SubmitPayment(submit)),
+            Command::SubmitPayment(submit),
             Some(&submitted),
             &mut entropy,
-        ));
+        );
         let expected = row(
             &states,
             &format!("{}-change-ready-unsigned", pc::name(profile)),
@@ -591,18 +599,18 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
         ));
         ok(a.check_reply_with(&actor, &mut recipe, Some(&submitted), &mut entropy));
         ok(a.check_reply_time_with(&actor, &recipe, Some(&submitted), &mut entropy));
-        let (read, read_recipe) = ok(a.dispatch_with(
+        let (read, read_recipe) = a.payment_reply(
             &actor,
-            rrequest(Command::Read(ReadRequest::GetOperation {
+            Command::Read(ReadRequest::GetOperation {
                 wallet_id: command.wallet_id,
                 selector: OperationSelector::ByRequest {
                     effect_kind: EffectKind::SubmitPayment,
                     request_key: submit.request_key,
                 },
-            })),
+            }),
             Some(&submitted),
             &mut entropy,
-        ));
+        );
         assert_eq!(read.as_bytes(), frame.as_bytes());
         assert!(
             !read_recipe.defers_signing(),
@@ -635,12 +643,12 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
             "changed projection cannot resume an old protected frame"
         );
         let original = fs::read(scratch.0.join("w/wallet.oliv")).unwrap();
-        let (replay, mut recipe) = ok(a.dispatch_with(
+        let (replay, mut recipe) = a.payment_reply(
             &actor,
-            rrequest(Command::SubmitPayment(submit)),
+            Command::SubmitPayment(submit),
             Some(&signed),
             &mut entropy,
-        ));
+        );
         let expected = row(
             &states,
             &format!("{}-change-ready-signed", pc::name(profile)),
@@ -670,15 +678,15 @@ fn submit_dispatch_is_prompt_intent_and_owned_signing_has_no_caller_session() {
             assert!(!public.contains(forbidden));
         }
         let owner = owner_session(a, Some(&signed));
-        let (inspection, owner_recipe) = ok(a.dispatch_with(
+        let (inspection, owner_recipe) = a.payment_reply(
             &owner,
-            rrequest(Command::Read(ReadRequest::GetOperation {
+            Command::Read(ReadRequest::GetOperation {
                 wallet_id: command.wallet_id,
                 selector: OperationSelector::ById(pc::OP),
-            })),
+            }),
             Some(&signed),
             &mut entropy,
-        ));
+        );
         assert_eq!(inspection.as_bytes(), replay.as_bytes());
         assert!(!owner_recipe.defers_signing());
         let boundary = sample(&mut monitor, a, utc, instant, 60_000_000_000);
@@ -721,12 +729,12 @@ fn submit_dispatch_requires_submit_capability_while_prepare_remains_authorized()
         let original = fs::read(scratch.0.join("w/wallet.oliv")).unwrap();
         let submit = submission_request(command.wallet_id);
         let after = sample(&mut monitor, a, utc, instant, 3_000_000_000);
-        let (denied, recipe) = ok(a.dispatch_with(
+        let (denied, recipe) = a.payment_reply(
             &actor,
-            rrequest(Command::SubmitPayment(submit)),
+            Command::SubmitPayment(submit),
             Some(&after),
             &mut entropy,
-        ));
+        );
         assert_eq!(error(&denied), RefusalCode::Unavailable);
         assert!(!recipe.defers_signing());
         assert_eq!(fs::read(scratch.0.join("w/wallet.oliv")).unwrap(), original);

@@ -415,12 +415,12 @@ fn pending(profile: Profile) -> (Driver, pc::FixedEntropy) {
     let submitted = observe(&mut driver, 3_000_000_000);
     let a = &mut driver.runtime.authority;
     let actor = agent_session(a, &submitted);
-    ok(a.dispatch_with(
+    a.payment_reply(
         &actor,
-        rrequest(Command::SubmitPayment(submission_request(WALLET))),
+        Command::SubmitPayment(submission_request(WALLET)),
         Some(&submitted),
         &mut entropy,
-    ));
+    );
     driver.ns = 3_500_000_000;
     (driver, entropy)
 }
@@ -534,8 +534,7 @@ fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
             let sample = driver.tick();
             let a = &mut driver.runtime.authority;
             let agent = agent_session(a, &sample);
-            let (frame, _) =
-                ok(a.dispatch_with(&agent, rrequest(list()), Some(&sample), &mut entropy));
+            let (frame, _) = a.payment_reply(&agent, list(), Some(&sample), &mut entropy);
             let denial = wire::decode_reply(frame.as_bytes())
                 .unwrap()
                 .error()
@@ -552,8 +551,7 @@ fn guided_owner_decision_preserves_the_reviewed_preview_and_replay() {
             let sample = driver.tick();
             let authority = &mut driver.runtime.authority;
             let owner = owner_session(authority, Some(&sample));
-            let (frame, _) =
-                ok(authority.dispatch_with(&owner, rrequest(command), Some(&sample), &mut entropy));
+            let (frame, _) = authority.payment_reply(&owner, command, Some(&sample), &mut entropy);
             Ok(wire::decode_reply(frame.as_bytes()).unwrap())
         };
         let attention = call(list())
@@ -777,12 +775,8 @@ fn browser_owner_review_requires_the_exact_live_view_and_records_one_approval() 
                         let sample = driver.tick();
                         let authority = &mut driver.runtime.authority;
                         let session = owner_session(authority, Some(&sample));
-                        let (frame, _) = ok(authority.dispatch_with(
-                            &session,
-                            rrequest(command),
-                            Some(&sample),
-                            &mut entropy,
-                        ));
+                        let (frame, _) =
+                            authority.payment_reply(&session, command, Some(&sample), &mut entropy);
                         Ok(wire::decode_reply(frame.as_bytes()).unwrap())
                     },
                     tx,
