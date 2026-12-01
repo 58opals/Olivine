@@ -46,6 +46,34 @@ pub(super) struct FixtureEntropy {
     pub(super) nonce: u8,
 }
 impl FixtureEntropy {
+    fn admit_read(
+        &mut self,
+        wallet: &mut Wallet,
+        actor: ReadSession<'_>,
+        store: Option<&ChainStore>,
+        at: Option<&Sample>,
+    ) -> Result<reads::ReadContext> {
+        wallet.read_barrier_with(actor, store, at, self, ordinary_publish)
+    }
+
+    fn finish_read(
+        &mut self,
+        wallet: &mut Wallet,
+        actor: ReadSession<'_>,
+        store: Option<&ChainStore>,
+        prior: (&reads::ReadContext, reads::ReadResponse),
+        at: Option<&Sample>,
+    ) -> Result<reads::ReadResponse> {
+        wallet.finish_read_with(actor, store, prior, at, self, ordinary_publish)
+    }
+
+    #[track_caller]
+    fn complete_scan(&mut self, wallet: &mut Wallet, store: &ChainStore, at: &Sample) {
+        wallet
+            .complete_sync_with(store.chain(), at, at, self, ordinary_publish)
+            .unwrap();
+    }
+
     pub(super) fn new() -> Self {
         Self {
             identity: 0x33,
@@ -336,15 +364,7 @@ fn both_network_exact_read_json_preserves_null_subsets_pages_and_final_freshness
                 vec!["stale", "current", "expired"]
             } {
                 let at = if phase == "current" {
-                    wallet
-                        .complete_sync_with(
-                            store.chain(),
-                            &initial,
-                            &initial,
-                            &mut entropy,
-                            ordinary_publish,
-                        )
-                        .unwrap();
+                    entropy.complete_scan(&mut wallet, &store, &initial);
                     initial.clone()
                 } else if phase == "expired" {
                     sample(&mut clock, start, utc, 61_000_000_000, utc)
@@ -352,8 +372,8 @@ fn both_network_exact_read_json_preserves_null_subsets_pages_and_final_freshness
                     initial.clone()
                 };
                 let rs = ReadSession::Integration(&session);
-                let context = wallet
-                    .read_barrier_with(rs, Some(&store), Some(&at), &mut entropy, ordinary_publish)
+                let context = entropy
+                    .admit_read(&mut wallet, rs, Some(&store), Some(&at))
                     .unwrap();
                 let before = wallet.current_bytes().unwrap();
                 for line in include_str!("../../tests/fixtures/reads-public-json-v1.tsv")
@@ -380,14 +400,13 @@ fn both_network_exact_read_json_preserves_null_subsets_pages_and_final_freshness
                     let expected = format!("{{\"ok\":true,\"data\":{}}}", c[5]);
                     assert_eq!(response.to_json().unwrap(), expected.as_bytes(), "{}", c[0]);
                     assert_eq!(wallet.current_bytes().unwrap(), before, "pure{}", c[0]);
-                    let response = wallet
-                        .finish_read_with(
+                    let response = entropy
+                        .finish_read(
+                            &mut wallet,
                             rs,
                             Some(&store),
                             (&context, response),
                             Some(&at),
-                            &mut entropy,
-                            ordinary_publish,
                         )
                         .unwrap();
                     assert_eq!(
@@ -449,18 +468,10 @@ fn current_zero_is_known_zero_and_empty_pages_are_not_unknown() {
             &mut ae,
         );
         let mut entropy = FixtureEntropy::new();
-        wallet
-            .complete_sync_with(store.chain(), &at, &at, &mut entropy, ordinary_publish)
-            .unwrap();
+        entropy.complete_scan(&mut wallet, &store, &at);
         let actor = ReadSession::Integration(&session);
-        let context = wallet
-            .read_barrier_with(
-                actor,
-                Some(&store),
-                Some(&at),
-                &mut entropy,
-                ordinary_publish,
-            )
+        let context = entropy
+            .admit_read(&mut wallet, actor, Some(&store), Some(&at))
             .unwrap();
         for line in include_str!("../../tests/fixtures/reads-zero-json-v1.tsv")
             .lines()
@@ -523,14 +534,8 @@ fn exact_operations_keep_origin_scope_and_all_five_refused_selectors() {
             } else {
                 ReadSession::Integration(&a)
             };
-            let context = wallet
-                .read_barrier_with(
-                    actor,
-                    Some(&store),
-                    Some(&at),
-                    &mut entropy,
-                    ordinary_publish,
-                )
+            let context = entropy
+                .admit_read(&mut wallet, actor, Some(&store), Some(&at))
                 .unwrap();
             let id = wallet_state::unhex(c[2]).unwrap();
             let by_id = ReadRequest::GetOperation {
@@ -667,14 +672,8 @@ fn exact_operations_keep_origin_scope_and_all_five_refused_selectors() {
             } else {
                 ReadSession::Integration(&c_session)
             };
-            let context = wallet
-                .read_barrier_with(
-                    actor,
-                    Some(&store),
-                    Some(&at),
-                    &mut entropy,
-                    ordinary_publish,
-                )
+            let context = entropy
+                .admit_read(&mut wallet, actor, Some(&store), Some(&at))
                 .unwrap();
             let req = ReadRequest::GetOperation {
                 wallet_id: w,
@@ -692,14 +691,8 @@ fn exact_operations_keep_origin_scope_and_all_five_refused_selectors() {
             refusals += 1;
         }
         let actor = ReadSession::Integration(&c_session);
-        let context = wallet
-            .read_barrier_with(
-                actor,
-                Some(&store),
-                Some(&at),
-                &mut entropy,
-                ordinary_publish,
-            )
+        let context = entropy
+            .admit_read(&mut wallet, actor, Some(&store), Some(&at))
             .unwrap();
         for effect_kind in [
             EffectKind::PreparePayment,
@@ -758,39 +751,24 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
         &mut ae,
     );
     let mut entropy = FixtureEntropy::new();
-    wallet
-        .complete_sync_with(
-            store.chain(),
-            &initial,
-            &initial,
-            &mut entropy,
-            ordinary_publish,
-        )
-        .unwrap();
+    entropy.complete_scan(&mut wallet, &store, &initial);
     let actor = ReadSession::Integration(&a);
     let at60 = sample(&mut clock, start, utc, 60_000_000_000, utc);
-    let context = wallet
-        .read_barrier_with(
-            actor,
-            Some(&store),
-            Some(&at60),
-            &mut entropy,
-            ordinary_publish,
-        )
+    let context = entropy
+        .admit_read(&mut wallet, actor, Some(&store), Some(&at60))
         .unwrap();
     let balance = request(&wallet, "get_balance", "-", 43);
     let response = wallet
         .project_read(actor, Some(&store), &context, &balance)
         .unwrap();
     let expired = sample(&mut clock, start, utc, 60_000_000_001, utc);
-    let response = wallet
-        .finish_read_with(
+    let response = entropy
+        .finish_read(
+            &mut wallet,
             actor,
             Some(&store),
             (&context, response),
             Some(&expired),
-            &mut entropy,
-            ordinary_publish,
         )
         .unwrap();
     let row = include_str!("../../tests/fixtures/reads-public-json-v1.tsv")
@@ -802,14 +780,8 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
         response.to_json().unwrap(),
         format!("{{\"ok\":true,\"data\":{}}}", c[5]).as_bytes()
     );
-    let context = wallet
-        .read_barrier_with(
-            actor,
-            Some(&store),
-            Some(&expired),
-            &mut entropy,
-            ordinary_publish,
-        )
+    let context = entropy
+        .admit_read(&mut wallet, actor, Some(&store), Some(&expired))
         .unwrap();
     let response = wallet
         .project_read(actor, Some(&store), &context, &balance)
@@ -847,24 +819,17 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
         original_obs
     );
     assert!(matches!(
-        wallet.finish_read_with(
+        entropy.finish_read(
+            &mut wallet,
             actor,
             Some(&store),
             (&context, response),
-            Some(&expired),
-            &mut entropy,
-            ordinary_publish
+            Some(&expired)
         ),
         Err(Error::StaleState)
     ));
-    let fresh = wallet
-        .read_barrier_with(
-            actor,
-            Some(&store),
-            Some(&expired),
-            &mut entropy,
-            ordinary_publish,
-        )
+    let fresh = entropy
+        .admit_read(&mut wallet, actor, Some(&store), Some(&expired))
         .unwrap();
     assert!(matches!(
         wallet.project_read(
@@ -886,8 +851,8 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
     *changed.last_mut().unwrap() ^= 1;
     fs::write(&header_path, &changed).unwrap();
     let own = ReadSession::Owner(&owner);
-    let context = wallet
-        .read_barrier_with(own, Some(&store), None, &mut entropy, ordinary_publish)
+    let context = entropy
+        .admit_read(&mut wallet, own, Some(&store), None)
         .unwrap();
     assert!(
         wallet
@@ -931,14 +896,8 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
     assert_eq!(fs::read(&header_path).unwrap(), changed);
     fs::write(&header_path, header_before).unwrap();
     store.verify_current().unwrap();
-    let context = wallet
-        .read_barrier_with(
-            actor,
-            Some(&store),
-            Some(&expired),
-            &mut entropy,
-            ordinary_publish,
-        )
+    let context = entropy
+        .admit_read(&mut wallet, actor, Some(&store), Some(&expired))
         .unwrap();
     let response = wallet
         .project_read(actor, Some(&store), &context, &balance)
@@ -957,13 +916,12 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
         )
         .unwrap();
     assert!(matches!(
-        wallet.finish_read_with(
+        entropy.finish_read(
+            &mut wallet,
             actor,
             Some(&store),
             (&context, response),
-            Some(&expired),
-            &mut entropy,
-            ordinary_publish
+            Some(&expired)
         ),
         Err(Error::AuthorityUnavailable)
     ));
@@ -1026,14 +984,8 @@ fn effect_only_grants_can_lookup_their_own_receipts_without_read_capability() {
             .unwrap();
         assert_eq!(queued.operation_id, [0x40; 16]);
         let actor = ReadSession::Integration(&sync_only);
-        let context = wallet
-            .read_barrier_with(
-                actor,
-                Some(&store),
-                Some(&at),
-                &mut entropy,
-                ordinary_publish,
-            )
+        let context = entropy
+            .admit_read(&mut wallet, actor, Some(&store), Some(&at))
             .unwrap();
         assert!(matches!(
             wallet.project_read(
@@ -1129,14 +1081,8 @@ fn effect_only_grants_can_lookup_their_own_receipts_without_read_capability() {
             .unwrap();
         assert_eq!(received.operation_id, [0x51; 16]);
         let actor = ReadSession::Integration(&receive_only);
-        let context = wallet
-            .read_barrier_with(
-                actor,
-                Some(&store),
-                Some(&at),
-                &mut entropy,
-                ordinary_publish,
-            )
+        let context = entropy
+            .admit_read(&mut wallet, actor, Some(&store), Some(&at))
             .unwrap();
         assert!(matches!(
             wallet.project_read(
@@ -1543,9 +1489,7 @@ fn cold_owner_metadata_has_no_header_handle_but_data_and_integration_reads_requi
                 .split('\t')
                 .nth(3)
                 .unwrap();
-            let context = wallet
-                .read_barrier_with(actor, None, None, &mut entropy, ordinary_publish)
-                .unwrap();
+            let context = entropy.admit_read(&mut wallet, actor, None, None).unwrap();
             let response = wallet
                 .project_read(actor, None, &context, &request)
                 .unwrap();
@@ -1553,15 +1497,8 @@ fn cold_owner_metadata_has_no_header_handle_but_data_and_integration_reads_requi
                 response.to_json().unwrap(),
                 format!("{{\"ok\":true,\"data\":{expected}}}").as_bytes()
             );
-            let response = wallet
-                .finish_read_with(
-                    actor,
-                    None,
-                    (&context, response),
-                    None,
-                    &mut entropy,
-                    ordinary_publish,
-                )
+            let response = entropy
+                .finish_read(&mut wallet, actor, None, (&context, response), None)
                 .unwrap();
             assert_eq!(
                 response.to_json().unwrap(),
@@ -1578,9 +1515,7 @@ fn cold_owner_metadata_has_no_header_handle_but_data_and_integration_reads_requi
             .unwrap();
         let c: Vec<_> = row.split('\t').collect();
         let operation_id = bytes(c[2]).try_into().unwrap();
-        let context = wallet
-            .read_barrier_with(actor, None, None, &mut entropy, ordinary_publish)
-            .unwrap();
+        let context = entropy.admit_read(&mut wallet, actor, None, None).unwrap();
         let response = wallet
             .project_read(
                 actor,
@@ -1609,12 +1544,11 @@ fn cold_owner_metadata_has_no_header_handle_but_data_and_integration_reads_requi
             Err(Error::AuthorityUnavailable)
         ));
         assert!(matches!(
-            wallet.read_barrier_with(
+            entropy.admit_read(
+                &mut wallet,
                 ReadSession::Integration(&integration),
                 None,
-                Some(&at),
-                &mut entropy,
-                ordinary_publish
+                Some(&at)
             ),
             Err(Error::AuthorityUnavailable)
         ));
