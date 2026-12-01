@@ -514,11 +514,28 @@ fn assert_keyless_enrollment(
     owner: &auth::OwnerSession,
     command: integrations::Enrollment,
     entropy: &mut FixtureEntropy,
-) {
+) -> integrations::CredentialIssue {
     let receipt = wallet
         .enroll_integration_with(owner, command, None, entropy, ordinary_publish)
         .unwrap();
     assert!(receipt.credential_key.is_none());
+    receipt
+}
+
+#[track_caller]
+fn assert_keyless_rotation(
+    wallet: &mut Wallet,
+    owner: &auth::OwnerSession,
+    command: integrations::Rotation,
+    entropy: &mut FixtureEntropy,
+) {
+    let receipt = wallet
+        .rotate_integration_with(owner, command, None, entropy, ordinary_publish)
+        .unwrap();
+    assert!(
+        receipt.credential_key.is_none(),
+        "historical rotation receipt stays keyless"
+    );
 }
 
 #[test]
@@ -543,12 +560,9 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             request_key: [0x91; 32],
             ..enrollment(&wallet, 1, None)
         };
-        let original = wallet
-            .enroll_integration_with(&owner, old_enrollment, None, &mut entropy, ordinary_publish)
-            .unwrap();
+        let original = assert_keyless_enrollment(&mut wallet, &owner, old_enrollment, &mut entropy);
         assert_eq!(original.integration_id, [0x11; 16]);
         assert_eq!(original.credential_generation, 1);
-        assert!(original.credential_key.is_none());
         let command = enrollment(&wallet, 1, None);
         let sequence = wallet.authority().unwrap().state.sequence;
         let issue = delivered(&mut wallet, &owner, command, &now, &mut entropy);
@@ -568,10 +582,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         drop(issue); // Delivery consumption is already durable, independent of a reply acknowledgment.
         let source = raw(&wallet);
         let sequence = wallet.authority().unwrap().state.sequence;
-        let replay = wallet
-            .enroll_integration_with(&owner, command, None, &mut entropy, ordinary_publish)
-            .unwrap();
-        assert!(replay.credential_key.is_none());
+        assert_keyless_enrollment(&mut wallet, &owner, command, &mut entropy);
         lifecycle(&wallet, "enroll-c-replay", [0x33; 16], sequence, false);
         assert_eq!(raw(&wallet), source);
         assert!(matches!(
@@ -677,13 +688,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
             Err(Error::AuthorityUnavailable)
         ));
         let sequence = wallet.authority().unwrap().state.sequence;
-        assert!(
-            wallet
-                .rotate_integration_with(&owner, rotation, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none()
-        );
+        assert_keyless_rotation(&mut wallet, &owner, rotation, &mut entropy);
         lifecycle(&wallet, "rotate-c-replay", [0x33; 16], sequence, false);
         let c2 = integration(
             &mut wallet,
@@ -815,14 +820,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
                 .is_err()
         );
         lifecycle(&wallet, "rotate-c-terminal", [0x33; 16], sequence, false);
-        assert!(
-            wallet
-                .rotate_integration_with(&owner, rotation, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none(),
-            "historical receipt stays keyless after retirement"
-        );
+        assert_keyless_rotation(&mut wallet, &owner, rotation, &mut entropy);
         let dcommand = enrollment(&wallet, 6, Some(BASE_UTC + 10));
         let sequence = wallet.authority().unwrap().state.sequence;
         let issue = delivered(&mut wallet, &owner, dcommand, &now, &mut entropy);
@@ -1044,13 +1042,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
         assert_eq!(raw(&wallet), snapshot);
         let owner = owner_session(&mut wallet, &mut auth_entropy);
         assert_keyless_enrollment(&mut wallet, &owner, command, &mut entropy);
-        assert!(
-            wallet
-                .rotate_integration_with(&owner, rotation, None, &mut entropy, ordinary_publish)
-                .unwrap()
-                .credential_key
-                .is_none()
-        );
+        assert_keyless_rotation(&mut wallet, &owner, rotation, &mut entropy);
         assert_eq!(wallet.authority().unwrap().state.receive_next, 6);
         let retained_authority = wallet.authority().unwrap().state.authority.clone();
         let rotated_phrase = b"public rotated authority passphrase";
@@ -1318,13 +1310,7 @@ fn metadata_publication_preserves_only_existing_original_proof() {
                 Some(original)
             );
             let owner = owner_session(&mut reopened, &mut ae);
-            assert!(
-                reopened
-                    .enroll_integration_with(&owner, command, None, &mut entropy, ordinary_publish)
-                    .unwrap()
-                    .credential_key
-                    .is_none()
-            );
+            assert_keyless_enrollment(&mut reopened, &owner, command, &mut entropy);
             continue;
         }
         let issued = delivered(&mut wallet, &owner, command, &now, &mut entropy);
@@ -1475,20 +1461,18 @@ fn expiry_maintenance_publication_failures_preserve_receipts_and_error_types() {
             let frontier = wallet.authority().unwrap().state.receive_next;
             let sequence = wallet.authority().unwrap().state.sequence;
             let at = observed(&mut clock, start, 10);
-            let failed = if disclosure {
-                wallet.finish_receive_disclosure(&session, &store, &at, &mut entropy, before)
-            } else {
-                wallet
-                    .receive_authenticated_with(
-                        &session,
-                        request,
-                        &store,
-                        &at,
-                        &mut entropy,
-                        before,
-                    )
-                    .map(|_| ())
+            let receive_at_expiry = |wallet: &mut Wallet, entropy: &mut FixtureEntropy, publish| {
+                if disclosure {
+                    wallet.finish_receive_disclosure(&session, &store, &at, entropy, publish)
+                } else {
+                    wallet
+                        .receive_authenticated_with(
+                            &session, request, &store, &at, entropy, publish,
+                        )
+                        .map(|_| ())
+                }
             };
+            let failed = receive_at_expiry(&mut wallet, &mut entropy, before);
             let phase = if disclosure {
                 "receiveDisclosure"
             } else {
@@ -1501,13 +1485,7 @@ fn expiry_maintenance_publication_failures_preserve_receipts_and_error_types() {
             );
             assert_eq!(raw(&wallet), source);
             assert_eq!(wallet.authority().unwrap().state.sequence, sequence);
-            let failed = if disclosure {
-                wallet.finish_receive_disclosure(&session, &store, &at, &mut entropy, after)
-            } else {
-                wallet
-                    .receive_authenticated_with(&session, request, &store, &at, &mut entropy, after)
-                    .map(|_| ())
-            };
+            let failed = receive_at_expiry(&mut wallet, &mut entropy, after);
             no_disclosure(
                 &format!("receive-{phase}-expiry-after-publication"),
                 failed,
@@ -1556,13 +1534,7 @@ fn expiry_maintenance_publication_failures_preserve_receipts_and_error_types() {
                 );
             }
             let owner = owner_session(&mut wallet, &mut ae);
-            assert!(
-                wallet
-                    .enroll_integration_with(&owner, command, None, &mut entropy, ordinary_publish)
-                    .unwrap()
-                    .credential_key
-                    .is_none()
-            );
+            assert_keyless_enrollment(&mut wallet, &owner, command, &mut entropy);
         }
     }
 }
