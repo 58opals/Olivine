@@ -29,22 +29,25 @@ const SUBMIT_KEY: [u8; 32] = [0xa3; 32];
 const APPROVE_KEY: [u8; 32] = [0xa4; 32];
 const CHECKPOINT_PHRASE: &[u8] = b"public m4e final recovery phrase";
 
-struct FixtureTime {
+struct PaymentScenario {
     clock: AcceptedClock,
     seconds: u64,
+    entropy: FixtureEntropy,
 }
 
-impl FixtureTime {
-    fn new(authority: &Authority) -> Self {
-        Self::starting_at(authority, UTC)
+impl PaymentScenario {
+    fn starting_at(authority: &Authority, utc: u64) -> Self {
+        Self {
+            clock: AcceptedClock::new(authority, utc.max(authority.wallet.effect_floor().unwrap())),
+            seconds: 0,
+            entropy: FixtureEntropy::new(),
+        }
     }
 
-    fn starting_at(authority: &Authority, utc: u64) -> Self {
-        let utc = utc.max(authority.wallet.effect_floor().unwrap());
-        Self {
-            clock: AcceptedClock::new(authority, utc),
-            seconds: 0,
-        }
+    fn after_restart(&mut self, authority: &Authority) {
+        self.clock =
+            AcceptedClock::new(authority, UTC.max(authority.wallet.effect_floor().unwrap()));
+        self.seconds = 0;
     }
 
     fn next(&mut self, authority: &Authority) -> Sample {
@@ -53,9 +56,137 @@ impl FixtureTime {
         now
     }
 
-    fn sync(&mut self, authority: &Authority) -> [Sample; 3] {
-        std::array::from_fn(|_| self.next(authority))
+    fn reply(
+        &mut self,
+        a: &mut Authority,
+        actor: &Session,
+        command: Command,
+        at: &Sample,
+    ) -> Frame {
+        let (reply, recipe) = a.payment_reply(actor, command, Some(at), &mut self.entropy);
+        ok(a.check_reply_time_with(actor, &recipe, Some(at), &mut self.entropy));
+        reply
     }
+
+    fn enroll(&mut self, a: &mut Authority, owner: &Session, at: &Sample) -> CredentialIssue {
+        let (credential, recipe) = enroll(a, owner, at, &mut self.entropy, 0xa1, None);
+        ok(a.check_reply_time_with(owner, &recipe, Some(at), &mut self.entropy));
+        credential
+    }
+
+    fn receive(&mut self, a: &mut Authority, actor: &Session, at: &Sample) {
+        let reply = self.reply(
+            a,
+            actor,
+            Command::Receive(ReceiveRequest {
+                wallet_id: WALLET,
+                account_id: ACCOUNT,
+                profile: CHIPNET,
+                request_key: [0xa0; 32],
+            }),
+            at,
+        );
+        assert_eq!(
+            text(field(&data(&reply), "operation"), "script_hex"),
+            RECEIVE_SCRIPT
+        );
+    }
+
+    fn prepare<T>(
+        &mut self,
+        a: &mut Authority,
+        actor: &Session,
+        label: &str,
+        amount_sat: u64,
+        before: &Sample,
+        check_started: impl FnOnce(&Authority) -> T,
+    ) -> (wallet::PrepareRequest, [u8; 16], T) {
+        let prepare = wallet::PrepareRequest {
+            wallet_id: WALLET,
+            account_id: ACCOUNT,
+            profile: CHIPNET,
+            request_key: PREPARE_KEY,
+            recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
+            amount_sat,
+            limits: Default::default(),
+        };
+        let work = a
+            .start_prepare_with(actor, prepare, Some(before), &mut self.entropy)
+            .unwrap();
+        let started = check_started(a);
+        let at = self.next(a);
+        let (reply, recipe) = ok(a.prepare_reply_with(
+            actor,
+            wire::CorrelationId::new(label).unwrap(),
+            prepare,
+            work,
+            Some(&at),
+            &mut self.entropy,
+        ));
+        ok(a.check_reply_time_with(actor, &recipe, Some(&at), &mut self.entropy));
+        (prepare, reply_operation(&reply), started)
+    }
+
+    fn sign(&mut self, a: &mut Authority, requested_at: &Sample) {
+        let work = a
+            .wallet
+            .runtime_sign_ready_start(a.headers.as_ref().unwrap(), requested_at)
+            .unwrap()
+            .unwrap();
+        let sign_at = self.next(a);
+        a.wallet
+            .runtime_sign_ready_finish(
+                work,
+                a.headers.as_ref().unwrap(),
+                &sign_at,
+                &mut self.entropy,
+            )
+            .unwrap();
+    }
+
+    fn relay_ready(&mut self, a: &mut Authority) -> (Sample, TcpStream) {
+        let at = self.next(a);
+        let mut remote = relay_peer(a, &at);
+        relay::no_bytes(&mut remote);
+        (at, remote)
+    }
+
+    fn transmit(
+        &mut self,
+        a: &mut Authority,
+        admitted_at: &Sample,
+        mut remote: TcpStream,
+    ) -> Vec<u8> {
+        // Use the conservative post-write checkpoint under historical fixture time.
+        a.clock = Some(clock(a, admitted_at.utc()).0);
+        assert!(a.sample().is_none());
+        let write_at = self.next(a);
+        relay::finish_relay(a, &write_at, &mut self.entropy, &mut remote, &[])
+    }
+
+    fn reconcile(
+        &mut self,
+        a: &mut Authority,
+        responses: &[&[u8]],
+        after_response: impl FnMut(&Wallet, &ChainStore, usize),
+    ) -> (crate::synchronization::SyncProgress, Sample) {
+        let samples: [Sample; 3] = std::array::from_fn(|_| self.next(a));
+        let progress = run_loopback(
+            &mut a.wallet,
+            a.headers.as_mut().unwrap(),
+            &a.spool,
+            samples.each_ref(),
+            responses,
+            after_response,
+        );
+        (progress, samples[2].clone())
+    }
+}
+
+fn reply_operation(reply: &Frame) -> [u8; 16] {
+    bytes(text(field(&data(reply), "operation"), "operation_id"))
+        .try_into()
+        .unwrap()
 }
 
 fn point(height: u32, raw: &[u8]) -> ChainPoint {
@@ -212,6 +343,35 @@ fn funding_bodies() -> Vec<Vec<u8>> {
     .collect()
 }
 
+fn open_mined_wallet(
+    scratch: &Scratch,
+    context: &[[u8; 80]],
+    created_at: u64,
+) -> (Runtime, std::path::PathBuf, std::path::PathBuf) {
+    let wallet_path = scratch.path("w");
+    let store_path = scratch.path("headers");
+    pc::create_m4e_wallet(&wallet_path, created_at);
+    let store = ChainStore::create(&store_path, CHIPNET, context).unwrap();
+    let runtime = unlock_existing(
+        Runtime::open(Config {
+            profile: CHIPNET,
+            state_dir: wallet_path.clone(),
+            peer: scratch.1.local_addr().unwrap(),
+            headers: Some(store),
+        })
+        .unwrap(),
+    );
+    (runtime, wallet_path, store_path)
+}
+
+fn branch_fixture() -> Value {
+    json::parse(
+        include_bytes!("../../../../../tests/fixtures/chipnet-m4e-admitted-reorg-v1.json"),
+        Limits::SNAPSHOT,
+    )
+    .unwrap()
+}
+
 fn funding_context() -> Vec<[u8; 80]> {
     include_str!("../../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
         .lines()
@@ -240,20 +400,6 @@ fn relay_peer(a: &mut Authority, at: &Sample) -> TcpStream {
     relay::attach_ready(a, candidate, Duration::from_secs(3)).0
 }
 
-fn transmit(
-    a: &mut Authority,
-    time: &mut FixtureTime,
-    admitted_at: &Sample,
-    entropy: &mut FixtureEntropy,
-    mut remote: TcpStream,
-) -> Vec<u8> {
-    // Use the conservative post-write checkpoint under historical fixture time.
-    a.clock = Some(clock(a, admitted_at.utc()).0);
-    assert!(a.sample().is_none());
-    let write_at = time.next(a);
-    relay::finish_relay(a, &write_at, entropy, &mut remote, &[])
-}
-
 #[test]
 fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopback() {
     // From the fixture: B matures at 325728 and B2 is still immature.
@@ -262,32 +408,16 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     const FEE: u64 = 185;
     const SEND: u64 = ELIGIBLE - FEE;
     const BEFORE_RECEIPT: u64 = 1_790_714_700;
-    let branch = json::parse(
-        include_bytes!("../../../../../tests/fixtures/chipnet-m4e-admitted-reorg-v1.json"),
-        Limits::SNAPSHOT,
-    )
-    .unwrap();
+    let branch = branch_fixture();
     let mature_terminal = bytes(text(field(&branch, "wire"), "mature_terminal_headers_hex"));
     let funding = funding_bodies();
     let headers = funding.iter().map(|raw| header(raw)).collect::<Vec<_>>();
     let mature = point(325_728, funding.last().unwrap());
     let context = funding_context();
     let scratch = Scratch::new();
-    let wallet_path = scratch.path("w");
-    pc::create_m4e_wallet(&wallet_path, BEFORE_RECEIPT);
-    let store = ChainStore::create(&scratch.path("headers"), CHIPNET, &context).unwrap();
-    let mut runtime = unlock_existing(
-        Runtime::open(Config {
-            profile: CHIPNET,
-            state_dir: wallet_path,
-            peer: scratch.1.local_addr().unwrap(),
-            headers: Some(store),
-        })
-        .unwrap(),
-    );
+    let (mut runtime, _, _) = open_mined_wallet(&scratch, &context, BEFORE_RECEIPT);
     let a = &mut runtime.authority;
-    let mut time = FixtureTime::starting_at(a, BEFORE_RECEIPT);
-    let mut entropy = FixtureEntropy::new();
+    let mut run = PaymentScenario::starting_at(a, BEFORE_RECEIPT);
     let owner = owner_session(a, None);
     let fresh = saved(a);
     assert_eq!(
@@ -295,8 +425,9 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
         crate::authority::Policy::ApprovalRequired
     );
     assert_eq!(fresh.policy_revision, 2);
-    let policy_at = time.next(a);
-    let (_, recipe) = a.payment_reply(
+    let policy_at = run.next(a);
+    run.reply(
+        a,
         &owner,
         Command::SetPaymentPolicy(PolicyRequest {
             wallet_id: WALLET,
@@ -304,13 +435,10 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
             expected_policy_revision: 2,
             policy: PaymentPolicy::Autonomous,
         }),
-        Some(&policy_at),
-        &mut entropy,
+        &policy_at,
     );
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&policy_at), &mut entropy));
-    let enrollment_at = time.next(a);
-    let (credential, recipe) = enroll(a, &owner, &enrollment_at, &mut entropy, 0xa1, None);
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&enrollment_at), &mut entropy));
+    let enrollment_at = run.next(a);
+    let credential = run.enroll(a, &owner, &enrollment_at);
     let enrollment = saved(a);
     assert_issue_receipt(&enrollment, 0xa1);
     assert!(enrollment.scan.utxos.is_empty());
@@ -322,7 +450,7 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
 
     // Use that same grant to allocate the address before the mined fixture
     // outputs can enter the wallet's scan or become eligible to spend.
-    let receive_at = time.next(a);
+    let receive_at = run.next(a);
     let actor = session(
         a,
         Some(&receive_at),
@@ -330,69 +458,22 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
         credential.credential_generation,
         *credential.credential_key.as_ref().unwrap().as_bytes(),
     );
-    let (receive, recipe) = a.payment_reply(
-        &actor,
-        Command::Receive(ReceiveRequest {
-            wallet_id: WALLET,
-            account_id: ACCOUNT,
-            profile: CHIPNET,
-            request_key: [0xa0; 32],
-        }),
-        Some(&receive_at),
-        &mut entropy,
-    );
-    ok(a.check_reply_time_with(&actor, &recipe, Some(&receive_at), &mut entropy));
-    assert_eq!(
-        text(field(&data(&receive), "operation"), "script_hex"),
-        RECEIVE_SCRIPT
-    );
+    run.receive(a, &actor, &receive_at);
     let receipt_time = u32::from_le_bytes(headers[2][68..72].try_into().unwrap());
     assert!(receive_at.utc() < u64::from(receipt_time));
 
     // Advance both fixture clocks to the selected maturity tip's time.
-    time.seconds = UTC - BEFORE_RECEIPT;
-    let begin = time.next(a);
+    run.seconds = UTC - BEFORE_RECEIPT;
+    let begin = run.next(a);
     let store = a.headers.as_mut().unwrap();
     a.wallet.begin_sync(store.chain(), &begin).unwrap();
     store.admit_batch(&headers[1..], UTC).unwrap();
     scan_funding(&mut a.wallet, store.chain(), &funding, &headers);
-    let mature_samples = time.sync(a);
-    let complete = run_loopback(
-        &mut a.wallet,
-        a.headers.as_mut().unwrap(),
-        &a.spool,
-        mature_samples.each_ref(),
-        &[&mature_terminal],
-        |_, _, _| {},
-    );
+    let (complete, _mature_finished_at) = run.reconcile(a, &[&mature_terminal], |_, _, _| {});
     assert!(complete.view.spend_ready);
     assert_totals(&complete.view, mature, 5_005, 3_003, ELIGIBLE);
-    let prepare = wallet::PrepareRequest {
-        wallet_id: WALLET,
-        account_id: ACCOUNT,
-        profile: CHIPNET,
-        request_key: PREPARE_KEY,
-        recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
-        amount_sat: SEND,
-        limits: Default::default(),
-    };
-    let before = time.next(a);
-    let work = a
-        .start_prepare_with(&actor, prepare, Some(&before), &mut entropy)
-        .unwrap();
-    let prepared_at = time.next(a);
-    let (prepared, recipe) = ok(a.prepare_reply_with(
-        &actor,
-        wire::CorrelationId::new("yolo").unwrap(),
-        prepare,
-        work,
-        Some(&prepared_at),
-        &mut entropy,
-    ));
-    ok(a.check_reply_time_with(&actor, &recipe, Some(&prepared_at), &mut entropy));
-    let operation_id = bytes(text(field(&data(&prepared), "operation"), "operation_id"))
-        .try_into()
-        .unwrap();
+    let before = run.next(a);
+    let (prepare, operation_id, ()) = run.prepare(a, &actor, "yolo", SEND, &before, |_| ());
     let prepared = saved(a);
     let operation = payment_operation(&prepared);
     assert_eq!(operation.origin_grant_id, Some(credential.grant_id));
@@ -408,32 +489,18 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     );
     assert!(preview.change.is_none());
 
-    let submit_at = time.next(a);
+    let submit_at = run.next(a);
     let submit = OperationRequest {
         wallet_id: WALLET,
         operation_id,
         request_key: SUBMIT_KEY,
     };
-    let (_, recipe) = a.payment_reply(
-        &actor,
-        Command::SubmitPayment(submit),
-        Some(&submit_at),
-        &mut entropy,
-    );
-    ok(a.check_reply_time_with(&actor, &recipe, Some(&submit_at), &mut entropy));
+    run.reply(a, &actor, Command::SubmitPayment(submit), &submit_at);
     let intended = saved(a);
     let detail = payment(payment_operation(&intended));
     assert_eq!(detail.state, PaymentState::Ready);
     assert!(detail.approval.is_none() && detail.signed.is_none());
-    let work = a
-        .wallet
-        .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &submit_at)
-        .unwrap()
-        .unwrap();
-    let sign_at = time.next(a);
-    a.wallet
-        .runtime_sign_ready_finish(work, a.headers.as_ref().unwrap(), &sign_at, &mut entropy)
-        .unwrap();
+    run.sign(a, &submit_at);
     let signed = saved(a);
     let evidence = payment(payment_operation(&signed)).signed.as_ref().unwrap();
     assert_eq!(evidence.bytes.len(), FEE as usize);
@@ -444,12 +511,13 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
     outputs.extend_from_slice(&prepare.recipient_script);
     assert_eq!(&evidence.bytes[146..181], outputs.as_slice());
 
-    let admit_at = time.next(a);
-    let mut remote = relay_peer(a, &admit_at);
+    let (admit_at, mut remote) = run.relay_ready(a);
+    assert!(
+        a.admit_relay_with(Some(&admit_at), &mut run.entropy)
+            .unwrap()
+    );
     relay::no_bytes(&mut remote);
-    assert!(a.admit_relay_with(Some(&admit_at), &mut entropy).unwrap());
-    relay::no_bytes(&mut remote);
-    let transmitted = transmit(a, &mut time, &admit_at, &mut entropy, remote);
+    let transmitted = run.transmit(a, &admit_at, remote);
     assert_eq!(transmitted.len(), 24 + FEE as usize);
     assert_eq!(&transmitted[4..16], b"tx\0\0\0\0\0\0\0\0\0\0");
     assert_eq!(&transmitted[24..], evidence.bytes.as_slice());
@@ -471,18 +539,9 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
         TransportOutcome::LocalWriteComplete
     );
     let before_replay = fs::read(a.spool.join("wallet.oliv")).unwrap();
-    let replay_at = time.next(a);
-    let (replay, recipe) = a.payment_reply(
-        &actor,
-        Command::SubmitPayment(submit),
-        Some(&replay_at),
-        &mut entropy,
-    );
-    ok(a.check_reply_time_with(&actor, &recipe, Some(&replay_at), &mut entropy));
-    assert_eq!(
-        bytes(text(field(&data(&replay), "operation"), "operation_id")),
-        operation_id
-    );
+    let replay_at = run.next(a);
+    let replay = run.reply(a, &actor, Command::SubmitPayment(submit), &replay_at);
+    assert_eq!(reply_operation(&replay), operation_id);
     assert_eq!(
         fs::read(a.spool.join("wallet.oliv")).unwrap(),
         before_replay
@@ -492,11 +551,7 @@ fn autonomous_grant_spends_all_eligible_bch_received_after_enrollment_on_loopbac
 
 #[test]
 fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
-    let branch = json::parse(
-        include_bytes!("../../../../../tests/fixtures/chipnet-m4e-admitted-reorg-v1.json"),
-        Limits::SNAPSHOT,
-    )
-    .unwrap();
+    let branch = branch_fixture();
     let wire_answers = field(&branch, "wire");
     let body_answers = field(wire_answers, "block_frames_hex");
     let mature_terminal = bytes(text(wire_answers, "mature_terminal_headers_hex"));
@@ -563,44 +618,17 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
 
     let context = funding_context();
     let scratch = Scratch::new();
-    let wallet_path = scratch.path("w");
-    let store_path = scratch.path("headers");
-    pc::create_m4e_wallet(&wallet_path, UTC);
-    let config = |headers| Config {
-        profile: CHIPNET,
-        state_dir: wallet_path.clone(),
-        peer: scratch.1.local_addr().unwrap(),
-        headers: Some(headers),
-    };
-    let store = ChainStore::create(&store_path, CHIPNET, &context).unwrap();
-    let mut runtime = unlock_existing(Runtime::open(config(store)).unwrap());
+    let (mut runtime, wallet_path, store_path) = open_mined_wallet(&scratch, &context, UTC);
     let a = &mut runtime.authority;
-    let mut time = FixtureTime::new(a);
-    let mut entropy = FixtureEntropy::new();
+    let mut run = PaymentScenario::starting_at(a, UTC);
     let owner = owner_session(a, None);
-    let initial = time.next(a);
-    let (receive, recipe) = a.payment_reply(
-        &owner,
-        Command::Receive(ReceiveRequest {
-            wallet_id: WALLET,
-            account_id: ACCOUNT,
-            profile: CHIPNET,
-            request_key: [0xa0; 32],
-        }),
-        Some(&initial),
-        &mut entropy,
-    );
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&initial), &mut entropy));
-    assert_eq!(
-        text(field(&data(&receive), "operation"), "script_hex"),
-        RECEIVE_SCRIPT
-    );
-    let enrollment_sample = time.next(a);
-    let (credential, recipe) = enroll(a, &owner, &enrollment_sample, &mut entropy, 0xa1, None);
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&enrollment_sample), &mut entropy));
+    let initial = run.next(a);
+    run.receive(a, &owner, &initial);
+    let enrollment_sample = run.next(a);
+    let credential = run.enroll(a, &owner, &enrollment_sample);
     assert_issue_receipt(&saved(a), 0xa1);
 
-    let begin = time.next(a);
+    let begin = run.next(a);
     let store = a.headers.as_mut().unwrap();
     a.wallet.begin_sync(store.chain(), &begin).unwrap();
     assert_scope(&saved(a));
@@ -615,20 +643,12 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     assert_eq!(a.wallet.scanned_utxos().unwrap(), coins);
     assert_eq!(a.wallet.scanned_transactions().unwrap(), history);
 
-    let mature_samples = time.sync(a);
-    let complete = run_loopback(
-        &mut a.wallet,
-        a.headers.as_mut().unwrap(),
-        &a.spool,
-        mature_samples.each_ref(),
-        &[&mature_terminal],
-        |_, _, _| {},
-    );
+    let (complete, _mature_finished_at) = run.reconcile(a, &[&mature_terminal], |_, _, _| {});
     assert!(complete.header_complete && complete.view.spend_ready);
     assert_eq!(complete.view.availability, ChainAvailability::Current);
     assert_totals(&complete.view, mature, 5_005, 3_003, 2_002);
 
-    let prepare_at = time.next(a);
+    let prepare_at = run.next(a);
     let actor = session(
         a,
         Some(&prepare_at),
@@ -636,35 +656,14 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         credential.credential_generation,
         *credential.credential_key.as_ref().unwrap().as_bytes(),
     );
-    let prepare = wallet::PrepareRequest {
-        wallet_id: WALLET,
-        account_id: ACCOUNT,
-        profile: CHIPNET,
-        request_key: PREPARE_KEY,
-        recipient_script: bytes(RECIPIENT_SCRIPT).try_into().unwrap(),
-        amount_sat: 1_700,
-        limits: Default::default(),
-    };
-    let work = a
-        .start_prepare_with(&actor, prepare, Some(&prepare_at), &mut entropy)
-        .unwrap();
-    let preparing = saved(a);
-    let preparation = payment(payment_operation(&preparing));
-    assert_eq!(preparation.state, PaymentState::Preparing);
-    assert!(!preparation.liability_held() && preparation.attempts.is_empty());
-    let prepared_at = time.next(a);
-    let (reply, recipe) = ok(a.prepare_reply_with(
-        &actor,
-        wire::CorrelationId::new("m4e").unwrap(),
-        prepare,
-        work,
-        Some(&prepared_at),
-        &mut entropy,
-    ));
-    ok(a.check_reply_time_with(&actor, &recipe, Some(&prepared_at), &mut entropy));
-    let operation_id: [u8; 16] = bytes(text(field(&data(&reply), "operation"), "operation_id"))
-        .try_into()
-        .unwrap();
+    let (prepare, operation_id, preparing) =
+        run.prepare(a, &actor, "m4e", 1_700, &prepare_at, |a| {
+            let preparing = saved(a);
+            let preparation = payment(payment_operation(&preparing));
+            assert_eq!(preparation.state, PaymentState::Preparing);
+            assert!(!preparation.liability_held() && preparation.attempts.is_empty());
+            preparing
+        });
     let prepared = saved(a);
     let operation = payment_operation(&prepared);
     assert_same_origin(payment_operation(&preparing), operation);
@@ -703,23 +702,14 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     );
     assert!(!spending_gate_clear(&prepared));
 
-    let submit_at = time.next(a);
+    let submit_at = run.next(a);
     let submit = OperationRequest {
         wallet_id: WALLET,
         operation_id,
         request_key: SUBMIT_KEY,
     };
-    let (reply, recipe) = a.payment_reply(
-        &actor,
-        Command::SubmitPayment(submit),
-        Some(&submit_at),
-        &mut entropy,
-    );
-    ok(a.check_reply_time_with(&actor, &recipe, Some(&submit_at), &mut entropy));
-    assert_eq!(
-        bytes(text(field(&data(&reply), "operation"), "operation_id")),
-        operation_id
-    );
+    let reply = run.reply(a, &actor, Command::SubmitPayment(submit), &submit_at);
+    assert_eq!(reply_operation(&reply), operation_id);
     let pending = saved(a);
     assert_eq!(
         pending.default_policy,
@@ -738,8 +728,9 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
             .is_none()
     );
 
-    let approve_at = time.next(a);
-    let (approved, recipe) = a.payment_reply(
+    let approve_at = run.next(a);
+    let approved = run.reply(
+        a,
         &owner,
         Command::ApprovePayment(wire::ApprovalRequest {
             wallet_id: WALLET,
@@ -749,29 +740,16 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
             expected_policy_revision: 2,
             expected_recovery_generation: RECOVERY,
         }),
-        Some(&approve_at),
-        &mut entropy,
+        &approve_at,
     );
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&approve_at), &mut entropy));
-    assert_eq!(
-        bytes(text(field(&data(&approved), "operation"), "operation_id")),
-        operation_id
-    );
+    assert_eq!(reply_operation(&approved), operation_id);
     let intended = saved(a);
     assert_same_origin(operation, payment_operation(&intended));
     let detail = payment(payment_operation(&intended));
     assert_eq!(detail.state, PaymentState::Ready);
     assert!(detail.submission_requested);
     assert!(!detail.liability_held() && detail.attempts.is_empty() && detail.signed.is_none());
-    let work = a
-        .wallet
-        .runtime_sign_ready_start(a.headers.as_ref().unwrap(), &approve_at)
-        .unwrap()
-        .unwrap();
-    let sign_at = time.next(a);
-    a.wallet
-        .runtime_sign_ready_finish(work, a.headers.as_ref().unwrap(), &sign_at, &mut entropy)
-        .unwrap();
+    run.sign(a, &approve_at);
     let signed = saved(a);
     assert_same_origin(operation, payment_operation(&signed));
     assert_eq!(
@@ -802,11 +780,12 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         }
     }
 
-    let admit_at = time.next(a);
-    let mut remote = relay_peer(a, &admit_at);
-    relay::no_bytes(&mut remote);
+    let (admit_at, mut remote) = run.relay_ready(a);
     ok(a.sources());
-    assert!(a.admit_relay_with(Some(&admit_at), &mut entropy).unwrap());
+    assert!(
+        a.admit_relay_with(Some(&admit_at), &mut run.entropy)
+            .unwrap()
+    );
     assert!(matches!(a.relay, Some(RelaySlot::Sending { .. })));
     let admitted = saved(a);
     assert_same_origin(operation, payment_operation(&admitted));
@@ -839,7 +818,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     assert_eq!(attempt.authority.principal_id, credential.integration_id);
     relay::no_bytes(&mut remote);
 
-    let transmitted = transmit(a, &mut time, &admit_at, &mut entropy, remote);
+    let transmitted = run.transmit(a, &admit_at, remote);
     assert_eq!(transmitted, tx_frame);
     let ended = saved(a);
     assert_eq!(ended.last_effect, admitted.last_effect);
@@ -860,8 +839,13 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
 
     // One exact frame crossed loopback, and the handoff left a liability.
     // Close the writer and use only the released checkpoint for recovery.
-    let stopped_at = time.next(a);
-    let (_, shutdown) = a.kernel_reply(&owner, Command::Shutdown, Some(&stopped_at), &mut entropy);
+    let stopped_at = run.next(a);
+    let (_, shutdown) = a.kernel_reply(
+        &owner,
+        Command::Shutdown,
+        Some(&stopped_at),
+        &mut run.entropy,
+    );
     assert_eq!(a.phase(), ProcessState::Stopping);
     assert!(shutdown.retires_connection());
     runtime.endpoints.close().unwrap();
@@ -908,7 +892,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         .unwrap()
         .try_into()
         .unwrap();
-    unlock_restored(a, owner_key, &mut entropy);
+    unlock_restored(a, owner_key, &mut run.entropy);
     let envelope = fs::read(restored_wallet.join("wallet.oliv")).unwrap();
     let restored_header = Header::parse(&envelope, CHIPNET, Kind::Snapshot).unwrap();
     let restored_key = Key::derive(PASS, &restored_header.salt).unwrap();
@@ -957,15 +941,15 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
             &owner,
             Command::Read(wallet::ReadRequest::GetRecoveryStatus { wallet_id: WALLET }),
             None,
-            &mut entropy,
+            &mut run.entropy,
         )
         .0
         .as_bytes(),
     )
     .unwrap();
     let commitment = status.into_recovery_state_commitment().unwrap();
-    let mut time = FixtureTime::new(a);
-    let activate_at = time.next(a);
+    run.after_restart(a);
+    let activate_at = run.next(a);
     let enable = wire::EnableRequest {
         wallet_id: WALLET,
         request_key: restore.request_key(commitment),
@@ -982,9 +966,9 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         &owner,
         Command::ActivateRecovery(activate),
         Some(&activate_at),
-        &mut entropy,
+        &mut run.entropy,
     );
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut entropy));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut run.entropy));
     let activated = read_restored(a);
     assert!(!activated.restricted && activated.restore.unwrap().activation.is_some());
     assert_restored(&activated, ended_operation, &coins, &history);
@@ -993,15 +977,15 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         &owner,
         Command::ActivateRecovery(activate),
         Some(&activate_at),
-        &mut entropy,
+        &mut run.entropy,
     );
-    ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut entropy));
+    ok(a.check_reply_time_with(&owner, &recipe, Some(&activate_at), &mut run.entropy));
     assert_eq!(receipt.as_bytes(), replay.as_bytes());
     let (generic, _) = a.kernel_reply(
         &owner,
         Command::EnableWallet(enable),
         Some(&activate_at),
-        &mut entropy,
+        &mut run.entropy,
     );
     assert_eq!(error(&generic), RefusalCode::AccountRestricted);
     assert_eq!(
@@ -1009,32 +993,20 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         activation_snapshot
     );
 
-    let fresh_samples = time.sync(a);
-    let held = run_loopback(
-        &mut a.wallet,
-        a.headers.as_mut().unwrap(),
-        &a.spool,
-        fresh_samples.each_ref(),
-        &[&mature_terminal],
-        |_, _, _| {},
-    );
+    let (held, fresh_finished_at) = run.reconcile(a, &[&mature_terminal], |_, _, _| {});
     assert_eq!(held.view.availability, ChainAvailability::Current);
     assert_eq!(held.view.blocker, Some(Blocker::PendingReconciliation));
     assert!(!held.view.spend_ready);
     assert!(
         a.wallet
-            .runtime_relay_candidate(a.headers.as_ref().unwrap(), &fresh_samples[2])
+            .runtime_relay_candidate(a.headers.as_ref().unwrap(), &fresh_finished_at)
             .unwrap()
             .is_none()
     );
     let retained_bindings = activated.authority.request_bindings.clone();
 
-    let inclusion_samples = time.sync(a);
-    let complete = run_loopback(
-        &mut a.wallet,
-        a.headers.as_mut().unwrap(),
-        &a.spool,
-        inclusion_samples.each_ref(),
+    let (complete, inclusion_finished_at) = run.reconcile(
+        a,
         &[&inclusion_headers, &inclusion_terminal, &inclusion_frame],
         |_, _, _| {},
     );
@@ -1065,7 +1037,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
         supporting_point: inclusion,
         transaction_id: txid,
         account_scan_tip: inclusion,
-        observed_at_utc: inclusion_samples[2].utc(),
+        observed_at_utc: inclusion_finished_at.utc(),
         invalidated_at_view: None,
     });
     assert_eq!(payment_operation(&confirmed), &confirmed_operation);
@@ -1098,14 +1070,10 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     detail.resolution_history[0].invalidated_at_view = Some(winner);
     assert!(detail.ordinary_eligibility_retired());
     assert_eq!(detail.next_ordinary_relay_at_utc().unwrap(), None);
-    let winner_samples = time.sync(a);
     let snapshot_path = a.spool.join("wallet.oliv");
     let mut saw_header = false;
-    let complete = run_loopback(
-        &mut a.wallet,
-        a.headers.as_mut().unwrap(),
-        &a.spool,
-        winner_samples.each_ref(),
+    let (complete, _winner_finished_at) = run.reconcile(
+        a,
         &[
             &winner_headers,
             &inclusion_terminal,
@@ -1161,7 +1129,7 @@ fn final_checkpoint_preserves_admitted_liability_and_reconciles_on_loopback() {
     );
     let mut runtime = Runtime::open(config(store)).unwrap();
     let a = &mut runtime.authority;
-    unlock_restored(a, owner_key, &mut entropy);
+    unlock_restored(a, owner_key, &mut run.entropy);
     let reopened = read_restored(a);
     assert_scope(&reopened);
     assert_restored(&reopened, &restored_operation, &coins, &history);
