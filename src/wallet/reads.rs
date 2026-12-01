@@ -448,7 +448,7 @@ impl Wallet {
             } => {
                 owner_only(session)?;
                 check_scope(state, wallet_id, None)?;
-                if state.restricted || !matches!(state.seed, crate::bip32::Seed::Words(_)) {
+                if state.restricted || !state.seed.is_words() {
                     return Err(Error::AuthorityUnavailable);
                 }
                 operation_json(

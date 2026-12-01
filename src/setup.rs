@@ -2,6 +2,8 @@
 
 use crate::{
     authority::Policy,
+    bip32::AccountPath,
+    cashaddr,
     chain_https::ChainSource,
     chain_store::ChainStore,
     contextual::Profile,
@@ -12,7 +14,7 @@ use crate::{
     },
     runtime::{Config, Runtime},
     runtime_client::{self, CredentialName, OwnerContext},
-    wallet::{ReadRequest, RecoveryProjection, Wallet},
+    wallet::{MnemonicOptions, ReadRequest, RecoveryProjection, Wallet},
 };
 use std::{
     collections::BTreeMap,
@@ -68,7 +70,7 @@ Usage:
   olivine setup dedicated --directory ABS --profile mainnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--scan-start current]
   olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL [--scan-start current]
   olivine setup start [--directory ABS] [--peer IP:PORT]
-  olivine setup init [--directory ABS] --profile mainnet|chipnet
+  olivine setup init [--directory ABS] --profile mainnet|chipnet [--account-path M] [--seed-passphrase]
   olivine setup serve [--directory ABS] --peer IP:PORT
   olivine setup serve [--directory ABS] --receive-directory ABS
   olivine setup serve [--directory ABS] --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--https-broadcast URL]
@@ -101,7 +103,7 @@ Usage:
   olivine setup reject-payment [--directory ABS] --operation-id ID --preview-digest HEX --request-key HEX
   olivine setup export-recovery [--directory ABS] --filename NAME
   olivine setup backup-words [--directory ABS]
-  olivine setup restore-words --directory NEW_ABS --profile mainnet|chipnet [--passphrase-stdin]
+  olivine setup restore-words --directory NEW_ABS --profile mainnet|chipnet [--account-path M] [--seed-passphrase] [--expected-first-receive ADDRESS] [--passphrase-stdin]
   olivine setup restore-saved-words --directory NEW_ABS --pairing-directory ABS --backup-directory ABS --invitation HEX
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N
@@ -170,12 +172,19 @@ options as the saved launcher. Stop that launcher first. Export reads the separa
 recovery phrase on protected FIFO stdin. Handoff issuance reads the saved receive operation
 and prints only its invitation. It also supports a socket-free receive-directory launcher.
 Activate only after confirming all other writers are fenced and none advanced past the point.
-Backup-words displays the new wallet's 24 recovery words only in the owner Terminal.
-Stop the selected wallet first. Restore-words reads the words privately and creates a
-restricted wallet. New wallets use the English BIP39 wordlist and an empty BIP39 passphrase.
+Backup-words displays the wallet's English BIP39 words only in the owner Terminal.
+Stop the selected wallet first. Restore-words accepts checksum-valid 12, 15, 18, 21
+or 24 words and creates a restricted wallet. New wallets default to 24 words and an
+empty BIP39 seed passphrase. The default account paths are m/44'/145'/0' (Mainnet)
+and m/44'/1'/0' (Chipnet). Use --account-path for an absolute BIP32 account path.
 On an owner-controlled device, restore-words and prove-recovery-words accept
 --passphrase-stdin with protected FIFO input containing the words and local vault
 passphrase in the same two-field format as restore.
+With --seed-passphrase, restore-words takes words, BIP39 seed passphrase and vault
+passphrase through the same FIFO, or asks privately in Terminal. Init with
+--seed-passphrase takes vault passphrase, seed passphrase and seed confirmation by
+FIFO. The seed passphrase uses UTF-8. Each field starts with a u16 little-endian
+byte length and the last field ends at EOF. Use separate vault and seed passphrases.
 Restore-saved-words uses the protected two-field input with the saved backup
 recovery code and a new local vault passphrase. It returns only the words proof.
 ";
@@ -198,9 +207,9 @@ enum InstallAction {
 }
 
 enum Action {
-    Init(Profile),
+    Init(Profile, SeedSetup),
     Restore(Profile, PathBuf),
-    RestoreWords(Profile, bool),
+    RestoreWords(Profile, bool, SeedSetup, Option<[u8; 20]>),
     RestoreSavedWords(recovery::WordsFromBackup),
     RecoverySweep(recovery_sweep::Options),
     BackupWords,
@@ -254,7 +263,7 @@ enum Action {
 impl Action {
     fn needs_unix_socket_path(&self) -> bool {
         match self {
-            Self::Init(_)
+            Self::Init(..)
             | Self::Restore(..)
             | Self::RestoreWords(..)
             | Self::RestoreSavedWords(_)
@@ -384,6 +393,43 @@ impl Flags {
     }
 }
 
+struct SeedSetup {
+    path: Option<AccountPath>,
+    passphrase: bool,
+}
+
+impl SeedSetup {
+    fn take(flags: &mut Flags) -> Result<Self> {
+        let path = flags.parse_optional("--account-path", |value| {
+            value
+                .to_str()
+                .and_then(|path| path.parse().ok())
+                .ok_or("Use a valid absolute BIP32 account path such as m/44'/145'/0'.")
+        })?;
+        let passphrase = flags.take("--seed-passphrase").is_some();
+        Ok(Self { path, passphrase })
+    }
+
+    fn is_advanced(&self) -> bool {
+        self.path.is_some() || self.passphrase
+    }
+
+    fn path_for(&self, profile: Profile) -> AccountPath {
+        self.path
+            .clone()
+            .unwrap_or_else(|| AccountPath::for_network(profile == Profile::Chipnet))
+    }
+
+    fn input<'a>(&self, seed_passphrase: &'a [u8]) -> Result<MnemonicOptions<'a>> {
+        Ok(MnemonicOptions {
+            seed_passphrase: std::str::from_utf8(seed_passphrase).map_err(
+                |_| "The BIP39 seed passphrase must be valid UTF-8. No wallet was created.",
+            )?,
+            account_path: self.path.clone(),
+        })
+    }
+}
+
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     let Some(action) = args.next() else {
         return Ok(Invocation::Help);
@@ -407,6 +453,8 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             || (matches!(action.to_str(), Some("dedicated" | "onboard" | "launcher"))
                 && flag == "--discover-peers")
             || (action == "onboard" && flag == "--offline")
+            || (matches!(action.to_str(), Some("init" | "restore-words"))
+                && flag == "--seed-passphrase")
             || (matches!(
                 action.to_str(),
                 Some("restore-words" | "prove-recovery-words" | "recovery-sweep")
@@ -549,9 +597,19 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 Action::Restore(profile, package.into())
             } else if action == "restore-words" {
                 let protected_stdin = options.take("--passphrase-stdin").is_some();
-                Action::RestoreWords(profile, protected_stdin)
+                let seed = SeedSetup::take(&mut options)?;
+                let expected = options.parse_optional("--expected-first-receive", |value| {
+                    value
+                        .to_str()
+                        .and_then(|address| {
+                            cashaddr::decode(crate::wallet_state::address_network(profile), address)
+                                .ok()
+                        })
+                        .ok_or("Use the full first receive CashAddr for the selected network.")
+                })?;
+                Action::RestoreWords(profile, protected_stdin, seed, expected)
             } else {
-                Action::Init(profile)
+                Action::Init(profile, SeedSetup::take(&mut options)?)
             }
         }
         Some("backup-words") => Action::BackupWords,
@@ -910,7 +968,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
                 | Action::BackupWords
                 | Action::ProveRecoveryWords(_, false)
                 | Action::Restore(..)
-                | Action::RestoreWords(_, false)
+                | Action::RestoreWords(_, false, ..)
         )
     ) || matches!(&invocation, Invocation::At(_, Action::RecoverySweep(options)) if options.uses_terminal());
     if (terminal_child || terminal_supervisor) && !terminal_action {
@@ -1010,12 +1068,19 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         layout::check_socket_path(&directory)?;
     }
     let action = match action {
-        Action::Init(profile) => return initialize(directory, profile, use_default),
+        Action::Init(profile, seed) => return initialize(directory, profile, use_default, seed),
         Action::Restore(profile, package) => {
             return recovery::restore(directory, profile, package, terminal);
         }
-        Action::RestoreWords(profile, protected_stdin) => {
-            return recovery::restore_words(directory, profile, protected_stdin, terminal);
+        Action::RestoreWords(profile, protected_stdin, seed, expected) => {
+            return recovery::restore_words(
+                directory,
+                profile,
+                protected_stdin,
+                terminal,
+                seed,
+                expected,
+            );
         }
         Action::RestoreSavedWords(backup) => {
             return recovery::restore_saved_words(directory, backup);
@@ -1040,7 +1105,7 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
     };
     let mut layout = Layout::open(directory)?;
     match action {
-        Action::Init(_)
+        Action::Init(..)
         | Action::Restore(..)
         | Action::RestoreWords(..)
         | Action::RestoreSavedWords(_)
@@ -1155,7 +1220,12 @@ fn show_paths() -> Result<()> {
     output(&bytes)
 }
 
-fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result<()> {
+fn initialize(
+    directory: PathBuf,
+    profile: Profile,
+    use_default: bool,
+    seed: SeedSetup,
+) -> Result<()> {
     match fs::symlink_metadata(&directory) {
         Ok(_) => {
             let layout = Layout::open(directory)?;
@@ -1165,6 +1235,11 @@ fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result
                 );
             }
             layout.check_existing()?;
+            if seed.is_advanced() {
+                return Err(
+                    "Advanced account options can only be set when creating a fresh wallet.",
+                );
+            }
             return output(
                 b"Selected the existing setup. Use setup status to inspect its authority.\n",
             );
@@ -1172,10 +1247,44 @@ fn initialize(directory: PathBuf, profile: Profile, use_default: bool) -> Result
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err("Cannot inspect the requested setup path. Keep any existing files."),
     }
-    let material = local_client::read_unlock_stdin().map_err(
-        |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
-    )?;
-    create_layout(directory, profile, use_default, material.as_bytes())?;
+    let raw_vault;
+    let framed;
+    let (vault, seed_passphrase) = if seed.passphrase {
+        framed = local_client::read_account_stdin().map_err(|_| {
+            "Provide the vault passphrase, BIP39 seed passphrase and seed confirmation through a protected FIFO."
+        })?;
+        let [vault, passphrase, confirmation] = framed.fields();
+        if passphrase != confirmation {
+            return Err("BIP39 seed passphrases did not match. No wallet was created.");
+        }
+        if !(16..=1024).contains(&vault.len()) {
+            return Err("Use a vault passphrase of 16–1024 bytes. No wallet was created.");
+        }
+        (vault, passphrase)
+    } else {
+        raw_vault = local_client::read_unlock_stdin().map_err(
+            |_| "Provide the vault passphrase through a protected FIFO on stdin. Use 16–1024 bytes.",
+        )?;
+        (raw_vault.as_bytes(), &[][..])
+    };
+    if seed.is_advanced() {
+        let mnemonic = seed.input(seed_passphrase)?;
+        create_layout_with(directory, profile, use_default, |layout| {
+            Wallet::create_with_mnemonic_options(&layout.wallet(), profile, vault, mnemonic)
+                .map(|_| ())
+                .map_err(|_| INCOMPLETE_SETUP)
+        })?;
+        output(
+            format!(
+                "Network: {}\nAccount path: {}\n",
+                profile.name(),
+                seed.path_for(profile)
+            )
+            .as_bytes(),
+        )?;
+    } else {
+        create_layout(directory, profile, use_default, vault)?;
+    }
     output(b"Created a locked wallet and its checkpoint store. Run setup start or use setup serve in the foreground.\n")
 }
 
@@ -1467,7 +1576,7 @@ mod tests {
         ));
         assert!(matches!(
             invocation(&["init", "--profile", "mainnet"]),
-            Ok(Invocation::At(None, Action::Init(Profile::Mainnet)))
+            Ok(Invocation::At(None, Action::Init(Profile::Mainnet, _)))
         ));
         assert!(matches!(
             invocation(&["status", "--directory", "/tmp/existing"]),

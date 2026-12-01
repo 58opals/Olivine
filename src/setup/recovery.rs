@@ -1,7 +1,7 @@
 //! Guided commands over authenticated export and offline, create-only restore.
 
 use super::{
-    Flags, Owner, Result, USAGE, checkpoint, embedded, first_run,
+    Flags, Owner, Result, SeedSetup, USAGE, checkpoint, embedded, first_run,
     layout::{Layout, PrivateDirectory, checkpoint_context},
     output,
 };
@@ -301,7 +301,7 @@ pub(super) fn backup_words(layout: &Layout, terminal: first_run::TerminalInput<'
         .unlock(phrase.as_bytes())
         .map_err(|_| "Could not unlock the selected wallet.")?;
     drop(phrase);
-    let words = wallet.recovery_words().map_err(|error| match error {
+    let backup = wallet.recovery_words().map_err(|error| match error {
         wallet::Error::UnsupportedData => {
             "This wallet uses the original seed format. Use an encrypted recovery export."
         }
@@ -311,11 +311,28 @@ pub(super) fn backup_words(layout: &Layout, terminal: first_run::TerminalInput<'
         _ => "Could not read recovery words from the selected wallet.",
     })?;
     drop(wallet);
-    tty.write_all(b"Write down these 24 English BIP39 recovery words privately. Use an empty BIP39 passphrase.\n")
-        .and_then(|()| tty.write_all(words.as_bytes()))
-        .and_then(|()| tty.write_all(b"\n"))
-        .and_then(|()| tty.flush())
-        .map_err(|_| "Could not display the recovery words in the owner Terminal.")
+    let words = backup.words.as_bytes();
+    let count = words.split(|&byte| byte == b' ').count();
+    let instructions = if backup.uses_passphrase {
+        "Keep an exact private backup of the BIP39 seed passphrase you entered."
+    } else {
+        "Use an empty BIP39 passphrase."
+    };
+    writeln!(
+        tty,
+        "Write down these {count} English BIP39 recovery words privately. {instructions}"
+    )
+    .and_then(|()| tty.write_all(words))
+    .and_then(|()| {
+        writeln!(
+            tty,
+            "\nNetwork: {}\nAccount path: {}",
+            layout.profile.name(),
+            backup.path
+        )
+    })
+    .and_then(|()| tty.flush())
+    .map_err(|_| "Could not display the recovery words in the owner Terminal.")
 }
 
 pub(super) struct WordsProof {
@@ -453,7 +470,13 @@ pub(super) fn restore_saved_words(directory: PathBuf, backup: WordsFromBackup) -
         })?;
     drop(code);
     let profile = saved.profile();
-    create_words_wallet(directory.clone(), profile, &saved.entropy, &phrase)?;
+    create_words_wallet(
+        directory.clone(),
+        profile,
+        bip32::Seed::Words(*saved.entropy.as_bytes()),
+        phrase.as_bytes(),
+        None,
+    )?;
     let layout = Layout::open(directory)?;
     layout.check_existing()?;
     let wallet = Wallet::open(&layout.wallet(), profile).map_err(|_| WORDS_PARTIAL)?;
@@ -469,30 +492,62 @@ pub(super) fn restore_words(
     profile: Profile,
     protected_stdin: bool,
     terminal: first_run::TerminalInput<'_>,
+    options: SeedSetup,
+    expected: Option<[u8; 20]>,
 ) -> Result<()> {
-    const INVALID_WORDS: &str =
-        "The 24 English recovery words failed BIP39 validation. No wallet was created.";
+    const INVALID_WORDS: &str = "Use checksum-valid English BIP39 recovery words (12, 15, 18, 21 or 24 words). No wallet was created.";
+    const INVALID_INPUT: &str = "Provide the recovery words and passphrases through the protected restore input pipe. No wallet was created.";
+    let seed_from = |words, seed_passphrase| {
+        let entropy = crate::bip39::parse_entropy(words).map_err(|_| INVALID_WORDS)?;
+        Ok::<_, &'static str>(options.input(seed_passphrase)?.seed(entropy, profile))
+    };
     require_fresh_destination(&directory)?;
-    let (entropy, phrase, tty) = if protected_stdin {
-        let (entropy, phrase) = read_protected_words(
-            "Provide the recovery words and new wallet passphrase through the protected restore input pipe. No wallet was created.",
-            INVALID_WORDS,
-        )?;
-        (entropy, phrase, None)
+    let framed;
+    let material;
+    let (seed, vault, tty) = if protected_stdin && options.passphrase {
+        framed = local_client::read_account_stdin().map_err(|_| INVALID_INPUT)?;
+        let [words, seed_passphrase, vault] = framed.fields();
+        if !(16..=1024).contains(&vault.len()) {
+            return Err(INVALID_INPUT);
+        }
+        (seed_from(words, seed_passphrase)?, vault, None)
+    } else if protected_stdin {
+        let (words, phrase) = local_client::read_recovery_stdin().map_err(|_| INVALID_INPUT)?;
+        material = phrase;
+        (seed_from(words.as_bytes(), b"")?, material.as_bytes(), None)
     } else {
         let tty = owner_terminal()?;
         if let first_run::TerminalInput::Unguarded(args) = terminal {
             return first_run::guard_terminal(args);
         }
-        let entropy = read_words_entropy(INVALID_WORDS)?;
-        let phrase = first_run::read_private_terminal(true, terminal)?;
-        (entropy, phrase, Some(tty))
+        let words = first_run::read_hidden_line("Enter the English BIP39 recovery words: ")?;
+        let entropy = crate::bip39::parse_entropy(words.as_bytes()).map_err(|_| INVALID_WORDS)?;
+        let passphrase = options
+            .passphrase
+            .then(first_run::read_seed_passphrase)
+            .transpose()?;
+        let bytes = passphrase
+            .as_ref()
+            .map_or(&[][..], local_client::PrivateLine::as_bytes);
+        let seed = options.input(bytes)?.seed(entropy, profile);
+        drop((words, passphrase));
+        material = first_run::read_private_terminal(true, terminal)?;
+        (seed, material.as_bytes(), Some(tty))
     };
-    let [receive, change] = create_words_wallet(directory, profile, &entropy, &phrase)?;
-    drop((phrase, entropy));
-    let summary = format!(
+    let configured = matches!(seed, bip32::Seed::Configured(_));
+    let [receive, change] = create_words_wallet(directory, profile, seed, vault, expected)?;
+    let mut summary = format!(
         "Restored a locked, restricted wallet. Discovery and prior authority history are incomplete.\nFirst receive address (derived): {receive}\nFirst change address (derived): {change}\n"
     );
+    if configured || options.is_advanced() {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            summary,
+            "Network: {}\nAccount path: {}",
+            profile.name(),
+            options.path_for(profile)
+        );
+    }
     if let Some(mut tty) = tty {
         tty.write_all(summary.as_bytes())
             .and_then(|()| tty.flush())
@@ -505,12 +560,13 @@ pub(super) fn restore_words(
 fn create_words_wallet(
     directory: PathBuf,
     profile: Profile,
-    entropy: &Secret<32>,
-    phrase: &UnlockMaterial,
+    seed: bip32::Seed,
+    phrase: &[u8],
+    expected: Option<[u8; 20]>,
 ) -> Result<[String; 2]> {
     let context = checkpoint_context(profile)?;
     let mut layout = None;
-    let (wallet, addresses) = Wallet::recover_bip39_after_validation(
+    let (wallet, addresses) = Wallet::recover_mnemonic_after_validation(
         || {
             let root = PrivateDirectory::create(directory)?;
             let created = Layout::new(root, profile);
@@ -519,10 +575,16 @@ fn create_words_wallet(
             Ok(path)
         },
         profile,
-        entropy.as_bytes(),
-        phrase.as_bytes(),
+        seed,
+        phrase,
+        expected,
     )
-    .map_err(|_| WORDS_PARTIAL)?;
+    .map_err(|error| match error {
+        wallet::Error::AccountMismatch => {
+            "The first receive address did not match the supplied address. No wallet was created."
+        }
+        _ => WORDS_PARTIAL,
+    })?;
     drop(wallet);
     finish_restore(layout, profile, &context).map_err(|_| WORDS_PARTIAL)?;
     Ok(addresses)

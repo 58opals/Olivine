@@ -375,15 +375,37 @@ pub struct Wallet {
     sync_controller_lease: std::sync::Weak<()>,
 }
 
-#[derive(Clone, Copy)]
 enum Initialization<'a> {
     Fresh {
         policy: authority::Policy,
         fast_start: bool,
+        account: Option<MnemonicOptions<'a>>,
     },
-    RecoveryWords(&'a [u8; 32]),
+    RecoveryWords(bip32::Seed, Option<[u8; 20]>),
     #[cfg(test)]
     LegacyFixture,
+}
+
+pub(crate) struct MnemonicOptions<'a> {
+    pub(crate) seed_passphrase: &'a str,
+    pub(crate) account_path: Option<bip32::AccountPath>,
+}
+
+pub(crate) struct MnemonicBackup {
+    pub(crate) words: bip39::Mnemonic,
+    pub(crate) path: bip32::AccountPath,
+    pub(crate) uses_passphrase: bool,
+}
+
+impl MnemonicOptions<'_> {
+    pub(crate) fn seed(self, entropy: bip39::Entropy, profile: Profile) -> bip32::Seed {
+        bip32::Seed::from_mnemonic(
+            entropy,
+            self.seed_passphrase,
+            self.account_path,
+            profile == Profile::Chipnet,
+        )
+    }
 }
 
 struct InitializedWallet {
@@ -1371,6 +1393,27 @@ impl Wallet {
         .map(|(wallet, _, _)| wallet)
     }
 
+    pub(crate) fn create_with_mnemonic_options(
+        path: &Path,
+        profile: Profile,
+        vault_passphrase: &[u8],
+        options: MnemonicOptions<'_>,
+    ) -> Result<Self> {
+        Self::initialize_new(
+            || Ok(path),
+            profile,
+            vault_passphrase,
+            Initialization::Fresh {
+                policy: authority::Policy::ApprovalRequired,
+                fast_start: false,
+                account: Some(options),
+            },
+            &mut OsEntropy,
+            system_clock(),
+        )
+        .map(|initialized| initialized.wallet)
+    }
+
     #[cfg(test)]
     fn create_with(
         path: &Path,
@@ -1422,7 +1465,11 @@ impl Wallet {
             || Ok(path),
             profile,
             phrase,
-            Initialization::Fresh { policy, fast_start },
+            Initialization::Fresh {
+                policy,
+                fast_start,
+                account: None,
+            },
             entropy,
             clock,
         )?;
@@ -1442,20 +1489,33 @@ impl Wallet {
         clock: Clock,
     ) -> Result<InitializedWallet> {
         passphrase(phrase)?;
-        let (policy, fast_start) = match initialization {
-            Initialization::Fresh { policy, fast_start } => (policy, fast_start),
+        let (policy, fast_start) = match &initialization {
+            Initialization::Fresh {
+                policy, fast_start, ..
+            } => (*policy, *fast_start),
             _ => (authority::Policy::ApprovalRequired, false),
         };
         let now = effect_time(clock, 0)?;
-        let generated;
-        let material = match initialization {
-            Initialization::RecoveryWords(words) => words,
-            _ => {
-                generated = random::<32>(entropy)?;
-                generated.as_bytes()
+        let (seed, restricted, expected_receive) = match initialization {
+            Initialization::RecoveryWords(seed, expected) => (seed, true, expected),
+            Initialization::Fresh { account, .. } => {
+                let generated = random::<32>(entropy)?;
+                let seed = if let Some(options) = account {
+                    let material = bip39::Entropy::from_slice(generated.as_bytes())
+                        .expect("32 bytes are valid BIP39 entropy");
+                    options.seed(material, profile)
+                } else {
+                    bip32::Seed::Words(*generated.as_bytes())
+                };
+                (seed, false, None)
             }
+            #[cfg(test)]
+            Initialization::LegacyFixture => (
+                bip32::Seed::Raw(*random::<32>(entropy)?.as_bytes()),
+                false,
+                None,
+            ),
         };
-        let restricted = matches!(initialization, Initialization::RecoveryWords(_));
         let wallet_id = identity(entropy, |_| false)?;
         let generation = identity(entropy, |id| *id == wallet_id)?;
         let account = identity(entropy, |id| *id == wallet_id || *id == generation)?;
@@ -1484,11 +1544,7 @@ impl Wallet {
             generation,
             sequence: 1,
             account,
-            seed: match initialization {
-                #[cfg(test)]
-                Initialization::LegacyFixture => bip32::Seed::Raw(*material),
-                _ => bip32::Seed::Words(*material),
-            },
+            seed,
             receive_next: 0,
             receive_watch_next: None,
             change_next: 0,
@@ -1519,14 +1575,16 @@ impl Wallet {
             .account(chipnet, true)
             .map_err(|_| Error::Derivation)?;
         let first_addresses = if restricted {
-            let address = |branch: bip32::Key| -> Result<String> {
+            let address_hash = |branch: bip32::Key| -> Result<[u8; 20]> {
                 let key = branch.child(0).map_err(|_| Error::Derivation)?;
-                Ok(cashaddr::encode(
-                    wallet_state::address_network(profile),
-                    &cashaddr::hash160(&key.public_key()),
-                ))
+                Ok(cashaddr::hash160(&key.public_key()))
             };
-            Some([address(receive)?, address(change)?])
+            let receive = address_hash(receive)?;
+            if expected_receive.is_some_and(|expected| expected != receive) {
+                return Err(Error::AccountMismatch);
+            }
+            let network = wallet_state::address_network(profile);
+            Some([receive, address_hash(change)?].map(|hash| cashaddr::encode(network, &hash)))
         } else {
             None
         };
@@ -1712,16 +1770,27 @@ impl Wallet {
     }
 
     /// Available only to the local owner of an authenticated word-based wallet.
-    pub(crate) fn recovery_words(&self) -> Result<bip39::Mnemonic> {
+    pub(crate) fn recovery_words(&self) -> Result<MnemonicBackup> {
         let state = &self.authority()?.state;
-        let bip32::Seed::Words(entropy) = &state.seed else {
+        if !state.seed.is_words() {
             return Err(Error::UnsupportedData);
-        };
+        }
         if state.scan.start == wallet_scan::ScanStart::Pending {
             return Err(Error::StaleState);
         }
         self.current_bytes()?;
-        Ok(bip39::mnemonic(entropy))
+        let (path, uses_passphrase) = match &state.seed {
+            bip32::Seed::Configured(seed) => (seed.path.clone(), seed.uses_passphrase),
+            _ => (
+                bip32::AccountPath::for_network(state.profile == Profile::Chipnet),
+                false,
+            ),
+        };
+        Ok(MnemonicBackup {
+            words: state.seed.mnemonic().ok_or(Error::UnsupportedData)?,
+            path,
+            uses_passphrase,
+        })
     }
 
     /// Authenticate a stopped wallet for an owner-requested network change.
@@ -1750,7 +1819,7 @@ impl Wallet {
             || !state.restricted
             || state.authority_complete
             || state.restore.is_some()
-            || !matches!(state.seed, bip32::Seed::Words(_))
+            || !state.seed.is_words()
             || child_index >= bip32::EXHAUSTED
             || receive_child_hash(&state.seed, profile, child_index)? != *address_hash
         {
@@ -1817,7 +1886,7 @@ impl Wallet {
     pub(crate) fn permits_chipnet_header_bootstrap(&self) -> Result<bool> {
         let state = &self.authority()?.state;
         Ok(state.profile == Profile::Chipnet
-            && matches!(state.seed, bip32::Seed::Words(_))
+            && state.seed.is_words()
             && !state.restricted
             && state.scan.start == wallet_scan::ScanStart::Pending)
     }
@@ -2091,7 +2160,7 @@ impl Wallet {
 
     fn begin_existing_watch_sync(&mut self, chain: &Chain, sample: &Sample) -> Result<()> {
         let state = &self.authority()?.state;
-        if matches!(state.seed, bip32::Seed::Words(_))
+        if state.seed.is_words()
             && !state.restricted
             && state.change_watch_next.is_none()
             && payments::spending_gate_clear(state)
@@ -2772,7 +2841,7 @@ impl Wallet {
         }
         let recovery = Recovery {
             account: state.account,
-            seed: state.seed,
+            seed: state.seed.clone(),
             receive_next: state.receive_next,
             receive_watch_next: state.receive_watch_next,
             change_next: state.change_next,
@@ -2874,17 +2943,34 @@ impl Wallet {
     /// Recover from validated entropy into a new restricted wallet. The
     /// returned receive and change addresses are checks at index zero, with
     /// no allocation or promise of coverage or payment readiness.
+    #[cfg(test)]
     pub(crate) fn recover_bip39_after_validation(
         destination: impl FnOnce() -> io::Result<std::path::PathBuf>,
         profile: Profile,
         entropy: &[u8; 32],
         new_phrase: &[u8],
     ) -> Result<(Self, [String; 2])> {
+        Self::recover_mnemonic_after_validation(
+            destination,
+            profile,
+            bip32::Seed::Words(*entropy),
+            new_phrase,
+            None,
+        )
+    }
+
+    pub(crate) fn recover_mnemonic_after_validation(
+        destination: impl FnOnce() -> io::Result<std::path::PathBuf>,
+        profile: Profile,
+        seed: bip32::Seed,
+        new_phrase: &[u8],
+        expected_receive: Option<[u8; 20]>,
+    ) -> Result<(Self, [String; 2])> {
         let initialized = Self::initialize_new(
             destination,
             profile,
             new_phrase,
-            Initialization::RecoveryWords(entropy),
+            Initialization::RecoveryWords(seed, expected_receive),
             &mut OsEntropy,
             system_clock(),
         )?;
@@ -2936,7 +3022,7 @@ impl Wallet {
             generation,
             sequence,
             account: recovery.account,
-            seed: recovery.seed,
+            seed: recovery.seed.clone(),
             receive_next: recovery.receive_next,
             receive_watch_next: recovery.receive_watch_next,
             change_next: recovery.change_next,
@@ -3535,7 +3621,7 @@ mod tests {
         let mut wallet = Wallet::open(&path, profile).unwrap();
         wallet.unlock(PASS).unwrap();
         let words = wallet.recovery_words().unwrap();
-        assert!(words.as_bytes() == format!("{}art", "abandon ".repeat(23)).as_bytes());
+        assert!(words.words.as_bytes() == format!("{}art", "abandon ".repeat(23)).as_bytes());
         let info = wallet.info().unwrap();
         assert!(info.restricted && !info.discovery_complete && !info.authority_history_complete);
         assert_eq!((info.receive_next, info.change_next), (0, 0));
@@ -3547,6 +3633,101 @@ mod tests {
             wallet.receive(info.account_id, profile, [7; 32], system_clock()),
             Err(Error::Restricted)
         ));
+    }
+
+    #[test]
+    fn configured_account_reopens_and_encrypted_recovery_retains_identity_and_keys() {
+        let scratch = Scratch::new();
+        let source = scratch.path("configured-source");
+        let restored = scratch.path("configured-recovery");
+        let profile = Profile::Chipnet;
+        let path = "m/44'/1'/7'/3";
+        // Synthetic UTF-8; the vault uses a separate fixture password.
+        let seed_passphrase = "test café Å";
+        let options = || MnemonicOptions {
+            seed_passphrase,
+            account_path: Some(path.parse().unwrap()),
+        };
+        let mut wallet =
+            Wallet::create_with_mnemonic_options(&source, profile, PASS, options()).unwrap();
+        wallet.unlock(PASS).unwrap();
+        let backup = wallet.recovery_words().unwrap();
+        let words = backup.words.as_bytes();
+        assert_eq!(words.split(|&byte| byte == b' ').count(), 24);
+        assert!(backup.uses_passphrase);
+        assert_eq!(backup.path.to_string(), path);
+        let expected_seed = options().seed(bip39::parse_entropy(words).unwrap(), profile);
+        let initial = wallet.info().unwrap();
+        let [receive, change] = [false, true].map(|change| {
+            expected_seed
+                .account(true, change)
+                .unwrap()
+                .child(5)
+                .unwrap()
+                .public_key()
+        });
+        let allocated = wallet
+            .receive(initial.account_id, profile, [7; 32], system_clock())
+            .unwrap();
+        let export = wallet
+            .export_recovery("configured.oliv", RECOVERY, system_clock())
+            .unwrap();
+        let package = std::fs::read(source.join(export.filename)).unwrap();
+        assert_eq!(sha256(&package), export.package_hash);
+        assert!(
+            !package
+                .windows(seed_passphrase.len())
+                .any(|part| part == seed_passphrase.as_bytes())
+        );
+        assert!(
+            !wallet
+                .directory
+                .snapshot()
+                .unwrap()
+                .windows(words.len())
+                .any(|part| part == words)
+        );
+        drop(wallet);
+
+        let mut reopened = Wallet::open(&source, profile).unwrap();
+        reopened.unlock(PASS).unwrap();
+        assert_eq!(reopened.info().unwrap().wallet_id, initial.wallet_id);
+        let replay = reopened
+            .receive(initial.account_id, profile, [7; 32], Clock::Unavailable)
+            .unwrap();
+        assert_eq!(replay.address, allocated.address);
+        let mut recovered = Wallet::recover(&restored, profile, &package, RECOVERY, PASS).unwrap();
+        recovered.unlock(PASS).unwrap();
+        let info = recovered.info().unwrap();
+        assert_eq!(
+            (info.wallet_id, info.account_id, info.receive_next),
+            (initial.wallet_id, initial.account_id, 1)
+        );
+        assert_ne!(info.recovery_generation, initial.recovery_generation);
+        assert!(info.restricted && !info.authority_history_complete);
+        let state = &recovered.authority().unwrap().state;
+        assert!(state.authority.grants.is_empty() && state.authority.operations.is_empty());
+        assert_eq!(
+            state
+                .seed
+                .account(true, false)
+                .unwrap()
+                .child(5)
+                .unwrap()
+                .public_key(),
+            receive
+        );
+        assert_eq!(
+            state
+                .seed
+                .account(true, true)
+                .unwrap()
+                .child(5)
+                .unwrap()
+                .public_key(),
+            change
+        );
+        assert!(state.seed == expected_seed);
     }
 
     #[test]
@@ -4882,7 +5063,16 @@ mod tests {
         receive(&mut wallet, 11, 100, &mut entropy);
         receive(&mut wallet, 12, 101, &mut entropy);
         let before = wallet.info().unwrap();
-        let seed = Secret(*wallet.authority().unwrap().state.seed.bytes());
+        let seed = Secret(
+            wallet
+                .authority()
+                .unwrap()
+                .state
+                .seed
+                .bytes()
+                .try_into()
+                .unwrap(),
+        );
         let old_header = wallet.authority().unwrap().header.clone();
         wallet
             .rotate_with(ROTATED, Clock::Healthy(102), &mut entropy, ordinary_publish)

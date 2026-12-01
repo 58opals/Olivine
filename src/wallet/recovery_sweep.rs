@@ -15,8 +15,7 @@ use crate::{
 };
 
 use super::{
-    Clock, Error, OsEntropy, Profile, Result, State, Wallet, bip32, identity, ordinary_publish,
-    payments,
+    Clock, Error, OsEntropy, Profile, Result, State, Wallet, identity, ordinary_publish, payments,
 };
 use crate::payment_plan;
 
@@ -245,7 +244,7 @@ impl Wallet {
             || state.seed == dest.seed
             || state.wallet_id == dest.wallet_id
             || dest.restricted
-            || !matches!(dest.seed, bip32::Seed::Words(_))
+            || !dest.seed.is_words()
             || (prior_destination.is_none()
                 && (!dest.authority.integrations.is_empty()
                     || !dest.authority.grants.is_empty()

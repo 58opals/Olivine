@@ -1,21 +1,130 @@
-//! Private derivation for the fixed wallet profile; no extended-key export.
+//! Private derivation for wallet accounts and their receive and change branches.
 use crate::{bip39, hmac::hmac_sha512, secp256k1, wallet::Secret};
-use std::hint::black_box;
+use std::{fmt, hint::black_box, str::FromStr};
 
 pub(crate) const EXHAUSTED: u32 = 1 << 31;
+// BIP32 serializes depth in a byte. Leave room for the branch and address index.
+const MAX_ACCOUNT_DEPTH: usize = u8::MAX as usize - 2;
 
-/// The stored 32 bytes have meaning only under their recorded derivation profile.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AccountPath(Box<[u32]>);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct InvalidAccountPath;
+
+impl FromStr for AccountPath {
+    type Err = InvalidAccountPath;
+
+    fn from_str(path: &str) -> Result<Self, Self::Err> {
+        let mut parts = path.split('/');
+        if parts.next() != Some("m") {
+            return Err(InvalidAccountPath);
+        }
+        let mut indices = Vec::new();
+        for part in parts {
+            let number = part.strip_suffix(['\'', 'h']);
+            let digits = number.unwrap_or(part);
+            if indices.len() == MAX_ACCOUNT_DEPTH
+                || digits.is_empty()
+                || (digits.len() > 1 && digits.starts_with('0'))
+                || !digits.bytes().all(|byte| byte.is_ascii_digit())
+            {
+                return Err(InvalidAccountPath);
+            }
+            let index = digits
+                .parse::<u32>()
+                .ok()
+                .filter(|index| *index < EXHAUSTED)
+                .ok_or(InvalidAccountPath)?;
+            indices.push(index | if number.is_some() { EXHAUSTED } else { 0 });
+        }
+        Ok(Self(indices.into_boxed_slice()))
+    }
+}
+
+impl fmt::Display for AccountPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("m")?;
+        for &index in self.0.iter() {
+            write!(f, "/{}", index & !EXHAUSTED)?;
+            if index & EXHAUSTED != 0 {
+                f.write_str("'")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AccountPath {
+    pub(crate) fn for_network(chipnet: bool) -> Self {
+        Self(default_account_indices(chipnet).into())
+    }
+
+    pub(crate) fn branch(&self, seed: &[u8], change: bool) -> Result<Key, Error> {
+        derive_path(seed, &self.0)?.child(u32::from(change))
+    }
+}
+
+pub(crate) const CONFIGURED_PROFILE: &str = "bip32-bip39-english-v1";
+
+/// Seed material has meaning only under its recorded derivation profile.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Seed {
     Raw([u8; 32]),
     Words([u8; 32]),
+    Configured(Box<ConfiguredSeed>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ConfiguredSeed {
+    pub(crate) entropy: bip39::Entropy,
+    pub(crate) path: AccountPath,
+    pub(crate) uses_passphrase: bool,
+    pub(crate) derived: [u8; 64],
+}
+
+impl ConfiguredSeed {
+    fn clear(&mut self) {
+        self.derived.fill(0);
+        black_box(&mut self.derived);
+    }
+}
+
+impl Drop for ConfiguredSeed {
+    fn drop(&mut self) {
+        self.clear();
+    }
 }
 
 impl Seed {
+    pub(crate) fn from_mnemonic(
+        entropy: bip39::Entropy,
+        passphrase: &str,
+        path: Option<AccountPath>,
+        chipnet: bool,
+    ) -> Self {
+        let default = AccountPath::for_network(chipnet);
+        let path = path.unwrap_or_else(|| default.clone());
+        if passphrase.is_empty()
+            && path == default
+            && let Ok(bytes) = entropy.as_bytes().try_into()
+        {
+            return Self::Words(bytes);
+        }
+        let derived = bip39::seed_with_passphrase(&entropy, passphrase);
+        Self::Configured(Box::new(ConfiguredSeed {
+            entropy,
+            path,
+            uses_passphrase: !passphrase.is_empty(),
+            derived,
+        }))
+    }
+
     pub(crate) fn profile(&self) -> &'static str {
         match self {
             Self::Raw(_) => "bip44-v1",
             Self::Words(_) => "bip44-bip39-english-24-v1",
+            Self::Configured(_) => CONFIGURED_PROFILE,
         }
     }
 
@@ -27,15 +136,29 @@ impl Seed {
         }
     }
 
-    pub(crate) fn bytes(&self) -> &[u8; 32] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         match self {
             Self::Raw(bytes) | Self::Words(bytes) => bytes,
+            Self::Configured(configured) => configured.entropy.as_bytes(),
+        }
+    }
+
+    pub(crate) fn is_words(&self) -> bool {
+        !matches!(self, Self::Raw(_))
+    }
+
+    pub(crate) fn mnemonic(&self) -> Option<bip39::Mnemonic> {
+        match self {
+            Self::Raw(_) => None,
+            Self::Words(entropy) => Some(bip39::mnemonic(entropy)),
+            Self::Configured(configured) => Some(bip39::mnemonic_from_entropy(&configured.entropy)),
         }
     }
 
     pub(crate) fn clear(&mut self) {
         let bytes = match self {
             Self::Raw(bytes) | Self::Words(bytes) => bytes,
+            Self::Configured(configured) => return configured.clear(),
         };
         bytes.fill(0);
         black_box(bytes);
@@ -51,6 +174,7 @@ impl Seed {
                 black_box(seed.as_bytes());
                 result
             }
+            Self::Configured(configured) => configured.path.branch(&configured.derived, change),
         }
     }
 }
@@ -127,15 +251,22 @@ pub(crate) fn account(seed: &[u8; 32], chipnet: bool, change: bool) -> Result<Ke
 }
 
 fn account_from_seed(seed: &[u8], chipnet: bool, change: bool) -> Result<Key, Error> {
-    let mut key = Key::master(seed)?;
-    // These fixed nodes identify the profile. An invalid fixed path is refused,
-    // never silently relabeled as a different purpose, coin type or account.
-    for index in [
+    derive_path(seed, &default_account_indices(chipnet))?.child(u32::from(change))
+}
+
+fn default_account_indices(chipnet: bool) -> [u32; 3] {
+    [
         44 | EXHAUSTED,
         (if chipnet { 1 } else { 145 }) | EXHAUSTED,
         EXHAUSTED,
-        u32::from(change),
-    ] {
+    ]
+}
+
+fn derive_path(seed: &[u8], indices: &[u32]) -> Result<Key, Error> {
+    let mut key = Key::master(seed)?;
+    // A path identifies exact nodes. Refuse an invalid fixed child rather than
+    // advancing to a different path. Only the address allocator uses `next`.
+    for &index in indices {
         key = key.child(index)?;
     }
     Ok(key)
@@ -158,14 +289,8 @@ mod tests {
             .filter(|s| !s.starts_with('#') && !s.is_empty())
         {
             let c: Vec<_> = line.split_ascii_whitespace().collect();
-            let mut key = Key::master(&hex(c[0])).unwrap();
-            for part in c[1].split('/').skip(1) {
-                let hardened = part.ends_with('h');
-                let index: u32 = part.trim_end_matches('h').parse().unwrap();
-                key = key
-                    .child(index | if hardened { EXHAUSTED } else { 0 })
-                    .unwrap();
-            }
+            let path: AccountPath = c[1].parse().unwrap();
+            let key = derive_path(&hex(c[0]), &path.0).unwrap();
             assert_eq!(key.secret.as_slice(), hex(c[2]));
             assert_eq!(key.chain_code.as_slice(), hex(c[3]));
             assert_eq!(key.public_key().as_slice(), hex(c[4]));
@@ -185,11 +310,78 @@ mod tests {
     }
 
     #[test]
+    fn account_path_requires_absolute_canonical_components_and_address_depth() {
+        for (input, canonical) in [
+            ("m", "m"),
+            ("m/0h/1/2'", "m/0'/1/2'"),
+            ("m/2147483647/2147483647'", "m/2147483647/2147483647'"),
+        ] {
+            let path = input.parse::<AccountPath>().unwrap();
+            assert_eq!(path.to_string(), canonical);
+            assert_eq!(canonical.parse::<AccountPath>().unwrap(), path);
+        }
+        for input in [
+            "",
+            "M",
+            "44'/145'/0'",
+            "m/",
+            "m//0",
+            "m/0/",
+            " m/0",
+            "m/0 ",
+            "m/00",
+            "m/-1",
+            "m/+1",
+            "m/h",
+            "m/0hh",
+            "m/１",
+            "m/0/*",
+            "m/2147483648",
+            "m/2147483648'",
+            "m/4294967296",
+        ] {
+            assert_eq!(
+                input.parse::<AccountPath>(),
+                Err(InvalidAccountPath),
+                "{input}"
+            );
+        }
+        let deepest = format!("m{}", "/0".repeat(253));
+        assert_eq!(deepest.parse::<AccountPath>().unwrap().to_string(), deepest);
+        assert_eq!(
+            format!("{deepest}/0").parse::<AccountPath>(),
+            Err(InvalidAccountPath)
+        );
+        assert_eq!(AccountPath::for_network(false).to_string(), "m/44'/145'/0'");
+        assert_eq!(AccountPath::for_network(true).to_string(), "m/44'/1'/0'");
+    }
+
+    #[test]
+    fn mixed_account_appends_ordinary_receive_and_change_branches() {
+        let seed = hex("000102030405060708090a0b0c0d0e0f");
+        let path: AccountPath = "m/0'/1/2'".parse().unwrap();
+        // Extend BIP32 vector 1's m/0'/1/2' using Python HMAC and LibreSSL.
+        for (change, public) in [
+            (
+                false,
+                "039d33e949692a8c161529e712d5835b6280ffc19e792fe260e454ccb9edb4843c",
+            ),
+            (
+                true,
+                "0383717a90e986308ef01619a7ab59308d872918d7b6db7c61903182d8651c60d8",
+            ),
+        ] {
+            let child = path.branch(&seed, change).unwrap().child(7).unwrap();
+            assert_eq!(child.public_key().as_slice(), hex(public));
+        }
+    }
+
+    #[test]
     fn fixed_mnemonic_profile_uses_the_entire_derived_seed() {
         let mut seed = Seed::Words([0; 32]);
         let tag = seed.profile();
         assert_eq!(tag, "bip44-bip39-english-24-v1");
-        assert!(Seed::from_profile(tag, *seed.bytes()) == Some(seed));
+        assert!(Seed::from_profile(tag, seed.bytes().try_into().unwrap()).as_ref() == Some(&seed));
         assert!(Seed::from_profile("unknown", [0; 32]).is_none());
 
         // Python PBKDF2, BIP32 and secp256k1 known answers for this empty
@@ -222,8 +414,11 @@ mod tests {
 
         let raw = Seed::Raw([1; 32]);
         assert_eq!(raw.profile(), "bip44-v1");
-        assert!(Seed::from_profile(raw.profile(), *raw.bytes()) == Some(raw));
-        let legacy = account(raw.bytes(), false, false).unwrap();
+        assert!(
+            Seed::from_profile(raw.profile(), raw.bytes().try_into().unwrap()).as_ref()
+                == Some(&raw)
+        );
+        let legacy = account(raw.bytes().try_into().unwrap(), false, false).unwrap();
         assert_eq!(
             raw.account(false, false).unwrap().public_key(),
             legacy.public_key()

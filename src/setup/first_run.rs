@@ -7,7 +7,7 @@ use super::{
 use crate::{
     contextual::Profile,
     json::{self, Limits, Value},
-    local_client::read_terminal_passphrase,
+    local_client::{self, read_terminal_passphrase},
     local_protocol::{Command, ProcessState, SetupAccount, UnlockMaterial},
     wallet::Wallet,
     wallet_freshness::Blocker,
@@ -508,6 +508,26 @@ pub(super) fn read_private_terminal(
 }
 
 pub(super) fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
+    prompt_hidden(
+        prompt,
+        read_terminal_passphrase,
+        "Use one line of 16–1024 bytes. Run setup again to retry.",
+    )
+}
+
+pub(super) fn read_seed_passphrase() -> Result<local_client::PrivateLine> {
+    prompt_hidden(
+        "Enter the BIP39 seed passphrase (separate from the vault passphrase): ",
+        local_client::read_terminal_line,
+        "Use one line of at most 1024 UTF-8 bytes for the BIP39 seed passphrase.",
+    )
+}
+
+fn prompt_hidden<T>(
+    prompt: &str,
+    read: impl FnOnce(&mut File, bool) -> std::result::Result<T, local_client::ClientError>,
+    invalid: &'static str,
+) -> Result<T> {
     let tty = io::stdin()
         .as_fd()
         .try_clone_to_owned()
@@ -517,9 +537,9 @@ pub(super) fn read_hidden_line(prompt: &str) -> Result<UnlockMaterial> {
         .write_all(prompt.as_bytes())
         .and_then(|()| stderr.flush())
         .map_err(|_| PRIVATE_INPUT)?;
-    let material = read_terminal_passphrase(&mut File::from(tty), !cfg!(target_os = "macos"));
+    let material = read(&mut File::from(tty), !cfg!(target_os = "macos"));
     stderr.write_all(b"\n").map_err(|_| PRIVATE_INPUT)?;
-    material.map_err(|_| "Use one line of 16–1024 bytes. Run setup again to retry.")
+    material.map_err(|_| invalid)
 }
 
 fn authorize_wallet(

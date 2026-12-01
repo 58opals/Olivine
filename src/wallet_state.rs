@@ -7,6 +7,7 @@ use crate::{
     hash::sha256,
     json::{self, Limits, Value, object as obj, string},
     transaction::{AssetKind, Outpoint},
+    wallet::Secret,
     wallet_freshness::{self, Availability, Observation},
     wallet_scan::{
         ChainPoint, DerivationChain, PriorObservation, ScanStart, ScanState, TransactionRecord,
@@ -191,18 +192,22 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     text
 }
 pub(crate) fn unhex<const N: usize>(s: &str) -> Result<[u8; N]> {
-    if s.len() != N * 2
+    let mut out = [0; N];
+    unhex_into(s, &mut out)?;
+    Ok(out)
+}
+fn unhex_into(s: &str, out: &mut [u8]) -> Result<()> {
+    if s.len() != out.len() * 2
         || !s
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     {
         return Err(());
     }
-    let mut out = [0; N];
     for (i, b) in out.iter_mut().enumerate() {
         *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| ())?;
     }
-    Ok(out)
+    Ok(())
 }
 fn uint(n: impl Into<u64>) -> Value {
     string(n.into().to_string())
@@ -280,7 +285,7 @@ impl State {
     pub(crate) fn needs_recovery_watch_scan(&self) -> bool {
         // An encrypted backup can know the frontiers at export without
         // accounting for addresses issued by the source after that point.
-        self.recovery_scan_is_limited() && matches!(self.seed, bip32::Seed::Words(_))
+        self.recovery_scan_is_limited() && self.seed.is_words()
     }
 
     pub(crate) fn has_full_recovery_scope(&self) -> bool {
@@ -1430,6 +1435,16 @@ fn append_account_fields(
         ("birthday", point(profile)),
         ("receive_next", uint(receive_next)),
     ]);
+    if let bip32::Seed::Configured(configured) = seed {
+        rows.push((
+            "hd_account",
+            obj([
+                ("account_path", string(configured.path.to_string())),
+                ("seed_passphrase", Value::Bool(configured.uses_passphrase)),
+                ("bip39_seed", hx(&configured.derived)),
+            ]),
+        ));
+    }
     if let Some(watch) = receive_watch {
         rows.push(("receive_watch_next", watch));
     }
@@ -1537,7 +1552,38 @@ impl Object {
     }
     fn seed(&mut self) -> Result<bip32::Seed> {
         let profile = self.text("derivation_profile")?;
-        bip32::Seed::from_profile(&profile, self.id("seed")?).ok_or(())
+        if profile != bip32::CONFIGURED_PROFILE {
+            return bip32::Seed::from_profile(&profile, self.id("seed")?).ok_or(());
+        }
+        let mut material = Object::new(self.take("hd_account")?)?;
+        let path_text = material.text("account_path")?;
+        let path: bip32::AccountPath = path_text.parse().map_err(|_| ())?;
+        if path.to_string() != path_text {
+            return Err(());
+        }
+        let uses_passphrase = material.boolean("seed_passphrase")?;
+        let mut text = self.text("seed")?.into_bytes();
+        let entropy = std::str::from_utf8(&text).map_err(|_| ()).and_then(|hex| {
+            let mut bytes = Secret::from_bytes([0; 32]);
+            let buffer = bytes.as_mut_bytes().get_mut(..hex.len() / 2).ok_or(())?;
+            unhex_into(hex, buffer)?;
+            crate::bip39::Entropy::from_slice(buffer)
+        });
+        text.fill(0);
+        let entropy = entropy?;
+        let mut derived_text = material.text("bip39_seed")?.into_bytes();
+        let derived = std::str::from_utf8(&derived_text)
+            .map_err(|_| ())
+            .and_then(unhex);
+        derived_text.fill(0);
+        let derived = Secret::from_bytes(derived?);
+        material.finish()?;
+        Ok(bip32::Seed::Configured(Box::new(bip32::ConfiguredSeed {
+            entropy,
+            path,
+            uses_passphrase,
+            derived: *derived.as_bytes(),
+        })))
     }
     fn u64(&mut self, key: &str) -> Result<u64> {
         decode_uint(self.take(key)?)

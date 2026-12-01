@@ -245,6 +245,51 @@ pub fn read_recovery_stdin() -> Result<(UnlockMaterial, UnlockMaterial)> {
     read_recovery_file(stdin_file()?)
 }
 
+pub(crate) struct ProtectedInput {
+    bytes: Secret<3079>,
+    fields: [std::ops::Range<usize>; 3],
+}
+
+impl ProtectedInput {
+    pub(crate) fn fields(&self) -> [&[u8]; 3] {
+        self.fields
+            .clone()
+            .map(|range| &self.bytes.as_bytes()[range])
+    }
+}
+
+pub(crate) fn read_account_stdin() -> Result<ProtectedInput> {
+    read_account_input(&mut fifo_file(stdin_file()?)?)
+}
+
+fn read_account_input(reader: &mut impl Read) -> Result<ProtectedInput> {
+    // Each field is at most 1024 bytes, with a two-byte length. Reserve
+    // one extra byte to distinguish exact EOF from an overlong message.
+    let mut bytes = Secret::from_bytes([0; 3079]);
+    let used = read_bounded_input(reader, bytes.as_mut_bytes())?;
+    let input = &bytes.as_bytes()[..used];
+    let mut offset = 0;
+    let mut fields = [0..0, 0..0, 0..0];
+    for field in &mut fields {
+        let prefix: [u8; 2] = input
+            .get(offset..offset + 2)
+            .ok_or(ClientError)?
+            .try_into()
+            .map_err(|_| ClientError)?;
+        let length = usize::from(u16::from_le_bytes(prefix));
+        if length > 1024 {
+            return Err(ClientError);
+        }
+        let start = offset + 2;
+        offset = start + length;
+        *field = start..offset;
+    }
+    if offset != used {
+        return Err(ClientError);
+    }
+    Ok(ProtectedInput { bytes, fields })
+}
+
 fn stdin_file() -> Result<File> {
     let stdin = io::stdin();
     let descriptor = stdin
@@ -278,6 +323,26 @@ pub(crate) fn read_terminal_passphrase(
     reader: &mut impl Read,
     canonical: bool,
 ) -> Result<UnlockMaterial> {
+    let mut line = read_terminal_line(reader, canonical)?;
+    UnlockMaterial::from_raw(std::mem::take(&mut line.0)).map_err(|_| ClientError)
+}
+
+pub(crate) struct PrivateLine(Vec<u8>);
+
+impl PrivateLine {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for PrivateLine {
+    fn drop(&mut self) {
+        self.0.fill(0);
+        std::hint::black_box(&mut self.0);
+    }
+}
+
+pub(crate) fn read_terminal_line(reader: &mut impl Read, canonical: bool) -> Result<PrivateLine> {
     if canonical {
         // Linux N_TTY returns at most one canonical line per read. A buffer
         // large enough for its full record also consumes an oversized line.
@@ -286,7 +351,10 @@ pub(crate) fn read_terminal_passphrase(
         let phrase = bytes.as_bytes()[..used]
             .strip_suffix(b"\n")
             .ok_or(ClientError)?;
-        return UnlockMaterial::from_raw(phrase.to_vec()).map_err(|_| ClientError);
+        if phrase.len() > 1024 {
+            return Err(ClientError);
+        }
+        return Ok(PrivateLine(phrase.to_vec()));
     }
 
     // With canonical mode disabled, request only one byte at a time so a
@@ -304,8 +372,7 @@ pub(crate) fn read_terminal_passphrase(
                 if overflow {
                     return Err(ClientError);
                 }
-                return UnlockMaterial::from_raw(bytes.as_bytes()[..used].to_vec())
-                    .map_err(|_| ClientError);
+                return Ok(PrivateLine(bytes.as_bytes()[..used].to_vec()));
             }
             b'\x04' => return Err(ClientError),
             _ if overflow => continue,
