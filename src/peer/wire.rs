@@ -8,6 +8,7 @@ use super::AcquireError;
 use crate::{
     contextual::Profile,
     hash::{Sha256, sha256, sha256d},
+    wire_cursor::{SliceCursor, SliceError},
 };
 
 const HEADER_BYTES: usize = 24;
@@ -212,55 +213,25 @@ pub(crate) fn inventory(
     if count > 50_000 {
         return Err(AcquireError::Protocol("inventory exceeds 50000 entries"));
     }
-    if cursor.rest.len() != count as usize * 36 {
+    if cursor.tail().len() != count as usize * 36 {
         return Err(AcquireError::Protocol("invalid inventory length"));
     }
-    Ok(cursor.rest.as_chunks::<36>().0.iter().map(|entry| {
+    Ok(cursor.tail().as_chunks::<36>().0.iter().map(|entry| {
         let kind = u32::from_le_bytes(entry[..4].try_into().expect("fixed inventory type width"));
         let hash = entry[4..].try_into().expect("fixed inventory hash width");
         (kind, hash)
     }))
 }
 
-/// Canonical bounded peer quantities share this cursor. Block transaction
-/// syntax remains with its separate parser owner.
-pub(crate) struct Cursor<'a> {
-    rest: &'a [u8],
-}
+pub(crate) type Cursor<'a> = SliceCursor<'a, AcquireError>;
 
-impl<'a> Cursor<'a> {
-    pub(crate) fn new(rest: &'a [u8]) -> Self {
-        Self { rest }
+impl SliceError for AcquireError {
+    fn truncated() -> Self {
+        Self::Protocol("truncated peer payload")
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.rest.is_empty()
-    }
-
-    fn take(&mut self, length: usize) -> Result<&'a [u8], AcquireError> {
-        let result = self
-            .rest
-            .get(..length)
-            .ok_or(AcquireError::Protocol("truncated peer payload"))?;
-        self.rest = &self.rest[length..];
-        Ok(result)
-    }
-
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], AcquireError> {
-        Ok(self.take(N)?.try_into().expect("fixed cursor field width"))
-    }
-
-    pub(crate) fn compact_size(&mut self) -> Result<u64, AcquireError> {
-        let (value, minimum) = match self.array::<1>()?[0] {
-            0xfd => (u16::from_le_bytes(self.array()?) as u64, 0xfd),
-            0xfe => (u32::from_le_bytes(self.array()?) as u64, 0x1_0000),
-            0xff => (u64::from_le_bytes(self.array()?), 0x1_0000_0000),
-            value => return Ok(value as u64),
-        };
-        if value < minimum {
-            return Err(AcquireError::Protocol("noncanonical peer CompactSize"));
-        }
-        Ok(value)
+    fn noncanonical_compact_size() -> Self {
+        Self::Protocol("noncanonical peer CompactSize")
     }
 }
 

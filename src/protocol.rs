@@ -1,3 +1,4 @@
+use crate::wire_cursor::{SliceCursor, SliceError};
 use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 
@@ -156,19 +157,19 @@ pub fn encode_version(
 
 pub fn parse_version(payload: &[u8]) -> io::Result<PeerVersion> {
     let mut parser = Parser::new(payload);
-    let protocol = i32::from_le_bytes(parser.take_array()?);
+    let protocol = i32::from_le_bytes(parser.array()?);
     if protocol < MIN_PEER_VERSION {
         return Err(invalid("peer protocol version does not support getheaders"));
     }
-    let services = u64::from_le_bytes(parser.take_array()?);
+    let services = u64::from_le_bytes(parser.array()?);
     parser.take(8 + 26 + 26)?; // Timestamp, receiver address, sender address.
-    let nonce = u64::from_le_bytes(parser.take_array()?);
+    let nonce = u64::from_le_bytes(parser.array()?);
     let user_agent_len = parser.compact_size()?;
     if user_agent_len > 256 {
         return Err(invalid("peer user agent exceeds 256 bytes"));
     }
     parser.take(user_agent_len as usize)?;
-    let start_height = i32::from_le_bytes(parser.take_array()?);
+    let start_height = i32::from_le_bytes(parser.array()?);
     // Relay is optional, and future version extensions may follow known fields.
     Ok(PeerVersion {
         protocol,
@@ -196,7 +197,7 @@ pub fn parse_headers(payload: &[u8], checkpoint: &[u8; 32]) -> io::Result<Vec<[u
     let mut headers = Vec::with_capacity(count as usize);
     let mut previous = *checkpoint;
     for _ in 0..count {
-        let header: [u8; 80] = parser.take_array()?;
+        let header: [u8; 80] = parser.array()?;
         // BCH's headers message retains a deprecated transaction-count field.
         // Parse its canonical encoding, but ignore its value as BCH peers do.
         parser.compact_size()?;
@@ -208,51 +209,21 @@ pub fn parse_headers(payload: &[u8], checkpoint: &[u8; 32]) -> io::Result<Vec<[u
         previous = crate::pow::validate_header(&header)?;
         headers.push(header);
     }
-    if parser.remaining() != 0 {
+    if !parser.is_empty() {
         return Err(invalid("trailing bytes in headers response"));
     }
     Ok(headers)
 }
 
-struct Parser<'a> {
-    bytes: &'a [u8],
-    position: usize,
-}
+type Parser<'a> = SliceCursor<'a, io::Error>;
 
-impl<'a> Parser<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, position: 0 }
+impl SliceError for io::Error {
+    fn truncated() -> Self {
+        invalid("truncated message payload")
     }
 
-    fn remaining(&self) -> usize {
-        self.bytes.len() - self.position
-    }
-
-    fn take(&mut self, length: usize) -> io::Result<&'a [u8]> {
-        if length > self.remaining() {
-            return Err(invalid("truncated message payload"));
-        }
-        let start = self.position;
-        self.position += length;
-        Ok(&self.bytes[start..self.position])
-    }
-
-    fn take_array<const N: usize>(&mut self) -> io::Result<[u8; N]> {
-        Ok(self.take(N)?.try_into().unwrap())
-    }
-
-    fn compact_size(&mut self) -> io::Result<u64> {
-        let tag = self.take(1)?[0];
-        let (value, minimum) = match tag {
-            0xfd => (u16::from_le_bytes(self.take_array()?) as u64, 0xfd),
-            0xfe => (u32::from_le_bytes(self.take_array()?) as u64, 0x1_0000),
-            0xff => (u64::from_le_bytes(self.take_array()?), 0x1_0000_0000),
-            value => return Ok(value as u64),
-        };
-        if value < minimum {
-            return Err(invalid("noncanonical CompactSize encoding"));
-        }
-        Ok(value)
+    fn noncanonical_compact_size() -> Self {
+        invalid("noncanonical CompactSize encoding")
     }
 }
 

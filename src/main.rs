@@ -6,6 +6,7 @@ mod protocol;
 mod runtime_cli;
 mod store;
 mod verify;
+mod wire_cursor;
 
 use olivine::{hash, pow};
 

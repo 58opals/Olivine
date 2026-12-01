@@ -46,6 +46,7 @@ mod wallet_disk;
 mod wallet_freshness;
 mod wallet_scan;
 mod wallet_state;
+mod wire_cursor;
 
 pub mod local_protocol;
 

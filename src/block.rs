@@ -9,6 +9,7 @@ use std::{cmp::Ordering, fmt};
 use crate::{
     hash::sha256d,
     transaction::{MAX_MONEY, Outpoint},
+    wire_cursor::{SliceCursor, SliceError},
 };
 
 mod token;
@@ -417,47 +418,15 @@ fn merkle_root(hashes: &mut [[u8; 32]]) -> Result<[u8; 32], Error> {
     Ok(hashes[0])
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    position: usize,
-}
+type Reader<'a> = SliceCursor<'a, Error>;
 
-impl<'a> Reader<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, position: 0 }
+impl SliceError for Error {
+    fn truncated() -> Self {
+        Self::Truncated
     }
-    fn take(&mut self, length: usize) -> Result<&'a [u8], Error> {
-        let end = self.position.checked_add(length).ok_or(Error::Truncated)?;
-        let out = self.bytes.get(self.position..end).ok_or(Error::Truncated)?;
-        self.position = end;
-        Ok(out)
-    }
-    fn byte(&mut self) -> Result<u8, Error> {
-        Ok(self.take(1)?[0])
-    }
-    fn tail(&self) -> &'a [u8] {
-        &self.bytes[self.position..]
-    }
-    fn compact_size(&mut self) -> Result<u64, Error> {
-        let (value, minimum) = match self.byte()? {
-            0xfd => (
-                u16::from_le_bytes(self.take(2)?.try_into().unwrap()) as u64,
-                0xfd,
-            ),
-            0xfe => (
-                u32::from_le_bytes(self.take(4)?.try_into().unwrap()) as u64,
-                0x1_0000,
-            ),
-            0xff => (
-                u64::from_le_bytes(self.take(8)?.try_into().unwrap()),
-                0x1_0000_0000,
-            ),
-            byte => return Ok(u64::from(byte)),
-        };
-        if value < minimum {
-            return Err(Error::NoncanonicalCompactSize);
-        }
-        Ok(value)
+
+    fn noncanonical_compact_size() -> Self {
+        Self::NoncanonicalCompactSize
     }
 }
 
