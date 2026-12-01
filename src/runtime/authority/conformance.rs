@@ -14,9 +14,9 @@ use crate::{
     json::{self, Limits, Value},
     local_protocol::{self as wire, WireChallenge},
     runtime::{
-        Runtime,
+        Connection, Runtime,
         conformance::{
-            Scratch, array, authenticated, bytes, field, fixture_runtime, proof, text, unlock,
+            Peer, Scratch, array, authenticated, bytes, field, fixture_runtime, proof, text, unlock,
         },
     },
     wallet::{Enrollment, ReceiveRequest, Revocation, Rotation, SynchronizeRequest},
@@ -125,6 +125,91 @@ fn error(frame: &Frame) -> RefusalCode {
         .unwrap()
         .code
 }
+#[track_caller]
+fn dispatch_queued_owner_effect(runtime: &mut Runtime) -> Connection {
+    let until = Instant::now() + Duration::from_secs(3);
+    let index = loop {
+        for connection in runtime.connections.iter_mut().flatten() {
+            connection.poll_input(&mut runtime.authority).unwrap();
+        }
+        if let Some(index) = runtime
+            .connections
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|c| c.has_command()))
+        {
+            break index;
+        }
+        assert!(Instant::now() < until, "owner request was not queued");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let mut connection = runtime.connections[index].take().unwrap();
+    assert!(!connection.is_safety());
+    assert!(!connection.dispatch(&mut runtime.authority).unwrap());
+    connection
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ReplyCut {
+    ClockBeforeReply,
+    ClockAfterPrefix,
+    SourceChanged,
+}
+
+impl ReplyCut {
+    const CASES: [Self; 3] = [
+        Self::ClockBeforeReply,
+        Self::ClockAfterPrefix,
+        Self::SourceChanged,
+    ];
+
+    #[track_caller]
+    fn check(
+        self,
+        authority: &mut Authority,
+        scratch: &Scratch,
+        mut connection: Connection,
+        mut peer: Peer,
+        frozen_replies: &[u8],
+    ) {
+        use std::io::Read;
+
+        if self != Self::ClockBeforeReply {
+            // FramedStream's first actual write is the four-byte prefix alone.
+            assert!(connection.poll_output(authority).unwrap());
+            assert!(!connection.is_closed());
+        }
+        if self == Self::SourceChanged {
+            fs::write(scratch.path("w/owner.bootstrap"), [0x77; 32]).unwrap();
+            assert!(connection.poll_output(authority).is_err());
+            assert!(authority.failed());
+        } else {
+            let floor = authority.wallet.effect_floor().unwrap();
+            authority.clock = Some(
+                ClockMonitor::start_at(
+                    floor,
+                    Some(Duration::from_secs(u64::MAX / 4)),
+                    Instant::now(),
+                )
+                .unwrap(),
+            );
+            assert!(connection.poll_output(authority).unwrap());
+            assert!(connection.is_closed());
+        }
+        drop(connection);
+        peer.socket.set_nonblocking(false).unwrap();
+        let mut received = Vec::new();
+        peer.socket.read_to_end(&mut received).unwrap();
+        if self == Self::ClockBeforeReply {
+            assert!(received.is_empty());
+        } else {
+            // Only the prefix comes from the independent command-specific reply.
+            let replies = json::parse(frozen_replies, Limits::SNAPSHOT).unwrap();
+            let row = &array(field(&replies, "cases"))[0];
+            assert_eq!(received, bytes(text(row, "frame_hex"))[..4]);
+        }
+    }
+}
+
 fn frontiers_reference() -> Value {
     json::parse(
         include_bytes!("../../../tests/fixtures/runtime-owner-frontiers-v1.json"),

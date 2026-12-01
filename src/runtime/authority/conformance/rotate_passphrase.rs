@@ -3,7 +3,7 @@
 use super::*;
 use crate::runtime::conformance::{array, authenticated, write};
 use crate::test_fixture::number;
-use std::{io::Read, os::unix::fs::DirBuilderExt, path::Path};
+use std::{os::unix::fs::DirBuilderExt, path::Path};
 
 fn reference() -> Value {
     json::parse(
@@ -342,75 +342,28 @@ fn denied_rotation_drops_material_before_refusal_without_a_new_epoch() {
 fn actual_rotation_zero_and_four_byte_handoffs_preserve_the_committed_epoch() {
     let reference = reference();
     let world = world(&reference, "rotate-mainnet-raw16");
-    for cut in ["zero-time", "prefix-time", "prefix-source"] {
+    for cut in ReplyCut::CASES {
         let scratch = Scratch::new();
         let mut runtime = prepared(&scratch, world);
         unlock(&mut runtime, world);
         let mut peer = authenticated(&mut runtime, &scratch, AuthRole::Owner, true);
         peer.send(format!("{{\"version\":1,\"id\":\"cli\",\"method\":\"rotate_passphrase\",\"params\":{{\"passphrase_hex\":\"{}\"}}}}", text(world, "new_phrase_hex")).as_bytes());
-        let until = Instant::now() + Duration::from_secs(3);
-        let index = loop {
-            for connection in runtime.connections.iter_mut().flatten() {
-                connection.poll_input(&mut runtime.authority).unwrap();
-            }
-            if let Some(index) = runtime
-                .connections
-                .iter()
-                .position(|slot| slot.as_ref().is_some_and(|c| c.has_command()))
-            {
-                break index;
-            }
-            assert!(Instant::now() < until, "rotation request was not queued");
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        let mut connection = runtime.connections[index].take().unwrap();
-        assert!(!connection.is_safety());
-        assert!(!connection.dispatch(&mut runtime.authority).unwrap());
+        let connection = dispatch_queued_owner_effect(&mut runtime);
         // Passive capture only while the descriptor is live. No KDF/readback
         // or assertion-heavy observer delays the original write budget.
         let committed = fs::read(scratch.path("w/wallet.oliv")).unwrap();
-        if cut != "zero-time" {
-            assert!(connection.poll_output(&mut runtime.authority).unwrap());
-            assert!(!connection.is_closed());
-        }
-        if cut == "prefix-source" {
-            fs::write(scratch.path("w/owner.bootstrap"), [0x77; 32]).unwrap();
-            assert!(connection.poll_output(&mut runtime.authority).is_err());
-            assert!(runtime.authority.failed());
-        } else {
-            let floor = runtime.authority.wallet.effect_floor().unwrap();
-            runtime.authority.clock = Some(
-                ClockMonitor::start_at(
-                    floor,
-                    Some(Duration::from_secs(u64::MAX / 4)),
-                    Instant::now(),
-                )
-                .unwrap(),
-            );
-            assert!(connection.poll_output(&mut runtime.authority).unwrap());
-            assert!(connection.is_closed());
-        }
-        drop(connection);
-        peer.socket.set_nonblocking(false).unwrap();
-        let mut received = Vec::new();
-        peer.socket.read_to_end(&mut received).unwrap();
-        if cut == "zero-time" {
-            assert!(received.is_empty());
-        } else {
-            let replies = json::parse(
-                include_bytes!(
-                    "../../../../tests/fixtures/runtime-owner-passphrase-replies-v1.json"
-                ),
-                Limits::SNAPSHOT,
-            )
-            .unwrap();
-            let row = &array(field(&replies, "cases"))[0];
-            assert_eq!(received, bytes(text(row, "frame_hex"))[..4]);
-        }
+        // The frozen unlocked Mainnet owner-status reply supplies the prefix.
+        cut.check(
+            &mut runtime.authority,
+            &scratch,
+            connection,
+            peer,
+            include_bytes!("../../../../tests/fixtures/runtime-owner-passphrase-replies-v1.json"),
+        );
         assert_eq!(fs::read(scratch.path("w/wallet.oliv")).unwrap(), committed);
         let header = Header::parse(&committed, profile(world), Kind::Snapshot).unwrap();
         assert_eq!(header.sequence, 44);
-        if cut == "zero-time" {
+        if cut == ReplyCut::ClockBeforeReply {
             let (_, _, state) = opened(world, &committed, &bytes(text(world, "new_phrase_hex")));
             assert_eq!(state.wallet_id, WALLET);
         }

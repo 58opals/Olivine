@@ -5,7 +5,7 @@ use crate::{
     local_protocol::{PaymentPolicy, PolicyRequest},
     runtime::conformance::{array, authenticated, write},
 };
-use std::{io::Read, os::unix::fs::DirBuilderExt};
+use std::os::unix::fs::DirBuilderExt;
 
 fn reference() -> Value {
     json::parse(
@@ -373,75 +373,28 @@ fn captured_receipt_rejects_a_later_source_publication_without_reexport() {
 fn actual_export_reply_zero_and_four_byte_handoffs_stop_without_body_or_redispatch() {
     let reference = reference();
     let world = find_world(&reference, "export-mainnet-raw16");
-    for cut in ["zero-time", "prefix-time", "prefix-source"] {
+    for cut in ReplyCut::CASES {
         let scratch = Scratch::new();
         let mut runtime = prepared(&scratch, world);
         unlock(&mut runtime, world);
         let mut peer = authenticated(&mut runtime, &scratch, AuthRole::Owner, true);
         peer.send(format!("{{\"version\":1,\"id\":\"cli\",\"method\":\"export_recovery\",\"params\":{{\"filename\":\"backup.oliv\",\"passphrase_hex\":\"{}\"}}}}",
             crate::runtime::conformance::hex(&phrase(&reference, world))).as_bytes());
-        let until = Instant::now() + Duration::from_secs(3);
-        let index = loop {
-            for connection in runtime.connections.iter_mut().flatten() {
-                connection.poll_input(&mut runtime.authority).unwrap();
-            }
-            if let Some(index) = runtime
-                .connections
-                .iter()
-                .position(|slot| slot.as_ref().is_some_and(|c| c.has_command()))
-            {
-                break index;
-            }
-            assert!(Instant::now() < until, "export request was not queued");
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        let mut connection = runtime.connections[index].take().unwrap();
-        assert!(!connection.is_safety());
-        assert!(!connection.dispatch(&mut runtime.authority).unwrap());
+        let connection = dispatch_queued_owner_effect(&mut runtime);
         let package = fs::read(scratch.path("w/backup.oliv")).unwrap();
         assert_eq!(
             fs::read(scratch.path("w/wallet.oliv")).unwrap(),
             source(world)
         );
-        if cut != "zero-time" {
-            // FramedStream's first actual write is the four-byte prefix alone.
-            assert!(connection.poll_output(&mut runtime.authority).unwrap());
-            assert!(!connection.is_closed());
-        }
-        if cut == "prefix-source" {
-            fs::write(scratch.path("w/owner.bootstrap"), [0x77; 32]).unwrap();
-            assert!(connection.poll_output(&mut runtime.authority).is_err());
-            assert!(runtime.authority.failed());
-        } else {
-            let floor = runtime.authority.wallet.effect_floor().unwrap();
-            runtime.authority.clock = Some(
-                ClockMonitor::start_at(
-                    floor,
-                    Some(Duration::from_secs(u64::MAX / 4)),
-                    Instant::now(),
-                )
-                .unwrap(),
-            );
-            assert!(connection.poll_output(&mut runtime.authority).unwrap());
-            assert!(connection.is_closed());
-        }
-        drop(connection);
-        peer.socket.set_nonblocking(false).unwrap();
-        let mut received = Vec::new();
-        peer.socket.read_to_end(&mut received).unwrap();
-        if cut == "zero-time" {
-            assert!(received.is_empty());
-        } else {
-            // The frozen shape sample has the same id, filename, sequence and
-            // fixed-width hashes; only its framing length is expected here.
-            let replies = json::parse(
-                include_bytes!("../../../../tests/fixtures/runtime-owner-export-replies-v1.json"),
-                Limits::SNAPSHOT,
-            )
-            .unwrap();
-            let row = &array(field(&replies, "cases"))[0];
-            assert_eq!(received, bytes(text(row, "frame_hex"))[..4]);
-        }
+        // The frozen shape sample matches id, filename and sequence. The
+        // digests have fixed width, so only its framing length is used.
+        cut.check(
+            &mut runtime.authority,
+            &scratch,
+            connection,
+            peer,
+            include_bytes!("../../../../tests/fixtures/runtime-owner-export-replies-v1.json"),
+        );
         assert_eq!(fs::read(scratch.path("w/backup.oliv")).unwrap(), package);
         assert_eq!(
             fs::read(scratch.path("w/wallet.oliv")).unwrap(),
