@@ -1,6 +1,8 @@
 //! Selected independent owner records and their literal single-transition
 //! edits. These are codec/history operands, never runtime completion evidence.
-use super::fixture_support::{assert_exact_bytes, field};
+use super::fixture_support::{
+    anchored_snapshot_header, canonical_snapshot, field, first_payment_detail,
+};
 use super::*;
 use crate::authority::{AttemptKind, OperationDetail};
 use crate::test_fixture::{array as rows, integer_field as number, text_field as text};
@@ -59,21 +61,7 @@ fn physical(id: &str) -> (Vec<u8>, Header) {
     let raw = std::fs::read(path).unwrap();
     assert_eq!(raw.len() as u64, number(row, "bytes"));
     assert_eq!(sha256(&raw), unhex::<32>(text(row, "sha256")).unwrap());
-    let anchor = field(row, "header_anchor").unwrap();
-    let header = Header {
-        profile: match number(anchor, "network") {
-            1 => Profile::Mainnet,
-            2 => Profile::Chipnet,
-            _ => panic!("reference profile"),
-        },
-        wallet_id: unhex(text(anchor, "wallet_id")).unwrap(),
-        recovery_generation: unhex(text(anchor, "recovery_generation")).unwrap(),
-        salt: [0; 16],
-        nonce: [0x6d; 24],
-        sequence: number(anchor, "snapshot_sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(anchor, "plaintext_schema").try_into().unwrap(),
-    };
+    let header = anchored_snapshot_header(field(row, "header_anchor").unwrap());
     (raw, header)
 }
 pub(crate) fn reference_case(id: &str) -> (State, Header) {
@@ -158,19 +146,10 @@ fn selected_owner_cuts_roundtrip_exact_and_count_each_kind_without_owner_quota()
         ] {
             let id = format!("{profile}/{role}");
             let (raw, header) = physical(&id);
-            let state = State::decode(&raw, &header).unwrap_or_else(|_| panic!("{id}"));
-            assert_exact_bytes(&state.encode().unwrap(), &raw, &id);
+            let state = canonical_snapshot(&raw, &header, &id);
             let catalog = document("owner-relay-states-v1.json");
             let scalars = field(named(&catalog, &id), "scalars").unwrap();
-            let payment = state
-                .authority
-                .operations
-                .iter()
-                .find_map(|operation| match &operation.detail {
-                    OperationDetail::Payment(payment) => Some(payment),
-                    _ => None,
-                })
-                .unwrap();
+            let payment = first_payment_detail(&state);
             assert_eq!(
                 u64::from(payment.ordinary_admissions()),
                 number(scalars, "ordinary_count")

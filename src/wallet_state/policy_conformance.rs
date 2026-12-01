@@ -1,8 +1,11 @@
 //! Exact static policy/recovery records are conditional codec oracles, not
 //! evidence of live chain state, process timing or performed owner commands.
-use super::fixture_support::{assert_exact_bytes, field, reference_blob};
+use super::fixture_support::{
+    assert_exact_bytes, canonical_snapshot, field, first_payment_detail as payment,
+    first_payment_value as payment_value, fixture_snapshot_header, reference_blob,
+};
 use super::*;
-use crate::authority::{OperationDetail, PaymentState, binding_digest};
+use crate::authority::{PaymentState, binding_digest};
 use crate::test_fixture::{
     array as rows, array_mut as list, field_mut as at, integer_field as number, text_field as text,
 };
@@ -36,35 +39,14 @@ fn case<'a>(catalog: &'a Value, id: &str) -> &'a Value {
 fn snapshot(row: &Value) -> (Vec<u8>, Header) {
     let raw = reference_blob(field(row, "plaintext").unwrap()).unwrap();
     let value = json::parse(&raw, Limits::SNAPSHOT).unwrap();
-    let header = Header {
-        profile: profile(row),
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: [0; 16],
-        nonce: [0x6d; 24],
-        sequence: 50,
-        kind: Kind::Snapshot,
-        plaintext_schema: number(&value, "schema_version").try_into().unwrap(),
-    };
+    let header = fixture_snapshot_header(
+        profile(row),
+        50,
+        number(&value, "schema_version").try_into().unwrap(),
+        [0; 16],
+        0x6d,
+    );
     (raw, header)
-}
-fn payment(state: &State) -> &crate::authority::PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|op| match &op.detail {
-            OperationDetail::Payment(p) => Some(p),
-            _ => None,
-        })
-        .unwrap()
-}
-fn payment_value(root: &mut Value) -> &mut Value {
-    let op = list(at(root, "operations"))
-        .iter_mut()
-        .find(|op| text(op, "kind") == "payment")
-        .unwrap();
-    at(op, "detail")
 }
 fn stored_payment(name: &str) -> crate::authority::PaymentDetail {
     let mut value = data(name);
@@ -90,8 +72,7 @@ fn policy_sealed_snapshots_preserve_pending_and_every_historical_capture() {
     for row in rows(field(&catalog, "cases").unwrap()) {
         let id = text(row, "id");
         let (raw, header) = snapshot(row);
-        let state = State::decode(&raw, &header).unwrap_or_else(|_| panic!("{id}"));
-        assert_exact_bytes(&state.encode().unwrap(), &raw, id);
+        let state = canonical_snapshot(&raw, &header, id);
         let expected = field(row, "expected").unwrap();
         assert_eq!(
             state.default_policy.as_str(),
@@ -503,8 +484,7 @@ fn policy_recovery3_codec_preserves_policy_watch_and_authenticated_source_pair()
         let source_file = reference_blob(field(row, "source_file").unwrap()).unwrap();
         let source_header = Header::parse(&source_file, profile, Kind::Snapshot).unwrap();
         let source_raw = reference_blob(field(row, "source_plaintext").unwrap()).unwrap();
-        let source = State::decode(&source_raw, &source_header).unwrap();
-        assert_exact_bytes(&source.encode().unwrap(), &source_raw, text(row, "id"));
+        let source = canonical_snapshot(&source_raw, &source_header, text(row, "id"));
         let recovery_file = reference_blob(field(row, "recovery_file").unwrap()).unwrap();
         let header = Header::parse(&recovery_file, profile, Kind::Recovery).unwrap();
         assert_eq!(header.plaintext_schema, 3);

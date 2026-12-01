@@ -3,27 +3,7 @@ use super::*;
 use crate::authority::{AttemptPhase, PaymentState, TransportOutcome};
 
 fn indexed_snapshot(index: &str, id: &str) -> (Value, Header) {
-    let index = data(index);
-    let row = rows(field(&index, "cases"))
-        .iter()
-        .find(|row| text(row, "id") == id)
-        .unwrap();
-    let root = data(text(row, "snapshot_path"));
-    let header = Header {
-        profile: if number(row, "network") == 1 {
-            Profile::Mainnet
-        } else {
-            Profile::Chipnet
-        },
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xe5; 24],
-        sequence: number(row, "sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(&root, "schema_version").try_into().unwrap(),
-    };
-    (root, header)
+    super::indexed_snapshot(index, id, 0xe5)
 }
 fn original(root: &mut Value) -> &mut Value {
     let operation = list(at(root, "operations"))
@@ -161,9 +141,7 @@ fn relay_admission_and_passive_snapshots_roundtrip_all_frozen_graphs_and_reject_
             let (root, header) = indexed_snapshot(index, text(row, "id"));
             let bytes = json::encode(&root, Limits::SNAPSHOT).unwrap();
             assert_eq!(bytes, fixture(text(row, "snapshot_path")));
-            let state =
-                State::decode(&bytes, &header).unwrap_or_else(|_| panic!("{}", text(row, "id")));
-            assert_eq!(state.encode().unwrap(), bytes, "{}", text(row, "id"));
+            let state = canonical_snapshot(&bytes, &header, text(row, "id"));
             let gate = field(field(&root, "wallet"), "spending_gate");
             let expected_clear = field(gate, "unsubmitted_operation_id") == &Value::Null
                 && rows(field(gate, "liability_operation_ids")).is_empty();
@@ -369,23 +347,15 @@ fn retry_actual_candidates_keep_frozen_widths_and_every_mandatory_counter_bounda
     let index = data("tests/fixtures/retry-states-v1.json");
     for row in rows(field(&index, "cases")) {
         let root = data(text(row, "snapshot_path"));
-        let header = Header {
-            profile: if number(row, "network") == 1 {
-                Profile::Mainnet
-            } else {
-                Profile::Chipnet
-            },
-            wallet_id: std::array::from_fn(|i| 16 + i as u8),
-            recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-            salt: [0; 16],
-            nonce: [1; 24],
-            sequence: number(row, "sequence"),
-            kind: Kind::Snapshot,
-            plaintext_schema: number(&root, "schema_version") as u32,
-        };
+        let header = fixture_snapshot_header(
+            indexed_profile(row),
+            number(row, "sequence"),
+            number(&root, "schema_version") as u32,
+            [0; 16],
+            1,
+        );
         let raw = fixture(text(row, "snapshot_path"));
-        let mut state = State::decode(&raw, &header).unwrap();
-        assert_eq!(state.encode().unwrap(), raw);
+        let mut state = canonical_snapshot(&raw, &header, text(row, "id"));
         assert_eq!(raw.len(), number(row, "canonical_plaintext_bytes") as usize);
         // Every added Attempt's 16 values require at least527bytes: the
         // independent byte/value dominance excludes a separate valid value-only

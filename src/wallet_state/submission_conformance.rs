@@ -1,6 +1,10 @@
 //! Independently sealed submit/signing records and closed codec boundaries.
+use super::fixture_support::{
+    canonical_snapshot, first_payment_detail as detail, first_payment_value as payment,
+    fixture_snapshot_header,
+};
 use super::*;
-use crate::authority::{BindingResult, OperationDetail, PaymentDetail};
+use crate::authority::BindingResult;
 use crate::test_fixture::{
     array as rows, array_mut as list, field, field_mut as at, integer_field as number,
     text_field as text,
@@ -21,45 +25,30 @@ fn data(path: &str) -> Value {
     super::fixture_support::reference_metadata(&fixture(path)).unwrap()
 }
 fn snapshot(id: &str) -> (Value, Header) {
-    let states = data("tests/fixtures/submission-states-v1.json");
+    indexed_snapshot("tests/fixtures/submission-states-v1.json", id, 0xe4)
+}
+fn indexed_profile(row: &Value) -> Profile {
+    if number(row, "network") == 1 {
+        Profile::Mainnet
+    } else {
+        Profile::Chipnet
+    }
+}
+fn indexed_snapshot(index: &str, id: &str, nonce: u8) -> (Value, Header) {
+    let states = data(index);
     let row = rows(field(&states, "cases"))
         .iter()
         .find(|row| text(row, "id") == id)
         .unwrap();
     let root = data(text(row, "snapshot_path"));
-    let header = Header {
-        profile: if number(row, "network") == 1 {
-            Profile::Mainnet
-        } else {
-            Profile::Chipnet
-        },
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xe4; 24],
-        sequence: number(row, "sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(&root, "schema_version").try_into().unwrap(),
-    };
+    let header = fixture_snapshot_header(
+        indexed_profile(row),
+        number(row, "sequence"),
+        number(&root, "schema_version").try_into().unwrap(),
+        std::array::from_fn(|i| i as u8),
+        nonce,
+    );
     (root, header)
-}
-fn payment(root: &mut Value) -> &mut Value {
-    let operation = list(at(root, "operations"))
-        .iter_mut()
-        .find(|operation| text(operation, "kind") == "payment")
-        .unwrap();
-    at(operation, "detail")
-}
-fn detail(state: &State) -> &PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) => Some(payment),
-            _ => None,
-        })
-        .unwrap()
 }
 
 #[test]
@@ -71,8 +60,7 @@ fn independent_unsigned_signed_closed_records_and_all_rejecting_mutations() {
         let (root, header) = snapshot(text(row, "id"));
         let bytes = json::encode(&root, Limits::SNAPSHOT).unwrap();
         assert_eq!(bytes, fixture(text(row, "snapshot_path")));
-        let state = State::decode(&bytes, &header).unwrap();
-        assert_eq!(state.encode().unwrap(), bytes, "{}", text(row, "id"));
+        let state = canonical_snapshot(&bytes, &header, text(row, "id"));
         assert!(detail(&state).submission_requested);
         assert_eq!(
             detail(&state).signed.is_some(),

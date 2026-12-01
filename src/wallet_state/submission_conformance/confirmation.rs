@@ -1,7 +1,7 @@
 //! Sealed C1 canonical states, boundary mutations and independent capacity math.
 //! Conditional ledgers do not claim their synthetic transaction was mined.
 use super::*;
-use crate::authority::{AttemptPhase, PaymentState, TransportOutcome};
+use crate::authority::{AttemptPhase, PaymentDetail, PaymentState, TransportOutcome};
 use crate::wallet_state::fixture_support::assert_exact_bytes;
 const INDEX: &str = "tests/fixtures/confirmation-states-v1.json";
 fn literal(path: &str) -> (Value, Header) {
@@ -22,20 +22,13 @@ fn literal(path: &str) -> (Value, Header) {
     })
     .unwrap();
     let root = data(path);
-    let header = Header {
-        profile: if number(&entry, "network") == 1 {
-            Profile::Mainnet
-        } else {
-            Profile::Chipnet
-        },
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: std::array::from_fn(|i| i as u8),
-        nonce: [0xf0; 24],
-        sequence: number(&entry, "sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(&root, "schema_version") as u32,
-    };
+    let header = fixture_snapshot_header(
+        indexed_profile(&entry),
+        number(&entry, "sequence"),
+        number(&root, "schema_version") as u32,
+        std::array::from_fn(|i| i as u8),
+        0xf0,
+    );
     (root, header)
 }
 fn latest(root: &mut Value) -> &mut Value {
@@ -273,8 +266,7 @@ fn confirmation_sealed_snapshots_and_independent_decoding_mutations() {
                 );
                 continue;
             }
-            let state = State::decode(&raw, &header).unwrap();
-            assert_exact_bytes(&state.encode().unwrap(), &raw, text(row, "id"));
+            canonical_snapshot(&raw, &header, text(row, "id"));
             assert_exact_bytes(
                 &json::encode(&root, Limits::SNAPSHOT).unwrap(),
                 &raw,
@@ -409,20 +401,13 @@ fn confirmation_first_admission_uses_actual_candidate_width_and_extra_future_all
             .find(|entry| text(entry, "snapshot_path") == text(row, "admitted_path"))
             .unwrap();
         let root = data(text(row, "admitted_path"));
-        let header = Header {
-            profile: if number(row, "network") == 1 {
-                Profile::Mainnet
-            } else {
-                Profile::Chipnet
-            },
-            wallet_id: std::array::from_fn(|i| 16 + i as u8),
-            recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-            salt: [0; 16],
-            nonce: [1; 24],
-            sequence: number(entry, "sequence"),
-            kind: Kind::Snapshot,
-            plaintext_schema: number(&root, "schema_version") as u32,
-        };
+        let header = fixture_snapshot_header(
+            indexed_profile(row),
+            number(entry, "sequence"),
+            number(&root, "schema_version") as u32,
+            [0; 16],
+            1,
+        );
         let state = State::decode(&admitted, &header).unwrap();
         let payment = detail(&state);
         let measured = number(row, "old_canonical_plaintext_bytes")

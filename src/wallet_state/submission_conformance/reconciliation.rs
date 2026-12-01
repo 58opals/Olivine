@@ -1,25 +1,17 @@
 //! Independent C2 codec and graph controls; conditional snapshots are not mined ownership.
 use super::*;
 use crate::authority::{AttemptPhase, PaymentState, TransportOutcome};
-use crate::wallet_state::fixture_support::assert_exact_bytes;
 
 fn literal(entry: &Value) -> (Vec<u8>, Header) {
     let bytes = fixture(text(entry, "snapshot_path"));
     let root = json::parse(&bytes, Limits::SNAPSHOT).unwrap();
-    let header = Header {
-        profile: if number(entry, "network") == 1 {
-            Profile::Mainnet
-        } else {
-            Profile::Chipnet
-        },
-        wallet_id: std::array::from_fn(|i| 16 + i as u8),
-        recovery_generation: std::array::from_fn(|i| 48 + i as u8),
-        salt: [0; 16],
-        nonce: [0; 24],
-        sequence: number(entry, "sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(&root, "schema_version") as u32,
-    };
+    let header = fixture_snapshot_header(
+        indexed_profile(entry),
+        number(entry, "sequence"),
+        number(&root, "schema_version") as u32,
+        [0; 16],
+        0,
+    );
     (bytes, header)
 }
 fn latest(root: &mut Value) -> &mut Value {
@@ -117,9 +109,7 @@ fn reconciliation_all_132_sealed_canonical_controls_and_19_codec_graph_negatives
     assert_eq!(cases.len(), 132);
     for row in cases {
         let (bytes, header) = literal(row);
-        let state =
-            State::decode(&bytes, &header).unwrap_or_else(|_| panic!("{} decode", text(row, "id")));
-        assert_exact_bytes(&state.encode().unwrap(), &bytes, text(row, "id"));
+        canonical_snapshot(&bytes, &header, text(row, "id"));
     }
     let negatives = data("tests/fixtures/reconciliation-negatives-v1.json");
     let mut count = 0;

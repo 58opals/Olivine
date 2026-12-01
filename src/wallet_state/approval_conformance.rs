@@ -1,8 +1,11 @@
 //! Independently sealed approval bodies are codec/history oracles. They do
 //! not assert that a runtime command, clock sample or network effect occurred.
-use super::fixture_support::{assert_exact_bytes, field, reference_blob};
+use super::fixture_support::{
+    anchored_snapshot_header, canonical_snapshot, field, first_payment_detail as payment,
+    first_payment_value as payment_value, reference_blob,
+};
 use super::*;
-use crate::authority::{ApprovalStatus, OperationDetail, PaymentDetail};
+use crate::authority::ApprovalStatus;
 use crate::test_fixture::{
     array as rows, array_mut as list, field_mut as at, integer_field as number, text_field as text,
 };
@@ -17,22 +20,7 @@ fn catalog() -> Value {
 }
 fn snapshot(row: &Value) -> (Vec<u8>, Header) {
     let raw = reference_blob(field(row, "plaintext").unwrap()).unwrap();
-    let logical = field(row, "logical_header").unwrap();
-    let profile = match number(logical, "network") {
-        1 => Profile::Mainnet,
-        2 => Profile::Chipnet,
-        _ => panic!("reference profile"),
-    };
-    let header = Header {
-        profile,
-        wallet_id: unhex(text(logical, "wallet_id")).unwrap(),
-        recovery_generation: unhex(text(logical, "recovery_generation")).unwrap(),
-        salt: [0; 16],
-        nonce: [0x6d; 24],
-        sequence: number(logical, "snapshot_sequence"),
-        kind: Kind::Snapshot,
-        plaintext_schema: number(logical, "plaintext_schema").try_into().unwrap(),
-    };
+    let header = anchored_snapshot_header(field(row, "logical_header").unwrap());
     (raw, header)
 }
 pub(crate) fn reference_case(id: &str) -> (State, Header) {
@@ -47,24 +35,6 @@ pub(crate) fn reference_case(id: &str) -> (State, Header) {
         header,
     )
 }
-fn payment(state: &State) -> &PaymentDetail {
-    state
-        .authority
-        .operations
-        .iter()
-        .find_map(|operation| match &operation.detail {
-            OperationDetail::Payment(payment) => Some(payment),
-            _ => None,
-        })
-        .unwrap()
-}
-fn payment_value(value: &mut Value) -> &mut Value {
-    let operation = list(at(value, "operations"))
-        .iter_mut()
-        .find(|operation| text(operation, "kind") == "payment")
-        .unwrap();
-    at(operation, "detail")
-}
 fn encoded(value: &Value) -> Vec<u8> {
     json::encode(value, Limits::SNAPSHOT).unwrap()
 }
@@ -76,8 +46,7 @@ fn approval_sealed_full_cuts_roundtrip_exact_canonical_bodies_and_logical_header
     for row in rows(field(&catalog, "cases").unwrap()) {
         let id = text(row, "id");
         let (raw, header) = snapshot(row);
-        let state = State::decode(&raw, &header).unwrap_or_else(|_| panic!("{id}"));
-        assert_exact_bytes(&state.encode().unwrap(), &raw, id);
+        let state = canonical_snapshot(&raw, &header, id);
         assert_eq!(state.wallet_id, header.wallet_id, "{id}");
         assert_eq!(state.generation, header.recovery_generation, "{id}");
         assert_eq!(state.sequence, header.sequence, "{id}");
