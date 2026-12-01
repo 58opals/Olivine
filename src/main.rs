@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod backup_handoff_cli;
 mod client;
+mod header_files;
 mod protocol;
 mod runtime_cli;
 mod store;

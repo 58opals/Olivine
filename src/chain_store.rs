@@ -2,7 +2,6 @@
 //! Checksums detect corruption; this is not hostile rollback protection.
 
 use std::{
-    ffi::OsString,
     fmt,
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, BufReader, BufWriter, Read, Write},
@@ -15,6 +14,7 @@ use crate::{
     contextual::{Clock, Profile},
     file_metadata::{same_inode, same_read},
     hash::{Sha256, sha256, sha256d},
+    header_files::{TemporaryFile, parent, suffixed, sync_directory},
 };
 
 const MAGIC: &[u8; 8] = b"OLIVCHN1";
@@ -353,8 +353,7 @@ impl ChainStore {
             length: temporary.file.as_ref().unwrap().metadata()?.len(),
         };
         self.verify_current()?;
-        fs::rename(&temporary.path, &self.path)?;
-        temporary.renamed = true;
+        temporary.rename_into(&self.path)?;
         // Keep the installed inode alive even when directory synchronization
         // is uncertain. Only this writer's temporary inode may be adopted.
         self.source = source;
@@ -643,7 +642,14 @@ fn write_snapshot_at(
             "download cursor is absent from the accepted graph",
         ));
     }
-    let mut temporary = TemporaryFile::create(target)?;
+    let mut temporary = TemporaryFile::create(target, |path| {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+    })?;
     let mut prefix = [0; PREFIX_LEN];
     prefix[..8].copy_from_slice(MAGIC);
     prefix[8..12].copy_from_slice(&2_u32.to_le_bytes());
@@ -681,18 +687,6 @@ fn profile_tag(profile: Profile) -> u32 {
 
 fn read_u32(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes.try_into().unwrap())
-}
-
-fn parent(path: &Path) -> &Path {
-    path.parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-}
-
-fn suffixed(path: &Path, suffix: &str) -> PathBuf {
-    let mut name: OsString = path.as_os_str().to_owned();
-    name.push(suffix);
-    name.into()
 }
 
 fn validate_path(path: &Path) -> Result<(), Error> {
@@ -763,45 +757,6 @@ fn check_lock(path: &Path, lock: &WriterLock) -> Result<(), Error> {
         return Err(Error::Invalid("contextual store lock path was replaced"));
     }
     Ok(())
-}
-
-fn sync_directory(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
-}
-
-struct TemporaryFile {
-    path: PathBuf,
-    file: Option<File>,
-    renamed: bool,
-}
-
-impl TemporaryFile {
-    fn create(target: &Path) -> Result<Self, Error> {
-        let mut nonce = [0; 12];
-        File::open("/dev/urandom")?.read_exact(&mut nonce)?;
-        let nonce: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
-        let path = suffixed(target, &format!(".tmp-{nonce}"));
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
-        Ok(Self {
-            path,
-            file: Some(file),
-            renamed: false,
-        })
-    }
-}
-
-impl Drop for TemporaryFile {
-    fn drop(&mut self) {
-        self.file.take();
-        if !self.renamed {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
 use std::{
-    ffi::OsString,
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -8,6 +7,7 @@ use std::{
 use crate::{
     client::Checkpoint,
     hash::{Sha256, sha256},
+    header_files::{TemporaryFile, parent, suffixed, sync_directory},
     pow::validate_header,
 };
 
@@ -119,7 +119,7 @@ impl HeaderStore {
             return Err(invalid("headers file changed since it was opened"));
         }
 
-        let mut temporary = TemporaryFile::create(&self.path)?;
+        let mut temporary = TemporaryFile::create(&self.path, |path| File::create_new(path))?;
         let mut engine = Sha256::new();
         {
             let mut writer = BufWriter::new(temporary.file.as_mut().unwrap());
@@ -144,13 +144,10 @@ impl HeaderStore {
         // ever removed by cleanup. Other orphan temporary files are ignored.
         temporary.file.take();
         drop(source);
-        fs::rename(&temporary.path, &self.path)?;
-        temporary.published = true;
+        temporary.rename_into(&self.path)?;
         self.count = count;
         self.tip = Checkpoint { height, hash };
-        if let Err(error) =
-            File::open(parent(&self.path)).and_then(|directory| directory.sync_all())
-        {
+        if let Err(error) = sync_directory(parent(&self.path)) {
             self.durability_uncertain = true;
             return Err(io::Error::new(
                 error.kind(),
@@ -281,18 +278,6 @@ fn write_hashed(writer: &mut impl Write, engine: &mut Sha256, bytes: &[u8]) -> i
     Ok(())
 }
 
-fn parent(path: &Path) -> &Path {
-    path.parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-}
-
-fn suffixed(path: &Path, suffix: &str) -> PathBuf {
-    let mut name: OsString = path.as_os_str().to_owned();
-    name.push(suffix);
-    name.into()
-}
-
 fn check_file_type(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -309,36 +294,6 @@ fn check_file_type(path: &Path) -> io::Result<()> {
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-struct TemporaryFile {
-    path: PathBuf,
-    file: Option<File>,
-    published: bool,
-}
-
-impl TemporaryFile {
-    fn create(target: &Path) -> io::Result<Self> {
-        let mut nonce = [0_u8; 12];
-        File::open("/dev/urandom")?.read_exact(&mut nonce)?;
-        let nonce: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
-        let path = suffixed(target, &format!(".tmp-{nonce}"));
-        let file = File::create_new(&path)?;
-        Ok(Self {
-            path,
-            file: Some(file),
-            published: false,
-        })
-    }
-}
-
-impl Drop for TemporaryFile {
-    fn drop(&mut self) {
-        self.file.take();
-        if !self.published {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
 }
 
 #[cfg(test)]

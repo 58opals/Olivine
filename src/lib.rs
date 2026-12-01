@@ -24,6 +24,7 @@ mod funding;
 pub mod hash;
 mod hash_buffer;
 pub mod header_download;
+mod header_files;
 pub mod hkdf;
 pub mod hmac;
 mod https;
