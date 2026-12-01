@@ -1,7 +1,7 @@
 //! A signed proof that both paired devices derive the same HPKE secret.
 //! This exchange neither opens a wallet nor carries recovery material.
 
-use super::{Identity, PEER, Result, Unavailable, disjoint, hpke, random, retain, shared};
+use super::{Identity, Result, Unavailable, disjoint, hpke, pairing_keys, random, retain, shared};
 use crate::{
     hash::Sha256,
     hmac::HmacSha256,
@@ -32,8 +32,7 @@ const PROOF_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-proof/v1\0";
 const CONFIRMATION_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-confirmation/v1\0";
 
 fn paired_identities(pairing: &Path) -> Result<(Identity, [u8; 33])> {
-    let local = Identity::load(pairing)?;
-    let peer = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (local, peer) = pairing_keys(pairing)?;
     if local.public == peer {
         return Err(Unavailable);
     }

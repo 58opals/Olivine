@@ -3,17 +3,17 @@
 use super::proof::{RECIPIENT_CARD_LEN, RecipientCard};
 use super::{
     Binding, Identity, InvitationId, REQUEST, Result, SignedRequest, SourceReceive, Unavailable,
-    deliver, disjoint, establish, hpke, operation_address, random, retain, signed_request,
+    deliver, disjoint, establish, hpke, operation_address, optional_signed_request, pairing_keys,
+    random, retain, verified_package_hash,
 };
 use crate::{
-    cashaddr,
     contextual::Profile,
     hash::Sha256,
     local_client::{read_recovery_package, read_regular_bounded},
     local_protocol::{Command, CorrelationId, Request, UnlockMaterial},
     runtime::EmbeddedClient,
     runtime_client::{OwnerContext, owner_request_via},
-    wallet::{Secret, verify_recovery_file},
+    wallet::Secret,
     wallet_disk::read_private_fixed,
     wallet_state,
 };
@@ -114,27 +114,6 @@ pub(super) fn receive_code(
         .ok_or(Unavailable)
 }
 
-pub(super) fn verified_package_hash(
-    binding: Binding,
-    file: &Path,
-    code: &[u8],
-) -> Result<[u8; 32]> {
-    let address = cashaddr::encode(
-        wallet_state::address_network(binding.profile),
-        &binding.address_hash,
-    );
-    verify_recovery_file(
-        binding.profile,
-        file,
-        code,
-        binding.wallet_id,
-        binding.account_id,
-        binding.child_index,
-        &address,
-    )
-    .map_err(|_| Unavailable)
-}
-
 fn pending(
     pairing: &Path,
     generation: &[u8; 16],
@@ -213,35 +192,20 @@ pub(crate) fn issue_shared_for_source_via(
 ) -> Result<[u8; 33]> {
     disjoint(pairing, outbox)?;
     disjoint(source.directory, outbox)?;
-    let identity = Identity::load(pairing)?;
-    let owner = read_private_fixed(pairing, super::PEER).map_err(|_| Unavailable)?;
+    let (identity, owner) = pairing_keys(pairing)?;
     let recipient = card_recipient(owner_code_card, &identity.public, &owner)?;
     super::code_check::check_confirmed_recipient(pairing, &recipient)?;
-    let previous = match fs::symlink_metadata(pairing.join(REQUEST)) {
-        Ok(_) => {
-            let request = signed_request(pairing)?;
-            if request
-                .verify(&identity.public, &owner)
-                .map_err(|_| Unavailable)?
-                .encapsulation()
-                .is_none()
-            {
-                return Err(Unavailable);
-            }
-            Some(request)
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => None,
-        Err(_) => return Err(Unavailable),
-    };
-    let mut binding = Binding {
-        profile: source.profile,
-        wallet_id: source.wallet_id,
-        account_id: source.account_id,
-        operation_id: source.operation_id,
-        child_index: source.child_index,
-        address_hash: operation_address(&source, embedded)?,
-        package_sha256: [0; 32],
-    };
+    let previous = optional_signed_request(pairing)?;
+    if let Some(request) = &previous
+        && request
+            .verify(&identity.public, &owner)
+            .map_err(|_| Unavailable)?
+            .encapsulation()
+            .is_none()
+    {
+        return Err(Unavailable);
+    }
+    let mut binding = source.binding(operation_address(&source, embedded)?, [0; 32]);
     let (invitation, ephemeral, info) = pending(pairing, &source.recovery_generation, |id| {
         context(id, binding, &identity.public, &owner, &recipient)
     })?;

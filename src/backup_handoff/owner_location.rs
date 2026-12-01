@@ -339,8 +339,7 @@ struct Documents {
 
 fn documents(choice: &Choice) -> Result<Documents> {
     let pairing = &choice.pairing;
-    let owner = Identity::load(pairing)?;
-    let peer = read_private_fixed::<33>(pairing, PEER).map_err(|_| Unavailable)?;
+    let (owner, peer) = super::pairing_keys(pairing)?;
     let signing = read_private_fixed::<67>(pairing, SIGNING_DOCUMENT).map_err(|_| Unavailable)?;
     if peer != choice.source
         || peer == owner.public

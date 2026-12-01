@@ -96,6 +96,29 @@ pub(crate) struct SourceReceive<'a> {
     pub child_index: u32,
 }
 
+impl SourceReceive<'_> {
+    fn binding(&self, address_hash: [u8; 20], package_sha256: [u8; 32]) -> Binding {
+        Binding {
+            profile: self.profile,
+            wallet_id: self.wallet_id,
+            account_id: self.account_id,
+            operation_id: self.operation_id,
+            child_index: self.child_index,
+            address_hash,
+            package_sha256,
+        }
+    }
+}
+
+impl Binding {
+    fn address(&self) -> String {
+        cashaddr::encode(
+            wallet_state::address_network(self.profile),
+            &self.address_hash,
+        )
+    }
+}
+
 struct Identity {
     secret: Secret<32>,
     public: [u8; 33],
@@ -112,6 +135,12 @@ impl Identity {
             read_private_fixed(directory, KEY).map_err(|_| Unavailable)?,
         ))
     }
+}
+
+fn pairing_keys(pairing: &Path) -> Result<(Identity, [u8; 33])> {
+    let identity = Identity::load(pairing)?;
+    let peer = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    Ok((identity, peer))
 }
 
 fn random() -> Result<Secret<32>> {
@@ -370,6 +399,14 @@ fn signed_request(directory: &Path) -> Result<SignedRequest> {
     .map_err(|_| Unavailable)
 }
 
+fn optional_signed_request(pairing: &Path) -> Result<Option<SignedRequest>> {
+    match fs::symlink_metadata(pairing.join(REQUEST)) {
+        Ok(_) => signed_request(pairing).map(Some),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Unavailable),
+    }
+}
+
 fn signed_words_request(directory: &Path) -> Result<Option<SignedRequest>> {
     match read_private_fixed::<WORDS_REQUEST_LEN>(directory, WORDS_REQUEST) {
         Ok(bytes) => SignedRequest::decode(&bytes)
@@ -387,8 +424,7 @@ pub(crate) fn issue_words_for_source_via(
     source: SourceReceive<'_>,
     embedded: Option<&EmbeddedClient>,
 ) -> Result<([u8; 33], Vec<u8>)> {
-    let identity = Identity::load(pairing)?;
-    let owner = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (identity, owner) = pairing_keys(pairing)?;
     let reply = read_source_operation(
         &source,
         embedded,
@@ -402,20 +438,15 @@ pub(crate) fn issue_words_for_source_via(
     {
         return Err(Unavailable);
     }
-    let binding = Binding {
-        profile: source.profile,
-        wallet_id: source.wallet_id,
-        account_id: source.account_id,
-        operation_id: source.operation_id,
-        child_index: source.child_index,
-        address_hash: operation_address_from_reply(
+    let binding = source.binding(
+        operation_address_from_reply(
             &reply,
             source.profile,
             source.account_id,
             source.operation_id,
         )?,
-        package_sha256: [0; 32],
-    };
+        [0; 32],
+    );
     let request = if let Some(request) = signed_words_request(pairing)? {
         if request
             .verify(&identity.public, &owner)
@@ -476,50 +507,50 @@ pub(crate) fn issue_for_source_via(
 ) -> Result<[u8; 33]> {
     disjoint(pairing, outbox)?;
     disjoint(source.directory, outbox)?;
-    let identity = Identity::load(pairing)?;
-    let owner = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (identity, owner) = pairing_keys(pairing)?;
     match fs::symlink_metadata(pairing.join(shared::PENDING)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         _ => return Err(Unavailable),
     }
     let backup = read_recovery_package(package).map_err(|_| Unavailable)?;
-    let binding = Binding {
-        profile: source.profile,
-        wallet_id: source.wallet_id,
-        account_id: source.account_id,
-        operation_id: source.operation_id,
-        child_index: source.child_index,
-        address_hash: operation_address(&source, embedded)?,
-        package_sha256: sha256(&backup),
-    };
-    let request = match fs::symlink_metadata(pairing.join(REQUEST)) {
-        Ok(_) => {
-            let request = signed_request(pairing)?;
-            let verified = request
-                .verify(&identity.public, &owner)
-                .map_err(|_| Unavailable)?;
-            if verified.binding() != binding || verified.encapsulation().is_some() {
-                return Err(Unavailable);
-            }
-            request
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            let invitation = InvitationId::new(*random()?.as_bytes()).map_err(|_| Unavailable)?;
-            let request = SignedRequest::sign(
-                invitation,
-                binding,
-                identity.secret.as_bytes(),
-                &identity.public,
-                &owner,
-            )
+    let binding = source.binding(operation_address(&source, embedded)?, sha256(&backup));
+    let request = if let Some(request) = optional_signed_request(pairing)? {
+        let verified = request
+            .verify(&identity.public, &owner)
             .map_err(|_| Unavailable)?;
-            establish(pairing, REQUEST, &request.encode())?;
-            request
+        if verified.binding() != binding || verified.encapsulation().is_some() {
+            return Err(Unavailable);
         }
-        _ => return Err(Unavailable),
+        request
+    } else {
+        let invitation = InvitationId::new(*random()?.as_bytes()).map_err(|_| Unavailable)?;
+        let request = SignedRequest::sign(
+            invitation,
+            binding,
+            identity.secret.as_bytes(),
+            &identity.public,
+            &owner,
+        )
+        .map_err(|_| Unavailable)?;
+        establish(pairing, REQUEST, &request.encode())?;
+        request
     };
     deliver(outbox, &request, &backup)?;
     Ok(request.invitation().encode())
+}
+
+fn verified_package_hash(binding: Binding, file: &Path, code: &[u8]) -> Result<[u8; 32]> {
+    let address = binding.address();
+    verify_recovery_file(
+        binding.profile,
+        file,
+        code,
+        binding.wallet_id,
+        binding.account_id,
+        binding.child_index,
+        &address,
+    )
+    .map_err(|_| Unavailable)
 }
 
 fn saved_marker(identity: &Identity, request: &SignedRequest) -> [u8; 32] {
@@ -581,8 +612,7 @@ fn save_for_owner(
     {
         return Err(Unavailable);
     }
-    let identity = Identity::load(pairing)?;
-    let source = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (identity, source) = pairing_keys(pairing)?;
     let request_bytes = read_owner_selected(&request_file, MAX_SIGNED_REQUEST_LEN)?;
     let request = SignedRequest::decode(&request_bytes).map_err(|_| Unavailable)?;
     if request.is_words_only() {
@@ -613,7 +643,7 @@ fn save_for_owner(
             }
             let binding = verified.binding();
             let code = shared::receive_code(pairing, invitation, binding, &source, &identity, enc)?;
-            if shared::verified_package_hash(binding, &backup_file, code.as_bytes())?
+            if verified_package_hash(binding, &backup_file, code.as_bytes())?
                 != binding.package_sha256
             {
                 return Err(Unavailable);
@@ -635,8 +665,7 @@ fn authenticate_saved_request(
 ) -> Result<(Identity, VerifiedRequest)> {
     let invitation = InvitationId::decode(&invitation).map_err(|_| Unavailable)?;
     disjoint(pairing, saved)?;
-    let identity = Identity::load(pairing)?;
-    let source = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (identity, source) = pairing_keys(pairing)?;
     let request = signed_request(saved)?;
     let verified = request
         .verify(&source, &identity.public)
@@ -661,20 +690,7 @@ pub fn acknowledge_saved_backup(
 ) -> Result<()> {
     let (identity, verified) = authenticate_saved_request(pairing, invitation, saved)?;
     let binding = verified.binding();
-    let address = cashaddr::encode(
-        wallet_state::address_network(binding.profile),
-        &binding.address_hash,
-    );
-    let digest = verify_recovery_file(
-        binding.profile,
-        &saved.join(BACKUP),
-        phrase,
-        binding.wallet_id,
-        binding.account_id,
-        binding.child_index,
-        &address,
-    )
-    .map_err(|_| Unavailable)?;
+    let digest = verified_package_hash(binding, &saved.join(BACKUP), phrase)?;
     if digest != binding.package_sha256 {
         return Err(Unavailable);
     }
@@ -724,10 +740,7 @@ pub(crate) fn saved_words(
     if sha256(&package) != binding.package_sha256 {
         return Err(Unavailable);
     }
-    let address = cashaddr::encode(
-        wallet_state::address_network(binding.profile),
-        &binding.address_hash,
-    );
+    let address = binding.address();
     let entropy = saved_receive_words(
         &package,
         binding.profile,
@@ -790,8 +803,7 @@ pub(crate) fn prove_recovery_words(
         _ => return Err(Unavailable),
     }
     .map_err(|_| Unavailable)?;
-    let identity = Identity::load(pairing)?;
-    let source = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (identity, source) = pairing_keys(pairing)?;
     let verified = request
         .verify(&source, &identity.public)
         .map_err(|_| Unavailable)?;
@@ -825,8 +837,7 @@ fn prove_restored_words(
 }
 
 fn authenticate_request(pairing: &Path, request: SignedRequest) -> Result<VerifiedRequest> {
-    let identity = Identity::load(pairing)?;
-    let owner = read_private_fixed(pairing, PEER).map_err(|_| Unavailable)?;
+    let (identity, owner) = pairing_keys(pairing)?;
     request
         .verify(&identity.public, &owner)
         .map_err(|_| Unavailable)
@@ -928,13 +939,7 @@ fn verify_expected_receive(expected: &Value, binding: Binding) -> Result<()> {
         ("wallet_id", wallet_state::hex(&binding.wallet_id)),
         ("account_id", wallet_state::hex(&binding.account_id)),
         ("operation_id", wallet_state::hex(&binding.operation_id)),
-        (
-            "address",
-            cashaddr::encode(
-                wallet_state::address_network(binding.profile),
-                &binding.address_hash,
-            ),
-        ),
+        ("address", binding.address()),
     ] {
         if field(expected, name)? != &Value::String(value) {
             return Err(Unavailable);
