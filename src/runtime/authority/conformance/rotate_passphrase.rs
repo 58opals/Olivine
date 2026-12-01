@@ -103,29 +103,10 @@ fn unlock(runtime: &mut Runtime, world: &Value) {
         selected(field(world, "source_snapshot"))
     );
 }
-fn at(a: &Authority, utc: u64) -> Sample {
-    let (mut monitor, instant) = clock(a, utc);
-    sample(&mut monitor, a, utc, instant, 0)
-}
-fn below_floor(floor: u64) -> Sample {
-    let instant = Instant::now();
-    let utc = Some(Duration::from_secs(floor - 1));
-    let mut monitor = ClockMonitor::start_at(0, utc, instant).unwrap();
-    monitor.sample_at(0, utc, instant).unwrap()
-}
 fn rotate(phrase: Vec<u8>) -> Command {
     Command::RotatePassphrase {
         passphrase: wire::UnlockMaterial::from_raw(phrase).unwrap(),
     }
-}
-fn counters(entropy: &FixtureEntropy) -> (u8, u8, u8) {
-    (entropy.id, entropy.key, entropy.nonce)
-}
-fn refused_without_command(recipe: &ReplyRecipe) {
-    assert!(matches!(
-        recipe.kind,
-        ReplyKind::Refused { command: None, .. }
-    ));
 }
 fn opened(world: &Value, envelope: &[u8], phrase: &[u8]) -> (Header, Vec<u8>, State) {
     let header = Header::parse(envelope, profile(world), Kind::Snapshot).unwrap();
@@ -151,7 +132,7 @@ fn independent_complete_states_rekey_once_preserve_sessions_and_reject_stale_ack
         let a = &mut runtime.authority;
         let transition = field(world, mode);
         let utc = text(transition, "accepted_utc").parse().unwrap();
-        let accepted = at(a, utc);
+        let accepted = protected_effect_sample(a, utc);
         let actor = owner(a, world, Some(&accepted));
         let other_owner = owner(a, world, Some(&accepted));
         let before = selected(field(world, "source_snapshot"));
@@ -180,7 +161,7 @@ fn independent_complete_states_rekey_once_preserve_sessions_and_reject_stale_ack
             !recipe.defers_signing() && !recipe.retires_connection() && !recipe.retires_others()
         );
         assert_eq!(a.controller.is_some(), had_controller);
-        let used = counters(&entropy);
+        let used = entropy.counters();
         for _ in 0..3 {
             assert_eq!(
                 ok(a.render(&actor, &mut recipe, Some(&accepted), &mut entropy)).as_bytes(),
@@ -190,7 +171,7 @@ fn independent_complete_states_rekey_once_preserve_sessions_and_reject_stale_ack
             ok(a.check_reply_time_with(&actor, &recipe, Some(&accepted), &mut entropy));
         }
         assert_eq!(
-            counters(&entropy),
+            entropy.counters(),
             used,
             "rendering never invokes KDF/entropy or rotation again"
         );
@@ -268,12 +249,6 @@ fn independent_complete_states_rekey_once_preserve_sessions_and_reject_stale_ack
 
 #[test]
 fn denied_rotation_drops_material_before_refusal_without_a_new_epoch() {
-    struct NoEntropy;
-    impl Entropy for NoEntropy {
-        fn fill(&mut self, _: &mut [u8]) -> io::Result<()> {
-            Err(io::Error::other("test entropy unavailable"))
-        }
-    }
     let reference = reference();
     let world = world(&reference, "rotate-mainnet-raw16");
     let scratch = Scratch::new();
@@ -292,49 +267,18 @@ fn denied_rotation_drops_material_before_refusal_without_a_new_epoch() {
     unlock(&mut runtime, world);
     let a = &mut runtime.authority;
     let floor = a.wallet.effect_floor().unwrap();
-    let accepted = at(a, floor);
+    let accepted = protected_effect_sample(a, floor);
     let actor = owner(a, world, Some(&accepted));
     let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
-    let used = counters(&entropy);
-    for time in [None, Some(below_floor(floor))] {
-        let (frame, recipe) =
-            a.kernel_reply(&actor, rotate(vec![0x71; 16]), time.as_ref(), &mut entropy);
-        assert_eq!(error(&frame), RefusalCode::ClockUncertain);
-        refused_without_command(&recipe);
-    }
-    assert_eq!(counters(&entropy), used);
-    let (frame, recipe) = ok(a.dispatch_with(
-        &actor,
-        request(rotate(vec![0x71; 16])),
-        Some(&accepted),
-        &mut NoEntropy,
-    ));
-    assert_eq!(error(&frame), RefusalCode::EntropyUnavailable);
-    refused_without_command(&recipe);
-    assert!(
-        a.dispatch_with(
-            &locked,
-            request(rotate(vec![0x71; 16])),
-            Some(&accepted),
-            &mut entropy
-        )
-        .is_err()
-    );
+    assert_owner_denial_matrix(a, &actor, &locked, &accepted, floor, &mut entropy, || {
+        rotate(vec![0x71; 16])
+    });
     assert_eq!(fs::read(a.spool.join("wallet.oliv")).unwrap(), before);
 
     let other = Scratch::new();
     let mut runtime = unlocked(&other, Profile::Mainnet);
     let a = &mut runtime.authority;
-    let accepted = at(a, base(Profile::Mainnet));
-    let integration = agent_session(a, &accepted);
-    let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
-    let (_, recipe) = a.kernel_reply(
-        &integration,
-        rotate(vec![0x71; 16]),
-        Some(&accepted),
-        &mut entropy,
-    );
-    refused_without_command(&recipe);
+    let before = deny_integration_effect(a, &mut entropy, || rotate(vec![0x71; 16]));
     assert_eq!(fs::read(a.spool.join("wallet.oliv")).unwrap(), before);
 }
 

@@ -46,6 +46,10 @@ struct FixtureEntropy {
     nonce: u8,
 }
 impl FixtureEntropy {
+    fn counters(&self) -> (u8, u8, u8) {
+        (self.id, self.key, self.nonce)
+    }
+
     fn new() -> Self {
         Self {
             id: 0x33,
@@ -208,6 +212,78 @@ impl ReplyCut {
             assert_eq!(received, bytes(text(row, "frame_hex"))[..4]);
         }
     }
+}
+
+fn protected_effect_sample(a: &Authority, utc: u64) -> Sample {
+    let (mut monitor, instant) = clock(a, utc);
+    sample(&mut monitor, a, utc, instant, 0)
+}
+
+fn below_floor(floor: u64) -> Sample {
+    let instant = Instant::now();
+    let utc = Some(Duration::from_secs(floor - 1));
+    let mut monitor = ClockMonitor::start_at(0, utc, instant).unwrap();
+    monitor.sample_at(0, utc, instant).unwrap()
+}
+
+fn refused_without_command(recipe: &ReplyRecipe) {
+    assert!(matches!(
+        recipe.kind,
+        ReplyKind::Refused { command: None, .. }
+    ));
+}
+
+#[track_caller]
+fn assert_owner_denial_matrix(
+    authority: &mut Authority,
+    owner: &Session,
+    locked_owner: &Session,
+    accepted: &Sample,
+    floor: u64,
+    entropy: &mut FixtureEntropy,
+    command: impl Fn() -> Command,
+) {
+    struct NoEntropy;
+
+    impl Entropy for NoEntropy {
+        fn fill(&mut self, _: &mut [u8]) -> io::Result<()> {
+            Err(io::Error::other("test entropy unavailable"))
+        }
+    }
+
+    let used = entropy.counters();
+    for time in [None, Some(below_floor(floor))] {
+        let (frame, recipe) = authority.kernel_reply(owner, command(), time.as_ref(), entropy);
+        assert_eq!(error(&frame), RefusalCode::ClockUncertain);
+        refused_without_command(&recipe);
+    }
+    assert_eq!(
+        entropy.counters(),
+        used,
+        "bad time is rejected before entropy/KDF"
+    );
+    let (frame, recipe) =
+        ok(authority.dispatch_with(owner, request(command()), Some(accepted), &mut NoEntropy));
+    assert_eq!(error(&frame), RefusalCode::EntropyUnavailable);
+    refused_without_command(&recipe);
+    assert!(
+        authority
+            .dispatch_with(locked_owner, request(command()), Some(accepted), entropy)
+            .is_err()
+    );
+}
+
+fn deny_integration_effect(
+    authority: &mut Authority,
+    entropy: &mut FixtureEntropy,
+    command: impl FnOnce() -> Command,
+) -> Vec<u8> {
+    let accepted = protected_effect_sample(authority, base(Profile::Mainnet));
+    let integration = agent_session(authority, &accepted);
+    let before = fs::read(authority.spool.join("wallet.oliv")).unwrap();
+    let (_, recipe) = authority.kernel_reply(&integration, command(), Some(&accepted), entropy);
+    refused_without_command(&recipe);
+    before
 }
 
 fn frontiers_reference() -> Value {

@@ -104,30 +104,11 @@ fn unlock(runtime: &mut Runtime, world: &Value) {
         source(world)
     );
 }
-fn at(a: &Authority, utc: u64) -> Sample {
-    let (mut monitor, instant) = clock(a, utc);
-    sample(&mut monitor, a, utc, instant, 0)
-}
-fn below_floor(floor: u64) -> Sample {
-    let instant = Instant::now();
-    let utc = Some(Duration::from_secs(floor - 1));
-    let mut monitor = ClockMonitor::start_at(0, utc, instant).unwrap();
-    monitor.sample_at(0, utc, instant).unwrap()
-}
 fn export(phrase: Vec<u8>) -> Command {
     Command::ExportRecovery {
         filename: "backup.oliv".into(),
         material: wire::UnlockMaterial::from_raw(phrase).unwrap(),
     }
-}
-fn counters(entropy: &FixtureEntropy) -> (u8, u8, u8) {
-    (entropy.id, entropy.key, entropy.nonce)
-}
-fn refused_without_command(recipe: &ReplyRecipe) {
-    assert!(matches!(
-        recipe.kind,
-        ReplyKind::Refused { command: None, .. }
-    ));
 }
 
 #[test]
@@ -144,7 +125,7 @@ fn frozen_sources_export_without_mutation_or_redispatch_including_restricted_col
         unlock(&mut runtime, world);
         let a = &mut runtime.authority;
         let floor = text(world, "effect_floor").parse().unwrap();
-        let accepted = at(a, floor);
+        let accepted = protected_effect_sample(a, floor);
         let owner = owner_for(a, world, Some(&accepted));
         let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
         let mut entropy = FixtureEntropy::new();
@@ -183,7 +164,7 @@ fn frozen_sources_export_without_mutation_or_redispatch_including_restricted_col
             header.plaintext_schema,
             if id == "export-restricted-cold" { 3 } else { 2 }
         );
-        let used = counters(&entropy);
+        let used = entropy.counters();
         for _ in 0..3 {
             assert_eq!(
                 ok(a.render(&owner, &mut recipe, Some(&accepted), &mut entropy)).as_bytes(),
@@ -193,7 +174,7 @@ fn frozen_sources_export_without_mutation_or_redispatch_including_restricted_col
             ok(a.check_reply_time_with(&owner, &recipe, Some(&accepted), &mut entropy));
         }
         assert_eq!(
-            counters(&entropy),
+            entropy.counters(),
             used,
             "a receipt never invokes export/entropy again"
         );
@@ -245,12 +226,6 @@ fn frozen_sources_export_without_mutation_or_redispatch_including_restricted_col
 
 #[test]
 fn export_denials_require_unlocked_owner_and_healthy_time_and_drop_material() {
-    struct NoEntropy;
-    impl Entropy for NoEntropy {
-        fn fill(&mut self, _: &mut [u8]) -> io::Result<()> {
-            Err(io::Error::other("test entropy unavailable"))
-        }
-    }
     let reference = reference();
     let world = find_world(&reference, "export-mainnet-raw16");
     let scratch = Scratch::new();
@@ -267,41 +242,11 @@ fn export_denials_require_unlocked_owner_and_healthy_time_and_drop_material() {
     unlock(&mut runtime, world);
     let a = &mut runtime.authority;
     let floor = a.wallet.effect_floor().unwrap();
-    let accepted = at(a, floor);
+    let accepted = protected_effect_sample(a, floor);
     let owner = owner_for(a, world, Some(&accepted));
-    let used = counters(&entropy);
-    for time in [None, Some(below_floor(floor))] {
-        let (frame, recipe) = a.kernel_reply(
-            &owner,
-            export(phrase(&reference, world)),
-            time.as_ref(),
-            &mut entropy,
-        );
-        assert_eq!(error(&frame), RefusalCode::ClockUncertain);
-        refused_without_command(&recipe);
-    }
-    assert_eq!(
-        counters(&entropy),
-        used,
-        "bad time is rejected before entropy/KDF"
-    );
-    let (frame, recipe) = ok(a.dispatch_with(
-        &owner,
-        request(export(phrase(&reference, world))),
-        Some(&accepted),
-        &mut NoEntropy,
-    ));
-    assert_eq!(error(&frame), RefusalCode::EntropyUnavailable);
-    refused_without_command(&recipe);
-    assert!(
-        a.dispatch_with(
-            &locked,
-            request(export(phrase(&reference, world))),
-            Some(&accepted),
-            &mut entropy
-        )
-        .is_err()
-    );
+    assert_owner_denial_matrix(a, &owner, &locked, &accepted, floor, &mut entropy, || {
+        export(phrase(&reference, world))
+    });
     assert!(!a.spool.join("backup.oliv").exists());
     assert_eq!(
         fs::read(a.spool.join("wallet.oliv")).unwrap(),
@@ -313,16 +258,7 @@ fn export_denials_require_unlocked_owner_and_healthy_time_and_drop_material() {
     let other = Scratch::new();
     let mut runtime = unlocked(&other, Profile::Mainnet);
     let a = &mut runtime.authority;
-    let accepted = at(a, base(Profile::Mainnet));
-    let agent = agent_session(a, &accepted);
-    let before = fs::read(a.spool.join("wallet.oliv")).unwrap();
-    let (_, recipe) = a.kernel_reply(
-        &agent,
-        export(vec![0x71; 16]),
-        Some(&accepted),
-        &mut entropy,
-    );
-    refused_without_command(&recipe);
+    let before = deny_integration_effect(a, &mut entropy, || export(vec![0x71; 16]));
     assert!(!a.spool.join("backup.oliv").exists());
     assert_eq!(fs::read(a.spool.join("wallet.oliv")).unwrap(), before);
 }
@@ -335,7 +271,7 @@ fn captured_receipt_rejects_a_later_source_publication_without_reexport() {
     let mut runtime = prepared(&scratch, world);
     unlock(&mut runtime, world);
     let a = &mut runtime.authority;
-    let accepted = at(a, a.wallet.effect_floor().unwrap());
+    let accepted = protected_effect_sample(a, a.wallet.effect_floor().unwrap());
     let owner = owner_for(a, world, Some(&accepted));
     let mut entropy = FixtureEntropy::new();
     let (_, mut recipe) = a.kernel_reply(
@@ -356,7 +292,7 @@ fn captured_receipt_rejects_a_later_source_publication_without_reexport() {
         Some(&accepted),
         &mut entropy,
     );
-    let used = counters(&entropy);
+    let used = entropy.counters();
     assert!(
         a.check_reply_time_with(&owner, &recipe, Some(&accepted), &mut entropy)
             .is_err()
@@ -365,7 +301,7 @@ fn captured_receipt_rejects_a_later_source_publication_without_reexport() {
         a.check_reply_with(&owner, &mut recipe, Some(&accepted), &mut entropy)
             .is_err()
     );
-    assert_eq!(counters(&entropy), used);
+    assert_eq!(entropy.counters(), used);
     assert_eq!(fs::read(a.spool.join("backup.oliv")).unwrap(), package);
 }
 
