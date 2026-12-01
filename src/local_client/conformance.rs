@@ -273,7 +273,7 @@ fn held_fifo_raw_bytes_eof_sentinel_and_nonfifo_refusal() {
             interrupted: text(row, "id") == "interrupted-short-read",
             eof: false,
         };
-        let result = read_unlock_bytes::<1025>(&mut source, b"");
+        let result = read_unlock_bytes(&mut source);
         assert_eq!(
             result.is_ok(),
             text(row, "expected") == "ok",

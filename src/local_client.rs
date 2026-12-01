@@ -267,7 +267,7 @@ fn fifo_file(file: File) -> Result<File> {
 }
 
 pub(crate) fn read_unlock_file(file: File) -> Result<UnlockMaterial> {
-    read_unlock_bytes::<1025>(&mut fifo_file(file)?, b"")
+    read_unlock_bytes(&mut fifo_file(file)?)
 }
 
 fn read_recovery_file(file: File) -> Result<(UnlockMaterial, UnlockMaterial)> {
@@ -282,7 +282,7 @@ pub(crate) fn read_terminal_passphrase(
         // Linux N_TTY returns at most one canonical line per read. A buffer
         // large enough for its full record also consumes an oversized line.
         let mut bytes = Secret::<4096>::from_bytes([0; 4096]);
-        let used = read_terminal_bytes(reader, bytes.as_mut_bytes())?;
+        let used = read_retrying_interrupts(reader, bytes.as_mut_bytes())?;
         let phrase = bytes.as_bytes()[..used]
             .strip_suffix(b"\n")
             .ok_or(ClientError)?;
@@ -296,7 +296,7 @@ pub(crate) fn read_terminal_passphrase(
     let mut used = 0;
     let mut overflow = false;
     loop {
-        if read_terminal_bytes(reader, byte.as_mut_bytes())? == 0 {
+        if read_retrying_interrupts(reader, byte.as_mut_bytes())? == 0 {
             return Err(ClientError);
         }
         match byte.as_bytes()[0] {
@@ -332,7 +332,7 @@ pub(crate) fn read_terminal_passphrase(
     }
 }
 
-fn read_terminal_bytes(reader: &mut impl Read, output: &mut [u8]) -> Result<usize> {
+fn read_retrying_interrupts(reader: &mut impl Read, output: &mut [u8]) -> Result<usize> {
     loop {
         match reader.read(output) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -344,7 +344,7 @@ fn read_terminal_bytes(reader: &mut impl Read, output: &mut [u8]) -> Result<usiz
 #[cfg(target_os = "linux")]
 pub(crate) fn discard_terminal_input(reader: &mut impl Read) -> Result<()> {
     let mut bytes = Secret::<4096>::from_bytes([0; 4096]);
-    while read_terminal_bytes(reader, bytes.as_mut_bytes())? != 0 {}
+    while read_retrying_interrupts(reader, bytes.as_mut_bytes())? != 0 {}
     Ok(())
 }
 
@@ -356,37 +356,27 @@ fn terminal_erase_boundary(bytes: &[u8]) -> usize {
         .unwrap_or_else(|| end.saturating_sub(1))
 }
 
-fn read_unlock_bytes<const N: usize>(
-    reader: &mut impl Read,
-    terminator: &[u8],
-) -> Result<UnlockMaterial> {
-    let mut bytes = Secret::<N>::from_bytes([0; N]);
+fn read_bounded_input(reader: &mut impl Read, buffer: &mut [u8]) -> Result<usize> {
     let mut used = 0;
-    while used < N {
-        match reader.read(&mut bytes.as_mut_bytes()[used..]) {
-            Ok(0) => break,
-            Ok(count) => used += count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err(ClientError),
+    while used < buffer.len() {
+        let count = read_retrying_interrupts(reader, &mut buffer[used..])?;
+        if count == 0 {
+            break;
         }
+        used += count;
     }
-    let phrase = bytes.as_bytes()[..used]
-        .strip_suffix(terminator)
-        .ok_or(ClientError)?;
-    UnlockMaterial::from_raw(phrase.to_vec()).map_err(|_| ClientError)
+    Ok(used)
+}
+
+fn read_unlock_bytes(reader: &mut impl Read) -> Result<UnlockMaterial> {
+    let mut bytes = Secret::<1025>::from_bytes([0; 1025]);
+    let used = read_bounded_input(reader, bytes.as_mut_bytes())?;
+    UnlockMaterial::from_raw(bytes.as_bytes()[..used].to_vec()).map_err(|_| ClientError)
 }
 
 fn read_recovery_bytes(reader: &mut impl Read) -> Result<(UnlockMaterial, UnlockMaterial)> {
     let mut bytes = Secret::<2053>::from_bytes([0; 2053]);
-    let mut used = 0;
-    while used < 2053 {
-        match reader.read(&mut bytes.as_mut_bytes()[used..]) {
-            Ok(0) => break,
-            Ok(count) => used += count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err(ClientError),
-        }
-    }
+    let used = read_bounded_input(reader, bytes.as_mut_bytes())?;
     let bytes = &bytes.as_bytes()[..used];
     let prefix = bytes.get(..2).ok_or(ClientError)?;
     let recovery_length = usize::from(u16::from_le_bytes([prefix[0], prefix[1]]));
