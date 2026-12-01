@@ -659,6 +659,20 @@ fn authority_maintenance_error(error: Error) -> Error {
     }
 }
 
+fn publication_failure(error: PublishError) -> Error {
+    if error.uncertain {
+        Error::DurabilityUncertain(error.error)
+    } else {
+        Error::Storage(error.error)
+    }
+}
+
+fn validated_snapshot(state: &State, header: &Header) -> Result<Plaintext> {
+    let plaintext = Plaintext(state.encode().map_err(|_| Error::ResourceUnavailable)?);
+    State::decode(&plaintext.0, header).map_err(|_| Error::InvalidState)?;
+    Ok(plaintext)
+}
+
 fn ordinary_publish(
     directory: &Directory,
     bytes: &[u8],
@@ -1533,8 +1547,7 @@ impl Wallet {
     ) -> Result<Self> {
         let key = Key::derive(phrase, &header.salt)?;
         header.plaintext_schema = state.snapshot_schema();
-        let plaintext = Plaintext(state.encode().map_err(|_| Error::ResourceUnavailable)?);
-        State::decode(&plaintext.0, &header).map_err(|_| Error::InvalidState)?;
+        let plaintext = validated_snapshot(&state, &header)?;
         let bytes = key.seal(&header, &plaintext.0)?;
         let path = destination().map_err(Error::Storage)?;
         let directory = Directory::create(path.as_ref()).map_err(Error::Storage)?;
@@ -1542,30 +1555,24 @@ impl Wallet {
         // requires explicit recovery, never automatic credential regeneration.
         directory
             .write_new_checked(OWNER_FILE, owner)
-            .map_err(|e| {
-                if e.uncertain {
-                    Error::DurabilityUncertain(e.error)
-                } else {
-                    Error::Storage(e.error)
-                }
-            })?;
-        directory.publish(&bytes, true).map_err(|e| {
-            if e.uncertain {
-                Error::DurabilityUncertain(e.error)
-            } else {
-                Error::Storage(e.error)
-            }
-        })?;
-        Ok(Self {
+            .map_err(publication_failure)?;
+        directory
+            .publish(&bytes, true)
+            .map_err(publication_failure)?;
+        Ok(Self::locked_directory(directory, state.profile, &bytes))
+    }
+
+    fn locked_directory(directory: Directory, profile: Profile, bytes: &[u8]) -> Self {
+        Self {
             directory,
-            profile: state.profile,
-            disk_hash: sha256(&bytes),
+            profile,
+            disk_hash: sha256(bytes),
             unlocked: None,
             uncertain: false,
             authentication: auth::Authentication::default(),
             sync_work_lease: std::sync::Weak::new(),
             sync_controller_lease: std::sync::Weak::new(),
-        })
+        }
     }
 
     /// Acquires the exclusive writer. Envelope identity remains unauthenticated
@@ -1575,16 +1582,7 @@ impl Wallet {
         let bytes = directory.snapshot().map_err(Error::Storage)?;
         Header::parse(&bytes, profile, Kind::Snapshot)?;
         bootstrap(&directory)?;
-        Ok(Self {
-            directory,
-            profile,
-            disk_hash: sha256(&bytes),
-            unlocked: None,
-            uncertain: false,
-            authentication: auth::Authentication::default(),
-            sync_work_lease: std::sync::Weak::new(),
-            sync_controller_lease: std::sync::Weak::new(),
-        })
+        Ok(Self::locked_directory(directory, profile, &bytes))
     }
     pub fn is_locked(&self) -> bool {
         self.unlocked.is_none()
@@ -3162,8 +3160,7 @@ impl Wallet {
         self.clear_proof();
         let epoch = key.as_ref().unwrap_or(&self.authority()?.key);
         header.plaintext_schema = state.snapshot_schema();
-        let plaintext = Plaintext(state.encode().map_err(|_| Error::ResourceUnavailable)?);
-        State::decode(&plaintext.0, &header).map_err(|_| Error::InvalidState)?;
+        let plaintext = validated_snapshot(&state, &header)?;
         let bytes = epoch.seal(&header, &plaintext.0)?;
         self.current_bytes()?;
         if let Err(e) = publish(&self.directory, &bytes, false) {
@@ -3288,10 +3285,8 @@ impl Wallet {
         if error.uncertain {
             self.lock();
             self.uncertain = true;
-            Error::DurabilityUncertain(error.error)
-        } else {
-            Error::Storage(error.error)
         }
+        publication_failure(error)
     }
 }
 impl Drop for Wallet {

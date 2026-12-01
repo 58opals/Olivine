@@ -11,14 +11,6 @@ use std::path::PathBuf;
 #[cfg(test)]
 mod conformance;
 
-fn publication(error: PublishError) -> Error {
-    if error.uncertain {
-        Error::DurabilityUncertain(error.error)
-    } else {
-        Error::Storage(error.error)
-    }
-}
-
 fn decode(payload: artifact::Payload<'_>) -> Result<State> {
     let state = State::decode(payload.snapshot, payload.source).map_err(|_| Error::InvalidState)?;
     if state.scan.start == wallet_scan::ScanStart::Pending {
@@ -68,8 +60,7 @@ fn prepare_restore(
     let mut header = payload.source.clone();
     header.sequence = state.sequence;
     header.plaintext_schema = state.snapshot_schema();
-    let bytes = Plaintext(state.encode().map_err(|_| Error::ResourceUnavailable)?);
-    State::decode(&bytes.0, &header).map_err(|_| Error::InvalidState)?;
+    let _snapshot = validated_snapshot(&state, &header)?;
     let commitment = reads::recovery_commitment(&state)?;
     let request_key = state
         .restore
@@ -77,8 +68,7 @@ fn prepare_restore(
         .request_key(commitment);
     let activated = integrations::checkpoint_activation_candidate(&state, request_key)?;
     header.sequence = activated.sequence;
-    let bytes = Plaintext(activated.encode().map_err(|_| Error::ResourceUnavailable)?);
-    State::decode(&bytes.0, &header).map_err(|_| Error::InvalidState)?;
+    let _activation = validated_snapshot(&activated, &header)?;
     Ok(state)
 }
 
@@ -205,7 +195,9 @@ impl Wallet {
             return Err(Error::ExternalChange);
         }
         output.require_absent().map_err(Error::Storage)?;
-        directory.publish(&stage, false).map_err(publication)?;
+        directory
+            .publish(&stage, false)
+            .map_err(publication_failure)?;
         release(&directory, &output, &stage, profile, recovery_phrase)
     }
 
