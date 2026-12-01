@@ -1,7 +1,7 @@
 //! Permanent exposed fixtures only. Public environment/stdin entry points run
 //! solely in env_clear child processes; the parent never reads operator inputs.
 use super::*;
-use crate::test_fixture::{array, field, hex_pairs as bytes, text_field as text};
+use crate::test_fixture::{ScratchDirectory, array, field, hex_pairs as bytes, text_field as text};
 use crate::{
     json::{self, Limits, Value},
     wallet::AuthRole,
@@ -11,33 +11,11 @@ use std::{
     io::{Seek, Write},
     os::{
         fd::OwnedFd,
-        unix::{
-            fs::{DirBuilderExt, OpenOptionsExt},
-            net::UnixStream,
-        },
+        unix::{fs::OpenOptionsExt, net::UnixStream},
     },
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Scratch(std::path::PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        let p = std::path::PathBuf::from(format!(
-            "/tmp/o-e2c-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::DirBuilder::new().mode(0o700).create(&p).unwrap();
-        Self(p)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 fn data(mac: bool) -> Value {
     json::parse(
         if mac {
@@ -151,7 +129,7 @@ fn configured_roles_and_strict_proof_pins_match_independent_client_answers() {
         let pins = field(row, "expected_server");
         let p = profile(pins);
         let proof = if c.role == AuthRole::Owner {
-            let scratch = Scratch::new();
+            let scratch = ScratchDirectory::in_parent(Path::new("/tmp"), "o-e2c");
             write_key(&scratch.0, &bytes(text(row, "key_hex")));
             let key = read_owner_bootstrap(&scratch.0).unwrap();
             assert_eq!(format!("{key:?}"), "OwnerBootstrapKey([REDACTED])");
@@ -214,7 +192,7 @@ fn configured_roles_and_strict_proof_pins_match_independent_client_answers() {
     }
     // The real environment wrapper is used only by an explicitly configured
     // child; a valid owner key file is never an integration source fallback.
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::in_parent(Path::new("/tmp"), "o-e2c");
     write_key(&scratch.0, &std::array::from_fn::<_, 32, _>(|i| i as u8));
     let good = array(field(&input, "integration_environment"))
         .iter()
@@ -313,7 +291,7 @@ fn held_fifo_raw_bytes_eof_sentinel_and_nonfifo_refusal() {
             assert_eq!(source.position, 1025);
         }
     }
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::in_parent(Path::new("/tmp"), "o-e2c");
     let p = scratch.0.join("input");
     fs::write(&p, [0x41; 32]).unwrap();
     let file = File::open(&p).unwrap();

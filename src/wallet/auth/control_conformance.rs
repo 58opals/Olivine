@@ -2,7 +2,7 @@
 //! control gate. No process command or final unlock descriptor handoff occurs.
 use super::*;
 use crate::wallet::{
-    local_endpoints::conformance::{Scratch, fixture_wallet},
+    local_endpoints::conformance::{fixture_wallet, scratch_dir},
     read_sync_conformance::{PASS, auth_entropy, owner_session},
 };
 use std::{fs, os::unix::fs::PermissionsExt};
@@ -26,7 +26,7 @@ fn allowed(wallet: &Wallet, session: &OwnerSession, locked: bool) {
 #[test]
 fn locked_allowlist_and_failed_unlock_and_successful_lifecycle_retirement_both_profiles() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         let mut wallet = fixture_wallet(&root, profile);
         let mut entropy = auth_entropy();
@@ -69,7 +69,7 @@ fn wrong_instance_changed_sources_uncertainty_and_context_exhaustion_fail_closed
         "uncertain",
         "exhausted",
     ] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         let mut wallet = fixture_wallet(&root, Profile::Mainnet);
         let mut entropy = auth_entropy();

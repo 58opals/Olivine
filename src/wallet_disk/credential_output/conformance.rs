@@ -1,7 +1,7 @@
 //! Shared actual-filesystem proof, once per invariant rather than per network.
 //! Failure cuts are private injection; other-UID/device checks are predicates.
 use super::*;
-use crate::wallet_disk::{Directory, NEXT_TEMP};
+use crate::{test_fixture::ScratchDirectory, wallet_disk::Directory};
 use std::{
     cell::RefCell,
     fs::{DirBuilder, OpenOptions},
@@ -11,7 +11,6 @@ use std::{
         net::UnixListener,
     },
     rc::Rc,
-    sync::atomic::Ordering,
 };
 
 const RAW: [u8; 32] = [
@@ -30,32 +29,24 @@ fn contract(id: &str) -> Vec<&str> {
         .find(|row| row[0] == id)
         .unwrap_or_else(|| panic!("missing contract {id}"))
 }
-struct Scratch(PathBuf);
+struct Scratch {
+    root: ScratchDirectory,
+}
 impl Scratch {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "olivine-credential-{}-{}",
-            std::process::id(),
-            NEXT_TEMP.fetch_add(1, Ordering::Relaxed),
-        ));
-        private_dir(&path);
-        private_dir(&path.join("state"));
-        private_dir(&path.join("output"));
-        Self(path)
+        let root = ScratchDirectory::new("olivine-credential");
+        private_dir(&root.path("state"));
+        private_dir(&root.path("output"));
+        Self { root }
     }
     fn state(&self) -> PathBuf {
-        self.0.join("state")
+        self.root.path("state")
     }
     fn output(&self) -> PathBuf {
-        self.0.join("output")
+        self.root.path("output")
     }
     fn prepare(&self) -> CredentialOutput {
         CredentialOutput::prepare(&self.state(), &self.output(), name()).unwrap()
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
     }
 }
 fn private_dir(path: &Path) {
@@ -100,14 +91,14 @@ fn parent_and_resolved_scope_refusals_preserve_existing_nodes() {
         let scratch = Scratch::new();
         let mut state = scratch.state();
         let output = match case {
-            "parent-missing" => scratch.0.join("absent"),
+            "parent-missing" => scratch.root.path("absent"),
             "parent-file" => {
-                let path = scratch.0.join("file");
+                let path = scratch.root.path("file");
                 write_new(&path, SENTINEL);
                 path
             }
             "parent-final-symlink" => {
-                let path = scratch.0.join("link");
+                let path = scratch.root.path("link");
                 symlink(scratch.output(), &path).unwrap();
                 path
             }
@@ -122,23 +113,23 @@ fn parent_and_resolved_scope_refusals_preserve_existing_nodes() {
                 path
             }
             "output-aliases-state" => {
-                let alias = scratch.0.join("alias");
+                let alias = scratch.root.path("alias");
                 symlink(&state, &alias).unwrap();
                 private_dir(&state.join("inside"));
                 alias.join("inside")
             }
             "scope-unresolvable" => {
-                state = scratch.0.join("missing-state");
+                state = scratch.root.path("missing-state");
                 scratch.output()
             }
             _ => unreachable!(),
         };
-        let before = names(&scratch.0);
+        let before = names(&scratch.root.0);
         assert!(
             CredentialOutput::prepare(&state, &output, name()).is_err(),
             "{case}"
         );
-        assert_eq!(names(&scratch.0), before, "{case}");
+        assert_eq!(names(&scratch.root.0), before, "{case}");
         assert!(!scratch.output().join("credential.raw").exists());
         if case == "parent-file" {
             assert_eq!(fs::read(&output).unwrap(), SENTINEL);
@@ -171,7 +162,7 @@ fn parent_and_resolved_scope_refusals_preserve_existing_nodes() {
 fn case_alias_scope_refuses_equal_and_descendant_roots_when_the_filesystem_aliases_them() {
     let scratch = Scratch::new();
     let state = scratch.state();
-    let alias = scratch.0.join("STATE");
+    let alias = scratch.root.path("STATE");
     let actual = fs::metadata(&state).unwrap();
     let Ok(aliased) = fs::metadata(&alias) else {
         eprintln!("credential_case_alias supported=false reason=alias_absent");
@@ -219,7 +210,7 @@ fn every_supported_existing_leaf_is_refused_without_open_or_replacement() {
         );
         let scratch = Scratch::new();
         let path = scratch.output().join("credential.raw");
-        let target = scratch.0.join("target");
+        let target = scratch.root.path("target");
         let socket = match case {
             "existing-private-regular" => {
                 write_new(&path, SENTINEL);
@@ -469,7 +460,7 @@ fn named_temporary_parent_and_final_replacement_checks_preserve_foreign_nodes() 
         let scratch = Scratch::new();
         let output = scratch.prepare();
         let parent = scratch.output();
-        let saved_parent = scratch.0.join("original-output");
+        let saved_parent = scratch.root.path("original-output");
         let changed = Rc::new(RefCell::new(None));
         let observation = changed.clone();
         let parent_for_cut = parent.clone();
@@ -529,7 +520,7 @@ fn held_descriptor_mode_and_length_are_checked_after_publication() {
     for altered in ["descriptor", "mode", "length"] {
         let scratch = Scratch::new();
         let output = scratch.prepare();
-        let other = scratch.0.join("other");
+        let other = scratch.root.path("other");
         write_new(&other, &RAW);
         *output.fault.borrow_mut() = Some(Box::new(move |cut, temp| {
             if cut != Cut::FinalCheck {

@@ -1,6 +1,7 @@
 //! Real short private Unix paths and writer lifetime. These are endpoint
 //! primitives, never a service/descriptor-dispatch or host-matrix qualification.
 use super::*;
+use crate::test_fixture::ScratchDirectory;
 pub(in crate::wallet) use crate::test_fixture::hex_pairs as bytes;
 use crate::{contextual::Profile, local_protocol::ReadStatus, wallet_disk::Directory};
 use std::{
@@ -9,29 +10,10 @@ use std::{
         fs::{DirBuilderExt, symlink},
         net::UnixStream,
     },
-    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
-static NEXT: AtomicU64 = AtomicU64::new(0);
-pub(in crate::wallet) struct Scratch(PathBuf);
-impl Scratch {
-    pub(in crate::wallet) fn new() -> Self {
-        let p = PathBuf::from(format!(
-            "/tmp/o-e2-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::DirBuilder::new().mode(0o700).create(&p).unwrap();
-        Self(p)
-    }
-    pub(in crate::wallet) fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
+pub(in crate::wallet) fn scratch_dir() -> ScratchDirectory {
+    ScratchDirectory::in_parent(Path::new("/tmp"), "o-e2")
 }
 pub(in crate::wallet) fn fixture_wallet(path: &Path, profile: Profile) -> Wallet {
     let name = if profile == Profile::Mainnet {
@@ -114,7 +96,7 @@ fn inventory(root: &Path) -> Vec<Entry> {
 #[test]
 fn recorded_stale_recovery_is_locked_preserves_sources_and_finishes_partial_cleanup() {
     for (profile, partial) in [(Profile::Mainnet, false), (Profile::Chipnet, true)] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         leave_recorded_stale(&root, profile);
         let snapshot = fs::read(root.join("wallet.oliv")).unwrap();
@@ -142,7 +124,7 @@ fn recorded_stale_recovery_is_locked_preserves_sources_and_finishes_partial_clea
 
 #[test]
 fn recovery_refuses_active_wallet_and_listener_lease_without_mutation() {
-    let scratch = Scratch::new();
+    let scratch = scratch_dir();
     let root = scratch.path("w");
     let wallet = fixture_wallet(&root, Profile::Mainnet);
     let endpoints = wallet.bind_local_endpoints().unwrap();
@@ -172,7 +154,7 @@ fn recovery_preflights_all_recorded_nodes_and_preserves_ambiguous_inputs() {
         "missing-lock",
         "replaced-lock",
     ] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         leave_recorded_stale(&root, Profile::Mainnet);
         let lock = root.join("wallet.lock");
@@ -226,7 +208,7 @@ fn recovery_preflights_all_recorded_nodes_and_preserves_ambiguous_inputs() {
         assert_eq!(inventory(&root), before, "{case}");
         drop(replacement);
     }
-    let scratch = Scratch::new();
+    let scratch = scratch_dir();
     let empty = scratch.path("empty");
     fs::DirBuilder::new().mode(0o700).create(&empty).unwrap();
     assert!(Wallet::recover_local_endpoints(&empty, Profile::Mainnet).is_err());
@@ -246,7 +228,7 @@ fn both_name_preflight_preserves_every_existing_kind_and_invalid_source() {
             "symlink",
             "dangling_symlink",
         ] {
-            let scratch = Scratch::new();
+            let scratch = scratch_dir();
             let root = scratch.path("w");
             let wallet = fixture_wallet(&root, Profile::Mainnet);
             let path = root.join(role);
@@ -304,7 +286,7 @@ fn both_name_preflight_preserves_every_existing_kind_and_invalid_source() {
         "snapshot-changed",
         "uncertain",
     ] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         let mut wallet = fixture_wallet(&root, Profile::Mainnet);
         match case {
@@ -344,7 +326,7 @@ fn both_name_preflight_preserves_every_existing_kind_and_invalid_source() {
 #[test]
 fn actual_partial_bind_and_cleanup_preserve_foreign_leaf_and_parent() {
     for replacement in ["none", "leaf", "parent"] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         let wallet = fixture_wallet(&root, Profile::Mainnet);
         let lease = wallet.directory.writer_lease().unwrap();
@@ -384,7 +366,7 @@ fn actual_partial_bind_and_cleanup_preserve_foreign_leaf_and_parent() {
         assert!(!root.join(AGENT).exists());
     }
     for replacement in ["root", "lock", "owner", "agent"] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         let wallet = fixture_wallet(&root, Profile::Mainnet);
         let endpoints = wallet.bind_local_endpoints().unwrap();
@@ -412,7 +394,7 @@ fn actual_partial_bind_and_cleanup_preserve_foreign_leaf_and_parent() {
         assert_eq!(identity(&foreign), old);
         assert_eq!(fs::read(&foreign).unwrap(), b"replacement");
     }
-    let scratch = Scratch::new();
+    let scratch = scratch_dir();
     let root = scratch.path("w");
     let wallet = fixture_wallet(&root, Profile::Mainnet);
     let endpoints = wallet.bind_local_endpoints().unwrap();
@@ -425,7 +407,7 @@ fn actual_partial_bind_and_cleanup_preserve_foreign_leaf_and_parent() {
 #[test]
 fn fixed_role_listeners_framing_anchor_and_shared_writer_lifetime() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.path("w");
         let wallet = fixture_wallet(&root, profile);
         let lock = identity(&root.join("wallet.lock"));

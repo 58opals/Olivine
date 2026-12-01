@@ -2,32 +2,15 @@
 
 use super::*;
 use crate::{
+    test_fixture::ScratchDirectory,
     transaction::{AssetKind, Outpoint},
     watch_only::decode_hex,
 };
-use std::os::unix::fs::DirBuilderExt;
 
 const PROFILE: Profile = Profile::Chipnet;
 const WATCHED: &str = "76a914a5ef72f023487561f3611a3e8d002689547e7c7388ac";
 const SEEDED_UTXOS: u32 = 4_092;
 const SEEDED_TXID: Hash = [0x22; 32];
-
-struct ScratchDirectory(PathBuf);
-
-impl ScratchDirectory {
-    fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("olivine-watch-retained-cap-{}", std::process::id()));
-        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for ScratchDirectory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 
 fn block_bytes(hex: &str) -> Vec<u8> {
     let hex = hex.trim();
@@ -94,7 +77,7 @@ fn seed_prior_accounting(scan: &mut ScanState, script: [u8; 25], recycled: u8) {
 
 #[test]
 fn durable_replay_refuses_a_selected_body_beyond_retained_capacity() {
-    let scratch = ScratchDirectory::new();
+    let scratch = ScratchDirectory::new("olivine-watch-retained-cap");
     let context: Vec<[u8; 80]> =
         include_str!("../../../../tests/fixtures/chipnet-325617-325627.headers.hex")
             .lines()

@@ -763,30 +763,25 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        os::unix::fs::{DirBuilderExt, symlink},
-        sync::atomic::{AtomicU64, Ordering},
-    };
+    use crate::test_fixture::ScratchDirectory;
+    use std::os::unix::fs::symlink;
 
     const ID: [u8; 32] = [0x42; 32];
-    static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
 
-    struct Scratch(PathBuf);
+    struct Scratch {
+        root: ScratchDirectory,
+    }
 
     impl Scratch {
         fn new() -> Self {
             let parent = std::env::temp_dir().canonicalize().unwrap();
-            let path = parent.join(format!(
-                "olivine-watch-store-{}-{}",
-                std::process::id(),
-                NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-            Self(path)
+            Self {
+                root: ScratchDirectory::in_parent(&parent, "olivine-watch-store"),
+            }
         }
 
         fn open(&self, create: bool) -> Result<Store> {
-            Store::open(self.0.clone(), ID, create, |_| Ok(()))
+            Store::open(self.root.0.clone(), ID, create, |_| Ok(()))
         }
 
         // Seed a valid committed prefix with one sync instead of a directory
@@ -816,12 +811,12 @@ mod tests {
         }
 
         fn bytes(&self, name: &str) -> Vec<u8> {
-            fs::read(self.0.join(name)).unwrap()
+            fs::read(self.root.path(name)).unwrap()
         }
 
         fn replay(&self) -> Result<(Store, Vec<Vec<u8>>)> {
             let mut payloads = Vec::new();
-            let store = Store::open(self.0.clone(), ID, false, |payload| {
+            let store = Store::open(self.root.0.clone(), ID, false, |payload| {
                 payloads.push(payload.to_owned());
                 Ok(())
             })?;
@@ -829,28 +824,22 @@ mod tests {
         }
     }
 
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
-
     #[test]
     fn explicit_creation_and_reopen_are_exclusive_and_identity_bound() {
         let scratch = Scratch::new();
         assert!(matches!(scratch.open(false), Err(Error::Missing)));
-        assert!(fs::read_dir(&scratch.0).unwrap().next().is_none());
+        assert!(fs::read_dir(&scratch.root.0).unwrap().next().is_none());
         let partial = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(scratch.0.join(LOCK))
+            .open(scratch.root.path(LOCK))
             .unwrap();
         partial.try_lock().unwrap();
         assert!(matches!(scratch.open(false), Err(Error::Missing)));
         assert!(matches!(scratch.open(true), Err(Error::AlreadyExists)));
         drop(partial);
-        fs::remove_file(scratch.0.join(LOCK)).unwrap();
+        fs::remove_file(scratch.root.path(LOCK)).unwrap();
         let mut store = scratch.open(true).unwrap();
         assert!(matches!(scratch.open(true), Err(Error::AlreadyExists)));
         assert!(matches!(scratch.open(false), Err(Error::Busy)));
@@ -862,7 +851,7 @@ mod tests {
         drop(store);
         let head = scratch.bytes(HEAD);
         let data = scratch.bytes(DATA);
-        let wrong = Store::open(scratch.0.clone(), [7; 32], false, |_| {
+        let wrong = Store::open(scratch.root.0.clone(), [7; 32], false, |_| {
             panic!("wrong scope replayed")
         });
         assert!(matches!(wrong, Err(Error::Incompatible)));
@@ -896,7 +885,7 @@ mod tests {
 
         let reopen = |last: Option<&[u8]>| {
             let mut seen = 0;
-            let store = Store::open(scratch.0.clone(), ID, false, |payload| {
+            let store = Store::open(scratch.root.0.clone(), ID, false, |payload| {
                 match seen {
                     0..7 => assert_eq!(payload.len(), CHUNK),
                     7 => assert_eq!(payload.len(), tail_length),
@@ -942,7 +931,7 @@ mod tests {
         scratch.seed_prefix((0..LIMIT - 2).map(u16::to_le_bytes), false);
         let reopen = |expected_count: u16| {
             let mut seen = 0u16;
-            let store = Store::open(scratch.0.clone(), ID, false, |payload| {
+            let store = Store::open(scratch.root.0.clone(), ID, false, |payload| {
                 assert_eq!(payload, seen.to_le_bytes());
                 seen += 1;
                 Ok(())
@@ -996,7 +985,7 @@ mod tests {
         let staging = scratch.bytes(NEXT);
         let file = OpenOptions::new()
             .write(true)
-            .open(scratch.0.join(NEXT))
+            .open(scratch.root.path(NEXT))
             .unwrap();
         file.write_all_at(b"foreign", 0).unwrap();
         assert!(matches!(scratch.open(false), Err(Error::Corrupt)));
@@ -1012,7 +1001,7 @@ mod tests {
         assert_eq!(replayed, [b"committed".to_vec()]);
         assert_eq!(scratch.bytes(DATA), committed_data);
         assert_eq!(scratch.bytes(HEAD), committed_head);
-        assert!(!scratch.0.join(NEXT).exists());
+        assert!(!scratch.root.path(NEXT).exists());
         reopened.append(b"continued").unwrap();
     }
 
@@ -1051,7 +1040,7 @@ mod tests {
 
         let file = OpenOptions::new()
             .write(true)
-            .open(scratch.0.join(DATA))
+            .open(scratch.root.path(DATA))
             .unwrap();
         file.write_all_at(&[3, 0], committed.len() as u64).unwrap();
         file.sync_all().unwrap();
@@ -1061,14 +1050,14 @@ mod tests {
         assert_eq!(scratch.bytes(DATA), committed);
         let file = OpenOptions::new()
             .write(true)
-            .open(scratch.0.join(DATA))
+            .open(scratch.root.path(DATA))
             .unwrap();
         file.write_all_at(b"x", 4).unwrap();
         file.sync_all().unwrap();
         assert_eq!(reopened.verify(), Err(Error::Uncertain));
         drop(reopened);
         let damaged = scratch.bytes(DATA);
-        let failed = Store::open(scratch.0.clone(), ID, false, |_| {
+        let failed = Store::open(scratch.root.0.clone(), ID, false, |_| {
             panic!("damaged payload replayed")
         });
         assert!(matches!(failed, Err(Error::Corrupt)));
@@ -1083,18 +1072,18 @@ mod tests {
         store.append(b"retained").unwrap();
         let data = scratch.bytes(DATA);
         let head = scratch.bytes(HEAD);
-        fs::rename(scratch.0.join(LOCK), target.0.join(LOCK)).unwrap();
+        fs::rename(scratch.root.path(LOCK), target.root.path(LOCK)).unwrap();
         OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(scratch.0.join(LOCK))
+            .open(scratch.root.path(LOCK))
             .unwrap();
         assert!(matches!(scratch.open(false), Err(Error::Incompatible)));
         assert_eq!(store.verify(), Err(Error::Uncertain));
         assert_eq!(store.append(b"refused"), Err(Error::Uncertain));
-        fs::remove_file(scratch.0.join(LOCK)).unwrap();
-        symlink(target.0.join(LOCK), scratch.0.join(LOCK)).unwrap();
+        fs::remove_file(scratch.root.path(LOCK)).unwrap();
+        symlink(target.root.path(LOCK), scratch.root.path(LOCK)).unwrap();
         assert!(matches!(scratch.open(false), Err(Error::Corrupt)));
         assert_eq!(scratch.bytes(DATA), data);
         assert_eq!(scratch.bytes(HEAD), head);

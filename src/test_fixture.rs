@@ -1,6 +1,39 @@
-//! Test-only readers for independent reference fixtures.
+//! Test-only support for independent reference fixtures.
 
 use crate::json::Value;
+use std::{
+    fs::DirBuilder,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+pub(crate) struct ScratchDirectory(pub(crate) PathBuf);
+
+impl ScratchDirectory {
+    pub(crate) fn new(prefix: &str) -> Self {
+        Self::in_parent(&std::env::temp_dir(), prefix)
+    }
+
+    pub(crate) fn in_parent(parent: &Path, prefix: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let pid = std::process::id();
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!("{prefix}-{pid}-{serial}"));
+        DirBuilder::new().mode(0o700).create(&path).unwrap();
+        Self(path)
+    }
+
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for ScratchDirectory {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
 
 pub(crate) fn find_field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     let Value::Object(fields) = value else {

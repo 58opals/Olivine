@@ -313,20 +313,13 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Scratch(PathBuf);
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
+    use crate::test_fixture::ScratchDirectory;
 
     #[test]
     fn dropping_the_directory_releases_its_lock_with_a_duplicate_descriptor_open() {
         let path = std::env::temp_dir().join(format!("olivine-setup-lock-{}", std::process::id()));
         let mut directory = PrivateDirectory::create(path.clone()).unwrap();
-        let scratch = Scratch(path);
+        let scratch = ScratchDirectory(path);
         directory.lock().unwrap();
         let inherited = directory.file.try_clone().unwrap();
         let mut contender = PrivateDirectory::open(scratch.0.clone()).unwrap();
@@ -364,7 +357,7 @@ mod tests {
         // This test creates no wallet or credentials and owns this absent scratch path.
         let path = std::env::temp_dir().join(format!("olivine-layout-{}", std::process::id()));
         DirBuilder::new().mode(0o700).create(&path).unwrap();
-        let scratch = Scratch(path);
+        let scratch = ScratchDirectory(path);
         let support = scratch.0.join("Olivine");
         let wallets = support.join("wallets");
         let directory = wallets.join("default");

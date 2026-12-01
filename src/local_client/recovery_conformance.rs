@@ -2,19 +2,15 @@
 //! Parent stdin, operator terminals and truly closed fd0 are never borrowed.
 use super::*;
 use crate::json::{self, Limits, Value};
-use crate::test_fixture::{array, field, hex_bytes as bytes, text as string, text_field as text};
+use crate::test_fixture::{
+    ScratchDirectory, array, field, hex_bytes as bytes, text as string, text_field as text,
+};
 use std::{
     collections::VecDeque,
-    fs::{self, OpenOptions},
+    fs::OpenOptions,
     io::{Seek, Write},
-    os::unix::{
-        fs::{DirBuilderExt, OpenOptionsExt},
-        net::UnixStream,
-    },
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc::{self, Sender, TryRecvError},
-    },
+    os::unix::{fs::OpenOptionsExt, net::UnixStream},
+    sync::mpsc::{self, Sender, TryRecvError},
     time::Duration,
 };
 
@@ -255,25 +251,6 @@ fn recovery_real_fifo_waits_for_minimum_and_maximum_eof_but_not_overflow_eof() {
     }
 }
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Scratch(std::path::PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        let path = std::path::PathBuf::from(format!(
-            "/tmp/olivine-recovery-input-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-
 #[test]
 fn recovery_held_file_requires_fifo_before_consuming_any_input() {
     let data = inputs();
@@ -288,7 +265,7 @@ fn recovery_held_file_requires_fifo_before_consuming_any_input() {
     drop(writer);
     check_pair(row, read_recovery_file(file));
 
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::in_parent(Path::new("/tmp"), "olivine-recovery-input");
     let path = scratch.0.join("input");
     let mut file = OpenOptions::new()
         .read(true)

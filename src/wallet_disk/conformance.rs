@@ -1,32 +1,15 @@
 //! Fixed-key client reads and real captured temporary identities. No competing
 //! UID is impersonated; mismatching expected UID tests the actual predicates.
 use super::*;
-use std::{
-    os::unix::{fs::symlink, net::UnixListener},
-    sync::atomic::{AtomicU64, Ordering},
-};
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        let p = PathBuf::from(format!(
-            "/tmp/o-e2d-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        DirBuilder::new().mode(0o700).create(&p).unwrap();
-        Self(p)
-    }
-    fn root(&self) -> PathBuf {
-        let p = self.0.join("w");
-        DirBuilder::new().mode(0o700).create(&p).unwrap();
-        p
-    }
+use crate::test_fixture::ScratchDirectory;
+use std::os::unix::{fs::symlink, net::UnixListener};
+fn scratch_dir() -> ScratchDirectory {
+    ScratchDirectory::in_parent(Path::new("/tmp"), "o-e2d")
 }
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
+fn wallet_root(scratch: &ScratchDirectory) -> PathBuf {
+    let path = scratch.path("w");
+    DirBuilder::new().mode(0o700).create(&path).unwrap();
+    path
 }
 fn write(path: &Path, bytes: &[u8]) {
     let mut f = OpenOptions::new()
@@ -52,8 +35,8 @@ fn names(path: &Path) -> Vec<std::ffi::OsString> {
 #[test]
 fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
     for value in [key(), [0; 32]] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         write(&root.join("owner.bootstrap"), &value);
         let before = names(&root);
         assert_eq!(read_owner_bootstrap(&root).unwrap(), value);
@@ -71,16 +54,16 @@ fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
         drop(dir);
     }
     for size in [0, 31, 33] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         write(&root.join("owner.bootstrap"), &vec![0x60; size]);
         let before = names(&root);
         assert!(read_owner_bootstrap(&root).is_err());
         assert_eq!(names(&root), before);
     }
     for kind in ["missing", "symlink", "dangling", "directory", "socket"] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         let path = root.join("owner.bootstrap");
         let target = root.join("target");
         let held = match kind {
@@ -107,8 +90,8 @@ fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
         drop(held);
     }
     for mode in [0o400, 0o644, 0o666] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         let path = root.join("owner.bootstrap");
         write(&path, &key());
         fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
@@ -116,8 +99,8 @@ fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
         assert_eq!(fs::read(path).unwrap(), key());
     }
     for case in ["root-mode", "root-symlink"] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         write(&root.join("owner.bootstrap"), &key());
         if case == "root-mode" {
             fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
@@ -130,8 +113,8 @@ fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
     }
     // Actual private metadata predicates with a different expected UID; no
     // privileged chown or claims about another user's running process.
-    let scratch = Scratch::new();
-    let root = scratch.root();
+    let scratch = scratch_dir();
+    let root = wallet_root(&scratch);
     let p = root.join("owner.bootstrap");
     write(&p, &key());
     let f = File::open(&p).unwrap();
@@ -144,8 +127,8 @@ fn fixed_bootstrap_read_uses_no_writer_or_snapshot_and_rejects_bad_metadata() {
 #[test]
 fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
     for changed in ["key", "root", "descriptor", "same-inode", "restored"] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         let p = root.join("owner.bootstrap");
         write(&p, &key());
         let result = read_owner_bootstrap_with(&root, |file, out| {
@@ -184,8 +167,8 @@ fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
         }
     }
     for probe in [true, false] {
-        let scratch = Scratch::new();
-        let root = scratch.root();
+        let scratch = scratch_dir();
+        let root = wallet_root(&scratch);
         let mut temp = if probe {
             Temporary::probe(&root)
         } else {
@@ -199,8 +182,8 @@ fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
         temp.remove().unwrap();
         assert!(!name.exists());
         for changed in ["leaf", "parent"] {
-            let scratch = Scratch::new();
-            let root = scratch.root();
+            let scratch = scratch_dir();
+            let root = wallet_root(&scratch);
             let mut temp = if probe {
                 Temporary::probe(&root)
             } else {
@@ -222,8 +205,8 @@ fn actual_read_postchecks_and_temp_parent_leaf_cleanup_preserve_replacements() {
             assert_eq!(fs::read(name).unwrap(), b"foreign");
         }
     }
-    let scratch = Scratch::new();
-    let root = scratch.root();
+    let scratch = scratch_dir();
+    let root = wallet_root(&scratch);
     let mut probe = Temporary::probe(&root).unwrap();
     let name = probe.path.clone();
     probe.write(b"unexpected").unwrap();
@@ -238,7 +221,7 @@ fn held_source_pins_refuse_identical_replacement_until_explicit_reopen() {
     send_sync::<Directory>();
     send_sync::<crate::wallet::Wallet>();
     for name in ["wallet.oliv", "owner.bootstrap"] {
-        let scratch = Scratch::new();
+        let scratch = scratch_dir();
         let root = scratch.0.join("w");
         let directory = Directory::create(&root).unwrap();
         directory
@@ -279,7 +262,7 @@ fn held_source_pins_refuse_identical_replacement_until_explicit_reopen() {
 fn source_read_brackets_reject_inflight_identity_stamp_root_and_writer_changes() {
     for name in ["wallet.oliv", "owner.bootstrap"] {
         for changed in ["replacement", "same-inode", "restored", "root", "writer"] {
-            let scratch = Scratch::new();
+            let scratch = scratch_dir();
             let root = scratch.0.join("w");
             let directory = Directory::create(&root).unwrap();
             directory
@@ -330,7 +313,7 @@ fn source_read_brackets_reject_inflight_identity_stamp_root_and_writer_changes()
 
 #[test]
 fn held_snapshot_reads_from_zero_and_returns_the_checked_content_digest() {
-    let scratch = Scratch::new();
+    let scratch = scratch_dir();
     let directory = Directory::create(&scratch.0.join("w")).unwrap();
     directory
         .publish(b"abc", true)
