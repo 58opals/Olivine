@@ -1,6 +1,6 @@
 # Third-party notices
 
-Olivine has no third-party Cargo dependencies and includes no vendored third-party implementation code. Its functionality is implemented in pure Rust using the Rust standard library.
+Olivine implements its wallet, protocol, storage, runtime and installer in safe Rust using the Rust standard library. The macOS wallet window uses Olivine's Swift code and Apple's system SwiftUI framework. It connects to the Rust wallet over a private pipe. Olivine has no third-party Cargo or Swift package dependencies and includes no vendored third-party implementation code.
 
 Published specifications, protocol documentation and reference implementations are used for compatibility and independent verification. They are not linked dependencies. Olivine's SHA-256 implementation follows [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4).
 
