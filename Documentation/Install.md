@@ -159,7 +159,7 @@ Use macOS Application Support for application-managed files on local APFS. Use D
   reports/                      reports you choose to retain
 ```
 
-On macOS, `setup init --profile mainnet` and the other single-wallet guided commands use `~/Library/Application Support/Olivine/wallets/default` when `--directory` is omitted. The browser wallet uses its parent `wallets/` as the collection of named wallets. With `setup wallet --directory ABS`, pass the parent of the named setup directories. `setup paths` prints the default wallet, installation parent and suggested Documents location without creating or opening wallet data. Start the authority and owner tools under the intended macOS account. Other platforms require explicit paths.
+On macOS, `setup init --profile mainnet` and the other single-wallet guided commands use `~/Library/Application Support/Olivine/wallets/default` when `--directory` is omitted. `Olivine.app` lists named wallets in its parent `wallets/` directory. For the compatibility command `setup wallet --print-url --directory ABS`, pass the parent of the named setup directories. `setup paths` prints the default wallet, installation parent and suggested Documents location without creating or opening wallet data. Start the authority and owner tools under the intended macOS account. Other platforms require explicit paths.
 
 Fresh default initialization creates the private `Olivine/` and `wallets/` parents when needed, then one setup with `wallet/` and `clients/` children. It requires the existing macOS `Library/Application Support` parent. Explicit custom paths still require an existing parent. `setup connect` adds one `clients/NAME/` directory for each explicitly named client and prints an absolute wallet path for the host, so a host's default location cannot select another wallet. Temporary publication and synchronization files stay within their owning stores; lock files can remain after shutdown. Existing directories with incompatible permissions or ambiguous contents are preserved and refused, not repaired automatically.
 
@@ -175,13 +175,13 @@ The local Unix-socket authority requires a short wallet path. If `setup start` o
 
 Open `Olivine.app` to choose, create or restore a named wallet in its own window. SwiftUI draws the native controls. The window uses a private pipe to the bundled Rust executable, which authenticates to the local wallet authority. Passphrases and recovery words travel through that pipe and stay out of command arguments. Closing the window ends the pipe session and asks the authority to lock the selected wallet. The separate `setup wallet --print-url` interface remains available for existing loopback integrations.
 
-Use the wallet picker to reopen a wallet with its vault passphrase. To enter an existing vault passphrase containing line breaks or other non-text bytes, open **Vault passphrase format** and choose **Raw bytes hex**. Choose **Connect to public BCH Mainnet**, **Work offline** or **Use a specific BCH peer** under **Chain connection** when you create or pair a wallet. A failed discovery leaves the wallet available offline. Olivine saves a successful peer selection and reuses it on reopen. A disconnected wallet shows the last verified balance and recent transactions with their block height and withholds current spendability.
+Use the wallet picker to reopen a wallet with its vault passphrase. To enter an existing vault passphrase containing line breaks or other non-text bytes, open **Vault Passphrase Format** and choose **Raw bytes hex**. Choose **Connect to public BCH Mainnet**, **Work offline** or **Use a specific BCH peer** under **Chain Connection** when you create or pair a wallet. A failed discovery leaves the wallet available offline. Olivine saves a successful peer selection and reuses it on reopen. Balance and recent transactions update as the open wallet verifies blocks. A disconnected wallet shows the last verified balance and recent transactions with their block height and withholds current spendability.
 
 Choose **Get a Receive Address** for a new request. Enter a full CashAddr and amount in satoshis to prepare a payment, then review the exact recipient, amount and fee. After an interrupted reply, reopen the same wallet and resume the saved payment. The Mac wallet uses its own protected payment grant under Owner Approval. Existing agent grants and chat review stay with their installations.
 
 The ordinary creation form uses a 24-word account and the network default path. Expand **Advanced account options** to select the seed passphrase or account path. For a seed passphrase with line breaks, choose **Exact UTF-8 hex** and supply its hex-encoded bytes through the same masked field, or use the protected FIFO. **Restore a wallet** is the restricted recovery route and accepts all five standard English word counts. Choose **Pair a runner wallet** for ordinary access to an existing installation that still holds the account keys. [Recovery choices](#back-up-and-restore-recovery-words)
 
-Build the Apple silicon application bundle from the source root with Xcode 27.2 and Swift 6.4.2. The app targets macOS 27.2. The SwiftUI executable supplies the window and local session adapter. The bundle carries the same Rust executable as the standalone release.
+Build the Apple silicon application bundle from the source root with Xcode 27.2 and Swift 6.4.2. The app targets macOS 27.2. The SwiftUI executable supplies the window and local session adapter. The bundle carries the same Rust executable as the standalone release. The ad hoc signature verifies the local bundle structure and code.
 
 ```sh
 cargo build --locked --offline --release --bin olivine
@@ -195,6 +195,8 @@ xcrun --sdk macosx swiftc -swift-version 6 -O -whole-module-optimization \
 install -m 0755 target/release/olivine "$app/Contents/MacOS/olivine"
 install -m 0644 Packaging/macOS/Olivine-Info.plist "$app/Contents/Info.plist"
 install -m 0644 LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources"
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --deep --strict "$app"
 ```
 
 ### Pair an ordinary owner wallet before funding
@@ -872,7 +874,7 @@ RESTORED_DIR='/absolute/path/to/new Olivine wallet'
 
 The restored wallet starts locked and restricted. It preserves the original keys, wallet identity, known address ranges and payment policy. It gets a new recovery generation and owner bootstrap. The package lacks grants, retained requests, payment liabilities and accounting history. Restoration creates no fresh proof. Preserve the original wallet for its payment and authorization history.
 
-For local inspection, reopen the selected wallet in the Mac browser or start its Unix-socket authority with `setup start --directory "$RESTORED_DIR"`. Supply the new vault passphrase through protected FIFO to `setup authorize --directory "$RESTORED_DIR" --passphrase-stdin`, then run `setup status --directory "$RESTORED_DIR"`. A trusted application can also inspect a long path through the socket-free `setup status` options `--directory`, `--client`, `--peer` and `--stdio-unlock-fifo`. The restricted copy stays unavailable for client enrollment and ordinary spending. After an interrupted restore, retain the package and any files at the destination. [Recovery limits](Wallet.md#supported-state-and-recovery-limits)
+For local inspection, reopen the restored wallet in `Olivine.app` if it is in the app's wallet catalog. For a custom directory, start its Unix-socket authority with `setup start --directory "$RESTORED_DIR"`, supply the new vault passphrase through protected FIFO to `setup authorize --directory "$RESTORED_DIR" --passphrase-stdin` and run `setup status --directory "$RESTORED_DIR"`. A trusted application can also inspect a long path through the socket-free `setup status` options `--directory`, `--client`, `--peer` and `--stdio-unlock-fifo`. The restricted copy stays unavailable for client enrollment and ordinary spending. After an interrupted restore, retain the package and any files at the destination. [Recovery limits](Wallet.md#supported-state-and-recovery-limits)
 
 Trusted local hosts can still supply two length-prefixed raw phrases through the protected restore input pipe. Use this interface for a backup code containing bytes that cannot be entered on one terminal line.
 
