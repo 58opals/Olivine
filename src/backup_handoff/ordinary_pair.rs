@@ -169,8 +169,7 @@ impl VerifiedOffer {
         self.base_digest
     }
 
-    #[cfg(test)]
-    fn offer_digest(&self) -> [u8; 32] {
+    pub(super) fn offer_digest(&self) -> [u8; 32] {
         self.offer_digest
     }
 

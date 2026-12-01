@@ -1,5 +1,8 @@
 //! Browser wallet qualification through the packaged executable on loopback.
 
+#[path = "everyday_wallet/vault.rs"]
+mod vault;
+
 use olivine::{
     backup_handoff,
     cashaddr::{self, Network},
@@ -12,7 +15,7 @@ use std::{
     fmt::Write as _,
     fs, io,
     io::{BufRead, BufReader, Read, Write as _},
-    net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream},
+    net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
@@ -314,6 +317,78 @@ fn dashboard(page: &str, name: &str) {
 }
 
 #[test]
+fn browser_exposes_mainnet_discovery_and_reconnects_to_a_saved_peer() {
+    let wallets = Wallets::new();
+    let peer = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    peer.set_nonblocking(true).unwrap();
+    let address = peer.local_addr().unwrap().to_string();
+    let (finish_peer, finished) = mpsc::channel::<()>();
+    let (connected, connections) = mpsc::channel();
+    let loopback = thread::spawn(move || {
+        while finished.recv_timeout(Duration::from_millis(10))
+            == Err(mpsc::RecvTimeoutError::Timeout)
+        {
+            while let Ok((stream, _)) = peer.accept() {
+                // This fixture measures the actual selected TCP route. Close
+                // promptly so an unanswered peer handshake cannot delay stop.
+                drop(stream);
+                if connected.send(()).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    let browser = Browser::open(&wallets.0);
+    let chooser = browser.get(&browser.address.to_string());
+    assert!(chooser.contains(r#"<option value="discover">Connect to public BCH Mainnet</option>"#));
+    assert!(chooser.contains(r#"<option value="offline">Work offline</option>"#));
+    let created = browser.post(
+        csrf(&chooser),
+        "create",
+        &[
+            ("name", ALPHA),
+            ("network", "mainnet"),
+            ("connection", "peer"),
+            ("peer", &address),
+            ("vault", ALPHA_VAULT),
+            ("vault-confirm", ALPHA_VAULT),
+        ],
+    );
+    assert!(created.contains("<h1>alpha</h1>"));
+    connections
+        .recv_timeout(TIMEOUT)
+        .expect("the selected peer was not contacted");
+    let identity = owner(&wallets.path(ALPHA), Profile::Mainnet);
+    let pinned_path = wallets.path(ALPHA).join("guided-peer-v1");
+    let pinned = fs::read(&pinned_path).unwrap();
+    assert_eq!(pinned[0], b'p');
+    assert_eq!(&pinned[1..1 + address.len()], address.as_bytes());
+    browser.close(csrf(&created));
+    wallets.stop(ALPHA);
+    while connections.try_recv().is_ok() {}
+
+    let browser = Browser::open(&wallets.0);
+    let chooser = browser.get(&browser.address.to_string());
+    let reopened = browser.post(
+        csrf(&chooser),
+        "open",
+        &[("name", ALPHA), ("vault", ALPHA_VAULT)],
+    );
+    assert!(reopened.contains("<h1>alpha</h1>"));
+    connections
+        .recv_timeout(TIMEOUT)
+        .expect("the reopened wallet did not contact its saved peer");
+    assert_eq!(fs::read(&pinned_path).unwrap(), pinned);
+    let after = owner(&wallets.path(ALPHA), Profile::Mainnet);
+    assert_eq!(after.wallet_id, identity.wallet_id);
+    assert_eq!(after.recovery_generation, identity.recovery_generation);
+    browser.close(csrf(&reopened));
+    wallets.stop(ALPHA);
+    finish_peer.send(()).unwrap();
+    loopback.join().unwrap();
+}
+
+#[test]
 fn browser_pair_checks_the_original_receive_before_the_runner_can_verify_funding() {
     let runner_home = Wallets::new();
     let owner_home = Wallets::new();
@@ -428,6 +503,23 @@ fn browser_pair_checks_the_original_receive_before_the_runner_can_verify_funding
     let owner_address = receive_address(&issued);
     assert_ne!(owner_address, first.address);
     browser.close(csrf(&issued));
+    owner_home.stop(BRAVO);
+
+    let again = Browser::open(&owner_home.0);
+    let chooser = again.get(&again.address.to_string());
+    let mut duplicate = fields(&first.address);
+    duplicate[0] = ("name", "duplicate");
+    let refused = again.post(csrf(&chooser), "pair", &duplicate);
+    assert!(refused.contains("Could not verify the pairing"));
+    assert!(!owner_home.path("duplicate").exists());
+    let original_ack = fs::read(acknowledgments.join("ordinary-pair-ack")).unwrap();
+    let resumed = again.post(csrf(&refused), "pair", &fields(&first.address));
+    dashboard(&resumed, BRAVO);
+    assert_eq!(
+        fs::read(acknowledgments.join("ordinary-pair-ack")).unwrap(),
+        original_ack
+    );
+    again.close(csrf(&resumed));
     owner_home.stop(BRAVO);
 
     let mut source = Wallet::open(&runner.join("wallet"), Profile::Chipnet).unwrap();

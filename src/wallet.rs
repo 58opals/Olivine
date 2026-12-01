@@ -437,7 +437,6 @@ pub(crate) struct AuthenticatedOwnerSnapshot {
     pub(crate) wallet_id: [u8; 16],
     pub(crate) generation: [u8; 16],
     pub(crate) mnemonic: Option<MnemonicBackup>,
-    pub(crate) accounted_balance: Option<(ChainPoint, u64)>,
 }
 
 impl MnemonicOptions<'_> {
@@ -1453,6 +1452,7 @@ impl Wallet {
         profile: Profile,
         vault_passphrase: &[u8],
         options: MnemonicOptions<'_>,
+        fast_start: bool,
     ) -> Result<Self> {
         Self::initialize_new(
             || Ok(path),
@@ -1460,7 +1460,7 @@ impl Wallet {
             vault_passphrase,
             Initialization::Fresh {
                 policy: authority::Policy::ApprovalRequired,
-                fast_start: false,
+                fast_start,
                 account: Some(options),
             },
             &mut OsEntropy,
@@ -1872,23 +1872,6 @@ impl Wallet {
             wallet_id: state.wallet_id,
             generation: state.generation,
             mnemonic: reveal_words.then(|| mnemonic_backup(&state)).transpose()?,
-            accounted_balance: if state.discovery_complete
-                && state.authority_complete
-                && !state.restricted
-            {
-                state
-                    .scan
-                    .scan_tip
-                    .map(|point| {
-                        state
-                            .scan
-                            .totals()
-                            .map(|totals| (point, totals.confirmed_sat))
-                    })
-                    .transpose()?
-            } else {
-                None
-            },
         })
     }
 
@@ -3768,7 +3751,7 @@ mod tests {
             account_path: Some(path.parse().unwrap()),
         };
         let mut wallet =
-            Wallet::create_with_mnemonic_options(&source, profile, PASS, options()).unwrap();
+            Wallet::create_with_mnemonic_options(&source, profile, PASS, options(), false).unwrap();
         wallet.unlock(PASS).unwrap();
         let backup = wallet.recovery_words().unwrap();
         let words = backup.words.as_bytes();

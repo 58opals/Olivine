@@ -30,12 +30,29 @@ pub(in crate::setup) enum OnboardRoute {
     Peer(SocketAddr),
 }
 
-pub(super) struct SavedPeer {
+pub(in crate::setup) struct SavedPeer {
     pub(super) address: SocketAddr,
     discovered: bool,
 }
 
 impl SavedPeer {
+    pub(in crate::setup) fn desktop_discovered(address: SocketAddr) -> Result<Self> {
+        if !peer_discovery::is_public_peer(address) {
+            return Err(INVALID);
+        }
+        Ok(Self {
+            address,
+            discovered: true,
+        })
+    }
+
+    pub(in crate::setup) fn desktop_explicit(address: SocketAddr) -> Self {
+        Self {
+            address,
+            discovered: false,
+        }
+    }
+
     fn load(layout: &Layout) -> Result<Option<Self>> {
         let Some(record) = layout.root.read::<64>(RECORD).map_err(|_| INVALID)? else {
             return Ok(None);
@@ -82,6 +99,41 @@ impl SavedPeer {
             .publish(RECORD, &self.record()?)
             .map_err(|_| "Could not confirm the saved network choice. Keep the wallet files and inspect setup status before retrying.")
     }
+}
+
+/// Authenticate under both stopped writers, then publish the first peer only.
+pub(in crate::setup) fn pin_desktop_peer(
+    layout: &Layout,
+    phrase: &[u8],
+    expected: Option<([u8; 16], [u8; 16])>,
+    peer: &SavedPeer,
+) -> Result<()> {
+    const PINNED: &str = "This wallet already has a pinned peer. Its saved peer was kept.";
+    const AUTH: &str = "Could not authenticate the selected wallet with that vault passphrase.";
+    if peer.address.port() == 0 || (peer.discovered && layout.profile != Profile::Mainnet) {
+        return Err(INVALID);
+    }
+    let _headers = ChainStore::hold_idle_writer(&layout.headers()).map_err(|_| STOP_FIRST)?;
+    let _wallet = Wallet::open(&layout.wallet(), layout.profile).map_err(|_| STOP_FIRST)?;
+    if !layout.endpoints_absent() {
+        return Err(STOP_FIRST);
+    }
+    let authenticated =
+        Wallet::authenticate_owner_snapshot(&layout.wallet(), layout.profile, phrase, false)
+            .map_err(|_| AUTH)?;
+    if expected
+        .is_some_and(|identity| identity != (authenticated.wallet_id, authenticated.generation))
+    {
+        return Err(AUTH);
+    }
+    if let Some(saved) = SavedPeer::load(layout)? {
+        return if saved.address == peer.address && saved.discovered == peer.discovered {
+            Ok(())
+        } else {
+            Err(PINNED)
+        };
+    }
+    peer.save(layout)
 }
 
 impl OnboardRoute {

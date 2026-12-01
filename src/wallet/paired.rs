@@ -295,14 +295,17 @@ impl Wallet {
         let (header, recovery) = authenticate_recovery(package, source.profile, recovery_phrase)?;
         let receive = source.plan.branch(DerivationChain::Receive);
         let change = source.plan.branch(DerivationChain::Change);
+        let runner_frontier = |branch: BranchPlan, next| {
+            next == branch.watch_end() || branch.is_local_candidate(Role::Runner, next)
+        };
         if header.wallet_id != source.wallet_id
             || header.recovery_generation != source.generation
             || recovery.account != source.account_id
             || !recovery.seed.is_words()
             || !recovery.frontiers_complete
             || source.child_index >= receive.cutover()
-            || recovery.receive_next != receive.cutover()
-            || recovery.change_next != change.cutover()
+            || !runner_frontier(receive, recovery.receive_next)
+            || !runner_frontier(change, recovery.change_next)
             || recovery.receive_watch_next != Some(receive.watch_end())
             || recovery.change_watch_next != Some(change.watch_end())
             || receive_child_hash(&recovery.seed, source.profile, source.child_index)?

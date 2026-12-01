@@ -11,19 +11,18 @@ use crate::{
     json::Value,
     local_protocol::{Command, ProcessState, UnlockMaterial},
     runtime_client::CredentialName,
-    wallet::{ChainPoint, ReceiveRequest, fresh_client_nonce},
+    wallet::{ReceiveRequest, fresh_client_nonce},
     wallet_state::{address_network, hex},
 };
 use http::{Page, ProtectedForm, RequestBody, Server};
 use std::{
-    cell::Cell,
     ffi::OsString,
     fmt::Write,
-    net::SocketAddr,
     thread,
     time::{Duration, Instant},
 };
 
+mod network;
 mod send;
 mod view;
 
@@ -83,7 +82,6 @@ struct Selected {
     generation: [u8; 16],
     account_id: [u8; 16],
     offline: bool,
-    accounted_balance: Cell<Option<(ChainPoint, u64)>>,
 }
 
 impl Selected {
@@ -102,7 +100,7 @@ impl Selected {
         let authenticated =
             Wallet::authenticate_owner_snapshot(&layout.wallet(), layout.profile, vault, false)
                 .map_err(|_| WRONG_VAULT)?;
-        let peer = first_run::desktop_peer(&layout, None)?;
+        let peer = first_run::desktop_peer(&layout)?;
         if let Err(error) = lifecycle::ensure(&layout, peer) {
             if layout.endpoints_absent()
                 || Wallet::recover_local_endpoints(&layout.wallet(), layout.profile).is_err()
@@ -140,7 +138,6 @@ impl Selected {
             account_id,
             layout,
             offline: peer == first_run::OFFLINE,
-            accounted_balance: Cell::new(authenticated.accounted_balance),
         })
     }
 
@@ -202,19 +199,36 @@ impl Session {
             return Err(FORM);
         }
         match form.get("action").ok_or(FORM)? {
-            "open" if form.has_only(&["csrf", "action", "name", "vault"]) => {
+            "open" if form.has_only(&["csrf", "action", "name", "vault", "vault-format"]) => {
                 let (name, vault) = named(form)?;
                 self.available()?;
                 let directory = self.root.child(name);
                 super::layout::check_socket_path(&directory)?;
                 let layout = Layout::open(directory)?;
-                self.select(Selected::unlock(name, layout, vault)?)?;
+                self.select(Selected::unlock(name, layout, vault.as_bytes())?)?;
             }
             "create" | "restore" => self.account(form, html)?,
-            "pair" => self.pair(form)?,
+            "pair" => self.pair(form, html)?,
+            "connect-public" if form.has_only(&["csrf", "action", "vault", "vault-format"]) => {
+                let selected = self.selected.as_ref().ok_or(UNAVAILABLE)?;
+                let phrase = vault(form)?;
+                match network::reattach(selected, phrase.as_bytes())? {
+                    network::Reconnect::Unchanged(notice) => view::paragraph(html, notice),
+                    network::Reconnect::Connected(selected) => {
+                        self.selected = Some(selected);
+                        self.csrf = nonce()?;
+                        view::paragraph(
+                            html,
+                            "Saved a BCH Mainnet peer. The wallet is verifying the chain.",
+                        );
+                    }
+                }
+            }
             "receive" if form.has_only(&["csrf", "action"]) => self.receive()?,
             "new-address" if form.has_only(&["csrf", "action"]) => self.receive = None,
-            "backup" if form.has_only(&["csrf", "action", "vault"]) => self.backup(form, html)?,
+            "backup" if form.has_only(&["csrf", "action", "vault", "vault-format"]) => {
+                self.backup(form, html)?
+            }
             "lock" | "close" if form.has_only(&["csrf", "action"]) => {
                 if let Some(selected) = self.selected.take()
                     && let Err(error) = selected.lock()
@@ -261,22 +275,28 @@ impl Session {
             "network",
             "vault",
             "vault-confirm",
+            "vault-format",
             "path",
+            "seed-format",
             "seed",
+            "connection",
             "peer",
             if restore { "words" } else { "seed-confirm" },
             "expected",
         ]) {
             return Err(FORM);
         }
-        let (name, vault) = named(form)?;
-        if form.get("vault-confirm").map(str::as_bytes) != Some(vault) {
-            return Err("The vault passphrases did not match.");
-        }
-        let (profile, options, peer) = options(form)?;
+        let (name, phrase) = named(form)?;
+        confirm_vault(form, &phrase)?;
+        let vault = phrase.as_bytes();
+        let seed_format = form.get("seed-format");
+        let seed = BrowserSecret::read_seed(seed_format, form.get("seed").unwrap_or(""))?;
+        let (profile, options) = options(form, seed.as_bytes())?;
+        let connection = network::Connection::read(form)?;
         let directory = self.root.child(name);
         super::layout::check_socket_path(&directory)?;
-        let layout = if restore {
+        recovery::require_fresh_destination(&directory)?;
+        let (layout, prepared) = if restore {
             let words = form.get("words").ok_or(FORM)?;
             let entropy = crate::bip39::parse_entropy(words.as_bytes())
                 .map_err(|_| "Enter 12, 15, 18, 21 or 24 checksum-valid English recovery words.")?;
@@ -289,7 +309,6 @@ impl Session {
                     )
                 })
                 .transpose()?;
-            recovery::require_fresh_destination(&directory)?;
             let [first, _] = recovery::create_words_wallet(
                 directory.clone(),
                 profile,
@@ -302,24 +321,38 @@ impl Session {
                 "The restored wallet is restricted. Its derived first receive address is:",
             );
             view::paragraph(html, &first);
-            Layout::open(directory)?
+            (Layout::open(directory)?, connection.prepare(profile)?)
         } else {
-            if form.get("seed-confirm").unwrap_or("") != options.seed_passphrase {
+            let confirmation =
+                BrowserSecret::read_seed(seed_format, form.get("seed-confirm").unwrap_or(""))?;
+            if confirmation.as_bytes() != seed.as_bytes() {
                 return Err("The BIP39 seed passphrases did not match.");
             }
+            drop(confirmation);
+            let prepared = connection.prepare(profile)?;
             let layout = create_layout_with(directory, profile, false, |layout| {
-                Wallet::create_with_mnemonic_options(&layout.wallet(), profile, vault, options)
-                    .map(drop)
-                    .map_err(|_| super::INCOMPLETE_SETUP)
+                Wallet::create_with_mnemonic_options(
+                    &layout.wallet(),
+                    profile,
+                    vault,
+                    options,
+                    prepared.has_peer(),
+                )
+                .map(drop)
+                .map_err(|_| super::INCOMPLETE_SETUP)
             })?;
             view::paragraph(html, "Back up the recovery words before receiving BCH.");
-            layout
+            (layout, prepared)
         };
-        first_run::desktop_peer(&layout, peer)?;
+        drop(seed);
+        prepared.pin(&layout, vault)?;
+        if let Some(notice) = prepared.notice() {
+            view::paragraph(html, notice);
+        }
         self.select(Selected::unlock(name, layout, vault)?)
     }
 
-    fn pair(&mut self, form: &ProtectedForm) -> Result<()> {
+    fn pair(&mut self, form: &ProtectedForm, html: &mut String) -> Result<()> {
         self.available()?;
         if !form.has_only(&[
             "csrf",
@@ -327,29 +360,34 @@ impl Session {
             "name",
             "vault",
             "vault-confirm",
+            "vault-format",
             "pairing",
             "inbox",
             "expected",
             "ack-directory",
+            "connection",
             "peer",
         ]) {
             return Err(FORM);
         }
-        let (name, vault) = named(form)?;
-        if form.get("vault-confirm").map(str::as_bytes) != Some(vault) {
-            return Err("The vault passphrases did not match.");
-        }
+        let (name, phrase) = named(form)?;
+        confirm_vault(form, &phrase)?;
+        let vault = phrase.as_bytes();
         let accepted = pairing::Accept {
             pairing: setup_path(form.get("pairing").ok_or(FORM)?.as_ref())?,
             inbox: setup_path(form.get("inbox").ok_or(FORM)?.as_ref())?,
             expected: form.get("expected").ok_or(FORM)?.into(),
             acknowledgments: setup_path(form.get("ack-directory").ok_or(FORM)?.as_ref())?,
         };
-        let peer = peer(form)?;
+        let connection = network::Connection::read(form)?;
         let directory = self.root.child(name);
         super::layout::check_socket_path(&directory)?;
         let layout = pairing::accept(directory, &accepted, vault)?;
-        first_run::desktop_peer(&layout, peer)?;
+        let prepared = connection.prepare(layout.profile)?;
+        prepared.pin(&layout, vault)?;
+        if let Some(notice) = prepared.notice() {
+            view::paragraph(html, notice);
+        }
         self.select(Selected::unlock(name, layout, vault)?)
     }
 
@@ -388,7 +426,7 @@ impl Session {
 
     fn backup(&self, form: &ProtectedForm, html: &mut String) -> Result<()> {
         let selected = self.selected.as_ref().ok_or(UNAVAILABLE)?;
-        let vault = form.get("vault").ok_or(FORM)?;
+        let vault = vault(form)?;
         let profile = selected.layout.profile;
         let initial = Wallet::authenticate_owner_snapshot(
             &selected.layout.wallet(),
@@ -397,6 +435,7 @@ impl Session {
             true,
         )
         .map_err(|_| "Could not verify the vault or show recovery words.")?;
+        drop(vault);
         if initial.wallet_id != selected.wallet_id || initial.generation != selected.generation {
             return Err(UNAVAILABLE);
         }
@@ -428,32 +467,112 @@ impl Drop for Session {
     }
 }
 
-fn named(form: &ProtectedForm) -> Result<(&str, &[u8])> {
+fn named(form: &ProtectedForm) -> Result<(&str, BrowserSecret<'_>)> {
     let name = form.get("name").ok_or(FORM)?;
     CredentialName::new(name.into()).map_err(
         |_| "Use a wallet name with 1–64 letters, digits, dots, underscores or hyphens.",
     )?;
-    let vault = form.get("vault").ok_or(FORM)?.as_bytes();
-    if !(16..=1024).contains(&vault.len()) {
-        return Err("Use a vault passphrase of 16–1024 UTF-8 bytes.");
+    Ok((name, vault(form)?))
+}
+
+fn vault(form: &ProtectedForm) -> Result<BrowserSecret<'_>> {
+    BrowserSecret::read_vault(form.get("vault-format"), form.get("vault").ok_or(FORM)?)
+}
+
+fn confirm_vault(form: &ProtectedForm, vault: &BrowserSecret<'_>) -> Result<()> {
+    const MISMATCH: &str = "The vault passphrases did not match.";
+    let confirmation = form.get("vault-confirm").ok_or(MISMATCH)?;
+    let confirmation =
+        BrowserSecret::read_vault(form.get("vault-format"), confirmation).map_err(|_| MISMATCH)?;
+    if confirmation.as_bytes() != vault.as_bytes() {
+        return Err(MISMATCH);
     }
-    Ok((name, vault))
+    Ok(())
 }
 
-fn peer(form: &ProtectedForm) -> Result<Option<SocketAddr>> {
-    form.get("peer")
-        .filter(|value| !value.is_empty())
-        .map(|value| {
-            value
-                .parse::<SocketAddr>()
-                .ok()
-                .filter(|peer| peer.port() != 0)
-                .ok_or("Use a numeric BCH peer address and port.")
-        })
-        .transpose()
+struct BrowserSecret<'a>(std::borrow::Cow<'a, [u8]>);
+
+impl<'a> BrowserSecret<'a> {
+    fn read_seed(format: Option<&str>, input: &'a str) -> Result<Self> {
+        use std::borrow::Cow;
+        match format {
+            None | Some("single-line") => {
+                if input.contains(['\r', '\n']) {
+                    return Err("Use Exact UTF-8 hex for a seed passphrase with line breaks.");
+                }
+                if input.len() > 1024 {
+                    return Err("Use at most 1024 UTF-8 bytes for the BIP39 seed passphrase.");
+                }
+                Ok(Self(Cow::Borrowed(input.as_bytes())))
+            }
+            Some("utf8-hex") => {
+                let seed = Self::from_hex(input)?;
+                std::str::from_utf8(seed.as_bytes())
+                    .map_err(|_| "The seed passphrase hex must decode to valid UTF-8.")?;
+                Ok(seed)
+            }
+            Some(_) => Err(FORM),
+        }
+    }
+
+    fn read_vault(format: Option<&str>, input: &'a str) -> Result<Self> {
+        let vault = match format {
+            None | Some("single-line") => {
+                if input.contains(['\r', '\n']) {
+                    return Err("Use Raw bytes hex for a vault passphrase with line breaks.");
+                }
+                if !(16..=1024).contains(&input.len()) {
+                    return Err("Use a vault passphrase of 16–1024 UTF-8 bytes.");
+                }
+                Self(std::borrow::Cow::Borrowed(input.as_bytes()))
+            }
+            Some("raw-hex") => {
+                let vault = Self::from_hex(input)?;
+                if vault.as_bytes().len() < 16 {
+                    return Err("Use a vault passphrase of 16–1024 decoded bytes.");
+                }
+                vault
+            }
+            Some(_) => return Err(FORM),
+        };
+        Ok(vault)
+    }
+
+    fn from_hex(input: &str) -> Result<Self> {
+        if input.len() > 2048
+            || !input.len().is_multiple_of(2)
+            || !input.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err("Enter up to 1024 bytes as consecutive hexadecimal pairs.");
+        }
+        let bytes = input
+            .as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| {
+                let pair = std::str::from_utf8(pair).expect("checked hexadecimal input");
+                u8::from_str_radix(pair, 16).expect("checked hexadecimal pair")
+            })
+            .collect();
+        Ok(Self(std::borrow::Cow::Owned(bytes)))
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        self.0.as_ref()
+    }
 }
 
-fn options(form: &ProtectedForm) -> Result<(Profile, MnemonicOptions<'_>, Option<SocketAddr>)> {
+impl Drop for BrowserSecret<'_> {
+    fn drop(&mut self) {
+        if let std::borrow::Cow::Owned(bytes) = &mut self.0 {
+            bytes.fill(0);
+            std::hint::black_box(bytes);
+        }
+    }
+}
+
+fn options<'a>(form: &ProtectedForm, seed: &'a [u8]) -> Result<(Profile, MnemonicOptions<'a>)> {
     let profile = match form.get("network") {
         Some("mainnet") => Profile::Mainnet,
         Some("chipnet") => Profile::Chipnet,
@@ -468,15 +587,11 @@ fn options(form: &ProtectedForm) -> Result<(Profile, MnemonicOptions<'_>, Option
                 .map_err(|_| "Use a valid absolute BIP32 account path.")
         })
         .transpose()?;
-    let seed = form.get("seed").unwrap_or("");
-    if seed.len() > 1024 {
-        return Err("Use at most 1024 UTF-8 bytes for the BIP39 seed passphrase.");
-    }
     let seed_setup = SeedSetup {
         path,
         passphrase: !seed.is_empty(),
     };
-    Ok((profile, seed_setup.input(seed.as_bytes())?, peer(form)?))
+    Ok((profile, seed_setup.input(seed)?))
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
@@ -492,4 +607,82 @@ fn string_field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
         Value::String(text) => Some(text),
         _ => None,
     }
+}
+
+#[cfg(test)]
+mod seed_input_tests {
+    use super::*;
+
+    #[test]
+    fn browser_seed_modes_bound_input_and_preserve_exact_bytes() {
+        let single = BrowserSecret::read_seed(None, "  café  ").unwrap();
+        assert_eq!(single.0.as_ref(), "  café  ".as_bytes());
+        for breaks in ["alpha\nbeta", "alpha\rbeta"] {
+            assert!(BrowserSecret::read_seed(Some("single-line"), breaks).is_err());
+        }
+        for invalid in ["f", "ff", "c0af", "f0 9f", "+1"] {
+            assert!(BrowserSecret::read_seed(Some("utf8-hex"), invalid).is_err());
+        }
+        let lower = BrowserSecret::read_seed(Some("utf8-hex"), "0d0ac3a900").unwrap();
+        let upper = BrowserSecret::read_seed(Some("utf8-hex"), "0D0AC3A900").unwrap();
+        assert_eq!(lower.0.as_ref(), b"\r\n\xc3\xa9\0");
+        assert_eq!(lower.0, upper.0);
+        let max = "78".repeat(1024);
+        assert_eq!(
+            BrowserSecret::read_seed(Some("utf8-hex"), &max)
+                .unwrap()
+                .0
+                .len(),
+            1024
+        );
+        assert!(BrowserSecret::read_seed(Some("utf8-hex"), &(max + "78")).is_err());
+    }
+
+    #[test]
+    fn exact_seed_line_breaks_produce_the_independently_derived_address() {
+        let seed =
+            BrowserSecret::read_seed(Some("utf8-hex"), "616c7068610d0a6265746120c3a9f09f9982")
+                .unwrap();
+        let setup = SeedSetup {
+            path: None,
+            passphrase: true,
+        };
+        let entropy = crate::bip39::Entropy::from_slice(&[0; 16]).unwrap();
+        let seed = setup
+            .input(seed.0.as_ref())
+            .unwrap()
+            .seed(entropy, Profile::Mainnet);
+        let child = seed.account(false, false).unwrap().child(0).unwrap();
+        let actual = cashaddr::encode(
+            address_network(Profile::Mainnet),
+            &cashaddr::hash160(&child.public_key()),
+        );
+        // Python PBKDF2, LibreSSL secp256k1 and the independent CashAddr encoder.
+        assert_eq!(
+            actual,
+            "bitcoincash:qzz545gglxnqrqxtnfvaxhakkj6yjnsvmus9pdh90s"
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn browser_raw_vault_is_byte_exact_and_bounded() {
+    let encoded = "696e646570656e64656e74760D0AFF00";
+    let raw = BrowserSecret::read_vault(Some("raw-hex"), encoded).unwrap();
+    assert_eq!(raw.as_bytes(), b"independentv\r\n\xff\0");
+    let text = BrowserSecret::read_vault(None, encoded).unwrap();
+    assert_eq!(text.as_bytes(), encoded.as_bytes());
+    assert!(BrowserSecret::read_vault(Some("utf8-hex"), encoded).is_err());
+    assert!(BrowserSecret::read_vault(Some("single-line"), "a sufficiently long\nvalue").is_err());
+    assert!(BrowserSecret::read_vault(Some("raw-hex"), &"ff".repeat(15)).is_err());
+    let upper = "ff".repeat(1024);
+    assert_eq!(
+        BrowserSecret::read_vault(Some("raw-hex"), &upper)
+            .unwrap()
+            .as_bytes()
+            .len(),
+        1024
+    );
+    assert!(BrowserSecret::read_vault(Some("raw-hex"), &(upper + "ff")).is_err());
 }

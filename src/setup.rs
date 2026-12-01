@@ -1323,7 +1323,7 @@ fn initialize(
     if seed.is_advanced() {
         let mnemonic = seed.input(seed_passphrase)?;
         create_layout_with(directory, profile, use_default, |layout| {
-            Wallet::create_with_mnemonic_options(&layout.wallet(), profile, vault, mnemonic)
+            Wallet::create_with_mnemonic_options(&layout.wallet(), profile, vault, mnemonic, false)
                 .map(|_| ())
                 .map_err(|_| INCOMPLETE_SETUP)
         })?;

@@ -27,6 +27,10 @@ pub(crate) const PACKAGE_FILE: &str = "ordinary-pair-package.oliv";
 pub(crate) const ACK_FILE: &str = "ordinary-pair-ack";
 const INTENT_FILE: &str = "ordinary-pair-intent";
 const INTENT_LEN: usize = 1 + 32 + 32;
+const CLAIM_FILE: &str = "ordinary-pair-owner-claim";
+const CLAIM_LEN: usize = 1 + 32 + 32;
+const VAULT_FILE: &str = "ordinary-pair-owner-vault";
+const VAULT_LEN: usize = 1 + 32 + 16 + 16;
 
 pub(crate) struct RunnerDelivery<'a> {
     pub(crate) wallet_directory: &'a Path,
@@ -164,6 +168,14 @@ impl OwnerOffer {
         self.verified.source()
     }
 
+    fn claim(&self, wallet: &Path) -> [u8; CLAIM_LEN] {
+        let mut claim = [0; CLAIM_LEN];
+        claim[0] = 1;
+        claim[1..33].copy_from_slice(&self.verified.offer_digest());
+        claim[33..].copy_from_slice(&sha256(wallet.as_os_str().as_encoded_bytes()));
+        claim
+    }
+
     pub(crate) fn import(
         &self,
         wallet_destination: &Path,
@@ -179,6 +191,16 @@ impl OwnerOffer {
         }
         Wallet::import_paired_owner(
             || {
+                // A retry may finish this exact destination. No second local
+                // owner can start at the same lane frontier through this offer.
+                retain(&self.pairing, CLAIM_FILE, &self.claim(&expected))
+                    .map_err(io::Error::other)?;
+                if retained::<VAULT_LEN>(&self.pairing, VAULT_FILE)
+                    .map_err(io::Error::other)?
+                    .is_some()
+                {
+                    return Err(io::Error::other(Unavailable));
+                }
                 let created = create_wallet_destination()?;
                 let physical = destination(&created).map_err(io::Error::other)?;
                 if physical != expected {
@@ -206,9 +228,22 @@ impl OwnerOffer {
         disjoint(&self.inbox, outbox)?;
         disjoint(wallet_directory, outbox)?;
         open_private_root(outbox).map_err(|_| Unavailable)?;
+        let physical = destination(wallet_directory)?;
+        let claim =
+            read_private_fixed::<CLAIM_LEN>(&self.pairing, CLAIM_FILE).map_err(|_| Unavailable)?;
+        if claim != self.claim(&physical) {
+            return Err(Unavailable);
+        }
         reopened
             .verify_paired_owner(self.source(), self.verified.base_digest())
             .map_err(|_| Unavailable)?;
+        let info = reopened.info().map_err(|_| Unavailable)?;
+        let mut vault = [0; VAULT_LEN];
+        vault[0] = 1;
+        vault[1..33].copy_from_slice(&self.verified.offer_digest());
+        vault[33..49].copy_from_slice(&info.wallet_id);
+        vault[49..].copy_from_slice(&info.recovery_generation);
+        retain(&self.pairing, VAULT_FILE, &vault)?;
         let (owner, _) = pairing_keys(&self.pairing)?;
         let ack = self.verified.acknowledge(&owner)?;
         retain(outbox, ACK_FILE, &ack)
@@ -363,6 +398,35 @@ mod tests {
         assert!(!runner_path.join(PACKAGE_FILE).exists());
         fs::remove_file(transfer.join(OFFER_FILE)).unwrap();
 
+        // Simulate a stop after the durable lane seal, before any ciphertext
+        // exists. The same offer must remain resumable after a runner issue.
+        let source = runner.pairing_source(first.operation_id, 16, 16).unwrap();
+        let nonce = [0x87; 32];
+        let ephemeral = runner.pairing_ephemeral(&nonce).unwrap();
+        let identity = pairing_keys(&runner_pair).unwrap().0;
+        let prepared = PreparedOffer::new(
+            &identity,
+            &owner_key,
+            &recipient_card(&card).unwrap(),
+            source,
+            nonce,
+            &ephemeral,
+        )
+        .unwrap();
+        let mut pending = [0; INTENT_LEN];
+        pending[0] = 1;
+        pending[1..33].copy_from_slice(&nonce);
+        pending[33..].copy_from_slice(&prepared.base_digest());
+        establish(&runner_pair, INTENT_FILE, &pending).unwrap();
+        runner
+            .seal_runner_pair(source, prepared.base_digest(), clock)
+            .unwrap();
+        drop(runner);
+        let mut runner = Wallet::open(&runner_path, profile).unwrap();
+        runner.unlock(runner_vault).unwrap();
+        runner.receive(account, profile, [0x47; 32], clock).unwrap();
+        assert_eq!(runner.info().unwrap().receive_next, 3);
+
         let source = export_offer(&mut runner, settings(), clock).unwrap();
         let offer = fs::read(transfer.join(OFFER_FILE)).unwrap();
         let package = fs::read(transfer.join(PACKAGE_FILE)).unwrap();
@@ -390,7 +454,18 @@ mod tests {
         let wrong_address = cashaddr::encode(address_network(profile), &[0x88; 20]);
         assert!(inspect_offer(&owner_pair, &transfer, &wrong_address).is_err());
         assert!(!owner_path.exists());
+        assert!(!owner_pair.join(CLAIM_FILE).exists());
         let offer = inspect_offer(&owner_pair, &transfer, &first.address).unwrap();
+        assert!(
+            offer
+                .import(
+                    &owner_path,
+                    || panic!("wrong vault input opened a destination"),
+                    b"short"
+                )
+                .is_err()
+        );
+        assert!(!owner_pair.join(CLAIM_FILE).exists());
         let wallet = offer
             .import(&owner_path, || Ok(owner_path.clone()), owner_vault)
             .unwrap();
@@ -400,6 +475,18 @@ mod tests {
         owner.unlock(owner_vault).unwrap();
         offer.acknowledge(&owner, &owner_path, &response).unwrap();
         offer.acknowledge(&owner, &owner_path, &response).unwrap();
+        let reopened_offer = inspect_offer(&owner_pair, &transfer, &first.address).unwrap();
+        let duplicate = scratch.path("duplicate-owner");
+        assert!(
+            reopened_offer
+                .import(
+                    &duplicate,
+                    || panic!("duplicate owner opened a destination"),
+                    owner_vault
+                )
+                .is_err()
+        );
+        assert!(!duplicate.exists());
         assert_eq!(
             accept_acknowledgment(&runner_pair, &transfer, &response.join(ACK_FILE)).unwrap(),
             source
@@ -407,6 +494,17 @@ mod tests {
         assert_eq!(
             fs::read(runner_pair.join(ACK_FILE)).unwrap(),
             fs::read(response.join(ACK_FILE)).unwrap()
+        );
+        drop(owner);
+        fs::rename(&owner_path, scratch.path("moved-owner")).unwrap();
+        assert!(
+            reopened_offer
+                .import(
+                    &owner_path,
+                    || panic!("bound vault was replaced"),
+                    owner_vault
+                )
+                .is_err()
         );
     }
 }

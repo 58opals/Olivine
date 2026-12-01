@@ -166,7 +166,7 @@ fn first_run_shows_wallet_setup_and_keeps_explicit_headers_options() {
     let setup = text(&bare.stdout);
     assert!(setup.lines().count() <= 18);
     assert!(setup.lines().all(|line| line.chars().count() <= 80));
-    assert!(setup.contains("macOS: olivine setup onboard"));
+    assert!(setup.contains("macOS: olivine setup wallet"));
     assert!(setup.contains("Linux: olivine setup onboard --directory \"$HOME/olivine-wallet\""));
     assert!(setup.contains("olivine setup dedicated"));
     assert!(setup.contains("olivine --help"));

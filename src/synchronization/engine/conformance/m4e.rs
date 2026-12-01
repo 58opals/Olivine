@@ -30,12 +30,12 @@ fn response_kind(frame: &[u8]) -> Response {
 }
 
 fn headers_request(store: &ChainStore, cursor: chain::Hash) -> Vec<u8> {
-    // Through the owner successor, these path lengths use locator positions
+    // Through the paired deposits, these path lengths use locator positions
     // are eleven unit gaps, then gaps of 2, 4, 8, 16, 32 and the checkpoint.
     const OFFSETS: [usize; 17] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 17, 25, 41, 73];
     let path = store.chain().path_to(&cursor).unwrap();
     let tip = path.len() - 1;
-    assert!((101..=104).contains(&tip));
+    assert!((101..=105).contains(&tip));
     assert_eq!(path[0], PROFILE.checkpoint_hash());
     assert_eq!(path[tip], cursor);
     let mut payload = 70_016_i32.to_le_bytes().to_vec();

@@ -35,21 +35,10 @@ pub(super) use crate::json::{object, string};
 
 mod network;
 pub(super) use network::OnboardRoute;
+pub(super) use network::{SavedPeer, pin_desktop_peer};
 
-pub(super) fn desktop_peer(layout: &Layout, peer: Option<SocketAddr>) -> Result<SocketAddr> {
-    if let Some(peer) = peer {
-        let route = OnboardRoute::Peer(peer);
-        route.existing_peer(layout)?;
-        if OnboardRoute::Saved.existing_peer(layout)? == peer {
-            return Ok(peer);
-        }
-        if let Some(saved) = route.fresh_peer()? {
-            saved.save(layout)?;
-        }
-        Ok(peer)
-    } else {
-        OnboardRoute::Saved.existing_peer(layout)
-    }
+pub(super) fn desktop_peer(layout: &Layout) -> Result<SocketAddr> {
+    OnboardRoute::Saved.existing_peer(layout)
 }
 
 pub(super) const OFFLINE: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));

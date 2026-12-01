@@ -7,10 +7,13 @@ use crate::{
     local_protocol::{Command, PeerError},
     runtime_client::CredentialName,
     transaction::MAX_MONEY,
-    wallet::ReadRequest,
+    wallet::{ChainPoint, ReadRequest},
     wallet_state::{hex, unhex},
 };
 use std::{fmt::Write as _, fs, hint::black_box};
+
+#[path = "cache.rs"]
+mod cache;
 
 const HEAD: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Olivine</title>
@@ -69,7 +72,6 @@ pub(super) fn button(html: &mut String, label: &str) {
 
 const CHOOSER_UNAVAILABLE: &str = "The wallet list could not be verified.";
 const READ_UNAVAILABLE: &str = "The wallet view could not be verified.";
-const HISTORY_LIMIT: usize = 12;
 
 fn wallet_names(session: &Session) -> Result<Vec<String>> {
     session.root.verify().map_err(|_| CHOOSER_UNAVAILABLE)?;
@@ -127,8 +129,8 @@ pub(super) fn chooser(session: &Session, html: &mut String) -> Result<()> {
     html.push_str(r#"<label for="pair-state">Private pairing directory</label><input id="pair-state" name="pairing" required>
 <label for="pair-inbox">Invitation directory</label><input id="pair-inbox" name="inbox" required>
 <label for="pair-expected">Known first receive address</label><input id="pair-expected" name="expected" required spellcheck="false" autocapitalize="off">
-<label for="pair-ack">Acknowledgment directory</label><input id="pair-ack" name="ack-directory" required>
-<details><summary>Advanced connection options</summary><label for="pair-peer">BCH peer address</label><input id="pair-peer" name="peer" spellcheck="false" autocapitalize="off"></details>"#);
+<label for="pair-ack">Acknowledgment directory</label><input id="pair-ack" name="ack-directory" required>"#);
+    connection(html, "pair");
     button(html, "Verify and pair wallet");
     html.push_str("</details>");
     session.form(html, "close");
@@ -146,14 +148,20 @@ fn wallet_name(html: &mut String, form: &str) {
 fn vault(html: &mut String, form: &str, confirm: bool) {
     let _ = write!(
         html,
-        r#"<label for="{form}-vault">Vault passphrase</label><input id="{form}-vault" name="vault" type="password" autocomplete="off" required>"#
+        r#"<label for="{form}-vault">Vault passphrase</label><input id="{form}-vault" name="vault" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" required>"#
     );
     if confirm {
         let _ = write!(
             html,
-            r#"<label for="{form}-vault-confirm">Confirm vault passphrase</label><input id="{form}-vault-confirm" name="vault-confirm" type="password" autocomplete="off" required>"#
+            r#"<label for="{form}-vault-confirm">Confirm vault passphrase</label><input id="{form}-vault-confirm" name="vault-confirm" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" required>"#
         );
     }
+    let _ = write!(
+        html,
+        r#"<details><summary>Vault passphrase format</summary>
+<label for="{form}-vault-format">Input format</label><select id="{form}-vault-format" name="vault-format"><option value="single-line">Single-line text</option><option value="raw-hex">Raw bytes hex</option></select>
+<p>For an exact byte passphrase, select Raw bytes hex and enter consecutive hex pairs in the vault fields.</p></details>"#
+    );
 }
 
 fn account_form(session: &Session, html: &mut String, restore: bool) {
@@ -174,24 +182,32 @@ fn account_form(session: &Session, html: &mut String, restore: bool) {
 <label for="restore-expected">Known first receive address, if available</label><input id="restore-expected" name="expected" spellcheck="false" autocapitalize="off">"#);
     }
     vault(html, action, true);
+    connection(html, action);
     let _ = write!(
         html,
         r#"<details><summary>Advanced account options</summary>
 <label for="{action}-path">BIP32 account path</label><input id="{action}-path" name="path" placeholder="Use the network default" spellcheck="false" autocapitalize="off">
-<label for="{action}-seed">BIP39 seed passphrase</label><input id="{action}-seed" name="seed" type="password" autocomplete="off">"#
+<label for="{action}-seed-format">Seed passphrase format</label><select id="{action}-seed-format" name="seed-format"><option value="single-line">Single-line text</option><option value="utf8-hex">Exact UTF-8 hex</option></select>
+<label for="{action}-seed">BIP39 seed passphrase</label><input id="{action}-seed" name="seed" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" aria-describedby="{action}-seed-help">
+<p id="{action}-seed-help">For a passphrase containing line breaks, select Exact UTF-8 hex and enter its bytes as consecutive hex pairs.</p>"#
     );
     if !restore {
         let _ = write!(
             html,
-            r#"<label for="{action}-seed-confirm">Confirm BIP39 seed passphrase</label><input id="{action}-seed-confirm" name="seed-confirm" type="password" autocomplete="off">"#
+            r#"<label for="{action}-seed-confirm">Confirm BIP39 seed passphrase</label><input id="{action}-seed-confirm" name="seed-confirm" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" aria-describedby="{action}-seed-help">"#
         );
     }
-    let _ = write!(
-        html,
-        r#"<label for="{action}-peer">BCH peer address</label><input id="{action}-peer" name="peer" spellcheck="false" autocapitalize="off"></details>"#
-    );
+    html.push_str("</details>");
     button(html, title);
     html.push_str("</details>");
+}
+
+fn connection(html: &mut String, form: &str) {
+    let _ = write!(
+        html,
+        r#"<label for="{form}-connection">Chain connection</label><select id="{form}-connection" name="connection"><option value="offline">Work offline</option><option value="discover">Connect to public BCH Mainnet</option><option value="peer">Use a specific BCH peer</option></select>
+<details><summary>Specific peer settings</summary><label for="{form}-peer">BCH peer IP:port</label><input id="{form}-peer" name="peer" spellcheck="false" autocapitalize="off"></details>"#
+    );
 }
 
 pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut String) -> Result<()> {
@@ -221,17 +237,36 @@ pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut Strin
     if offline {
         html.push_str("<p role=\"status\"><strong>Offline</strong></p>");
     }
+    if selected.offline && selected.layout.profile == Profile::Mainnet {
+        html.push_str("<details><summary>Connect to public BCH Mainnet</summary>");
+        session.form(html, "connect-public");
+        vault(html, "connect-public", false);
+        button(html, "Find and save a BCH peer");
+        html.push_str("</details>");
+    }
 
-    html.push_str("<section><h2>Balance</h2>");
-    if let Err(error) = owner
+    let balance = owner
         .call(Command::Read(ReadRequest::GetBalance {
             wallet_id: selected.wallet_id,
             account_id: selected.account_id,
         }))
         .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
-        .and_then(|data| balance(&data, selected, offline, html))
-    {
-        paragraph(html, error);
+        .and_then(|data| decode_balance(&data, selected));
+    let history = owner
+        .call(Command::Read(ReadRequest::ListTransactions {
+            wallet_id: selected.wallet_id,
+            account_id: selected.account_id,
+            cursor: None,
+        }))
+        .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
+        .and_then(|data| decode_history(&data, selected));
+    let (matched, previous) = display_snapshot(&balance, &history, cache::Cache::open(selected));
+
+    html.push_str("<section><h2>Balance</h2>");
+    match (&balance, &previous) {
+        (_, Some(snapshot)) => render_saved_balance(snapshot, html),
+        (Ok(balance), None) => render_balance(balance, offline || !matched, html),
+        (Err(error), None) => paragraph(html, error),
     }
     html.push_str("</section>");
     if restricted {
@@ -246,16 +281,17 @@ pub(super) fn dashboard(session: &Session, selected: &Selected, html: &mut Strin
         }
     }
     html.push_str("<section><h2>Recent transactions</h2>");
-    if let Err(error) = owner
-        .call(Command::Read(ReadRequest::ListTransactions {
-            wallet_id: selected.wallet_id,
-            account_id: selected.account_id,
-            cursor: None,
-        }))
-        .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
-        .and_then(|data| history(&data, selected, html))
-    {
-        paragraph(html, error);
+    match (&history, &previous) {
+        (_, Some(snapshot)) => {
+            let _ = write!(
+                html,
+                "<p>Saved transaction history last verified at block {}</p>",
+                snapshot.point.height
+            );
+            render_history(&snapshot.history, true, html);
+        }
+        (Ok(history), None) => render_history(&history.rows, matched, html),
+        (Err(error), None) => paragraph(html, error),
     }
     html.push_str("</section><details><summary>Back up recovery words</summary>");
     session.form(html, "backup");
@@ -353,69 +389,90 @@ fn scope<'a>(data: &'a Value, selected: &Selected) -> Result<&'a Value> {
     field(data, "view")
 }
 
-fn point(value: &Value) -> Result<(u64, [u8; 32])> {
+fn point(value: &Value) -> Result<ChainPoint> {
     let hash = unhex::<32>(text(field(value, "hash")?)?).map_err(|_| READ_UNAVAILABLE)?;
-    let height = integer(field(value, "height")?, u64::from(u32::MAX))?;
-    Ok((height, hash))
+    let height = integer(field(value, "height")?, u64::from(i32::MAX as u32))? as u32;
+    Ok(ChainPoint { height, hash })
 }
 
 fn money(value: &Value) -> Result<u64> {
     integer(value, MAX_MONEY)
 }
 
-fn balance(data: &Value, selected: &Selected, offline: bool, html: &mut String) -> Result<()> {
+struct Coverage {
+    tip: ChainPoint,
+    scanned: Option<ChainPoint>,
+    complete: bool,
+}
+
+impl Coverage {
+    fn read(view: &Value) -> Result<Self> {
+        let tip = point(field(view, "selected_tip")?)?;
+        let scanned = optional(field(view, "scan_tip")?, point)?;
+        let complete = flag(field(view, "scan_complete")?)?;
+        if scanned.is_some_and(|scan| scan.height > tip.height)
+            || complete != (scanned == Some(tip))
+        {
+            return Err(READ_UNAVAILABLE);
+        }
+        Ok(Self {
+            tip,
+            scanned,
+            complete,
+        })
+    }
+}
+
+struct Balance {
+    coverage: Coverage,
+    confirmed: Option<u64>,
+    spendable: Option<u64>,
+    blocker: Option<String>,
+}
+
+fn decode_balance(data: &Value, selected: &Selected) -> Result<Balance> {
     let view = scope(data, selected)?;
-    let tip = point(field(view, "selected_tip")?)?;
-    let scanned = optional(field(view, "scan_tip")?, point)?;
-    let complete = flag(field(view, "scan_complete")?)?;
+    let coverage = Coverage::read(view)?;
     let ready = flag(field(view, "spend_ready")?)?;
     let blocker = optional(field(view, "blocker")?, text)?;
     let confirmed = optional(field(data, "confirmed_sat")?, money)?;
     let spendable = optional(field(data, "spendable_sat")?, money)?;
-    if scanned.is_some_and(|(height, _)| height > tip.0)
-        || (complete && scanned != Some(tip))
-        || (confirmed.is_some() && !complete)
+    if (confirmed.is_some() && !coverage.complete)
         || spendable.is_some_and(|amount| confirmed.is_none_or(|confirmed| amount > confirmed))
         || ready != blocker.is_none()
     {
         return Err(READ_UNAVAILABLE);
     }
-    if let Some(amount) = confirmed {
+    Ok(Balance {
+        coverage,
+        confirmed,
+        spendable,
+        blocker: blocker.map(str::to_owned),
+    })
+}
+
+fn render_balance(balance: &Balance, unavailable: bool, html: &mut String) {
+    let complete = balance.coverage.complete;
+    let blocker = balance.blocker.as_deref();
+    if let Some(amount) = balance.confirmed {
         let _ = write!(html, "<p class=\"balance\">{amount} sat confirmed</p>");
-        if let Some((height, hash)) = scanned {
-            selected.accounted_balance.set(Some((
-                crate::wallet::ChainPoint {
-                    height: height as u32,
-                    hash,
-                },
-                amount,
-            )));
-        }
-    } else if let Some((previous, amount)) = selected.accounted_balance.get() {
-        let _ = write!(
-            html,
-            "<p class=\"balance\">{amount} sat last verified at block {}</p>",
-            previous.height
-        );
     } else {
         paragraph(html, "Confirmed balance unavailable");
     }
-    if let Some((height, _)) = scanned {
-        let _ = write!(html, "<p>Last verified wallet block {height}</p>");
+    if let Some(scanned) = balance.coverage.scanned {
+        let _ = write!(html, "<p>Last verified wallet block {}</p>", scanned.height);
     }
     if !complete {
         let _ = write!(
             html,
             "<p>Wallet scan incomplete. Verified headers through block {}.</p>",
-            tip.0
+            balance.coverage.tip.height
         );
     }
     let reason = match blocker {
         Some("clockUncertain") => Some("The wallet could not verify the current time."),
-        Some("staleState") if !offline => {
-            Some("The selected chain has not been verified recently.")
-        }
-        Some("unavailable") if !offline => Some("Current chain status unavailable."),
+        Some("staleState") => Some("The selected chain has not been verified recently."),
+        Some("unavailable") => Some("Current chain status unavailable."),
         Some("scanIncomplete") if complete => Some("The wallet still needs spending coverage."),
         Some("unsupportedData") => Some("The selected chain data is unsupported."),
         Some("recoveryRequired" | "accountRestricted") => {
@@ -427,59 +484,104 @@ fn balance(data: &Value, selected: &Selected, offline: bool, html: &mut String) 
     if let Some(reason) = reason {
         paragraph(html, reason);
     }
-    if let Some(spendable) =
-        spendable.filter(|_| !offline && (ready || blocker == Some("insufficientFunds")))
+    if let Some(spendable) = balance
+        .spendable
+        .filter(|_| !unavailable && (blocker.is_none() || blocker == Some("insufficientFunds")))
     {
         let _ = write!(html, "<p>{spendable} sat available to spend</p>");
     } else {
         paragraph(html, "Current spendable balance unavailable");
     }
-    Ok(())
 }
 
-struct HistoryRow<'a> {
-    txid: &'a str,
-    block: u64,
-    incoming: u64,
-    outgoing: u64,
-    fee: Option<u64>,
+fn render_saved_balance(snapshot: &cache::Snapshot, html: &mut String) {
+    let _ = write!(
+        html,
+        "<p class=\"balance\">{} sat last verified at block {}</p>",
+        snapshot.confirmed, snapshot.point.height
+    );
+    paragraph(
+        html,
+        "Saved view. Current wallet coverage is incomplete or unavailable.",
+    );
+    paragraph(html, "Current spendable balance unavailable");
 }
 
-fn history(data: &Value, selected: &Selected, html: &mut String) -> Result<()> {
+struct History {
+    coverage: Coverage,
+    rows: Vec<cache::Transaction>,
+}
+
+fn decode_history(data: &Value, selected: &Selected) -> Result<History> {
     let view = scope(data, selected)?;
-    let scanned = optional(field(view, "scan_tip")?, point)?;
+    let coverage = Coverage::read(view)?;
     let Value::Array(transactions) = field(data, "transactions")? else {
         return Err(READ_UNAVAILABLE);
     };
     let rows = transactions
         .iter()
-        .take(HISTORY_LIMIT)
+        .take(cache::HISTORY_LIMIT)
         .map(|record| {
-            let txid = text(field(record, "txid")?)?;
-            unhex::<32>(txid).map_err(|_| READ_UNAVAILABLE)?;
-            let (block, _) = point(field(record, "chain_point")?)?;
-            if scanned.is_none_or(|(height, _)| block > height) {
+            let txid = unhex(text(field(record, "txid")?)?).map_err(|_| READ_UNAVAILABLE)?;
+            let height = point(field(record, "chain_point")?)?.height;
+            if coverage.scanned.is_none_or(|scan| height > scan.height) {
                 return Err(READ_UNAVAILABLE);
             }
-            Ok(HistoryRow {
+            Ok(cache::Transaction {
                 txid,
-                block,
+                height,
                 incoming: money(field(record, "incoming_sat")?)?,
                 outgoing: money(field(record, "outgoing_sat")?)?,
                 fee: optional(field(record, "fee_sat")?, money)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    Ok(History { coverage, rows })
+}
+
+fn display_snapshot(
+    balance: &Result<Balance>,
+    history: &Result<History>,
+    cache: Option<cache::Cache>,
+) -> (bool, Option<cache::Snapshot>) {
+    if let (Ok(balance), Ok(history)) = (balance, history)
+        && balance.coverage.complete
+        && history.coverage.complete
+        && balance.coverage.tip == history.coverage.tip
+        && let Some(confirmed) = balance.confirmed
+    {
+        if let Some(mut cache) = cache {
+            let _ = cache.save(cache::Snapshot {
+                point: balance.coverage.tip,
+                confirmed,
+                history: history.rows.clone(),
+            });
+        }
+        (true, None)
+    } else {
+        (false, cache.and_then(cache::Cache::into_saved))
+    }
+}
+
+fn render_history(rows: &[cache::Transaction], complete: bool, html: &mut String) {
+    if !complete {
+        paragraph(
+            html,
+            "Transaction history is incomplete while the wallet scan catches up.",
+        );
+    }
     if rows.is_empty() {
-        paragraph(html, "No verified transactions to show");
-        return Ok(());
+        if complete {
+            paragraph(html, "No verified transactions to show");
+        }
+        return;
     }
     html.push_str("<div class=\"history\"><table><thead><tr><th scope=\"col\">Block</th><th scope=\"col\">Received</th><th scope=\"col\">Sent</th><th scope=\"col\">Fee</th><th scope=\"col\">Transaction ID</th></tr></thead><tbody>");
     for row in rows {
         let _ = write!(
             html,
             "<tr><td>{}</td><td>{} sat</td><td>{} sat</td><td>",
-            row.block, row.incoming, row.outgoing
+            row.height, row.incoming, row.outgoing
         );
         if let Some(fee) = row.fee {
             let _ = write!(html, "{fee} sat");
@@ -487,11 +589,10 @@ fn history(data: &Value, selected: &Selected, html: &mut String) -> Result<()> {
             html.push('—');
         }
         html.push_str("</td><td><code>");
-        escape(html, row.txid);
+        html.push_str(&hex(&row.txid));
         html.push_str("</code></td></tr>");
     }
     html.push_str("</tbody></table></div>");
-    Ok(())
 }
 
 #[cfg(test)]
@@ -513,7 +614,6 @@ mod tests {
             account_id: [0x42; 16],
             generation: [0x43; 16],
             offline: false,
-            accounted_balance: std::cell::Cell::new(None),
         };
         let mut data = json::parse(br#"{
             "wallet_id":"41414141414141414141414141414141",
@@ -534,17 +634,66 @@ mod tests {
         }"#, Limits::WIRE).unwrap();
 
         let mut html = String::new();
-        balance(&data, &selected, false, &mut html).unwrap();
+        let balance = decode_balance(&data, &selected).unwrap();
+        let history = decode_history(&data, &selected).unwrap();
+        render_balance(&balance, false, &mut html);
         assert!(html.contains("9975 sat available to spend"));
         html.clear();
-        balance(&data, &selected, true, &mut html).unwrap();
-        history(&data, &selected, &mut html).unwrap();
+        render_balance(&balance, true, &mut html);
+        render_history(&history.rows, history.coverage.complete, &mut html);
         assert!(html.contains("Last verified wallet block 325628"));
         assert!(html.contains("10001 sat confirmed"));
         assert!(html.contains("Current spendable balance unavailable"));
         assert!(html.contains("<td>325627</td><td>10001 sat</td>"));
         assert!(!html.contains("9975"));
         assert!(!html.contains("untrusted reply field"));
+
+        let (matched, previous) = display_snapshot(
+            &decode_balance(&data, &selected),
+            &decode_history(&data, &selected),
+            cache::Cache::open(&selected),
+        );
+        assert!(matched && previous.is_none());
+        let mut other_tip = data.clone();
+        let view = field_mut(&mut other_tip, "view");
+        for name in ["selected_tip", "scan_tip"] {
+            *field_mut(field_mut(view, name), "hash") = json::string("fa".repeat(32));
+        }
+        let (matched, previous) = display_snapshot(
+            &decode_balance(&data, &selected),
+            &decode_history(&other_tip, &selected),
+            cache::Cache::open(&selected),
+        );
+        assert!(!matched);
+        assert_eq!(previous.unwrap().point.hash, [0xcc; 32]);
+
+        let mut reset = data.clone();
+        let view = field_mut(&mut reset, "view");
+        *field_mut(view, "scan_tip") = Value::Null;
+        *field_mut(view, "scan_complete") = Value::Bool(false);
+        *field_mut(view, "spend_ready") = Value::Bool(false);
+        *field_mut(view, "blocker") = json::string("scanIncomplete");
+        *field_mut(&mut reset, "confirmed_sat") = Value::Null;
+        *field_mut(&mut reset, "spendable_sat") = Value::Null;
+        *field_mut(&mut reset, "transactions") = Value::Array(Vec::new());
+        let (matched, previous) = display_snapshot(
+            &decode_balance(&reset, &selected),
+            &decode_history(&reset, &selected),
+            cache::Cache::open(&selected),
+        );
+        assert!(!matched);
+        let saved = previous.unwrap();
+        assert_eq!(saved.point.height, 325_628);
+        assert_eq!(saved.confirmed, 10_001);
+        assert_eq!(saved.history, history.rows);
+        html.clear();
+        render_saved_balance(&saved, &mut html);
+        render_history(&saved.history, true, &mut html);
+        assert!(html.contains("10001 sat last verified at block 325628"));
+        assert!(html.contains("Current wallet coverage is incomplete or unavailable."));
+        assert!(html.contains("Current spendable balance unavailable"));
+        assert!(html.contains("<td>325627</td><td>10001 sat</td>"));
+        assert!(!html.contains("9975"));
 
         for (blocker, label) in [
             (
@@ -560,7 +709,7 @@ mod tests {
             *field_mut(view, "spend_ready") = Value::Bool(false);
             *field_mut(view, "blocker") = json::string(blocker);
             html.clear();
-            balance(&data, &selected, false, &mut html).unwrap();
+            render_balance(&decode_balance(&data, &selected).unwrap(), false, &mut html);
             assert!(html.contains(label));
             assert!(!html.contains("9975"));
         }
@@ -568,10 +717,13 @@ mod tests {
         *field_mut(&mut data, "account_id") = json::string("42424242424242424242424242424243");
         html.clear();
         assert_eq!(
-            balance(&data, &selected, false, &mut html),
-            Err(READ_UNAVAILABLE)
+            decode_balance(&data, &selected).err(),
+            Some(READ_UNAVAILABLE)
         );
-        assert_eq!(history(&data, &selected, &mut html), Err(READ_UNAVAILABLE));
+        assert_eq!(
+            decode_history(&data, &selected).err(),
+            Some(READ_UNAVAILABLE)
+        );
         assert!(html.is_empty());
     }
 
