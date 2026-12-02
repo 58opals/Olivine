@@ -1,13 +1,13 @@
 //! Run the independent chain reader off the private app pipe.
 
-use super::{Selected, cache, delivery, number, parse_peer, publish_exact};
+use super::{Selected, cache, delivery, number, parse_peer};
 use crate::{
     bip32,
     cashaddr::{hash160, p2pkh_script},
     json::{Value, object, string},
-    setup::{checkpoint_context, layout::PrivateDirectory, monitor_offer::Offer},
+    setup::{checkpoint_context, layout::PrivateDirectory, monitor_offer::Offer, peer_discovery},
     wallet::fresh_client_nonce,
-    wallet_disk::read_private_bounded,
+    wallet_disk::{PrivateStateFile, read_private_bounded},
     wallet_scan::{ChainPoint, RECOVERY_BRANCH_LIMIT, TransactionRecord},
     wallet_state::hex,
     watch_only::{Monitor, MonitorActivity, MonitorObservation, MonitorStatus},
@@ -138,51 +138,82 @@ impl Drop for Activity {
 fn run(
     offer: &Offer,
     directory: &Path,
-    peer: Option<SocketAddr>,
+    pinned_peer: Option<SocketAddr>,
     stop: &AtomicBool,
     mut update: impl FnMut(MonitorActivity),
 ) {
-    let Ok(scripts) = scripts(offer, stop) else {
-        update(MonitorActivity {
-            status: MonitorStatus::Unavailable,
-            last_verified: None,
-        });
-        return;
+    let unavailable = || MonitorActivity {
+        status: MonitorStatus::Unavailable,
+        last_verified: None,
     };
-    let Some(peer) = peer.or_else(|| discovered_peer(directory, stop)) else {
-        update(MonitorActivity {
-            status: MonitorStatus::Unavailable,
-            last_verified: None,
-        });
+    let Ok(scripts) = scripts(offer, stop) else {
+        update(unavailable());
         return;
     };
     let Ok(scratch) = Scratch::create(directory) else {
-        update(MonitorActivity {
-            status: MonitorStatus::Unavailable,
-            last_verified: None,
-        });
+        update(unavailable());
         return;
     };
+
+    let automatic = pinned_peer.is_none();
+    let mut cached = automatic.then(|| cached_peer(directory)).flatten();
+    let mut peer = pinned_peer.or(cached);
+    let mut disconnected = None;
+    let mut monitor = None;
     while !stop.load(Ordering::Relaxed) {
-        if let Ok(mut monitor) = open(offer, directory, scratch.0.path(), peer, scripts.clone()) {
-            if let Some(view) = monitor.last_verified().cloned() {
-                update(MonitorActivity {
-                    status: MonitorStatus::Stale,
-                    last_verified: Some(view),
-                });
-            }
-            while !stop.load(Ordering::Relaxed) {
-                update(monitor.refresh());
-                if !stop.load(Ordering::Relaxed) {
-                    thread::park_timeout(PAUSE);
-                }
-            }
+        peer = peer.or_else(|| {
+            // Look for a distinct peer first. The last peer can recover even
+            // when DNS is unavailable or returns no usable replacement.
+            peer_discovery::select_available(disconnected, || stop.load(Ordering::Relaxed))
+                .ok()
+                .or(disconnected)
+        });
+        if stop.load(Ordering::Relaxed) {
             break;
         }
-        update(MonitorActivity {
-            status: MonitorStatus::Unavailable,
-            last_verified: None,
-        });
+        let next = if let Some(address) = peer {
+            if monitor.is_none() {
+                monitor = open(offer, directory, scratch.0.path(), address, scripts.clone()).ok();
+                if let Some(view) = monitor.as_ref().and_then(Monitor::last_verified)
+                    && !stop.load(Ordering::Relaxed)
+                {
+                    update(MonitorActivity {
+                        status: MonitorStatus::Stale,
+                        last_verified: Some(view.clone()),
+                    });
+                }
+            }
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            monitor.as_mut().map_or_else(unavailable, |monitor| {
+                monitor.set_peer(address);
+                monitor.refresh()
+            })
+        } else {
+            MonitorActivity {
+                status: MonitorStatus::Disconnected,
+                last_verified: None,
+            }
+        };
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let status = next.status;
+        if automatic {
+            if status == MonitorStatus::Disconnected && peer.is_some() {
+                disconnected = peer.take();
+            } else if matches!(status, MonitorStatus::Current | MonitorStatus::Stale)
+                && let Some(address) = peer
+                && cached != Some(address)
+                && PrivateStateFile::open(&directory.join(DISCOVERED_PEER))
+                    .and_then(|mut file| file.publish(address.to_string().as_bytes()))
+                    .is_ok()
+            {
+                cached = Some(address);
+            }
+        }
+        update(next);
         if !stop.load(Ordering::Relaxed) {
             thread::park_timeout(PAUSE);
         }
@@ -208,20 +239,10 @@ impl Drop for Scratch {
     }
 }
 
-fn discovered_peer(path: &Path, stop: &AtomicBool) -> Option<SocketAddr> {
-    let directory = PrivateDirectory::open(path.to_owned()).ok()?;
-    match read_private_bounded(path, DISCOVERED_PEER, 64) {
-        Ok(bytes) => parse_peer(std::str::from_utf8(&bytes).ok()?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let peer = crate::setup::peer_discovery::select().ok()?;
-            if stop.load(Ordering::Relaxed) {
-                return None;
-            }
-            publish_exact(&directory, DISCOVERED_PEER, peer.to_string().as_bytes(), 64).ok()?;
-            Some(peer)
-        }
-        Err(_) => None,
-    }
+fn cached_peer(path: &Path) -> Option<SocketAddr> {
+    let bytes = read_private_bounded(path, DISCOVERED_PEER, 64).ok()?;
+    parse_peer(std::str::from_utf8(&bytes).ok()?)
+        .filter(|peer| peer_discovery::is_public_peer(*peer))
 }
 
 fn open(

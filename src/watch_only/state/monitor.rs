@@ -81,6 +81,12 @@ impl Monitor {
         self.0.monitor.as_ref()?.observation.as_ref()
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_peer(&mut self, peer: SocketAddr) {
+        // The locator cursor is part of the durable header replay sequence.
+        self.0.peer = peer;
+    }
+
     pub fn refresh(&mut self) -> MonitorActivity {
         let status = match self.0.refresh_checked() {
             Ok(()) => match self.0.monitor_is_current() {

@@ -35,13 +35,23 @@ const CLOCK_UNAVAILABLE: &str = "A healthy clock is required to check Mainnet pe
 /// The caller opts in before DNS. Only public addresses from the OS resolver
 /// qualify, and only the returned numeric peer is used by the wallet.
 pub(super) fn select() -> Result<SocketAddr> {
+    select_available(None, || false)
+}
+
+pub(super) fn select_available(
+    exclude: Option<SocketAddr>,
+    cancelled: impl Fn() -> bool,
+) -> Result<SocketAddr> {
     let deadline = Instant::now() + TOTAL_TIMEOUT;
     let profile = Profile::Mainnet;
     let chain = Chain::new(profile, &checkpoint_context(profile)?)
         .map_err(|_| "The built-in checkpoint context is invalid.")?;
     let mut clock = ClockMonitor::new(0).map_err(|_| CLOCK_UNAVAILABLE)?;
-    let resolved = resolve_seeds(deadline, || false);
-    for peer in candidates(&resolved, None) {
+    let resolved = resolve_seeds(deadline, &cancelled);
+    for peer in candidates(&resolved, exclude) {
+        if cancelled() {
+            break;
+        }
         let attempt_end = deadline.min(Instant::now() + PROBE_TIMEOUT);
         let Some(timeout) = attempt_end
             .checked_duration_since(Instant::now())
@@ -60,7 +70,8 @@ pub(super) fn select() -> Result<SocketAddr> {
             continue;
         };
         let now = clock.sample(0).map_err(|_| CLOCK_UNAVAILABLE)?;
-        if Instant::now() < attempt_end
+        if !cancelled()
+            && Instant::now() < attempt_end
             && admits_checkpoint_descendants(&chain, &headers, now.utc())
             && Instant::now() < attempt_end
         {

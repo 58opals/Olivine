@@ -216,7 +216,7 @@ Olivine Wallet can accept a delivery that a configured private channel places in
 
 For deliberate import, choose **Import Monitor Offer…** and select the private offer and independently pinned pairing. Compare the full original receive CashAddr and network from the installation. A paired Mainnet delivery uses public peer discovery. For a manually imported monitor or a Chipnet monitor, set a permitted numeric BCH peer for that network. The Mac verifies chain data independently of the installation.
 
-Activity covers Olivine's supported receive and change indices from the bundled network checkpoint. On reopening, it displays the saved balance or subtotal and block while it checks the current chain. Coverage depends on verified headers and block bodies, supported network rules and the local history store limits.
+Activity covers Olivine's supported receive and change indices from the bundled network checkpoint. On reopening, it displays the saved balance or subtotal and block while it checks the current chain. A paired Mainnet monitor retries discovery while open and can switch to another verified peer after a disconnect. A peer you select remains pinned. Coverage depends on verified headers and block bodies, supported network rules and the local history store limits.
 
 Account shows the source and age of the last authenticated client grant report. An unavailable or stale report cannot establish present permission. To deliver a newer report, export another offer for the same account, first receive request and named client to a new outbox. The private channel places the signed offer at `.monitor-inbox/permissions`. The app adopts a newer matching report and retains it across restarts.
 
