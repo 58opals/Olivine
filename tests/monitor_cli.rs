@@ -374,7 +374,11 @@ fn check_native(
     let writing = fs::File::open(catalog.join(".monitors/runner")).unwrap();
     writing.try_lock().unwrap();
     let while_writing = session.request(snapshot);
-    assert_eq!(text_field(&while_writing, "clientGrant"), "active");
+    assert_snapshot(&while_writing, address);
+    assert!(
+        !while_writing.contains(r#""permissions":"#),
+        "{while_writing}"
+    );
     writing.unlock().unwrap();
     let updated = session.request(snapshot);
     assert_snapshot(&updated, address);

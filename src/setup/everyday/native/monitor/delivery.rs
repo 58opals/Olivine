@@ -3,7 +3,7 @@
 use super::{MAX_PROFILE, PrivateDirectory, RECEIPTS, Selected, now, publish_exact};
 use crate::{
     backup_handoff::monitor::{Offer, Receipt},
-    wallet::monitor::Permissions,
+    wallet::monitor::{GrantStatus, Permissions},
     wallet_disk::{PrivateStateFile, read_private_bounded},
     wallet_scan::TransactionRecord,
     wallet_state::hex,
@@ -23,6 +23,26 @@ fn report(original: &Offer, bytes: &[u8]) -> Option<Permissions> {
     }
 }
 
+fn can_replace(previous: Option<Permissions>, delivered: Permissions) -> bool {
+    let Some(previous) = previous else {
+        return true;
+    };
+    let was_revoked = previous.status == GrantStatus::Revoked;
+    let is_revoked = delivered.status == GrantStatus::Revoked;
+    // Both reports bind the same principal, whose grant is retired by revocation.
+    (is_revoked || !was_revoked)
+        && (delivered.reported_at > previous.reported_at
+            || (delivered.reported_at == previous.reported_at && is_revoked && !was_revoked))
+}
+
+fn while_pending(previous: Option<Permissions>, delivered: Permissions) -> Option<Permissions> {
+    previous.filter(|report| {
+        delivered.status != GrantStatus::Revoked
+            || report.status == GrantStatus::Revoked
+            || !can_replace(Some(*report), delivered)
+    })
+}
+
 pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Option<Permissions> {
     selected.directory.verify().ok()?;
     let read_current =
@@ -36,25 +56,24 @@ pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Optio
         return current;
     };
     let Some(delivered) = report(&selected.offer, &bytes).filter(|delivered| {
-        current.is_none_or(|current| delivered.reported_at > current.reported_at)
-            && now().is_some_and(|now| delivered.reported_at <= now)
+        can_replace(current, *delivered) && now().is_some_and(|now| delivered.reported_at <= now)
     }) else {
         return current;
     };
     let Ok(mut state) = PrivateStateFile::open(&selected.directory.child(PERMISSIONS)) else {
-        return read_current().unwrap_or(current);
+        return while_pending(read_current().unwrap_or(current), delivered);
     };
     let latest = match state.read_bounded(MAX_PROFILE).ok()? {
         Some(bytes) => Some(report(&selected.offer, &bytes)?),
         None => selected.offer.permissions,
     };
-    if latest.is_none_or(|latest| delivered.reported_at > latest.reported_at)
-        && selected.directory.verify().is_ok()
-        && state.publish(&bytes).is_ok()
-    {
+    if !can_replace(latest, delivered) {
+        return latest;
+    }
+    if selected.directory.verify().is_ok() && state.publish(&bytes).is_ok() {
         Some(delivered)
     } else {
-        latest
+        while_pending(latest, delivered)
     }
 }
 
@@ -107,6 +126,7 @@ pub(super) fn payment(
 mod tests {
     use super::*;
     use crate::{
+        authority::Policy,
         backup_handoff::{create_identity, monitor},
         bip32::Seed,
         contextual::Profile,
@@ -116,6 +136,113 @@ mod tests {
         wallet_state::unhex,
     };
     use std::{fs, path::Path};
+
+    fn account() -> Account {
+        let seed = Seed::Raw(std::array::from_fn(|i| i as u8));
+        let (path, key) = seed.public_account(true).unwrap();
+        Account {
+            wallet_id: [1; 16],
+            account_id: [2; 16],
+            generation: [3; 16],
+            operation_id: [4; 16],
+            child_index: 0,
+            address_hash: unhex("a5ef72f023487561f3611a3e8d002689547e7c73").unwrap(),
+            path,
+            key,
+            history_start: Some(Profile::Chipnet.checkpoint_height()),
+            principal: Some([5; 16]),
+            permissions: None,
+        }
+    }
+
+    #[test]
+    fn signed_same_second_revocation_wins_and_survives_restart_and_replay() {
+        let scratch = ScratchDirectory::in_parent(Path::new("/tmp"), "olivine-grant-inbox");
+        let root = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        let pairing = PrivateDirectory::create(scratch.path("pairing")).unwrap();
+        let inbox = PrivateDirectory::create(root.child(INBOX)).unwrap();
+        let catalog = PrivateDirectory::create(scratch.path("selected")).unwrap();
+        let pin = create_identity(pairing.path()).unwrap();
+        let signed = |name, client, status, reported_at| {
+            let outbox = PrivateDirectory::create(scratch.path(name)).unwrap();
+            let mut account = account();
+            account.permissions = Some(Permissions {
+                reported_at,
+                policy: Policy::ApprovalRequired,
+                status,
+                capabilities: if status == GrantStatus::Active { 5 } else { 0 },
+            });
+            monitor::export(
+                pairing.path(),
+                outbox.path(),
+                Profile::Chipnet,
+                "Isolated installation",
+                Some(client),
+                (3, 1),
+                &account,
+            )
+            .unwrap();
+            outbox.child(monitor::OFFER_FILE)
+        };
+        let active = signed("active", "mcp", GrantStatus::Active, 100);
+        let offer = Offer::verify(&fs::read(active).unwrap(), &pin).unwrap();
+        let directory = PrivateDirectory::create(catalog.child("wallet")).unwrap();
+        let selected = Selected::new("wallet", directory, offer, None).unwrap();
+        selected.persist().unwrap();
+        let delivery = inbox.child(PERMISSIONS);
+        for invalid in [
+            signed("other-client", "other", GrantStatus::Revoked, 100),
+            signed("older", "mcp", GrantStatus::Revoked, 99),
+            signed("future", "mcp", GrantStatus::Revoked, now().unwrap() + 60),
+        ] {
+            fs::copy(invalid, &delivery).unwrap();
+            assert_eq!(
+                permissions(&root, &selected).unwrap().status,
+                GrantStatus::Active
+            );
+        }
+
+        fs::copy(
+            signed("same-second", "mcp", GrantStatus::Revoked, 100),
+            &delivery,
+        )
+        .unwrap();
+        let revoked = permissions(&root, &selected).unwrap();
+        assert_eq!(
+            (revoked.status, revoked.reported_at),
+            (GrantStatus::Revoked, 100)
+        );
+        drop(selected);
+        fs::remove_file(&delivery).unwrap();
+        let reopened = Selected::load(&catalog, "wallet").unwrap();
+        for (name, status, time) in [
+            ("equal-active", GrantStatus::Active, 100),
+            ("newer-active", GrantStatus::Active, 101),
+            ("newer-expired", GrantStatus::Expired, 101),
+            ("newer-unavailable", GrantStatus::Unavailable, 101),
+        ] {
+            assert_eq!(
+                permissions(&root, &reopened).unwrap().status,
+                GrantStatus::Revoked
+            );
+            fs::copy(signed(name, "mcp", status, time), &delivery).unwrap();
+            let report = permissions(&root, &reopened).unwrap();
+            assert_eq!(
+                (report.status, report.reported_at),
+                (GrantStatus::Revoked, 100)
+            );
+        }
+        fs::copy(
+            signed("newer-revoked", "mcp", GrantStatus::Revoked, 102),
+            &delivery,
+        )
+        .unwrap();
+        let report = permissions(&root, &reopened).unwrap();
+        assert_eq!(
+            (report.status, report.reported_at),
+            (GrantStatus::Revoked, 102)
+        );
+    }
 
     #[test]
     fn paired_inbox_attributes_only_the_matching_observed_payment_and_retains_it() {
@@ -128,8 +255,6 @@ mod tests {
         let catalog = PrivateDirectory::create(scratch.path("selected")).unwrap();
         let profile = Profile::Chipnet;
         let pin = create_identity(pairing.path()).unwrap();
-        let seed = Seed::Raw(std::array::from_fn(|i| i as u8));
-        let (path, key) = seed.public_account(true).unwrap();
         monitor::export(
             pairing.path(),
             outbox.path(),
@@ -137,19 +262,7 @@ mod tests {
             "Isolated installation",
             Some("mcp"),
             (3, 1),
-            &Account {
-                wallet_id: [1; 16],
-                account_id: [2; 16],
-                generation: [3; 16],
-                operation_id: [4; 16],
-                child_index: 0,
-                address_hash: unhex("a5ef72f023487561f3611a3e8d002689547e7c73").unwrap(),
-                path,
-                key,
-                history_start: Some(profile.checkpoint_height()),
-                principal: Some([5; 16]),
-                permissions: None,
-            },
+            &account(),
         )
         .unwrap();
         let offer =
