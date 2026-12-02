@@ -615,6 +615,7 @@ impl ScanState {
     }
 
     /// Apply the next body after reconciling once to this exact selected path.
+    /// A pre-sorted watch set must already have been validated by its owner.
     pub(crate) fn apply_reconciled(
         &mut self,
         chain: &Chain,
@@ -622,13 +623,14 @@ impl ScanState {
         block: &Block<'_>,
         watches: &[Watch],
         index: &mut BatchIndex,
+        sorted_watches: bool,
     ) -> Result<usize> {
         let tip = chain.selected_tip();
         if !self.matches_selected_chain(chain) || path.last() != Some(&tip.hash) {
             return Err(Error::ChainMismatch);
         }
         let point = selected_block_point(chain, block, path)?;
-        self.apply_indexed(point, block, watches, Some(index), false)?;
+        self.apply_indexed(point, block, watches, Some(index), sorted_watches)?;
         Ok(index.records)
     }
 

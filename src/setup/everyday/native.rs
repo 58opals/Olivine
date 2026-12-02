@@ -16,6 +16,8 @@ use std::{
     },
 };
 
+mod monitor;
+
 const MAX_REQUEST: usize = 16 * 1024;
 const MAX_RESPONSE: usize = 128 * 1024;
 const PIPE: &str = "The wallet app session requires private input and output pipes.";
@@ -24,13 +26,14 @@ const WIRE: &str = "The private wallet app session ended unexpectedly.";
 pub(super) fn open(directory: Option<OsString>) -> Result<()> {
     let mut input = pipe(io::stdin().as_fd())?;
     let mut output = pipe(io::stdout().as_fd())?;
+    let mut monitors = monitor::Session::new(directory.is_none());
     let mut session = Session::open(directory)?;
     while let Some(frame) = read_frame(&mut input)? {
         let mut outcome = ActionResult::default();
-        let error = apply(&mut session, &frame.0, &mut outcome).err();
+        let error = apply(&mut session, &mut monitors, &frame.0, &mut outcome).err();
         drop(frame);
         let done = outcome.done;
-        let reply = ProtectedJson(snapshot(&session, outcome, error));
+        let reply = ProtectedJson(snapshot(&session, &mut monitors, outcome, error));
         write_frame(&mut output, &reply.0)?;
         if done {
             break;
@@ -67,19 +70,40 @@ fn read_frame(input: &mut File) -> Result<Option<ProtectedBytes>> {
     Ok(Some(body))
 }
 
-fn apply(session: &mut Session, frame: &[u8], outcome: &mut ActionResult) -> Result<()> {
+fn apply(
+    session: &mut Session,
+    monitors: &mut monitor::Session,
+    frame: &[u8],
+    outcome: &mut ActionResult,
+) -> Result<()> {
     let mut value = ProtectedJson(json::parse(frame, Limits::WIRE).map_err(|_| FORM)?);
     let form = ProtectedForm::take_json(&mut value.0).map_err(|_| FORM)?;
-    if form.get("action") == Some("snapshot") && form.has_only(&["action"]) {
-        return Ok(());
+    match form.get("action") {
+        Some("snapshot") if form.has_only(&["action"]) => Ok(()),
+        Some(action) if action.starts_with("monitor_") && session.selected.is_none() => {
+            monitors.apply(&session.root, action, &form)
+        }
+        Some("close") if form.has_only(&["action"]) => session.apply(&form, outcome),
+        _ if !monitors.is_open() => session.apply(&form, outcome),
+        _ => Err(FORM),
     }
-    session.apply(&form, outcome)
 }
 
-fn snapshot(session: &Session, outcome: ActionResult, mut error: Option<&'static str>) -> Value {
+fn snapshot(
+    session: &Session,
+    monitors: &mut monitor::Session,
+    mut outcome: ActionResult,
+    mut error: Option<&'static str>,
+) -> Value {
     let mut names = Vec::new();
     let mut fields = Vec::new();
     if !outcome.done {
+        if let Some(notice) = monitors.take_notice() {
+            outcome.messages.push(notice.into());
+        }
+        if let Err(message) = monitors.snapshot(&session.root, &mut fields) {
+            error.get_or_insert(message);
+        }
         match view::wallet_names(session) {
             Ok(wallets) => names = wallets.into_iter().map(string).collect(),
             Err(message) => {

@@ -784,6 +784,15 @@ impl Policy {
     }
 }
 
+pub(crate) const GRANT_CAPABILITIES: [(&str, u32); 6] = [
+    ("read", 1),
+    ("synchronize", 2),
+    ("receive", 4),
+    ("prepare", 8),
+    ("submit", 16),
+    ("cancel", 32),
+];
+
 /// Optional satoshi ceilings bound to a single payment preparation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PaymentLimits {

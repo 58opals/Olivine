@@ -39,6 +39,7 @@ mod launcher;
 mod layout;
 mod lifecycle;
 mod mode;
+mod monitor_offer;
 mod owner_browser;
 mod pairing;
 mod peer_discovery;
@@ -112,6 +113,8 @@ Usage:
   olivine setup pair-wallet-offer --directory ABS --pairing-directory ABS --owner-code-key ABS --outbox ABS --operation-id ID --receive-end N --change-end N
   olivine setup pair-wallet-accept --directory NEW_ABS --pairing-directory ABS --inbox ABS --expected-first-receive ADDRESS --ack-directory ABS
   olivine setup pair-wallet-verify --pairing-directory ABS --outbox ABS --acknowledgment ABS
+  olivine setup monitor-offer --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --operation-id ID --receive-end N --change-end N [--client NAME]
+  olivine setup monitor-receipt --directory ABS --pairing-directory ABS --offer ABS_FILE --outbox ABS --operation-id ID
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N
   olivine setup funding-address --directory ABS --client NAME [--stdio-unlock-fifo ABS [--peer IP:PORT]]
@@ -211,6 +214,7 @@ enum Invocation {
     Paths,
     DesktopWallet(Option<OsString>, everyday::Mode),
     PairWallet(pairing::Action),
+    Monitor(monitor_offer::Action),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
 }
@@ -521,6 +525,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         action.to_str()
     {
         return pairing::Action::parse(action, options).map(Invocation::PairWallet);
+    }
+    if let Some(action @ ("monitor-offer" | "monitor-receipt")) = action.to_str() {
+        return monitor_offer::Action::parse(action, options).map(Invocation::Monitor);
     }
     if matches!(action.to_str(), Some("install" | "uninstall")) {
         let archive = checkpoint::absolute_file(options.take("--archive"))?;
@@ -1111,6 +1118,7 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
             return everyday::open(directory, mode);
         }
         Invocation::PairWallet(action) => return action.run(),
+        Invocation::Monitor(action) => return action.run(),
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
             return install::install(&archive, digest, destination.as_deref(), text);
         }

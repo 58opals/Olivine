@@ -23,6 +23,8 @@ pub(crate) enum Kind {
     Recovery = 2,
     CheckpointStage = 3,
     CheckpointReleased = 4,
+    #[cfg(target_os = "macos")]
+    MonitorRecovery = 5,
 }
 impl Kind {
     fn plaintext_limit(self) -> usize {
@@ -30,6 +32,8 @@ impl Kind {
             Self::Snapshot | Self::Recovery => MAX_PLAINTEXT,
             Self::CheckpointStage => MAX_CHECKPOINT_PLAINTEXT + SEAL_BINDING_LEN,
             Self::CheckpointReleased => MAX_CHECKPOINT_PLAINTEXT,
+            #[cfg(target_os = "macos")]
+            Self::MonitorRecovery => 8 * 1024,
         }
     }
 }
@@ -305,12 +309,7 @@ impl Header {
             || self.sequence == 0
             || self.wallet_id == [0; 16]
             || self.recovery_generation == [0; 16]
-            || !matches!(
-                (self.kind, self.plaintext_schema),
-                (Kind::Snapshot, 1..=PAIRED_SNAPSHOT_SCHEMA)
-                    | (Kind::Recovery, 1..=4)
-                    | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
-            )
+            || !self.supports_schema()
         {
             return Err(Error::Format);
         }
@@ -331,6 +330,19 @@ impl Header {
         out[112..120].copy_from_slice(&(length as u64).to_le_bytes());
         out[120..124].copy_from_slice(&self.plaintext_schema.to_le_bytes());
         Ok(out)
+    }
+
+    fn supports_schema(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.kind == Kind::MonitorRecovery {
+            return self.plaintext_schema == 1;
+        }
+        matches!(
+            (self.kind, self.plaintext_schema),
+            (Kind::Snapshot, 1..=PAIRED_SNAPSHOT_SCHEMA)
+                | (Kind::Recovery, 1..=4)
+                | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
+        )
     }
     pub fn parse(bytes: &[u8], profile: Profile, kind: Kind) -> Result<Self, Error> {
         if bytes.len() < ENVELOPE_OVERHEAD {
@@ -397,6 +409,8 @@ impl Key {
             Kind::Recovery => b"olivine/custody/v1/recovery\0",
             Kind::CheckpointStage => b"olivine/custody/v1/checkpoint-stage\0",
             Kind::CheckpointReleased => b"olivine/custody/v1/checkpoint-released\0",
+            #[cfg(target_os = "macos")]
+            Kind::MonitorRecovery => b"olivine/custody/v1/monitor-recovery\0",
         };
         let mut info = label.to_vec();
         info.extend_from_slice(&network(header.profile).to_le_bytes());

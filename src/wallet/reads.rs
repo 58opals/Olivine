@@ -1484,14 +1484,6 @@ pub(super) fn next_cursor(
     Ok(hex(&bytes))
 }
 fn integrations_json(state: &State) -> Result<Value> {
-    const CAPABILITIES: [(&str, u32); 6] = [
-        ("read", 1),
-        ("synchronize", 2),
-        ("receive", 4),
-        ("prepare", 8),
-        ("submit", 16),
-        ("cancel", 32),
-    ];
     let mut integrations: Vec<_> = state.authority.integrations.iter().collect();
     integrations.sort_by_key(|row| row.integration_id);
     let mut values = Vec::with_capacity(integrations.len());
@@ -1514,7 +1506,7 @@ fn integrations_json(state: &State) -> Result<Value> {
             (
                 "capabilities",
                 Value::Array(
-                    CAPABILITIES
+                    authority::GRANT_CAPABILITIES
                         .iter()
                         .filter(|(_, bit)| grant.capabilities & bit != 0)
                         .map(|&(name, _)| string(name))

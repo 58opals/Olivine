@@ -2,13 +2,17 @@ import Darwin
 import Foundation
 import Observation
 
-private struct WalletReply: Decodable {
+struct WalletReply: Decodable {
     let names: [String]
     let messages: [String]
     let wallet: WalletOverview?
     let payment: WalletPayment?
     let error: String?
     let backup: RecoveryBackup?
+    let monitors: [String]?
+    let pairedMonitor: String?
+    let monitor: MonitorOverview?
+    let recoveryProof: String?
 }
 
 struct WalletOverview: Decodable {
@@ -33,6 +37,12 @@ struct WalletTransaction: Decodable, Identifiable {
     let incoming: UInt64
     let outgoing: UInt64
     let fee: UInt64?
+    let paid: UInt64?
+    private let confirmedBy: String?
+
+    var attributedInstallation: String? {
+        outgoing > 0 ? confirmedBy : nil
+    }
 
     func balanceChange(locale: Locale = .current) -> String {
         let amount: UInt64
@@ -45,6 +55,80 @@ struct WalletTransaction: Decodable, Identifiable {
             sign = "−"
         }
         return "\(sign)\(amount.formatted(.number.locale(locale))) sat"
+    }
+}
+
+struct MonitorOverview: Decodable {
+    let name: String
+    let runnerName: String
+    let network: String
+    let path: String
+    let identity: String
+    let receiveAddress: String
+    let canSetPeer: Bool?
+    let receivePreview: String?
+    let changePreview: String?
+    let status: ChainStatus
+    let height: UInt64?
+    let blockHash: String?
+    let lastChecked: UInt64?
+    let confirmed: UInt64?
+    let historyComplete: Bool
+    let coverageStart: UInt64?
+    let receiveEnd: UInt32
+    let changeEnd: UInt32
+    let transactions: [WalletTransaction]
+    let permissions: Permissions?
+    let recoveryConfigured: Bool
+    let recoveryHandoffAvailable: Bool?
+
+    enum ChainStatus: String, Decodable {
+        case connected, disconnected, syncing, offline, stale, unavailable
+
+        var title: String {
+            switch self {
+            case .connected: "Connected"
+            case .disconnected: "Disconnected"
+            case .syncing: "Verifying blocks"
+            case .offline: "Offline"
+            case .stale: "Chain data is stale"
+            case .unavailable: "Chain data unavailable"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .connected: "network"
+            case .disconnected, .offline, .unavailable: "network.slash"
+            case .syncing: "arrow.trianglehead.clockwise"
+            case .stale: "clock"
+            }
+        }
+    }
+
+    struct Permissions: Decodable {
+        let observedAt: UInt64
+        let source: String
+        let spending: String
+        let clientGrant: String?
+        let review: String?
+        let capabilityNames: [String]?
+        let stale: Bool
+    }
+
+    var balanceTitle: String {
+        switch (status, historyComplete) {
+        case (.connected, true): "Verified balance"
+        case (.connected, false): "Verified subtotal"
+        case (_, true): "Last verified balance"
+        case (_, false): "Last verified subtotal"
+        }
+    }
+
+    func confirmations(for transaction: WalletTransaction) -> UInt64? {
+        guard let height, height >= transaction.height else { return nil }
+        let (confirmations, overflow) = (height - transaction.height).addingReportingOverflow(1)
+        return overflow ? nil : confirmations
     }
 }
 
@@ -88,12 +172,27 @@ struct RecoveryBackup: Decodable, Identifiable {
 final class WalletSession {
     private(set) var names: [String] = []
     private(set) var wallet: WalletOverview?
+    private(set) var monitors: [String] = []
+    private(set) var pairedMonitor: String?
+    private(set) var monitor: MonitorOverview?
     private(set) var payment: WalletPayment?
     private(set) var notices: [String] = []
     private(set) var error: String?
     private(set) var isBusy = false
     var backup: RecoveryBackup?
+    var recoveryProof: String?
     var isOpen: Bool { connection != nil }
+
+    enum Selection: Equatable {
+        case wallet(String)
+        case monitor(String)
+    }
+
+    var selection: Selection? {
+        if let wallet { return .wallet(wallet.name) }
+        if let monitor { return .monitor(monitor.name) }
+        return nil
+    }
 
     private let executable: URL?
     private let directory: URL?
@@ -158,58 +257,72 @@ final class WalletSession {
         error = nil
         notices = []
         backup = nil
+        if action != "snapshot" { recoveryProof = nil }
         Task {
             do {
                 let reply = try await connection.exchange(arguments)
                 guard self.child === child, isOpen else { return }
-                let deselected = reply.error == nil && (action == "lock" || action == "close")
-                if wallet != nil && reply.wallet == nil && !deselected {
+                let deselected = reply.error == nil && ["lock", "close", "monitor_close"].contains(action)
+                if let selection, selection != reply.selection && !deselected {
                     endSelection(reply.error)
                     return
                 }
                 names = reply.names
                 wallet = reply.wallet
+                monitors = reply.monitors ?? []
+                pairedMonitor = reply.pairedMonitor
+                monitor = reply.monitor
                 payment = reply.payment
                 notices = reply.messages
                 error = reply.error
                 backup = reply.backup
+                if action != "snapshot" { recoveryProof = reply.recoveryProof }
                 isBusy = false
             } catch {
                 guard self.child === child, isOpen else { return }
+                let detail = connectionError
                 stop()
-                self.error = "The local wallet connection ended. Reopen the wallet to check any interrupted payment."
+                self.error = detail
             }
         }
     }
 
-    func followSelectedWallet() async {
-        guard let name = wallet?.name else { return }
-        while !Task.isCancelled && wallet?.name == name {
+    func followSession() async {
+        while !Task.isCancelled && isOpen {
             do {
                 try await Task.sleep(for: .seconds(2))
             } catch {
                 return
             }
-            if wallet?.name == name { refresh() }
+            if !Task.isCancelled { refresh() }
         }
     }
 
     private func refresh() {
-        guard !isBusy, !refreshing, let child, let connection, let name = wallet?.name else {
+        guard !isBusy, !refreshing, let child, let connection else {
             return
         }
+        let selected = selection
         refreshing = true
         let version = actionVersion
         Task {
             let reply = try? await connection.exchange(["action": "snapshot"])
             guard self.child === child, isOpen else { return }
             refreshing = false
-            guard actionVersion == version, let reply else { return }
-            guard let updated = reply.wallet, updated.name == name else {
+            guard actionVersion == version else { return }
+            guard let reply else {
+                if monitor != nil { endSelection(connectionError) }
+                return
+            }
+            guard reply.selection == selected else {
                 endSelection(reply.error)
                 return
             }
-            wallet = updated
+            wallet = reply.wallet
+            monitor = reply.monitor
+            names = reply.names
+            monitors = reply.monitors ?? []
+            pairedMonitor = reply.pairedMonitor
             payment = reply.payment
         }
     }
@@ -219,26 +332,46 @@ final class WalletSession {
         try? connection?.requests.close()
         connection = nil
         wallet = nil
+        monitor = nil
+        pairedMonitor = nil
         payment = nil
         backup = nil
+        recoveryProof = nil
         isBusy = false
         refreshing = false
     }
 
     private func endSelection(_ detail: String?) {
+        let unavailable = monitor != nil
+            ? "The selected monitor is unavailable. Reopen it to confirm its identity."
+            : "The selected wallet is unavailable. Reopen it to confirm its identity."
         stop()
-        error = detail ?? "The selected wallet is unavailable. Reopen it to confirm its identity."
+        error = detail ?? unavailable
+    }
+
+    private var connectionError: String {
+        monitor != nil
+            ? "The local monitor session ended. Reopen the monitor to continue verifying activity."
+            : "The local wallet connection ended. Reopen the wallet to check any interrupted payment."
     }
 
     private func didExit(_ process: Process) {
         guard child === process else { return }
         if isOpen {
-            error = "The local wallet connection ended. Reopen the wallet to check any interrupted payment."
+            error = connectionError
         }
         let reopen = reopenRequested
         child = nil
         stop()
         if reopen { start() }
+    }
+}
+
+private extension WalletReply {
+    var selection: WalletSession.Selection? {
+        if let wallet { return .wallet(wallet.name) }
+        if let monitor { return .monitor(monitor.name) }
+        return nil
     }
 }
 

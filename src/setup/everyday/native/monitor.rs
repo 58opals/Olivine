@@ -1,0 +1,453 @@
+//! Private public-account profiles for the native monitor.
+
+mod activity;
+mod inbox;
+mod recovery;
+
+use super::super::{FORM, ProtectedForm, Result, UNAVAILABLE, field};
+use crate::{
+    contextual::Profile,
+    json::{self, Limits, Value, object, string},
+    runtime_client::CredentialName,
+    setup::{layout::PrivateDirectory, monitor_offer::Offer, setup_path},
+    wallet_disk::{read_private_bounded, verify_private_published},
+    wallet_state::{hex, unhex},
+};
+use std::{ffi::OsStr, fs, io, net::SocketAddr, path::Path};
+
+const DIRECTORY: &str = ".monitors";
+const PROFILE: &str = "profile";
+const PEER: &str = "peer";
+const RECEIPTS: &str = "receipts";
+const MAX_PROFILE: usize = 8 * 1024;
+const PROFILE_ERROR: &str = "Could not open the private monitor profile.";
+
+pub(super) struct Session {
+    selected: Option<Selected>,
+    recovery_proof: Option<String>,
+    notice: Option<&'static str>,
+    use_default_pairing: bool,
+}
+
+impl Session {
+    pub(super) fn new(use_default_pairing: bool) -> Self {
+        Self {
+            selected: None,
+            recovery_proof: None,
+            notice: None,
+            use_default_pairing,
+        }
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.selected.is_some()
+    }
+
+    pub(super) fn apply(
+        &mut self,
+        root: &PrivateDirectory,
+        action: &str,
+        form: &ProtectedForm,
+    ) -> Result<()> {
+        self.recovery_proof = None;
+        self.notice = None;
+        match action {
+            "monitor_accept_paired" if form.has_only(&["action"]) && self.selected.is_none() => {
+                let pending = inbox::Pending::read(root, self.use_default_pairing)
+                    .ok_or("No authenticated monitor delivery matches this device pairing.")?;
+                self.selected = Some(pending.accept(root)?);
+            }
+            "monitor_enroll"
+                if form.has_only(&[
+                    "action", "name", "pairing", "offer", "expected", "network", "peer",
+                ]) && self.selected.is_none() =>
+            {
+                let name = name(form)?;
+                let network = match required(form, "network")? {
+                    "mainnet" => Profile::Mainnet,
+                    "chipnet" => Profile::Chipnet,
+                    _ => return Err(FORM),
+                };
+                let peer = form
+                    .get("peer")
+                    .filter(|text| !text.is_empty())
+                    .map(|text| parse_peer(text).ok_or("Use a numeric BCH peer address and port."))
+                    .transpose()?;
+                let pairing = setup_path(OsStr::new(required(form, "pairing")?))?;
+                let offer_file = setup_path(OsStr::new(required(form, "offer")?))?;
+                let offer = Offer::load(&pairing, &offer_file, required(form, "expected")?)
+                    .map_err(|_| "Could not authenticate the monitor offer or match its original receive address.")?;
+                if network != offer.profile {
+                    return Err("The monitor offer is for a different BCH network.");
+                }
+                let catalog = catalog(root, true)?.ok_or(PROFILE_ERROR)?;
+                let directory = PrivateDirectory::open_or_create(catalog.child(name))
+                    .map_err(|_| PROFILE_ERROR)?;
+                let mut selected = Selected::new(name, directory, offer, peer)?;
+                selected.persist()?;
+                selected.start_activity();
+                self.selected = Some(selected);
+            }
+            "monitor_open" if form.has_only(&["action", "name"]) && self.selected.is_none() => {
+                let name = name(form)?;
+                let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
+                self.selected = Some(Selected::load(&catalog, name)?);
+            }
+            "monitor_close" if form.has_only(&["action"]) => self.selected = None,
+            "monitor_connect" if form.has_only(&["action", "peer"]) => {
+                let peer = parse_peer(required(form, "peer")?)
+                    .ok_or("Use a numeric BCH peer address and port.")?;
+                self.selected.as_mut().ok_or(UNAVAILABLE)?.connect(peer)?;
+            }
+            "monitor_recovery_save" => {
+                self.recovery_proof = Some(self.selected()?.save_recovery(form)?);
+            }
+            "monitor_recovery_verify" => {
+                self.recovery_proof = Some(self.selected()?.verify_recovery(form)?);
+            }
+            "monitor_recovery_restore" => {
+                let name = name(form)?;
+                root.verify().map_err(|_| PROFILE_ERROR)?;
+                self.selected()?.restore_recovery(form, root.child(name))?;
+                self.notice = Some(
+                    "The restored wallet is locked and restricted. Use Open a Wallet to continue owner recovery.",
+                );
+            }
+            "monitor_receipt_import" if form.has_only(&["action", "receipt"]) => {
+                let selected = self.selected()?;
+                let path = setup_path(OsStr::new(required(form, "receipt")?))?;
+                selected.import_receipt(&path)?;
+            }
+            _ => return Err(FORM),
+        }
+        Ok(())
+    }
+
+    fn selected(&self) -> Result<&Selected> {
+        self.selected.as_ref().ok_or(UNAVAILABLE)
+    }
+
+    pub(super) fn snapshot(
+        &mut self,
+        root: &PrivateDirectory,
+        fields: &mut Vec<(&'static str, Value)>,
+    ) -> Result<()> {
+        let names = match catalog(root, false)? {
+            Some(catalog) => names(&catalog)?,
+            None => Vec::new(),
+        };
+        if !names.is_empty() {
+            fields.push((
+                "monitors",
+                Value::Array(names.into_iter().map(string).collect()),
+            ));
+        }
+        if let Some(selected) = &self.selected {
+            fields.push(("monitor", selected.snapshot()?));
+        } else if let Some(pending) = inbox::Pending::read(root, self.use_default_pairing) {
+            fields.push(("pairedMonitor", string(pending.offer.installation)));
+        }
+        if let Some(proof) = self.recovery_proof.take() {
+            fields.push(("recoveryProof", string(proof)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn take_notice(&mut self) -> Option<&'static str> {
+        self.notice.take()
+    }
+}
+
+struct Selected {
+    name: String,
+    directory: PrivateDirectory,
+    offer: Offer,
+    peer: Option<SocketAddr>,
+    receive: String,
+    receive_preview: Option<String>,
+    change_preview: Option<String>,
+    activity: Option<activity::Activity>,
+    handoff: Option<inbox::Handoff>,
+}
+
+impl Selected {
+    fn new(
+        name: &str,
+        directory: PrivateDirectory,
+        offer: Offer,
+        peer: Option<SocketAddr>,
+    ) -> Result<Self> {
+        Ok(Self {
+            name: name.into(),
+            directory,
+            receive: offer
+                .address(false, offer.child_index)
+                .map_err(|_| PROFILE_ERROR)?,
+            receive_preview: offer.address(false, 0).ok(),
+            change_preview: offer.address(true, 0).ok(),
+            offer,
+            peer,
+            activity: None,
+            handoff: None,
+        })
+    }
+
+    fn persist(&self) -> Result<()> {
+        let mut fields = vec![
+            ("source", string(hex(&self.offer.source_pin))),
+            (
+                "peer",
+                string(self.peer.map(|peer| peer.to_string()).unwrap_or_default()),
+            ),
+            ("offer", string(hex(self.offer.bytes()))),
+        ];
+        if let Some(handoff) = &self.handoff {
+            fields.push(("handoff", handoff.encode()?));
+        }
+        let encoded = json::encode(&object(fields), Limits::WIRE).map_err(|_| PROFILE_ERROR)?;
+        if encoded.len() > MAX_PROFILE {
+            return Err(PROFILE_ERROR);
+        }
+        publish_exact(&self.directory, PROFILE, &encoded, MAX_PROFILE).map_err(
+            |_| "A monitor with this name may already exist. Reopen it from the monitor list.",
+        )
+    }
+
+    fn load(catalog: &PrivateDirectory, name: &str) -> Result<Self> {
+        let directory = PrivateDirectory::open(catalog.child(name)).map_err(|_| PROFILE_ERROR)?;
+        if directory.owner() != catalog.owner() {
+            return Err(PROFILE_ERROR);
+        }
+        let encoded = read_private_bounded(directory.path(), PROFILE, MAX_PROFILE)
+            .map_err(|_| PROFILE_ERROR)?;
+        let value = json::parse(&encoded, Limits::WIRE).map_err(|_| PROFILE_ERROR)?;
+        let text = |name| match field(&value, name) {
+            Some(Value::String(text)) => Ok(text.as_str()),
+            _ => Err(PROFILE_ERROR),
+        };
+        let source = unhex(text("source")?).map_err(|_| PROFILE_ERROR)?;
+        let peer = match text("peer")? {
+            "" => match read_private_bounded(directory.path(), PEER, 64) {
+                Ok(bytes) => Some(
+                    parse_peer(std::str::from_utf8(&bytes).map_err(|_| PROFILE_ERROR)?)
+                        .ok_or(PROFILE_ERROR)?,
+                ),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(_) => return Err(PROFILE_ERROR),
+            },
+            value => Some(parse_peer(value).ok_or(PROFILE_ERROR)?),
+        };
+        let wire = decode_hex(text("offer")?).ok_or(PROFILE_ERROR)?;
+        let offer = Offer::verify(&wire, &source).map_err(|_| PROFILE_ERROR)?;
+        let mut selected = Self::new(name, directory, offer, peer)?;
+        selected.handoff = field(&value, "handoff")
+            .map(inbox::Handoff::decode)
+            .transpose()?;
+        selected.start_activity();
+        Ok(selected)
+    }
+
+    fn snapshot(&self) -> Result<Value> {
+        self.directory.verify().map_err(|_| PROFILE_ERROR)?;
+        let mut fields = vec![
+            ("name", string(&self.name)),
+            ("runnerName", string(&self.offer.installation)),
+            ("network", string(self.offer.profile.name())),
+            ("identity", string(hex(&self.offer.source_pin))),
+            ("path", string(self.offer.path.to_string())),
+            ("receiveAddress", string(&self.receive)),
+            ("canSetPeer", Value::Bool(self.peer.is_none())),
+            (
+                "recoveryConfigured",
+                Value::Bool(self.recovery_configured().unwrap_or(false)),
+            ),
+            (
+                "recoveryHandoffAvailable",
+                Value::Bool(self.handoff.is_some()),
+            ),
+        ];
+        self.activity_fields(&mut fields);
+        if let Some(receive) = &self.receive_preview {
+            fields.push(("receivePreview", string(receive)));
+        }
+        if let Some(change) = &self.change_preview {
+            fields.push(("changePreview", string(change)));
+        }
+        if let Some(report) = &self.offer.permissions {
+            let mut permissions = vec![
+                ("observedAt", number(report.reported_at)),
+                (
+                    "source",
+                    string(match &self.offer.client {
+                        Some(client) => format!("{} · {client}", self.offer.installation),
+                        None => self.offer.installation.clone(),
+                    }),
+                ),
+                (
+                    "spending",
+                    string(match report.policy {
+                        crate::authority::Policy::ApprovalRequired => "Owner approval",
+                        crate::authority::Policy::Autonomous => "Autonomous",
+                    }),
+                ),
+                ("clientGrant", string(report.status.as_str())),
+                (
+                    "capabilityNames",
+                    Value::Array(
+                        crate::authority::GRANT_CAPABILITIES
+                            .iter()
+                            .filter(|(_, bit)| report.capabilities & bit != 0)
+                            .map(|&(name, _)| string(name))
+                            .collect(),
+                    ),
+                ),
+                (
+                    "stale",
+                    Value::Bool(!now().is_some_and(|now| {
+                        now >= report.reported_at && now - report.reported_at < 86_400
+                    })),
+                ),
+            ];
+            if let Some(client) = &self.offer.client {
+                permissions.push(("client", string(client)));
+            }
+            fields.push(("permissions", object(permissions)));
+        }
+        if let Some(start) = self.offer.history_start {
+            fields.push(("reportedHistoryStart", number(start)));
+        }
+        Ok(object(fields))
+    }
+
+    fn import_receipt(&self, path: &Path) -> Result<()> {
+        const ERROR: &str = "Could not authenticate or retain this monitor payment receipt.";
+        let receipt = self.offer.load_receipt(path).map_err(|_| ERROR)?;
+        self.directory.verify().map_err(|_| ERROR)?;
+        let receipts =
+            PrivateDirectory::open_or_create(self.directory.child(RECEIPTS)).map_err(|_| ERROR)?;
+        publish_exact(&receipts, &hex(&receipt.txid), receipt.bytes(), 1024).map_err(|_| ERROR)
+    }
+
+    fn connect(&mut self, peer: SocketAddr) -> Result<()> {
+        if self.peer.is_some() {
+            return Err("The monitor already has a saved connection.");
+        }
+        publish_exact(&self.directory, PEER, peer.to_string().as_bytes(), 64)
+            .map_err(|_| PROFILE_ERROR)?;
+        self.peer = Some(peer);
+        self.start_activity();
+        Ok(())
+    }
+
+    fn start_activity(&mut self) {
+        if self.peer.is_some() || (self.handoff.is_some() && self.offer.profile == Profile::Mainnet)
+        {
+            self.activity =
+                activity::Activity::start(&self.offer, self.directory.path(), self.peer);
+        }
+    }
+}
+
+fn publish_exact(
+    directory: &PrivateDirectory,
+    name: &str,
+    value: &[u8],
+    max: usize,
+) -> io::Result<()> {
+    match directory.publish(name, value) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            if verify_private_published(directory.path(), name, max, |bytes| {
+                if bytes == value {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::InvalidData.into())
+                }
+            })? {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
+fn catalog(root: &PrivateDirectory, create: bool) -> Result<Option<PrivateDirectory>> {
+    root.verify().map_err(|_| PROFILE_ERROR)?;
+    let path = root.child(DIRECTORY);
+    let directory = match if create {
+        PrivateDirectory::open_or_create(path)
+    } else {
+        PrivateDirectory::open(path)
+    } {
+        Ok(directory) => directory,
+        Err(error) if !create && error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(PROFILE_ERROR),
+    };
+    if directory.owner() != root.owner() {
+        return Err(PROFILE_ERROR);
+    }
+    Ok(Some(directory))
+}
+
+fn names(catalog: &PrivateDirectory) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(catalog.path()).map_err(|_| PROFILE_ERROR)? {
+        let entry = entry.map_err(|_| PROFILE_ERROR)?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if CredentialName::new(name.clone()).is_ok()
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && fs::symlink_metadata(entry.path().join(PROFILE)).is_ok_and(|meta| meta.is_file())
+        {
+            names.push(name);
+        }
+    }
+    catalog.verify().map_err(|_| PROFILE_ERROR)?;
+    names.sort_unstable();
+    Ok(names)
+}
+
+fn name(form: &ProtectedForm) -> Result<&str> {
+    let name = required(form, "name")?;
+    CredentialName::new(name.into()).map_err(
+        |_| "Use a monitor name with 1–64 letters, digits, dots, underscores or hyphens.",
+    )?;
+    Ok(name)
+}
+
+fn required<'a>(form: &'a ProtectedForm, field: &str) -> Result<&'a str> {
+    form.get(field).ok_or(FORM)
+}
+
+fn parse_peer(text: &str) -> Option<SocketAddr> {
+    let peer = text.parse::<SocketAddr>().ok()?;
+    (peer.port() != 0 && !peer.ip().is_unspecified() && !peer.ip().is_multicast()).then_some(peer)
+}
+
+fn decode_hex(text: &str) -> Option<Vec<u8>> {
+    let (pairs, tail) = text.as_bytes().as_chunks::<2>();
+    if !tail.is_empty() {
+        return None;
+    }
+    pairs
+        .iter()
+        .map(|pair| {
+            unhex::<1>(std::str::from_utf8(pair).ok()?)
+                .ok()
+                .map(|byte| byte[0])
+        })
+        .collect()
+}
+
+fn number(value: impl ToString) -> Value {
+    Value::Number(value.to_string())
+}
+
+fn now() -> Option<u64> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|time| time.as_secs())
+}

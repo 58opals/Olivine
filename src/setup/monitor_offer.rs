@@ -1,0 +1,169 @@
+//! Private CLI export of public monitoring artifacts from an installation.
+
+use super::{Flags, Layout, Result, USAGE, checkpoint, connection, output, setup_path};
+use crate::{
+    backup_handoff::monitor,
+    local_client,
+    runtime_client::CredentialName,
+    wallet::{Wallet, system_clock},
+    wallet_state::unhex,
+};
+use std::{ffi::OsString, path::PathBuf};
+
+#[cfg(target_os = "macos")]
+pub(super) use monitor::Offer;
+
+const OFFER: &str = "Could not authenticate the HD account or save the monitor offer. Check the original receive operation, range, pairing and private outbox.";
+const RECEIPT: &str = "Could not authenticate an admitted payment from the paired installation or save its receipt. Check the original offer, payment operation and private outbox.";
+const VAULT: &str = "Provide the vault passphrase through protected FIFO stdin.";
+
+pub(super) struct Action {
+    directory: OsString,
+    pairing: PathBuf,
+    outbox: PathBuf,
+    operation_id: [u8; 16],
+    purpose: Purpose,
+}
+
+enum Purpose {
+    Offer {
+        installation: String,
+        client: Option<String>,
+        bounds: (u32, u32),
+    },
+    Receipt {
+        offer: PathBuf,
+    },
+}
+
+impl Action {
+    pub(super) fn parse(action: &str, mut flags: Flags) -> Result<Self> {
+        let directory = flags.required("--directory")?;
+        let pairing = checkpoint::absolute_file(flags.take("--pairing-directory"))?;
+        let outbox = checkpoint::absolute_file(flags.take("--outbox"))?;
+        let operation_id =
+            unhex(flags.required("--operation-id")?.to_str().ok_or(USAGE)?).map_err(|_| USAGE)?;
+        let purpose = if action == "monitor-offer" {
+            let installation = flags
+                .required("--installation")?
+                .into_string()
+                .map_err(|_| USAGE)?;
+            if !monitor::valid_installation(&installation) {
+                return Err(USAGE);
+            }
+            let client = flags
+                .take("--client")
+                .map(|name| -> Result<_> {
+                    let name = name.into_string().map_err(|_| USAGE)?;
+                    CredentialName::new(name.clone()).map_err(|_| USAGE)?;
+                    Ok(name)
+                })
+                .transpose()?;
+            Purpose::Offer {
+                installation,
+                client,
+                bounds: (
+                    bound(&mut flags, "--receive-end")?,
+                    bound(&mut flags, "--change-end")?,
+                ),
+            }
+        } else {
+            Purpose::Receipt {
+                offer: checkpoint::absolute_file(flags.take("--offer"))?,
+            }
+        };
+        if !flags.is_empty() || operation_id == [0; 16] {
+            return Err(USAGE);
+        }
+        Ok(Self {
+            directory,
+            pairing,
+            outbox,
+            operation_id,
+            purpose,
+        })
+    }
+
+    pub(super) fn run(self) -> Result<()> {
+        let layout = Layout::open(setup_path(&self.directory)?)?;
+        layout.check_existing()?;
+        let wallet = layout.wallet();
+        let outbox = self.outbox.canonicalize().map_err(|_| OFFER)?;
+        if outbox.starts_with(layout.root.path()) || layout.root.path().starts_with(&outbox) {
+            return Err("Select a private outbox outside the wallet setup.");
+        }
+        let vault = local_client::read_unlock_stdin().map_err(|_| VAULT)?;
+        match self.purpose {
+            Purpose::Offer {
+                installation,
+                client,
+                bounds,
+            } => {
+                let require_client = client.is_some();
+                let client = client.unwrap_or_else(connection::default_client);
+                let source = connection::monitor_client(&layout, &client)?;
+                if require_client && source.is_none() {
+                    return Err("The selected installation client is not enrolled.");
+                }
+                let client = source.as_ref().map(|_| client.as_str());
+                let account = Wallet::monitor_account(
+                    &wallet,
+                    layout.profile,
+                    vault.as_bytes(),
+                    self.operation_id,
+                    bounds,
+                    source,
+                    system_clock(),
+                )
+                .map_err(|_| OFFER)?;
+                monitor::export(
+                    &self.pairing,
+                    &self.outbox,
+                    layout.profile,
+                    &installation,
+                    client,
+                    bounds,
+                    &account,
+                )
+                .map_err(|_| OFFER)?;
+                output(b"Saved the private monitor offer. Verify it on the owner device using the authenticated installation key and original receive address.\n")
+            }
+            Purpose::Receipt { offer } => {
+                let offer =
+                    monitor::Offer::for_source(&self.pairing, &offer).map_err(|_| RECEIPT)?;
+                if offer.profile != layout.profile {
+                    return Err(RECEIPT);
+                }
+                let payment = Wallet::monitor_payment(
+                    &wallet,
+                    layout.profile,
+                    vault.as_bytes(),
+                    (offer.wallet_id, offer.account_id, offer.generation),
+                    offer.principal().map_err(|_| RECEIPT)?,
+                    self.operation_id,
+                )
+                .map_err(|_| RECEIPT)?;
+                monitor::export_receipt(
+                    &self.pairing,
+                    &self.outbox,
+                    &offer,
+                    self.operation_id,
+                    &payment,
+                )
+                .map_err(|_| RECEIPT)?;
+                output(b"Saved the private payment receipt for this monitor offer.\n")
+            }
+        }
+    }
+}
+
+fn bound(flags: &mut Flags, flag: &str) -> Result<u32> {
+    flags
+        .required(flag)?
+        .to_str()
+        .and_then(|value| {
+            let number = value.parse::<u32>().ok()?;
+            (number != 0 && value == number.to_string()).then_some(number)
+        })
+        .ok_or(USAGE)
+}

@@ -1,7 +1,9 @@
 //! Checkpoint-inclusive watch state and bounded peer refresh.
 
 mod durable;
+pub(super) mod monitor;
 use durable::Durable;
+use monitor::Scope as MonitorScope;
 
 use std::{
     fs::{self, File},
@@ -36,6 +38,8 @@ const MAX_BODY_RECORDS: usize = 16_384;
 const MAX_SCAN_RECORDS: usize = 512;
 const MAX_RECEIVED_BYTES: u64 = 16 << 20;
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
+const MONITOR_BODY_BYTES: usize = 32_000_000;
+const MONITOR_RECEIVED_BYTES: u64 = 64_000_000;
 
 #[derive(Debug)]
 pub(super) enum Outcome {
@@ -69,6 +73,7 @@ pub(super) struct View {
 enum Status {
     Incomplete,
     Stale,
+    Disconnected,
     Unavailable,
     Unsupported,
     Uncertain,
@@ -132,6 +137,7 @@ pub(super) struct State {
     clock: ClockMonitor,
     status: Status,
     durable: Option<Durable>,
+    monitor: Option<MonitorScope>,
 }
 
 impl State {
@@ -144,6 +150,15 @@ impl State {
         if !peer.ip().is_loopback() || peer.port() == 0 {
             return Err(StartError::Invalid);
         }
+        Self::open(profile, peer, context, spool)
+    }
+
+    fn open(
+        profile: Profile,
+        peer: SocketAddr,
+        context: &[[u8; 80]],
+        spool: PathBuf,
+    ) -> Result<Self, StartError> {
         let chain = Chain::new(profile, context).map_err(|_| StartError::Invalid)?;
         let scratch = Scratch::open(spool)?;
         Ok(Self {
@@ -156,6 +171,7 @@ impl State {
             clock: ClockMonitor::new(0).map_err(|_| StartError::Uncertain)?,
             status: Status::Incomplete,
             durable: None,
+            monitor: None,
         })
     }
 
@@ -230,7 +246,7 @@ impl State {
                 }),
                 Err(_) => Outcome::Uncertain,
             },
-            Status::Unavailable => Outcome::Unavailable,
+            Status::Disconnected | Status::Unavailable => Outcome::Unavailable,
             Status::Unsupported => Outcome::Unsupported,
             Status::Uncertain => Outcome::Uncertain,
         }
@@ -256,7 +272,11 @@ impl State {
             self.peer,
             self.chain.profile(),
             remaining,
-            MAX_RECEIVED_BYTES,
+            if self.monitor.is_some() {
+                MONITOR_RECEIVED_BYTES
+            } else {
+                MAX_RECEIVED_BYTES
+            },
         )
         .map_err(acquisition)?;
         // Do not rearm: the handshake and all exchanges share the same
@@ -281,7 +301,7 @@ impl State {
         };
         for hash in &path[start..] {
             let payload = self.acquire_body(&mut connection, hash)?;
-            let block = payload.parse(body_limits()).map_err(body_error)?;
+            let block = payload.parse(self.body_limits()).map_err(body_error)?;
             scan.apply(&self.chain, &block, &watches)
                 .map_err(accounting)?;
             if scan.record_count().map_err(accounting)? > MAX_SCAN_RECORDS {
@@ -316,9 +336,13 @@ impl State {
     ) -> Result<block_download::BlockPayload, Status> {
         let header = self.chain.header(hash).ok_or(Status::Uncertain)?;
         self.scratch.verify_empty()?;
-        let payload =
-            block_download::acquire_on(connection, header, &self.scratch.path, MAX_BODY_BYTES)
-                .map_err(acquisition)?;
+        let payload = block_download::acquire_on(
+            connection,
+            header,
+            &self.scratch.path,
+            self.body_limits().max_block_bytes,
+        )
+        .map_err(acquisition)?;
         self.scratch.verify_empty()?;
         Ok(payload)
     }
@@ -329,7 +353,10 @@ impl State {
                 .map_err(acquisition)?;
             let headers = header_download::acquire_on(connection, request).map_err(acquisition)?;
             self.scratch.verify()?;
-            let now = self.clock.sample(0).map_err(|_| Status::Uncertain)?;
+            let now = self
+                .clock
+                .sample(self.monitor_utc_floor())
+                .map_err(|_| Status::Uncertain)?;
             let Some(last) = headers.last() else {
                 return if self.download_cursor != self.chain.selected_tip().hash {
                     Err(Status::Unavailable)
@@ -351,9 +378,8 @@ impl State {
             let update = chain
                 .admit_batch(&headers, now.utc())
                 .map_err(|error| match error {
-                    chain::Error::Validation(contextual::Error::UnsupportedInterval { .. }) => {
-                        Status::Unsupported
-                    }
+                    chain::Error::Validation(contextual::Error::UnsupportedInterval { .. })
+                    | chain::Error::CapacityExceeded => Status::Unsupported,
                     _ => Status::Unavailable,
                 })?;
             if chain.header_count() > graph_limit
@@ -371,12 +397,18 @@ impl State {
         }
         Err(Status::Incomplete)
     }
-}
-
-fn body_limits() -> block::Limits {
-    block::Limits {
-        max_block_bytes: MAX_BODY_BYTES,
-        max_records: MAX_BODY_RECORDS,
+    fn body_limits(&self) -> block::Limits {
+        if self.monitor.is_some() {
+            block::Limits {
+                max_block_bytes: MONITOR_BODY_BYTES,
+                max_records: wallet_scan::MAX_BLOCK_RECORDS,
+            }
+        } else {
+            block::Limits {
+                max_block_bytes: MAX_BODY_BYTES,
+                max_records: MAX_BODY_RECORDS,
+            }
+        }
     }
 }
 
@@ -391,6 +423,7 @@ fn acquisition(error: AcquireError) -> Status {
     match error {
         AcquireError::ResourceLimit | AcquireError::UnsupportedPeer => Status::Unsupported,
         AcquireError::Clock | AcquireError::Storage(_) => Status::Uncertain,
+        AcquireError::Network(_) => Status::Disconnected,
         _ => Status::Unavailable,
     }
 }

@@ -1,0 +1,399 @@
+//! Public-only enrollment through the Linux export and native application pipe.
+
+#[cfg(target_os = "macos")]
+use olivine::cashaddr::{self, Network};
+use olivine::{
+    contextual::{Clock, Profile},
+    wallet::Wallet,
+};
+use std::{
+    fs, io,
+    io::Write,
+    os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Child, Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const VAULT: &[u8] = b"private synthetic monitor wallet passphrase";
+const PROFILE: Profile = Profile::Chipnet;
+const ACCOUNT_PATH: &str = "m/11'/1/7'";
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let path = PathBuf::from(format!("/tmp/olivine-monitor-cli-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        Self(path)
+    }
+
+    fn directory(&self, name: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn binary() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_olivine"))
+}
+
+fn setup(source: &Path, action: &str) -> Command {
+    let mut command = binary();
+    command.args(["setup", action, "--directory"]).arg(source);
+    command
+}
+
+fn with_vault(mut command: Command) -> Output {
+    let (reader, mut writer) = io::pipe().unwrap();
+    writer.write_all(VAULT).unwrap();
+    drop(writer);
+    command.stdin(reader).output().unwrap()
+}
+
+fn success(result: Output) -> String {
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(result.stderr.is_empty());
+    String::from_utf8(result.stdout).unwrap()
+}
+
+fn cli_identity(directory: &Path) -> String {
+    success(
+        binary()
+            .args(["backup-handoff", "create-identity"])
+            .arg(directory)
+            .output()
+            .unwrap(),
+    )
+    .trim()
+    .to_owned()
+}
+
+fn cli_pin(directory: &Path, public: &str) {
+    success(
+        binary()
+            .args(["backup-handoff", "pin-peer"])
+            .arg(directory)
+            .arg(public)
+            .output()
+            .unwrap(),
+    );
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn export(
+    source: &Path,
+    pairing: &Path,
+    outbox: &Path,
+    operation_id: &[u8; 16],
+    receive_end: &str,
+) -> Output {
+    let mut command = setup(source, "monitor-offer");
+    command
+        .arg("--pairing-directory")
+        .arg(pairing)
+        .arg("--outbox")
+        .arg(outbox)
+        .args([
+            "--installation",
+            "Disposable runner",
+            "--operation-id",
+            &hex(operation_id),
+            "--receive-end",
+            receive_end,
+            "--change-end",
+            "2",
+            "--client",
+            "mcp",
+        ]);
+    with_vault(command)
+}
+
+#[test]
+fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
+    let scratch = Scratch::new();
+    let source = scratch.0.join("linux");
+    let mut init = setup(&source, "init");
+    init.args(["--profile", PROFILE.name(), "--account-path", ACCOUNT_PATH]);
+    success(with_vault(init));
+
+    let wallet_path = source.join("wallet");
+    let mut wallet = Wallet::open(&wallet_path, PROFILE).unwrap();
+    wallet.unlock(VAULT).unwrap();
+    let now = Clock::Healthy(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    );
+    let account = wallet.info().unwrap().account_id;
+    let first = wallet.receive(account, PROFILE, [3; 32], now).unwrap();
+    let later = wallet.receive(account, PROFILE, [4; 32], now).unwrap();
+    drop(wallet);
+    let runtime = Runtime::start(&source);
+    success(with_vault(setup(&source, "unlock")));
+    success(
+        setup(&source, "connect")
+            .args(["--client", "mcp"])
+            .output()
+            .unwrap(),
+    );
+    let wallet_file = wallet_path.join("wallet.oliv");
+    let unchanged = fs::read(wallet_file).unwrap();
+
+    let runner = scratch.directory("runner-pairing");
+    let owner = scratch.directory("owner-pairing");
+    let inbox = scratch.directory("inbox");
+    let runner_public = cli_identity(&runner);
+    let owner_public = cli_identity(&owner);
+    cli_pin(&runner, &owner_public);
+    cli_pin(&owner, &runner_public);
+    for (operation, end) in [(&later.operation_id, "2"), (&first.operation_id, "1")] {
+        let refused = export(&source, &runner, &inbox, operation, end);
+        assert!(!refused.status.success() && refused.stdout.is_empty());
+        assert!(!inbox.join("monitor-offer").exists());
+    }
+    let saved = success(export(&source, &runner, &inbox, &first.operation_id, "2"));
+    assert!(saved.starts_with("Saved the private monitor offer."));
+    let offer = inbox.join("monitor-offer");
+    assert_eq!(
+        fs::metadata(&offer).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let retained = fs::read(&offer).unwrap();
+    success(export(&source, &runner, &inbox, &first.operation_id, "2"));
+    assert_eq!(fs::read(&offer).unwrap(), retained);
+    assert_eq!(
+        fs::read(wallet_path.join("wallet.oliv")).unwrap(),
+        unchanged
+    );
+    assert!(!saved.contains(std::str::from_utf8(VAULT).unwrap()));
+
+    let mut receipt = setup(&source, "monitor-receipt");
+    receipt
+        .arg("--pairing-directory")
+        .arg(&runner)
+        .arg("--outbox")
+        .arg(&inbox)
+        .arg("--offer")
+        .arg(&offer)
+        .arg("--operation-id")
+        .arg(hex(&first.operation_id));
+    let refused = with_vault(receipt);
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+    assert!(!inbox.join("monitor-receipt").exists());
+    let revoked = scratch.directory("revoked");
+    success(
+        setup(&source, "revoke")
+            .args(["--client", "mcp"])
+            .output()
+            .unwrap(),
+    );
+    success(export(&source, &runner, &revoked, &first.operation_id, "2"));
+    runtime.stop(&source);
+
+    #[cfg(target_os = "macos")]
+    {
+        // Move the entire runner wallet away. The enrolled profile and all
+        // subsequent reads must succeed with only the pinned public data.
+        fs::rename(&source, scratch.0.join("unavailable-runner")).unwrap();
+        check_native(
+            &scratch,
+            &owner,
+            &offer,
+            &revoked.join("monitor-offer"),
+            &first.address,
+        );
+    }
+}
+
+struct Runtime(Child);
+
+impl Runtime {
+    fn start(source: &Path) -> Self {
+        let mut command = setup(source, "serve");
+        command
+            .args(["--peer", "127.0.0.1:0"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let runtime = Self(command.spawn().unwrap());
+        let until = Instant::now() + Duration::from_secs(10);
+        let endpoint = source.join("wallet/agent.sock");
+        while !fs::symlink_metadata(&endpoint).is_ok_and(|meta| meta.file_type().is_socket()) {
+            assert!(
+                Instant::now() < until,
+                "runner did not create its authenticated endpoint"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        runtime
+    }
+
+    fn stop(mut self, source: &Path) {
+        success(setup(source, "stop").output().unwrap());
+        assert!(self.0.wait().unwrap().success());
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn check_native(scratch: &Scratch, pairing: &Path, offer: &Path, revoked: &Path, address: &str) {
+    let catalog = scratch.0.join("mac");
+    let request = |name, network, address: &str, pairing: &Path, offer: &Path| {
+        format!(
+            r#"{{"action":"monitor_enroll","name":"{name}","network":"{network}","expected":"{address}","pairing":"{}","offer":"{}"}}"#,
+            pairing.display(),
+            offer.display(),
+        )
+    };
+    let wrong_pin = scratch.directory("other-pairing");
+    cli_identity(&wrong_pin);
+    cli_pin(&wrong_pin, &cli_identity(pairing));
+    let wrong_address = cashaddr::encode(Network::Chipnet, &[1; 20]);
+    let mut session = NativeSession::open(&catalog);
+    for invalid in [
+        request("runner", "mainnet", address, pairing, offer),
+        request("runner", "chipnet", &wrong_address, pairing, offer),
+        request("runner", "chipnet", address, &wrong_pin, offer),
+    ] {
+        let refused = session.request(&invalid);
+        assert!(refused.contains(r#""error":"#), "{refused}");
+        assert!(!refused.contains(r#""monitor":{"#), "{refused}");
+    }
+    // Authenticating the monitor requires the retained public pin only.
+    fs::remove_file(pairing.join("signing.key")).unwrap();
+    let enrolled = session.request(&request("runner", "chipnet", address, pairing, offer));
+    assert_snapshot(&enrolled, address);
+    assert_eq!(text_field(&enrolled, "client"), "mcp");
+    assert_eq!(text_field(&enrolled, "clientGrant"), "active");
+    assert_eq!(text_field(&enrolled, "spending"), "Owner approval");
+    assert!(
+        enrolled.contains(r#""capabilityNames":["read","receive"]"#),
+        "{enrolled}"
+    );
+    let change = text_field(&enrolled, "changePreview");
+    assert_ne!(change, address);
+    assert!(cashaddr::decode(Network::Chipnet, change).is_ok());
+    let forbidden = session.request(r#"{"action":"backup","vault":"synthetic"}"#);
+    assert!(forbidden.contains(r#""error":"#));
+    assert!(!forbidden.contains(r#""backup":"#));
+    session.request(r#"{"action":"monitor_close"}"#);
+    let revoked = session.request(&request("revoked", "chipnet", address, pairing, revoked));
+    assert_snapshot(&revoked, address);
+    assert_eq!(text_field(&revoked, "clientGrant"), "revoked");
+    assert_eq!(text_field(&revoked, "spending"), "Owner approval");
+    assert!(revoked.contains(r#""capabilityNames":[]"#), "{revoked}");
+    session.finish();
+
+    // Reopen with both original transfer locations unavailable.
+    fs::rename(pairing, scratch.0.join("unavailable-pairing")).unwrap();
+    fs::rename(offer, scratch.0.join("unavailable-offer")).unwrap();
+    let mut session = NativeSession::open(&catalog);
+    let reopened = session.request(r#"{"action":"monitor_open","name":"runner"}"#);
+    assert_snapshot(&reopened, address);
+    assert_eq!(text_field(&reopened, "changePreview"), change);
+    session.finish();
+}
+
+#[cfg(target_os = "macos")]
+fn text_field<'a>(response: &'a str, field: &str) -> &'a str {
+    response
+        .split_once(&format!(r#""{field}":""#))
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap()
+}
+
+#[cfg(target_os = "macos")]
+fn assert_snapshot(response: &str, address: &str) {
+    assert!(!response.contains(r#""error":"#), "{response}");
+    for field in [
+        r#""runnerName":"Disposable runner""#,
+        r#""network":"chipnet""#,
+        r#""recoveryConfigured":false"#,
+    ] {
+        assert!(response.contains(field), "{field}: {response}");
+    }
+    assert_eq!(text_field(response, "path"), ACCOUNT_PATH);
+    assert_eq!(text_field(response, "receiveAddress"), address);
+    assert_eq!(text_field(response, "receivePreview"), address);
+    for forbidden in [
+        r#""backup":"#,
+        r#""words":"#,
+        r#""payment":"#,
+        r#""wallet":"#,
+    ] {
+        assert!(!response.contains(forbidden), "{response}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct NativeSession {
+    child: std::process::Child,
+    input: std::process::ChildStdin,
+    output: std::process::ChildStdout,
+}
+
+#[cfg(target_os = "macos")]
+impl NativeSession {
+    fn open(catalog: &Path) -> Self {
+        let mut child = binary()
+            .args(["setup", "wallet", "--app-session", "--directory"])
+            .arg(catalog)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        Self {
+            child,
+            input,
+            output,
+        }
+    }
+
+    fn request(&mut self, text: &str) -> String {
+        use io::Read;
+        self.input
+            .write_all(&(text.len() as u32).to_le_bytes())
+            .unwrap();
+        self.input.write_all(text.as_bytes()).unwrap();
+        let mut size = [0; 4];
+        self.output.read_exact(&mut size).unwrap();
+        let mut reply = vec![0; u32::from_le_bytes(size) as usize];
+        self.output.read_exact(&mut reply).unwrap();
+        String::from_utf8(reply).unwrap()
+    }
+
+    fn finish(self) {
+        drop(self.input);
+        drop(self.output);
+        success(self.child.wait_with_output().unwrap());
+    }
+}

@@ -190,7 +190,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun --sdk macosx swiftc -swift-version 6 -O -whole-module-optimization \
   -parse-as-library -module-name OlivineApp -target arm64-apple-macosx27.2 \
   -file-prefix-map "$PWD=/olivine-source" \
-  Packaging/macOS/OlivineApp.swift Packaging/macOS/WalletSession.swift \
+  Packaging/macOS/OlivineApp.swift Packaging/macOS/WalletSession.swift Packaging/macOS/MonitorViews.swift \
   -o "$app/Contents/MacOS/OlivineApp"
 install -m 0755 target/release/olivine "$app/Contents/MacOS/olivine"
 install -m 0644 Packaging/macOS/Olivine-Info.plist "$app/Contents/Info.plist"
@@ -198,6 +198,35 @@ install -m 0644 LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 ```
+
+Run the Mac presentation tests from the source root with `swift test --package-path Packaging/macOS --scratch-path "$PWD/target/mac-swift-tests"`.
+
+### Monitor an installation from Olivine Wallet
+
+Set up the [authenticated backup handoff pairing](Runtime.md#private-backup-handoff) and retain the original installation receive request. On the installation, use protected vault input to export a public HD offer into an existing private outbox. The bounds are exclusive and must cover addresses already issued on both branches. Use the actual named client to include its effective grant.
+
+```sh
+olivine setup monitor-offer --directory "$WALLET_DIR" \
+  --pairing-directory "$PAIRING_DIR" --outbox "$OUTBOX" \
+  --installation "$INSTALLATION_NAME" --client "$CLIENT" \
+  --operation-id "$RECEIVE_OPERATION" --receive-end "$RECEIVE_END" --change-end "$CHANGE_END"
+```
+
+Olivine Wallet can accept a delivery that a configured private channel places in the wallet catalog's owner-only `.monitor-inbox` directory. On the default Mac setup the app uses the completed owner-device pairing. The inbox contains the offer as `monitor-offer` and the raw, separately issued [signed recovery words request](#prove-that-recovery-words-reproduce-a-receive-address) as `words-request`. Deliver both files with mode `0600` under a directory with mode `0700`. After the records match each other and the saved device pins, the installation appears in the wallet chooser. The pairing establishes device identities. Delivery between the installation and the Mac requires a separately configured private channel.
+
+For deliberate import, choose **Import Monitor Offer…** and select the private offer and independently pinned pairing. Compare the full original receive CashAddr and network from the installation. A paired Mainnet delivery uses public peer discovery. For a manually imported monitor or a Chipnet monitor, set a permitted numeric BCH peer for that network. The Mac verifies chain data independently of the installation.
+
+Activity covers Olivine's supported receive and change indices from the bundled network checkpoint. It shows a last verified balance or subtotal when current coverage is unavailable. Coverage depends on verified headers and block bodies, supported network rules and the local history store limits. The Account tab shows the source and age of the last authenticated client grant report. An unavailable or stale report cannot establish present permission.
+
+An outgoing transaction appears when the chain confirms it. For attribution, export a receipt using the original monitor offer and the named client's admitted payment operation. Deliver the private `monitor-receipt` file and choose **Import Payment Receipt…** in Activity. The Mac compares the authenticated transaction ID and payment values to its independent observation.
+
+```sh
+olivine setup monitor-receipt --directory "$WALLET_DIR" \
+  --pairing-directory "$PAIRING_DIR" --offer "$OUTBOX/monitor-offer" \
+  --outbox "$RECEIPT_OUTBOX" --operation-id "$PAYMENT_OPERATION"
+```
+
+Use the Recovery tab to retain a separately protected copy of the BIP39 backup and its exact seed passphrase, if any. Olivine verifies the account path and reproduces the original request before returning a proof compatible with `backup-handoff verify-words`. Return the proof through the paired channel. Use the recovery vault passphrase to verify the retained backup again or to create a fresh, restricted owner wallet. Activity and Account remain accessible while Recovery is locked. Continue to apply the [funding readiness checks](#check-a-previously-issued-funding-address) before sharing the address.
 
 ### Pair an ordinary owner wallet before funding
 

@@ -549,6 +549,41 @@ pub fn owner_device_pairing(home: &Path) -> Result<Option<PathBuf>> {
     .map_err(|_| Error::PairingStorageUnavailable)
 }
 
+/// Read the completed pairing's public pins without opening either owner secret.
+#[cfg(target_os = "macos")]
+pub(crate) struct MonitorPins {
+    pub(crate) pairing: PathBuf,
+    pub(crate) source: [u8; 33],
+    pub(crate) owner: [u8; 33],
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn monitor_pins(home: &Path) -> Result<Option<MonitorPins>> {
+    let paths = Paths::new(home)?;
+    let Some(Selection {
+        choice,
+        ready: Some(keys),
+    }) = recorded(&paths)?
+    else {
+        return Ok(None);
+    };
+    let (held, owner) = pairing_directory(&choice.pairing)?;
+    let source = read_private_fixed(&choice.pairing, PEER).map_err(|_| Unavailable)?;
+    let owner_pin: [u8; 33] = keys[..33].try_into().unwrap();
+    if source != choice.source
+        || owner_pin == source
+        || secp256k1::validate_public_key(&owner_pin).is_err()
+    {
+        return Err(Unavailable);
+    }
+    verify_directory(&choice.pairing, owner, &held).map_err(|_| Unavailable)?;
+    Ok(Some(MonitorPins {
+        pairing: choice.pairing,
+        source,
+        owner: owner_pin,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

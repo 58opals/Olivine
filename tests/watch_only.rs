@@ -8,6 +8,8 @@ mod durable;
 #[allow(dead_code)]
 #[path = "../src/json.rs"]
 mod fixture_json;
+#[path = "watch_only/monitor.rs"]
+mod monitor;
 #[path = "watch_only/support.rs"]
 mod support;
 

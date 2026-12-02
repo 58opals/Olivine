@@ -52,6 +52,7 @@ mod coverage_conformance;
 mod enable_conformance;
 mod integrations;
 mod local_endpoints;
+pub(crate) mod monitor;
 pub(crate) mod paired;
 pub(crate) mod payment_attention;
 pub(crate) mod payments;
@@ -1852,6 +1853,15 @@ impl Wallet {
         phrase: &[u8],
         reveal_words: bool,
     ) -> Result<AuthenticatedOwnerSnapshot> {
+        let state = Self::authenticate_owner_state(path, profile, phrase)?;
+        Ok(AuthenticatedOwnerSnapshot {
+            wallet_id: state.wallet_id,
+            generation: state.generation,
+            mnemonic: reveal_words.then(|| mnemonic_backup(&state)).transpose()?,
+        })
+    }
+
+    fn authenticate_owner_state(path: &Path, profile: Profile, phrase: &[u8]) -> Result<State> {
         passphrase(phrase)?;
         let bytes = crate::wallet_disk::read_private_bounded(
             path,
@@ -1868,11 +1878,7 @@ impl Wallet {
         if wallet_state::owner_commitment(owner.as_bytes()) != state.owner_commitment {
             return Err(Error::OwnerMismatch);
         }
-        Ok(AuthenticatedOwnerSnapshot {
-            wallet_id: state.wallet_id,
-            generation: state.generation,
-            mnemonic: reveal_words.then(|| mnemonic_backup(&state)).transpose()?,
-        })
+        Ok(state)
     }
 
     /// Authenticate a stopped wallet for an owner-requested network change.

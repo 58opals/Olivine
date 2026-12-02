@@ -1,0 +1,493 @@
+//! Authenticated monitor delivery and protected recovery through the Mac app pipe.
+#![cfg(target_os = "macos")]
+
+use olivine::{
+    contextual::{Clock, Profile},
+    wallet::Wallet,
+};
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Read, Write},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const SOURCE_VAULT: &str = "disposable source wallet vault";
+const RECOVERY_VAULT: &str = "disposable owner recovery vault";
+const RESTORED_VAULT: &str = "disposable restored wallet vault";
+const SEED: &str = "disposable café\nBIP39 phrase";
+const PATH: &str = "m/11'/1/7'";
+const SNAPSHOT: &str = r#"{"action":"snapshot"}"#;
+
+#[test]
+fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
+    let scratch = Scratch::new();
+    let source_root = scratch.0.join("src");
+    let source = source_root.join("runner");
+    private_directory(&source_root);
+    let runner_pairing = scratch.0.join("runner-pairing");
+    let mac = scratch.0.join("mac");
+    let owner_pairing = mac.join(".monitor-pairing");
+    let inbox = mac.join(".monitor-inbox");
+    let outbox = scratch.0.join("outbox");
+    for path in [&runner_pairing, &mac, &inbox, &outbox] {
+        private_directory(path);
+    }
+
+    let mut init = setup(&source, "init");
+    init.args([
+        "--profile",
+        "chipnet",
+        "--account-path",
+        PATH,
+        "--seed-passphrase",
+    ]);
+    let mut initialization = Vec::new();
+    for field in [SOURCE_VAULT, SEED, SEED] {
+        initialization.extend_from_slice(&(field.len() as u16).to_le_bytes());
+        initialization.extend_from_slice(field.as_bytes());
+    }
+    successful(input(&mut init, &initialization));
+
+    let mut wallet = Wallet::open(&source.join("wallet"), Profile::Chipnet).unwrap();
+    wallet.unlock(SOURCE_VAULT.as_bytes()).unwrap();
+    let info = wallet.info().unwrap();
+    assert_eq!(info.receive_next, 0);
+    let clock = Clock::Healthy(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    );
+    let first = wallet
+        .receive(info.account_id, Profile::Chipnet, [3; 32], clock)
+        .unwrap();
+    drop(wallet);
+
+    let source_key = successful(
+        binary()
+            .args(["backup-handoff", "create-identity"])
+            .arg(&runner_pairing)
+            .output()
+            .unwrap(),
+    );
+    let installation_key = scratch.0.join("installation-public-key.txt");
+    private_write(&installation_key, source_key.as_bytes());
+    successful(
+        binary()
+            .args(["backup-handoff", "pair-owner"])
+            .arg(&owner_pairing)
+            .arg(&installation_key)
+            .output()
+            .unwrap(),
+    );
+    let owner_key = fs::read_to_string(owner_pairing.join("owner-public-key.txt")).unwrap();
+    successful(
+        binary()
+            .args(["backup-handoff", "pin-peer"])
+            .arg(&runner_pairing)
+            .arg(owner_key.trim())
+            .output()
+            .unwrap(),
+    );
+
+    let runtime = Process::start(&source);
+    let mut source_app = Native::open(&source_root);
+    let opened = source_app.request(&format!(
+        r#"{{"action":"open","name":"runner","vault":"{SOURCE_VAULT}"}}"#
+    ));
+    assert!(
+        opened.contains(r#""wallet":{"#) && !opened.contains(r#""error":"#),
+        "{opened}"
+    );
+    let backup = source_app.request(&format!(
+        r#"{{"action":"backup","vault":"{SOURCE_VAULT}"}}"#
+    ));
+    let words = string_field(&backup, "words").expect("protected source backup");
+    assert_eq!(words.split_whitespace().count(), 24);
+    assert_eq!(string_field(&backup, "path"), Some(PATH));
+    successful(
+        setup(&source, "connect")
+            .args(["--client", "mcp"])
+            .output()
+            .unwrap(),
+    );
+
+    let wallet_id = hex(&info.wallet_id);
+    let account_id = hex(&info.account_id);
+    let generation = hex(&info.recovery_generation);
+    let operation = hex(&first.operation_id);
+    let issued = successful(
+        setup(&source, "issue-recovery-words")
+            .arg("--pairing-directory")
+            .arg(&runner_pairing)
+            .args([
+                "--wallet-id",
+                &wallet_id,
+                "--recovery-generation",
+                &generation,
+                "--account-id",
+                &account_id,
+                "--operation-id",
+                &operation,
+                "--child-index",
+                "0",
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(string_field(&issued, "status"), Some("wordsRequestIssued"));
+    let mut offer = setup(&source, "monitor-offer");
+    offer
+        .arg("--pairing-directory")
+        .arg(&runner_pairing)
+        .arg("--outbox")
+        .arg(&outbox)
+        .args([
+            "--installation",
+            "Disposable runner",
+            "--operation-id",
+            &operation,
+            "--receive-end",
+            "2",
+            "--change-end",
+            "2",
+            "--client",
+            "mcp",
+        ]);
+    successful(input(&mut offer, SOURCE_VAULT.as_bytes()));
+    source_app.finish();
+    runtime.stop(&source);
+    fs::rename(&source, scratch.0.join("unavailable-source")).unwrap();
+
+    // Simulate arrival over an existing paired handoff using the real signed files.
+    private_write(
+        &inbox.join("monitor-offer"),
+        &fs::read(outbox.join("monitor-offer")).unwrap(),
+    );
+    let request = fs::read(runner_pairing.join("words-request")).unwrap();
+    assert_eq!(
+        string_field(&issued, "signed_request"),
+        Some(hex(&request).as_str())
+    );
+    let mut owner_app = Native::open(&mac);
+    assert!(string_field(&owner_app.request(SNAPSHOT), "pairedMonitor").is_none());
+    let mut bad_request = request.clone();
+    *bad_request.last_mut().unwrap() ^= 1;
+    private_write(&inbox.join("words-request"), &bad_request);
+    assert!(string_field(&owner_app.request(SNAPSHOT), "pairedMonitor").is_none());
+    private_write(&inbox.join("words-request"), &request);
+    assert_eq!(
+        string_field(&owner_app.request(SNAPSHOT), "pairedMonitor"),
+        Some("Disposable runner")
+    );
+
+    let selected = owner_app.request(r#"{"action":"monitor_accept_paired"}"#);
+    public_snapshot(&selected, &first.address);
+    assert_eq!(string_field(&selected, "clientGrant"), Some("active"));
+    let name = string_field(&selected, "name").unwrap();
+    let change = string_field(&selected, "changePreview").unwrap();
+    assert_ne!(change, first.address);
+    let recovery_file = mac.join(".monitors").join(name).join("recovery-vault");
+    let save = |seed| {
+        format!(
+            r#"{{"action":"monitor_recovery_save","words":"{words}","seed-passphrase":"{seed}","seed-format":"utf8-hex","vault":"{RECOVERY_VAULT}","vault-confirm":"{RECOVERY_VAULT}"}}"#
+        )
+    };
+    let refused = owner_app.request(&save("626164"));
+    assert!(
+        refused.contains("did not reproduce the monitored account"),
+        "{refused}"
+    );
+    assert!(string_field(&refused, "recoveryProof").is_none());
+    assert!(!recovery_file.exists());
+
+    let saved = owner_app.request(&save(&hex(SEED.as_bytes())));
+    public_snapshot(&saved, &first.address);
+    assert!(saved.contains(r#""recoveryConfigured":true"#));
+    let proof = string_field(&saved, "recoveryProof").expect("bound recovery evidence");
+    assert_eq!(
+        fs::metadata(&recovery_file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let encrypted = fs::read(&recovery_file).unwrap();
+    assert!(
+        !encrypted
+            .windows(words.len())
+            .any(|window| window == words.as_bytes())
+    );
+    assert!(
+        !encrypted
+            .windows(SEED.len())
+            .any(|window| window == SEED.as_bytes())
+    );
+    let verify = |address, proof| {
+        let expected = format!(
+            r#"{{"network":"chipnet","wallet_id":"{wallet_id}","account_id":"{account_id}","operation_id":"{operation}","child_index":"0","address":"{address}","proof":"{proof}"}}"#
+        );
+        input(
+            binary()
+                .args(["backup-handoff", "verify-words"])
+                .arg(&runner_pairing),
+            expected.as_bytes(),
+        )
+    };
+    assert_eq!(
+        string_field(&successful(verify(first.address.as_str(), proof)), "status"),
+        Some("wordsVerified")
+    );
+    assert!(!verify(change, proof).status.success());
+
+    assert!(string_field(&owner_app.request(SNAPSHOT), "recoveryProof").is_none());
+    owner_app.finish();
+    fs::rename(&inbox, scratch.0.join("unavailable-inbox")).unwrap();
+    let mut owner_app = Native::open(&mac);
+    let reopened = owner_app.request(&format!(r#"{{"action":"monitor_open","name":"{name}"}}"#));
+    public_snapshot(&reopened, &first.address);
+    assert!(reopened.contains(r#""recoveryConfigured":true"#));
+    assert!(string_field(&reopened, "recoveryProof").is_none());
+    assert_eq!(string_field(&reopened, "changePreview"), Some(change));
+    let rejected = owner_app
+        .request(r#"{"action":"monitor_recovery_verify","vault":"wrong disposable owner vault"}"#);
+    assert!(
+        rejected.contains("Could not unlock the monitor recovery vault"),
+        "{rejected}"
+    );
+    assert!(string_field(&rejected, "recoveryProof").is_none());
+    let verified = owner_app.request(&format!(
+        r#"{{"action":"monitor_recovery_verify","vault":"{RECOVERY_VAULT}"}}"#
+    ));
+    let proof = string_field(&verified, "recoveryProof").expect("verified after restart");
+    assert_eq!(
+        string_field(&successful(verify(first.address.as_str(), proof)), "status"),
+        Some("wordsVerified")
+    );
+
+    fs::rename(
+        owner_pairing.join("signing.key"),
+        scratch.0.join("unavailable-owner-key"),
+    )
+    .unwrap();
+    let restored = owner_app.request(&format!(
+        r#"{{"action":"monitor_recovery_restore","name":"restored","vault":"{RECOVERY_VAULT}","new-vault":"{RESTORED_VAULT}","new-vault-confirm":"{RESTORED_VAULT}"}}"#
+    ));
+    public_snapshot(&restored, &first.address);
+    assert!(restored.contains(r#""names":["restored"]"#), "{restored}");
+    assert!(string_field(&restored, "recoveryProof").is_none());
+    owner_app.finish();
+    let restored_path = mac.join("restored");
+    let state_dir = restored_path.join("wallet");
+    let mut restored = Wallet::open(&state_dir, Profile::Chipnet).unwrap();
+    assert!(
+        restored.info().is_err(),
+        "restored wallet must start locked"
+    );
+    restored.unlock(RESTORED_VAULT.as_bytes()).unwrap();
+    let recovered = restored.info().unwrap();
+    assert!(recovered.restricted && !recovered.authority_history_complete);
+    assert_ne!(recovered.wallet_id, info.wallet_id);
+    drop(restored);
+
+    let restored_runtime = Process::start(&restored_path);
+    successful(input(
+        &mut setup(&restored_path, "unlock"),
+        RESTORED_VAULT.as_bytes(),
+    ));
+    let recovered_id = hex(&recovered.wallet_id);
+    let grants = successful(
+        binary()
+            .args(["runtime", "owner", "--profile", "chipnet", "--state-dir"])
+            .arg(&state_dir)
+            .args([
+                "--wallet-id",
+                &recovered_id,
+                "--recovery-generation",
+                &hex(&recovered.recovery_generation),
+                "--method",
+                "list_integrations",
+                "--params",
+                &format!(r#"{{"wallet_id":"{recovered_id}"}}"#),
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert!(grants.contains(r#""integrations":[]"#), "{grants}");
+    restored_runtime.stop(&restored_path);
+}
+
+fn binary() -> Command {
+    Command::new(
+        std::env::var_os("OLIVINE_MONITOR_TEST_EXECUTABLE")
+            .unwrap_or_else(|| OsString::from(env!("CARGO_BIN_EXE_olivine"))),
+    )
+}
+
+fn setup(directory: &Path, action: &str) -> Command {
+    let mut command = binary();
+    command
+        .args(["setup", action, "--directory"])
+        .arg(directory);
+    command
+}
+
+fn input(command: &mut Command, bytes: &[u8]) -> Output {
+    let (reader, mut writer) = io::pipe().unwrap();
+    writer.write_all(bytes).unwrap();
+    drop(writer);
+    command.stdin(reader).output().unwrap()
+}
+
+fn successful(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn public_snapshot(response: &str, address: &str) {
+    assert!(!response.contains(r#""error":"#), "{response}");
+    assert_eq!(string_field(response, "receiveAddress"), Some(address));
+    assert_eq!(string_field(response, "receivePreview"), Some(address));
+    assert_eq!(string_field(response, "network"), Some("chipnet"));
+    assert_eq!(string_field(response, "path"), Some(PATH));
+    for key in ["wallet", "payment", "backup", "words"] {
+        assert!(
+            !response.contains(&format!("\"{key}\":")),
+            "private field in watch response"
+        );
+    }
+}
+
+fn string_field<'a>(response: &'a str, field: &str) -> Option<&'a str> {
+    response
+        .split_once(&format!(r#""{field}":""#))?
+        .1
+        .split('"')
+        .next()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn private_directory(path: &Path) {
+    fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+}
+
+fn private_write(path: &Path, bytes: &[u8]) {
+    fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let path = PathBuf::from(format!("/tmp/olivine-mr-{}", std::process::id()));
+        private_directory(&path);
+        Self(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Process(Child);
+
+impl Process {
+    fn start(source: &Path) -> Self {
+        let runtime = Self(
+            setup(source, "serve")
+                .args(["--peer", "127.0.0.1:0"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let endpoint = source.join("wallet/agent.sock");
+        let until = Instant::now() + Duration::from_secs(10);
+        while !fs::symlink_metadata(&endpoint).is_ok_and(|meta| meta.file_type().is_socket()) {
+            assert!(
+                Instant::now() < until,
+                "runner did not create its authenticated endpoint"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        runtime
+    }
+
+    fn stop(mut self, source: &Path) {
+        successful(setup(source, "stop").output().unwrap());
+        assert!(self.0.wait().unwrap().success());
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Native {
+    process: Process,
+    input: ChildStdin,
+    output: ChildStdout,
+}
+
+impl Native {
+    fn open(root: &Path) -> Self {
+        let mut process = Process(
+            setup(root, "wallet")
+                .arg("--app-session")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let input = process.0.stdin.take().unwrap();
+        let output = process.0.stdout.take().unwrap();
+        Self {
+            process,
+            input,
+            output,
+        }
+    }
+
+    fn request(&mut self, text: &str) -> String {
+        self.input
+            .write_all(&(text.len() as u32).to_le_bytes())
+            .unwrap();
+        self.input.write_all(text.as_bytes()).unwrap();
+        let mut prefix = [0; 4];
+        self.output.read_exact(&mut prefix).unwrap();
+        let size = u32::from_le_bytes(prefix) as usize;
+        assert!((1..=128 * 1024).contains(&size));
+        let mut reply = vec![0; size];
+        self.output.read_exact(&mut reply).unwrap();
+        String::from_utf8(reply).unwrap()
+    }
+
+    fn finish(mut self) {
+        drop(self.input);
+        assert!(self.process.0.wait().unwrap().success());
+    }
+}

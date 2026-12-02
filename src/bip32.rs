@@ -1,4 +1,4 @@
-//! Private derivation for wallet accounts and their receive and change branches.
+//! BIP32 derivation for wallet accounts and their receive and change branches.
 use crate::{bip39, hmac::hmac_sha512, secp256k1, wallet::Secret};
 use std::{fmt, hint::black_box, str::FromStr};
 
@@ -58,10 +58,6 @@ impl fmt::Display for AccountPath {
 impl AccountPath {
     pub(crate) fn for_network(chipnet: bool) -> Self {
         Self(default_account_indices(chipnet).into())
-    }
-
-    pub(crate) fn branch(&self, seed: &[u8], change: bool) -> Result<Key, Error> {
-        derive_path(seed, &self.0)?.child(u32::from(change))
     }
 }
 
@@ -165,17 +161,30 @@ impl Seed {
     }
 
     pub(crate) fn account(&self, chipnet: bool, change: bool) -> Result<Key, Error> {
+        self.account_node(chipnet)?.child(u32::from(change))
+    }
+
+    fn account_node(&self, chipnet: bool) -> Result<Key, Error> {
         match self {
-            Self::Raw(seed) => account(seed, chipnet, change),
+            Self::Raw(seed) => derive_path(seed, &default_account_indices(chipnet)),
             Self::Words(entropy) => {
                 let mut seed = Secret::from_bytes(bip39::seed(entropy));
-                let result = account_from_seed(seed.as_bytes(), chipnet, change);
+                let result = derive_path(seed.as_bytes(), &default_account_indices(chipnet));
                 seed.as_mut_bytes().fill(0);
                 black_box(seed.as_bytes());
                 result
             }
-            Self::Configured(configured) => configured.path.branch(&configured.derived, change),
+            Self::Configured(configured) => derive_path(&configured.derived, &configured.path.0),
         }
+    }
+
+    pub(crate) fn public_account(&self, chipnet: bool) -> Result<(AccountPath, PublicKey), Error> {
+        let path = match self {
+            Self::Configured(configured) => configured.path.clone(),
+            _ => AccountPath::for_network(chipnet),
+        };
+        let node = self.account_node(chipnet)?;
+        Ok((path, PublicKey::new(node.public_key(), node.chain_code)?))
     }
 }
 
@@ -194,6 +203,53 @@ pub(crate) enum Error {
     InvalidMaster,
     InvalidChild,
     Exhausted,
+}
+
+/// Extended public key material. This type derives unhardened children only.
+#[derive(Clone, Copy)]
+pub(crate) struct PublicKey {
+    compressed: [u8; 33],
+    point: secp256k1::Point,
+    chain_code: [u8; 32],
+}
+
+impl PublicKey {
+    pub(crate) fn new(compressed: [u8; 33], chain_code: [u8; 32]) -> Result<Self, Error> {
+        let point =
+            secp256k1::Point::from_compressed(&compressed).map_err(|_| Error::InvalidChild)?;
+        Ok(Self {
+            compressed,
+            point,
+            chain_code,
+        })
+    }
+
+    pub(crate) fn public_key(&self) -> [u8; 33] {
+        self.compressed
+    }
+
+    pub(crate) fn chain_code(&self) -> [u8; 32] {
+        self.chain_code
+    }
+
+    pub(crate) fn child(&self, index: u32) -> Result<Self, Error> {
+        if index >= EXHAUSTED {
+            return Err(Error::Exhausted);
+        }
+        let mut data = [0; 37];
+        data[..33].copy_from_slice(&self.compressed);
+        data[33..].copy_from_slice(&index.to_be_bytes());
+        let digest = hmac_sha512(&self.chain_code, &data);
+        let tweak = secp256k1::Scalar::from_bytes(digest[..32].try_into().unwrap())
+            .ok_or(Error::InvalidChild)?;
+        let point = self.point.add(secp256k1::Point::generator().mul(tweak));
+        let compressed = point.to_compressed().map_err(|_| Error::InvalidChild)?;
+        Ok(Self {
+            compressed,
+            point,
+            chain_code: digest[32..].try_into().unwrap(),
+        })
+    }
 }
 
 impl Key {
@@ -246,11 +302,8 @@ impl Key {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn account(seed: &[u8; 32], chipnet: bool, change: bool) -> Result<Key, Error> {
-    account_from_seed(seed, chipnet, change)
-}
-
-fn account_from_seed(seed: &[u8], chipnet: bool, change: bool) -> Result<Key, Error> {
     derive_path(seed, &default_account_indices(chipnet))?.child(u32::from(change))
 }
 
@@ -307,6 +360,41 @@ mod tests {
         let same = key.apply_digest(digest).unwrap();
         assert_eq!(same.secret, key.secret);
         assert!(matches!(key.next(EXHAUSTED), Err(Error::Exhausted)));
+    }
+
+    #[test]
+    fn public_children_match_independent_bip32_vectors() {
+        let vectors: Vec<Vec<&str>> = include_str!("../tests/fixtures/bip32-raw.tsv")
+            .lines()
+            .filter(|s| !s.starts_with('#') && !s.is_empty())
+            .map(|s| s.split_ascii_whitespace().collect())
+            .collect();
+        let mut checked = 0;
+        for child in &vectors {
+            let Some((path, index)) = child[1].rsplit_once('/') else {
+                continue;
+            };
+            let Ok(index) = index.parse() else {
+                continue;
+            };
+            let Some(parent) = vectors
+                .iter()
+                .find(|row| row[0] == child[0] && row[1] == path)
+            else {
+                continue;
+            };
+            let parent = PublicKey::new(
+                hex(parent[4]).try_into().unwrap(),
+                hex(parent[3]).try_into().unwrap(),
+            )
+            .unwrap();
+            let key = parent.child(index).unwrap();
+            assert_eq!(key.public_key().as_slice(), hex(child[4]));
+            assert_eq!(key.chain_code().as_slice(), hex(child[3]));
+            assert!(matches!(parent.child(EXHAUSTED), Err(Error::Exhausted)));
+            checked += 1;
+        }
+        assert_eq!(checked, 6);
     }
 
     #[test]
@@ -371,7 +459,12 @@ mod tests {
                 "0383717a90e986308ef01619a7ab59308d872918d7b6db7c61903182d8651c60d8",
             ),
         ] {
-            let child = path.branch(&seed, change).unwrap().child(7).unwrap();
+            let child = derive_path(&seed, &path.0)
+                .unwrap()
+                .child(u32::from(change))
+                .unwrap()
+                .child(7)
+                .unwrap();
             assert_eq!(child.public_key().as_slice(), hex(public));
         }
     }

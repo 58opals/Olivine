@@ -20,10 +20,25 @@ const NEXT: &str = "watch.head.next";
 const MAGIC: &[u8; 8] = b"OLIVWCH1";
 const HEAD_BYTES: usize = 176;
 const HEAD_FIELDS: usize = HEAD_BYTES - 32;
-const MAX_DATA: u64 = 128 << 20;
-const MAX_PAYLOAD: usize = 17 << 20;
-const MAX_RECORDS: u64 = 16_384;
 const RECORD_OVERHEAD: u64 = 4 + 32;
+
+#[derive(Clone, Copy)]
+struct Limits {
+    data: u64,
+    payload: usize,
+    records: u64,
+}
+
+const FIXED_WATCH_LIMITS: Limits = Limits {
+    data: 128 << 20,
+    payload: 17 << 20,
+    records: 16_384,
+};
+const MONITOR_LIMITS: Limits = Limits {
+    data: 4 << 30,
+    payload: 32 << 20,
+    records: 2 * crate::chain::MAX_HEADERS as u64 + 1,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Error {
@@ -322,16 +337,18 @@ struct Head {
     records: u64,
     digest: [u8; 32],
     nodes: [u64; 6],
+    limits: Limits,
 }
 
 impl Head {
-    fn empty(identity: [u8; 32], nodes: [u64; 6]) -> Self {
+    fn empty(identity: [u8; 32], nodes: [u64; 6], limits: Limits) -> Self {
         Self {
             identity,
             length: 0,
             records: 0,
             digest: [0; 32],
             nodes,
+            limits,
         }
     }
 
@@ -356,7 +373,12 @@ impl Head {
         bytes
     }
 
-    fn decode(bytes: &[u8; HEAD_BYTES], identity: [u8; 32], nodes: [u64; 6]) -> Result<Self> {
+    fn decode(
+        bytes: &[u8; HEAD_BYTES],
+        identity: [u8; 32],
+        nodes: [u64; 6],
+        limits: Limits,
+    ) -> Result<Self> {
         if &bytes[..8] != MAGIC || sha256(&bytes[..HEAD_FIELDS]) != bytes[HEAD_FIELDS..] {
             return Err(Error::Corrupt);
         }
@@ -382,8 +404,9 @@ impl Head {
             records: u64::from_le_bytes(bytes[56..64].try_into().unwrap()),
             digest: bytes[64..96].try_into().unwrap(),
             nodes,
+            limits,
         };
-        if head.length > MAX_DATA || head.records > MAX_RECORDS {
+        if head.length > limits.data || head.records > limits.records {
             return Err(Error::Limit);
         }
         if head.length < head.records * (RECORD_OVERHEAD + 1)
@@ -396,9 +419,9 @@ impl Head {
 
     fn extend(self, payload: &[u8]) -> Result<Self> {
         if payload.is_empty()
-            || payload.len() > MAX_PAYLOAD
-            || self.records >= MAX_RECORDS
-            || self.length + payload.len() as u64 + RECORD_OVERHEAD > MAX_DATA
+            || payload.len() > self.limits.payload
+            || self.records >= self.limits.records
+            || self.length + payload.len() as u64 + RECORD_OVERHEAD > self.limits.data
         {
             return Err(Error::Limit);
         }
@@ -430,11 +453,11 @@ fn read_at(file: &File, out: &mut [u8], offset: u64) -> Result<()> {
     })
 }
 
-fn record_length(file: &File, offset: u64) -> Result<([u8; 4], usize)> {
+fn record_length(file: &File, offset: u64, max_payload: usize) -> Result<([u8; 4], usize)> {
     let mut encoded = [0; 4];
     read_at(file, &mut encoded, offset)?;
     let length = u32::from_le_bytes(encoded) as usize;
-    if !(1..=MAX_PAYLOAD).contains(&length) {
+    if !(1..=max_payload).contains(&length) {
         return Err(Error::Corrupt);
     }
     Ok((encoded, length))
@@ -445,11 +468,12 @@ fn record(
     offset: u64,
     end: u64,
     previous: [u8; 32],
+    max_payload: usize,
 ) -> Result<(Vec<u8>, u64, [u8; 32])> {
     if end - offset < RECORD_OVERHEAD + 1 {
         return Err(Error::Corrupt);
     }
-    let (encoded, length) = record_length(file, offset)?;
+    let (encoded, length) = record_length(file, offset, max_payload)?;
     let next = offset + length as u64 + RECORD_OVERHEAD;
     if next > end {
         return Err(Error::Corrupt);
@@ -505,6 +529,25 @@ impl Store {
         path: PathBuf,
         identity: [u8; 32],
         create: bool,
+        replay: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<Self> {
+        Self::open_with(path, identity, create, FIXED_WATCH_LIMITS, replay)
+    }
+
+    pub(super) fn open_monitor(
+        path: PathBuf,
+        identity: [u8; 32],
+        create: bool,
+        replay: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<Self> {
+        Self::open_with(path, identity, create, MONITOR_LIMITS, replay)
+    }
+
+    fn open_with(
+        path: PathBuf,
+        identity: [u8; 32],
+        create: bool,
+        limits: Limits,
         mut replay: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<Self> {
         let root = Root::open(path, create)?;
@@ -516,7 +559,7 @@ impl Store {
         }
         let lease = Lease::open(root, create)?;
         if create {
-            return Self::create(lease, identity);
+            return Self::create(lease, identity, limits);
         }
         let root = &lease.root;
         let staging = inventory(&root.path, false)?;
@@ -530,13 +573,14 @@ impl Store {
             &read_head(&installed, installed_stamp)?,
             identity,
             lease.head_nodes(data_stamp)?,
+            limits,
         )?;
-        if data_stamp.length > MAX_DATA || data_stamp.length < head.length {
+        if data_stamp.length > limits.data || data_stamp.length < head.length {
             return Err(Error::Corrupt);
         }
         let (mut offset, mut digest) = (0, [0; 32]);
         for _ in 0..head.records {
-            let (payload, next, hash) = record(&data, offset, head.length, digest)?;
+            let (payload, next, hash) = record(&data, offset, head.length, digest, limits.payload)?;
             replay(&payload)?;
             (offset, digest) = (next, hash);
         }
@@ -557,12 +601,12 @@ impl Store {
         Ok(store)
     }
 
-    fn create(lease: Lease, identity: [u8; 32]) -> Result<Self> {
+    fn create(lease: Lease, identity: [u8; 32], limits: Limits) -> Result<Self> {
         let root = &lease.root;
         let data = root.create_leaf(DATA)?;
         data.sync_all().map_err(uncertain)?;
         let data_stamp = root.stamp(DATA, &data, 1)?;
-        let head = Head::empty(identity, lease.head_nodes(data_stamp)?);
+        let head = Head::empty(identity, lease.head_nodes(data_stamp)?, limits);
         let (installed, next_stamp) = write_next(root, head)?;
         lease.verify()?;
         fs::hard_link(root.path.join(NEXT), root.path.join(HEAD)).map_err(uncertain)?;
@@ -605,11 +649,14 @@ impl Store {
         let excess = self.data_stamp.length - self.head.length;
         let mut full_tail = false;
         if excess != 0 {
-            if self.head.records == MAX_RECORDS || excess > MAX_PAYLOAD as u64 + RECORD_OVERHEAD {
+            let limits = self.head.limits;
+            if self.head.records == limits.records
+                || excess > limits.payload as u64 + RECORD_OVERHEAD
+            {
                 return Err(Error::Corrupt);
             }
             if excess >= 4 {
-                let (_, length) = record_length(&self.data, self.head.length)?;
+                let (_, length) = record_length(&self.data, self.head.length, limits.payload)?;
                 let full = length as u64 + RECORD_OVERHEAD;
                 if excess > full {
                     return Err(Error::Corrupt);
@@ -636,6 +683,7 @@ impl Store {
                     self.head.length,
                     self.data_stamp.length,
                     self.head.digest,
+                    self.head.limits.payload,
                 )?;
                 let expected = self.head.extend(&payload)?.encode();
                 let mut bytes = [0; HEAD_BYTES];

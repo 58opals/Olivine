@@ -4,6 +4,7 @@
 use super::*;
 use crate::{
     hash::Sha256,
+    runtime_clock::Sample,
     watch_only::store::{Error as StoreError, Store},
 };
 use std::{cell::OnceCell, rc::Rc};
@@ -39,7 +40,15 @@ impl State {
             return Err(StartError::Invalid);
         }
         let mut identity = Sha256::new();
-        identity.update(b"olivine watch records 1\0");
+        let is_monitor = self.monitor.is_some();
+        if is_monitor {
+            identity.update(b"olivine HD monitor records 1\0");
+            for script in &self.scripts {
+                identity.update(script);
+            }
+        } else {
+            identity.update(b"olivine watch records 1\0");
+        }
         identity.update(match self.chain.profile() {
             Profile::Mainnet => b"mainnet",
             Profile::Chipnet => b"chipnet",
@@ -48,9 +57,12 @@ impl State {
             identity.update(header);
         }
         let mut ready = false;
-        let store = Store::open(path, identity.finalize(), create, |payload| {
-            self.replay_record(payload, &mut ready)
-        })
+        let replay = |payload: &[u8]| self.replay_record(payload, &mut ready);
+        let store = if is_monitor {
+            Store::open_monitor(path, identity.finalize(), create, replay)
+        } else {
+            Store::open(path, identity.finalize(), create, replay)
+        }
         .map_err(StartError::Store)?;
         self.status = if ready {
             Status::Stale
@@ -59,7 +71,7 @@ impl State {
         };
         self.durable = Some(Durable {
             store,
-            authorized: false,
+            authorized: is_monitor,
             ready,
             view: OnceCell::new(),
         });
@@ -67,11 +79,36 @@ impl State {
     }
 
     pub(super) fn chain_limits(&self) -> (u32, usize) {
-        if self.durable.is_some() {
+        if self.monitor.is_some() {
+            (chain::MAX_HEADERS as u32, chain::MAX_HEADERS)
+        } else if self.durable.is_some() {
             (SELECTED_LIMIT, GRAPH_LIMIT)
         } else {
             (MAX_SELECTED_DESCENDANTS, MAX_GRAPH_DESCENDANTS)
         }
+    }
+
+    fn scan_limit(&self) -> usize {
+        if self.monitor.is_some() {
+            wallet_scan::MAX_RETAINED_RECORDS
+        } else {
+            SCAN_LIMIT
+        }
+    }
+
+    fn batch_bodies(&self) -> usize {
+        if self.monitor.is_some() {
+            1
+        } else {
+            BATCH_BODIES
+        }
+    }
+
+    fn scan_watches(&self) -> Rc<[Watch]> {
+        self.monitor.as_ref().map_or_else(
+            || Rc::from(self.watches()),
+            |monitor| Rc::clone(&monitor.watches),
+        )
     }
 
     pub(super) fn verify_store(&self) -> Result<(), Status> {
@@ -179,46 +216,64 @@ impl State {
         deadline: Instant,
     ) -> Result<(), Status> {
         let path = self.chain.selected_path();
-        let start = scan_offset(&self.scan, &path).ok_or(Status::Uncertain)?;
+        let profile = self.chain.profile();
+        let start = scan_offset(&self.scan, profile, &path).ok_or(Status::Uncertain)?;
         let end = path.len().min(start + REFRESH_BODIES);
         if start == end {
-            self.finish_refresh(deadline)?;
+            let sample = self.finish_refresh(deadline)?;
             if !self.durable.as_ref().unwrap().ready {
                 self.scan.totals().map_err(accounting)?;
-                self.commit(&[b'B', 1, 0], true)?;
+                let mut record = self.body_record(true, 0);
+                self.date_body_record(&mut record, &sample);
+                self.commit(&record, true)?;
             }
+            self.complete_monitor_check(sample)?;
             return Ok(());
         }
 
         let mut scan = self.scan.clone();
         let mut index = scan.batch_index().map_err(accounting)?;
-        let watches = self.watches();
+        let watches = self.scan_watches();
+        let sorted_watches = self.monitor.is_some();
         let mut applied = start;
-        for hashes in path[start..end].chunks(BATCH_BODIES) {
+        for hashes in path[start..end].chunks(self.batch_bodies()) {
             let ready = applied + hashes.len() == path.len();
-            let mut record = vec![b'B', u8::from(ready), hashes.len() as u8];
+            let mut record = self.body_record(ready, hashes.len() as u8);
             for hash in hashes {
                 let body = self.acquire_body(connection, hash)?;
-                let parsed = body.parse(body_limits()).map_err(body_error)?;
+                let parsed = body.parse(self.body_limits()).map_err(body_error)?;
                 if scan
-                    .apply_reconciled(&self.chain, &path, &parsed, &watches, &mut index)
+                    .apply_reconciled(
+                        &self.chain,
+                        &path,
+                        &parsed,
+                        &watches,
+                        &mut index,
+                        sorted_watches,
+                    )
                     .map_err(accounting)?
-                    > SCAN_LIMIT
+                    > self.scan_limit()
                 {
                     return Err(Status::Unsupported);
                 }
                 record.extend_from_slice(&(body.bytes().len() as u32).to_be_bytes());
                 record.extend_from_slice(body.bytes());
             }
-            if ready {
+            let checked = if ready {
                 scan.totals().map_err(accounting)?;
-                self.finish_refresh(deadline)?;
+                let sample = self.finish_refresh(deadline)?;
+                self.date_body_record(&mut record, &sample);
+                Some(sample)
             } else {
                 self.scratch.verify_empty()?;
                 peer::check_deadline(deadline).map_err(acquisition)?;
-            }
+                None
+            };
             self.commit(&record, ready)?;
             self.scan = scan.clone();
+            if let Some(sample) = checked {
+                self.complete_monitor_check(sample)?;
+            }
             applied += hashes.len();
         }
         if applied == path.len() {
@@ -228,10 +283,28 @@ impl State {
         }
     }
 
-    fn finish_refresh(&mut self, deadline: Instant) -> Result<(), Status> {
+    fn body_record(&self, ready: bool, count: u8) -> Vec<u8> {
+        let mut record = vec![b'B', u8::from(ready), count];
+        if self.monitor.is_some() {
+            record.extend_from_slice(&0u64.to_be_bytes());
+        }
+        record
+    }
+
+    fn date_body_record(&self, record: &mut [u8], sample: &Sample) {
+        if self.monitor.is_some() {
+            record[3..11].copy_from_slice(&sample.utc().to_be_bytes());
+        }
+    }
+
+    fn finish_refresh(&mut self, deadline: Instant) -> Result<Sample, Status> {
         self.scratch.verify_empty()?;
-        self.clock.sample(0).map_err(|_| Status::Uncertain)?;
-        peer::check_deadline(deadline).map_err(acquisition)
+        let sample = self
+            .clock
+            .sample(self.monitor_utc_floor())
+            .map_err(|_| Status::Uncertain)?;
+        peer::check_deadline(deadline).map_err(acquisition)?;
+        Ok(sample)
     }
 
     fn commit(&mut self, payload: &[u8], ready: bool) -> Result<(), Status> {
@@ -244,7 +317,7 @@ impl State {
 
     fn replay_record(&mut self, payload: &[u8], ready: &mut bool) -> Result<(), StoreError> {
         match payload.split_first() {
-            Some((b'S', payload)) => {
+            Some((b'S', payload)) if self.monitor.is_none() => {
                 let (&count, bytes) = payload.split_first().ok_or(StoreError::Corrupt)?;
                 if !(1..=MAX_SCRIPTS).contains(&usize::from(count))
                     || bytes.len() != usize::from(count) * 25
@@ -279,10 +352,15 @@ impl State {
                     .map_err(|_| StoreError::Corrupt)?;
                 let selected = self.chain.selected_tip();
                 let cursor = sha256d(headers.last().unwrap());
+                let (selected_limit, graph_limit) = if self.monitor.is_some() {
+                    self.chain_limits()
+                } else {
+                    (SELECTED_LIMIT, GRAPH_LIMIT)
+                };
                 if self.scripts.is_empty()
                     || cursor == self.download_cursor
-                    || self.chain.header_count() > GRAPH_LIMIT
-                    || selected.height - self.chain.profile().checkpoint_height() > SELECTED_LIMIT
+                    || self.chain.header_count() > graph_limit
+                    || selected.height - self.chain.profile().checkpoint_height() > selected_limit
                     || !supports_next(&self.chain)
                 {
                     return Err(StoreError::Corrupt);
@@ -304,17 +382,32 @@ impl State {
         let count = usize::from(count);
         if self.scripts.is_empty()
             || complete > 1
-            || count > BATCH_BODIES
+            || count > self.batch_bodies()
             || (count == 0 && complete == 0)
         {
             return Err(StoreError::Corrupt);
         }
+        let mut bytes = &payload[2..];
+        let stamp = if self.monitor.is_some() {
+            let (time, rest) = bytes.split_first_chunk().ok_or(StoreError::Corrupt)?;
+            bytes = rest;
+            let utc = u64::from_be_bytes(*time);
+            if (complete == 1) != (utc != 0) || (complete == 1 && utc < self.monitor_utc_floor()) {
+                return Err(StoreError::Corrupt);
+            }
+            Some(utc)
+        } else {
+            None
+        };
         let path = self.chain.selected_path();
-        let start = scan_offset(&self.scan, &path).ok_or(StoreError::Corrupt)?;
+        let start =
+            scan_offset(&self.scan, self.chain.profile(), &path).ok_or(StoreError::Corrupt)?;
         let hashes = path.get(start..start + count).ok_or(StoreError::Corrupt)?;
         let mut index = self.scan.batch_index().map_err(|_| StoreError::Corrupt)?;
-        let watches = self.watches();
-        let mut bytes = &payload[2..];
+        let watches = self.scan_watches();
+        let sorted_watches = self.monitor.is_some();
+        let body_limits = self.body_limits();
+        let scan_limit = self.scan_limit();
         for hash in hashes {
             let len = u32::from_be_bytes(bytes.first_chunk().copied().ok_or(StoreError::Corrupt)?)
                 as usize;
@@ -323,13 +416,20 @@ impl State {
                 .ok_or(StoreError::Corrupt)?;
             bytes = rest;
             let header = self.chain.header(hash).ok_or(StoreError::Corrupt)?;
-            let block = block::Block::parse(body, header, body_limits())
-                .map_err(|_| StoreError::Corrupt)?;
+            let block =
+                block::Block::parse(body, header, body_limits).map_err(|_| StoreError::Corrupt)?;
             if self
                 .scan
-                .apply_reconciled(&self.chain, &path, &block, &watches, &mut index)
+                .apply_reconciled(
+                    &self.chain,
+                    &path,
+                    &block,
+                    &watches,
+                    &mut index,
+                    sorted_watches,
+                )
                 .map_err(|_| StoreError::Corrupt)?
-                > SCAN_LIMIT
+                > scan_limit
             {
                 return Err(StoreError::Corrupt);
             }
@@ -342,6 +442,10 @@ impl State {
         }
         if complete == 1 {
             self.scan.totals().map_err(|_| StoreError::Corrupt)?;
+            if let Some(stamp) = stamp {
+                self.finish_monitor_observation(stamp)
+                    .map_err(|_| StoreError::Corrupt)?;
+            }
         }
         Ok(complete == 1)
     }
@@ -353,15 +457,11 @@ fn covers(scripts: &[[u8; 25]], previous: &[[u8; 25]]) -> bool {
         .all(|script| scripts.binary_search(script).is_ok())
 }
 
-fn scan_offset(scan: &ScanState, path: &[Hash]) -> Option<usize> {
-    match scan.scan_tip {
-        Some(point) => {
-            let offset =
-                usize::try_from(point.height.checked_sub(scan.undo.first()?.block.height)?).ok()?;
-            (path.get(offset) == Some(&point.hash)).then_some(offset + 1)
-        }
-        None => Some(0),
-    }
+fn scan_offset(scan: &ScanState, profile: Profile, path: &[Hash]) -> Option<usize> {
+    let first = scan.first(profile)?;
+    let point = scan.scan_tip.unwrap_or(first);
+    let offset = point.height.checked_sub(profile.checkpoint_height())? as usize;
+    (path.get(offset) == Some(&point.hash)).then_some(offset + usize::from(scan.scan_tip.is_some()))
 }
 
 fn store_status(error: StoreError) -> Status {

@@ -19,10 +19,12 @@ struct OlivineApp: App {
 struct WalletWindow: View {
     @Bindable var session: WalletSession
     @State private var selectedName = ""
+    @State private var selectedMonitor = ""
     @State private var vault = ""
     @State private var vaultFormat = "single-line"
     @State private var account: AccountMode?
     @State private var protectedAction: ProtectedAction?
+    @State private var enrollingMonitor = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -36,7 +38,16 @@ struct WalletWindow: View {
             ForEach(session.notices.enumerated(), id: \.offset) { _, notice in
                 Text(notice).padding(.horizontal, 22)
             }
-            if let wallet = session.wallet {
+            if let monitor = session.monitor {
+                MonitorDashboard(
+                    monitor: monitor,
+                    proof: session.recoveryProof,
+                    send: session.send,
+                    dismissProof: { session.recoveryProof = nil }
+                )
+                .id(monitor.name)
+                .disabled(session.isBusy)
+            } else if let wallet = session.wallet {
                 WalletDashboard(
                     wallet: wallet,
                     payment: session.payment,
@@ -57,11 +68,16 @@ struct WalletWindow: View {
                 ProgressView("Opening Olivine…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(session.wallet?.name ?? "Olivine")
+        .navigationTitle(session.monitor?.name ?? session.wallet?.name ?? "Olivine")
         .toolbar {
-            if session.wallet != nil {
+            if session.selection != nil {
                 Button("Refresh", systemImage: "arrow.clockwise") { session.send("snapshot") }
                     .disabled(session.isBusy)
+            }
+            if session.monitor != nil {
+                Button("Close Monitor", systemImage: "xmark") { session.send("monitor_close") }
+                    .disabled(session.isBusy)
+            } else if session.wallet != nil {
                 Button("Lock Wallet", systemImage: "lock") { session.send("lock") }
                     .disabled(session.isBusy)
             }
@@ -71,8 +87,16 @@ struct WalletWindow: View {
                 selectedName = session.names.first ?? ""
             }
         }
-        .task(id: session.wallet?.name) {
-            await session.followSelectedWallet()
+        .onChange(of: session.monitors, initial: true) {
+            if !session.monitors.contains(selectedMonitor) {
+                selectedMonitor = session.monitors.first ?? ""
+            }
+        }
+        .task(id: session.isOpen) {
+            await session.followSession()
+        }
+        .sheet(isPresented: $enrollingMonitor) {
+            MonitorEnrollmentForm(send: session.send)
         }
         .sheet(item: $account) { mode in
             AccountForm(mode: mode, send: session.send)
@@ -87,6 +111,23 @@ struct WalletWindow: View {
 
     private var chooser: some View {
         Form {
+            if let pairedMonitor = session.pairedMonitor {
+                Section("Paired Installation") {
+                    LabeledContent("Installation", value: pairedMonitor)
+                    Button("Add Monitor") { session.send("monitor_accept_paired") }
+                }
+            }
+            if !session.monitors.isEmpty {
+                Section("Open a Monitor") {
+                    Picker("Monitor", selection: $selectedMonitor) {
+                        ForEach(session.monitors, id: \.self) { Text($0).tag($0) }
+                    }
+                    Button("Open Activity") {
+                        session.send("monitor_open", ["name": selectedMonitor])
+                    }
+                    .disabled(selectedMonitor.isEmpty)
+                }
+            }
             if !session.names.isEmpty {
                 Section("Open a Wallet") {
                     Picker("Wallet", selection: $selectedName) {
@@ -103,6 +144,7 @@ struct WalletWindow: View {
                 }
             }
             Section("Wallet Setup") {
+                Button("Import Monitor Offer…") { enrollingMonitor = true }
                 Button("Create a Wallet…") { account = .create }
                 Button("Restore a Wallet…") { account = .restore }
                 Button("Pair a Runner Wallet…") { account = .pair }
@@ -375,7 +417,7 @@ private struct AccountForm: View {
     }
 }
 
-private struct VaultFormatControl: View {
+struct VaultFormatControl: View {
     @Binding var format: String
 
     var body: some View {

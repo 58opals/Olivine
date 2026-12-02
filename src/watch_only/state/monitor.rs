@@ -1,0 +1,159 @@
+//! Read-only account monitoring over the independently verified chain reader.
+
+use super::{ChainPoint, Profile, State, Status, Totals, TransactionRecord, Watch};
+use crate::{runtime_clock::Sample, wallet_freshness::header_observation_current};
+
+use std::{net::SocketAddr, path::PathBuf, rc::Rc};
+
+#[derive(Clone, Debug)]
+pub struct MonitorObservation {
+    pub first: ChainPoint,
+    pub selected_tip: ChainPoint,
+    pub totals: Totals,
+    pub history: Vec<TransactionRecord>,
+    pub checked_utc: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorStatus {
+    Current,
+    Stale,
+    Incomplete,
+    Disconnected,
+    Unavailable,
+}
+
+#[derive(Debug)]
+pub struct MonitorActivity {
+    pub status: MonitorStatus,
+    pub last_verified: Option<MonitorObservation>,
+}
+
+pub(super) struct Scope {
+    pub(super) watches: Rc<[Watch]>,
+    observation: Option<MonitorObservation>,
+    checked: Option<Sample>,
+}
+
+pub struct Monitor(State);
+
+impl Monitor {
+    /// Open an immutable watch scope from the pinned checkpoint.
+    pub fn open(
+        profile: Profile,
+        peer: SocketAddr,
+        context: &[[u8; 80]],
+        spool: PathBuf,
+        store: PathBuf,
+        create: bool,
+        mut scripts: Vec<[u8; 25]>,
+    ) -> Result<Self, &'static str> {
+        if peer.port() == 0
+            || peer.ip().is_unspecified()
+            || peer.ip().is_multicast()
+            || scripts.is_empty()
+            || scripts.len() > 2 * crate::wallet_scan::RECOVERY_BRANCH_LIMIT as usize
+            || scripts
+                .iter()
+                .any(|script| script[..3] != [0x76, 0xa9, 0x14] || script[23..] != [0x88, 0xac])
+        {
+            return Err("The monitor has invalid chain or address coverage.");
+        }
+        scripts.sort_unstable();
+        if scripts.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err("The monitor has duplicate watched addresses.");
+        }
+        let mut state =
+            State::open(profile, peer, context, spool).map_err(super::super::startup_failure)?;
+        state.scripts = scripts;
+        state.monitor = Some(Scope {
+            watches: Rc::from(state.watches()),
+            observation: None,
+            checked: None,
+        });
+        state
+            .enable_store(store, create)
+            .map_err(super::super::startup_failure)?;
+        Ok(Self(state))
+    }
+
+    pub fn last_verified(&self) -> Option<&MonitorObservation> {
+        self.0.monitor.as_ref()?.observation.as_ref()
+    }
+
+    pub fn refresh(&mut self) -> MonitorActivity {
+        let status = match self.0.refresh_checked() {
+            Ok(()) => match self.0.monitor_is_current() {
+                Ok(true) => MonitorStatus::Current,
+                Ok(false) => MonitorStatus::Stale,
+                Err(_) => MonitorStatus::Unavailable,
+            },
+            Err(Status::Disconnected) => MonitorStatus::Disconnected,
+            Err(Status::Incomplete | Status::Unsupported) => MonitorStatus::Incomplete,
+            Err(_) => MonitorStatus::Unavailable,
+        };
+        MonitorActivity {
+            status,
+            last_verified: self.last_verified().cloned(),
+        }
+    }
+}
+
+impl State {
+    pub(super) fn finish_monitor_observation(&mut self, stamp: u64) -> Result<(), Status> {
+        let Some(monitor) = &mut self.monitor else {
+            return Ok(());
+        };
+        let first = self
+            .scan
+            .first(self.chain.profile())
+            .ok_or(Status::Uncertain)?;
+        let selected_tip = self.scan.selected_tip;
+        if let Some(previous) = &mut monitor.observation
+            && previous.first == first
+            && previous.selected_tip == selected_tip
+        {
+            previous.checked_utc = stamp;
+        } else {
+            monitor.observation = Some(MonitorObservation {
+                first,
+                selected_tip,
+                totals: self.scan.totals().map_err(super::accounting)?,
+                history: self.scan.transaction_history.clone(),
+                checked_utc: stamp,
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn complete_monitor_check(&mut self, sample: Sample) -> Result<(), Status> {
+        self.finish_monitor_observation(sample.utc())?;
+        if let Some(monitor) = &mut self.monitor {
+            monitor.checked = Some(sample);
+        }
+        Ok(())
+    }
+
+    pub(super) fn monitor_utc_floor(&self) -> u64 {
+        self.monitor
+            .as_ref()
+            .and_then(|monitor| monitor.observation.as_ref())
+            .map_or(0, |observation| observation.checked_utc)
+    }
+
+    fn monitor_is_current(&mut self) -> Result<bool, Status> {
+        let monitor = self.monitor.as_ref().ok_or(Status::Uncertain)?;
+        let observation = monitor.observation.as_ref().ok_or(Status::Uncertain)?;
+        let checked = monitor.checked.as_ref().ok_or(Status::Uncertain)?;
+        let now = self
+            .clock
+            .sample(checked.utc())
+            .map_err(|_| Status::Uncertain)?;
+        Ok(header_observation_current(
+            &self.chain,
+            observation.selected_tip,
+            checked,
+            &now,
+        ))
+    }
+}

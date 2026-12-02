@@ -3,6 +3,7 @@
 mod code_check;
 mod funding;
 mod hpke;
+pub(crate) mod monitor;
 mod ordinary_pair;
 pub(crate) mod ordinary_pair_delivery;
 mod owner_location;
@@ -793,6 +794,17 @@ pub(crate) fn prove_recovery_words(
     local_phrase: &[u8],
     seed: &crate::bip32::Seed,
 ) -> Result<String> {
+    let (identity, verified) =
+        authenticate_words_request(pairing, invitation_hex, request_hex, None)?;
+    prove_restored_words(&verified, &identity, wallet, local_phrase, seed)
+}
+
+fn authenticate_words_request(
+    pairing: &Path,
+    invitation_hex: &str,
+    request_hex: &str,
+    source_pin: Option<&[u8; 33]>,
+) -> Result<(Identity, VerifiedRequest)> {
     let invitation =
         wallet_state::unhex::<INVITATION_LEN>(invitation_hex).map_err(|_| Unavailable)?;
     let invitation = InvitationId::decode(&invitation).map_err(|_| Unavailable)?;
@@ -810,13 +822,71 @@ pub(crate) fn prove_recovery_words(
     }
     .map_err(|_| Unavailable)?;
     let (identity, source) = pairing_keys(pairing)?;
+    if source_pin.is_some_and(|pin| pin != &source) {
+        return Err(Unavailable);
+    }
     let verified = request
         .verify(&source, &identity.public)
         .map_err(|_| Unavailable)?;
     if request.invitation() != invitation {
         return Err(Error::InvitationMismatch);
     }
-    prove_restored_words(&verified, &identity, wallet, local_phrase, seed)
+    Ok((identity, verified))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) use owner_location::monitor_pins;
+
+/// Compare two separately authenticated delivery records using only public pins.
+#[cfg(target_os = "macos")]
+pub(crate) fn match_monitor_request(
+    bytes: &[u8],
+    source: &[u8; 33],
+    owner: &[u8; 33],
+    offer: &monitor::Offer,
+) -> Result<String> {
+    let request = SignedRequest::decode(bytes).map_err(|_| Unavailable)?;
+    let binding = request
+        .verify(source, owner)
+        .map_err(|_| Unavailable)?
+        .binding();
+    if !request.is_words_only()
+        || binding
+            != (Binding {
+                profile: offer.profile,
+                wallet_id: offer.wallet_id,
+                account_id: offer.account_id,
+                operation_id: offer.operation_id,
+                child_index: offer.child_index,
+                address_hash: offer.address_hash,
+                package_sha256: [0; 32],
+            })
+    {
+        return Err(Unavailable);
+    }
+    Ok(wallet_state::hex(&request.invitation().encode()))
+}
+
+/// Sign the existing words proof for the exact monitored receive request after
+/// the owner has reproduced it inside the separate local recovery vault.
+#[cfg(target_os = "macos")]
+pub(crate) fn prove_monitor_recovery(
+    pairing: &Path,
+    invitation: &str,
+    request: &str,
+    source_pin: &[u8; 33],
+    expected: SourceReceive<'_>,
+    address_hash: [u8; 20],
+) -> Result<String> {
+    let (identity, verified) =
+        authenticate_words_request(pairing, invitation, request, Some(source_pin))?;
+    if verified.binding() != expected.binding(address_hash, [0; 32]) {
+        return Err(Unavailable);
+    }
+    let proof = verified
+        .sign_words_proof(identity.secret.as_bytes())
+        .map_err(|_| Unavailable)?;
+    Ok(wallet_state::hex(&proof.encode()))
 }
 
 fn prove_restored_words(
