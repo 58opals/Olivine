@@ -12,21 +12,120 @@ use std::{io::ErrorKind, path::Path};
 
 const INBOX: &str = ".monitor-inbox";
 const PERMISSIONS: &str = "permissions";
+const CONFLICT_TAG: &[u8] = b"OLIVINE-PERMISSIONS-CONFLICT-v1\0";
+const MAX_SAVED_PERMISSIONS: usize = 2 * MAX_PROFILE + CONFLICT_TAG.len() + 2;
 const MAX_RECEIPT: usize = 1024;
 
-fn report(original: &Offer, bytes: &[u8]) -> Option<Permissions> {
-    let delivery = Offer::verify(bytes, &original.source_pin).ok()?;
-    if original.same_account(&delivery) {
-        delivery.permissions
-    } else {
+#[derive(Clone, Copy)]
+struct SignedReport<'a> {
+    bytes: &'a [u8],
+    permission: Permissions,
+}
+
+impl<'a> SignedReport<'a> {
+    fn read(original: &Offer, bytes: &'a [u8]) -> Option<Self> {
+        let delivery = Offer::verify(bytes, &original.source_pin).ok()?;
+        if !original.same_account(&delivery) {
+            return None;
+        }
+        Some(Self {
+            bytes,
+            permission: delivery.permissions?,
+        })
+    }
+
+    fn contradicts(self, other: Self) -> bool {
+        self.permission.reported_at == other.permission.reported_at
+            && matches!((self.permission.review, other.permission.review),
+                (Some(first), Some(second)) if first != second)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RetainedReports<'a> {
+    primary: SignedReport<'a>,
+    conflicting: Option<SignedReport<'a>>,
+}
+
+impl<'a> RetainedReports<'a> {
+    fn read(original: &'a Offer, saved: Option<&'a [u8]>) -> Result<Option<Self>, ()> {
+        let Some(bytes) = saved else {
+            return Ok(original.permissions.map(|permission| Self {
+                primary: SignedReport {
+                    bytes: original.bytes(),
+                    permission,
+                },
+                conflicting: None,
+            }));
+        };
+        let (primary, conflicting) = if let Some(pair) = bytes.strip_prefix(CONFLICT_TAG) {
+            let (len, records) = pair.split_at_checked(2).ok_or(())?;
+            let len = usize::from(u16::from_be_bytes(len.try_into().map_err(|_| ())?));
+            let (primary, conflicting) = records.split_at_checked(len).ok_or(())?;
+            let primary = SignedReport::read(original, primary).ok_or(())?;
+            let conflicting = SignedReport::read(original, conflicting).ok_or(())?;
+            if !primary.contradicts(conflicting)
+                || can_replace(primary.permission, conflicting.permission)
+            {
+                return Err(());
+            }
+            (primary, Some(conflicting))
+        } else {
+            (SignedReport::read(original, bytes).ok_or(())?, None)
+        };
+        Ok(Some(Self {
+            primary,
+            conflicting,
+        }))
+    }
+
+    fn effective(self) -> Permissions {
+        let mut permission = self.primary.permission;
+        if self.conflicting.is_some() {
+            permission.review = None;
+        }
+        permission
+    }
+
+    fn encode(self) -> Vec<u8> {
+        let Some(conflicting) = self.conflicting else {
+            return self.primary.bytes.to_vec();
+        };
+        let mut bytes = CONFLICT_TAG.to_vec();
+        bytes.extend((self.primary.bytes.len() as u16).to_be_bytes());
+        bytes.extend(self.primary.bytes);
+        bytes.extend(conflicting.bytes);
+        bytes
+    }
+
+    fn updated(current: Option<Self>, delivered: SignedReport<'a>) -> Option<Self> {
+        let Some(current) = current else {
+            return Some(Self {
+                primary: delivered,
+                conflicting: None,
+            });
+        };
+        if can_replace(current.primary.permission, delivered.permission) {
+            let conflicting = [Some(current.primary), current.conflicting]
+                .into_iter()
+                .flatten()
+                .find(|report| delivered.contradicts(*report));
+            return Some(Self {
+                primary: delivered,
+                conflicting,
+            });
+        }
+        if current.conflicting.is_none() && current.primary.contradicts(delivered) {
+            return Some(Self {
+                conflicting: Some(delivered),
+                ..current
+            });
+        }
         None
     }
 }
 
-fn can_replace(previous: Option<Permissions>, delivered: Permissions) -> bool {
-    let Some(previous) = previous else {
-        return true;
-    };
+fn can_replace(previous: Permissions, delivered: Permissions) -> bool {
     let was_revoked = previous.status == GrantStatus::Revoked;
     let is_revoked = delivered.status == GrantStatus::Revoked;
     // Both reports bind the same principal, whose grant is retired by revocation.
@@ -35,43 +134,61 @@ fn can_replace(previous: Option<Permissions>, delivered: Permissions) -> bool {
             || (delivered.reported_at == previous.reported_at && is_revoked && !was_revoked))
 }
 
-fn while_pending(previous: Option<Permissions>, delivered: Permissions) -> Option<Permissions> {
-    previous.filter(|report| {
-        delivered.status != GrantStatus::Revoked
-            || report.status == GrantStatus::Revoked
-            || !can_replace(Some(*report), delivered)
-    })
+fn while_pending(
+    previous: Option<RetainedReports<'_>>,
+    delivered: SignedReport<'_>,
+) -> Option<Permissions> {
+    let mut permission = previous?.effective();
+    if let Some(updated) = RetainedReports::updated(previous, delivered) {
+        if updated.primary.permission.status == GrantStatus::Revoked
+            && permission.status != GrantStatus::Revoked
+        {
+            return None;
+        }
+        if updated.conflicting.is_some() {
+            permission.review = None;
+        }
+    }
+    Some(permission)
 }
 
 pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Option<Permissions> {
     selected.directory.verify().ok()?;
-    let read_current =
-        || match read_private_bounded(selected.directory.path(), PERMISSIONS, MAX_PROFILE) {
-            Ok(bytes) => Some(Some(report(&selected.offer, &bytes)?)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Some(selected.offer.permissions),
-            Err(_) => None,
-        };
-    let current = read_current()?;
-    let Some(bytes) = read_inbox(root, &root.child(INBOX), PERMISSIONS, MAX_PROFILE) else {
-        return current;
+    let read_current = || match read_private_bounded(
+        selected.directory.path(),
+        PERMISSIONS,
+        MAX_SAVED_PERMISSIONS,
+    ) {
+        Ok(bytes) => Some(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
+        Err(_) => None,
     };
-    let Some(delivered) = report(&selected.offer, &bytes).filter(|delivered| {
-        can_replace(current, *delivered) && now().is_some_and(|now| delivered.reported_at <= now)
+    let saved = read_current()?;
+    let current = RetainedReports::read(&selected.offer, saved.as_deref()).ok()?;
+    let Some(bytes) = read_inbox(root, &root.child(INBOX), PERMISSIONS, MAX_PROFILE) else {
+        return current.map(RetainedReports::effective);
+    };
+    let Some(delivered) = SignedReport::read(&selected.offer, &bytes).filter(|delivered| {
+        now().is_some_and(|now| delivered.permission.reported_at <= now)
+            && RetainedReports::updated(current, *delivered).is_some()
     }) else {
-        return current;
+        return current.map(RetainedReports::effective);
     };
     let Ok(mut state) = PrivateStateFile::open(&selected.directory.child(PERMISSIONS)) else {
-        return while_pending(read_current().unwrap_or(current), delivered);
+        let refreshed = read_current();
+        let latest = refreshed
+            .as_ref()
+            .and_then(|bytes| RetainedReports::read(&selected.offer, bytes.as_deref()).ok())
+            .unwrap_or(current);
+        return while_pending(latest, delivered);
     };
-    let latest = match state.read_bounded(MAX_PROFILE).ok()? {
-        Some(bytes) => Some(report(&selected.offer, &bytes)?),
-        None => selected.offer.permissions,
+    let saved = state.read_bounded(MAX_SAVED_PERMISSIONS).ok()?;
+    let latest = RetainedReports::read(&selected.offer, saved.as_deref()).ok()?;
+    let Some(updated) = RetainedReports::updated(latest, delivered) else {
+        return latest.map(RetainedReports::effective);
     };
-    if !can_replace(latest, delivered) {
-        return latest;
-    }
-    if selected.directory.verify().is_ok() && state.publish(&bytes).is_ok() {
-        Some(delivered)
+    if selected.directory.verify().is_ok() && state.publish(&updated.encode()).is_ok() {
+        Some(updated.effective())
     } else {
         while_pending(latest, delivered)
     }
@@ -210,10 +327,35 @@ mod tests {
         }
 
         fs::copy(
-            signed("same-second", "mcp", GrantStatus::Revoked, 100, None),
+            signed(
+                "same-second-conflict",
+                "mcp",
+                GrantStatus::Active,
+                100,
+                default,
+            ),
             &delivery,
         )
         .unwrap();
+        let conflict = permissions(&root, &selected).unwrap();
+        assert_eq!(
+            (conflict.status, conflict.reported_at, conflict.review),
+            (GrantStatus::Active, 100, None)
+        );
+        let private_state = selected.directory.child(PERMISSIONS);
+        let mut damaged = fs::read(&private_state).unwrap();
+        assert!(damaged.starts_with(CONFLICT_TAG));
+        *damaged.last_mut().unwrap() ^= 1;
+        assert!(RetainedReports::read(&selected.offer, Some(&damaged)).is_err());
+
+        fs::copy(
+            signed("same-second", "mcp", GrantStatus::Revoked, 100, default),
+            &delivery,
+        )
+        .unwrap();
+        let writing = PrivateStateFile::open(&private_state).unwrap();
+        assert!(permissions(&root, &selected).is_none());
+        drop(writing);
         let revoked = permissions(&root, &selected).unwrap();
         assert_eq!(
             (revoked.status, revoked.reported_at, revoked.review),
@@ -248,6 +390,16 @@ mod tests {
         assert_eq!(
             (report.status, report.reported_at, report.review),
             (GrantStatus::Revoked, 102, default)
+        );
+        fs::copy(
+            signed("legacy-revoked", "mcp", GrantStatus::Revoked, 103, None),
+            &delivery,
+        )
+        .unwrap();
+        let report = permissions(&root, &reopened).unwrap();
+        assert_eq!(
+            (report.status, report.reported_at, report.review),
+            (GrantStatus::Revoked, 103, None)
         );
     }
 

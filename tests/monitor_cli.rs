@@ -145,6 +145,52 @@ fn wait_for_later_report_time() {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn same_second_offers(
+    scratch: &Scratch,
+    source: &Path,
+    pairing: &Path,
+    operation_id: &[u8; 16],
+) -> [PathBuf; 2] {
+    // Both installers use their real UTC clock. Retry if the first pair
+    // straddles a second while the two processes authenticate the vault.
+    wait_for_later_report_time();
+    for attempt in 0..5 {
+        let outboxes =
+            ["ask", "default"].map(|mode| scratch.directory(&format!("{mode}-{attempt}")));
+        thread::scope(|scope| {
+            let ask = scope.spawn(|| {
+                export(
+                    source,
+                    pairing,
+                    &outboxes[0],
+                    operation_id,
+                    "2",
+                    Some("mcp"),
+                    Some("ask"),
+                )
+            });
+            success(export(
+                source,
+                pairing,
+                &outboxes[1],
+                operation_id,
+                "2",
+                Some("mcp"),
+                Some("default"),
+            ));
+            success(ask.join().unwrap());
+        });
+        let offers = outboxes.map(|outbox| outbox.join("monitor-offer"));
+        let [ask, default] = offers.each_ref().map(|offer| fs::read(offer).unwrap());
+        // The signed offer stores the permission time immediately after the principal.
+        if ask[183..191] == default[183..191] {
+            return offers;
+        }
+    }
+    panic!("the installed CLI did not issue two offers in the same UTC second");
+}
+
 #[test]
 fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
     let scratch = Scratch::new();
@@ -231,18 +277,28 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
 
     let ask = scratch.directory("ask");
     let default = scratch.directory("default");
-    for (outbox, preference) in [(&ask, "ask"), (&default, "default")] {
-        wait_for_later_report_time();
-        success(export(
-            &source,
-            &runner,
-            outbox,
-            &first.operation_id,
-            "2",
-            Some("mcp"),
-            Some(preference),
-        ));
-    }
+    wait_for_later_report_time();
+    success(export(
+        &source,
+        &runner,
+        &ask,
+        &first.operation_id,
+        "2",
+        Some("mcp"),
+        Some("ask"),
+    ));
+    #[cfg(target_os = "macos")]
+    let collision = same_second_offers(&scratch, &source, &runner, &first.operation_id);
+    wait_for_later_report_time();
+    success(export(
+        &source,
+        &runner,
+        &default,
+        &first.operation_id,
+        "2",
+        Some("mcp"),
+        Some("default"),
+    ));
     assert_eq!(fs::read(&offer).unwrap(), retained);
     assert_eq!(
         fs::read(wallet_path.join("wallet.oliv")).unwrap(),
@@ -309,7 +365,12 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
             &offer,
             &revoked.join("monitor-offer"),
             &another_client.join("monitor-offer"),
-            [&ask.join("monitor-offer"), &default.join("monitor-offer")],
+            [
+                &ask.join("monitor-offer"),
+                &collision[0],
+                &collision[1],
+                &default.join("monitor-offer"),
+            ],
             &first.address,
         );
     }
@@ -358,7 +419,7 @@ fn check_native(
     offer: &Path,
     revoked: &Path,
     another_client: &Path,
-    [ask, default]: [&Path; 2],
+    [ask, equal_ask, equal_default, default]: [&Path; 4],
     address: &str,
 ) {
     let catalog = scratch.0.join("mac");
@@ -404,15 +465,25 @@ fn check_native(
     assert_eq!(text_field(&mismatched, "client"), "mcp");
     assert_active_review(&mismatched, None);
 
-    for (file, expected) in [(ask, "ask"), (default, "default"), (ask, "default")] {
+    for (file, expected) in [
+        (ask, Some("ask")),
+        (equal_ask, Some("ask")),
+        (equal_default, None),
+        (equal_ask, None),
+        (equal_default, None),
+    ] {
         fs::copy(file, &permissions).unwrap();
-        assert_active_review(&session.request(snapshot), Some(expected));
+        assert_active_review(&session.request(snapshot), expected);
     }
     fs::remove_file(&permissions).unwrap();
     session.finish();
     let mut session = NativeSession::open(&catalog);
     let open = r#"{"action":"monitor_open","name":"runner"}"#;
-    assert_active_review(&session.request(open), Some("default"));
+    assert_active_review(&session.request(open), None);
+    for file in [default, equal_ask, equal_default, ask] {
+        fs::copy(file, &permissions).unwrap();
+        assert_active_review(&session.request(snapshot), Some("default"));
+    }
 
     fs::copy(revoked, &permissions).unwrap();
     let writing = fs::File::open(catalog.join(".monitors/runner")).unwrap();
