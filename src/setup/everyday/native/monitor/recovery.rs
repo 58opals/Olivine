@@ -1,6 +1,6 @@
 //! The recovery vault is opened only by explicit owner actions.
 
-use super::{Selected, required};
+use super::{PrivateDirectory, Selected, decode_hex, hex, publish_exact, required};
 use crate::{
     backup_handoff::{self, SourceReceive},
     bip32::{ConfiguredSeed, Seed},
@@ -20,6 +20,7 @@ use crate::{
 use std::{ffi::OsStr, fs, io, path::PathBuf};
 
 const FILE: &str = "recovery-vault";
+const OUTBOX: &str = ".monitor-outbox";
 const MAX_FILE: usize = ENVELOPE_OVERHEAD + 8 * 1024;
 const WORDS_SCHEMA: u32 = 1;
 const IMPORTED_SEED_SCHEMA: u32 = 2;
@@ -28,6 +29,8 @@ const STORE: &str = "Could not save the monitor recovery vault. Keep your origin
 const REPRODUCE: &str = "The words and seed passphrase did not reproduce the monitored account.";
 const REQUEST: &str = "The signed recovery request did not match the monitored receive request.";
 const BACKUP: &str = "Could not verify the saved encrypted backup for this monitor. Check the saved backup folder and recovery code.";
+const QUEUE: &str =
+    "Could not queue the recovery proof. Check the private delivery folder and verify again.";
 
 struct Request<'a> {
     pairing: &'a str,
@@ -242,6 +245,36 @@ impl Selected {
         self.prove(schema, &data.0)
     }
 
+    /// Stage only after the explicit recovery action has verified the retained vault.
+    pub(super) fn publish_recovery_reply(
+        &self,
+        root: &PrivateDirectory,
+        proof: &str,
+    ) -> Result<()> {
+        let Some(handoff) = &self.handoff else {
+            return Ok(());
+        };
+        let request = decode_hex(&handoff.request).ok_or(REQUEST)?;
+        let name = hex(&sha256(&request));
+        let document = format!("{proof}\n");
+        self.directory.verify().map_err(|_| QUEUE)?;
+        root.verify().map_err(|_| QUEUE)?;
+        let outbox = PrivateDirectory::open_or_create(root.child(OUTBOX)).map_err(|_| QUEUE)?;
+        if outbox.owner() != root.owner() {
+            return Err(QUEUE);
+        }
+        let recipient =
+            PrivateDirectory::open_or_create(outbox.child(&hex(&self.offer.source_pin)))
+                .map_err(|_| QUEUE)?;
+        if recipient.owner() != root.owner() {
+            return Err(QUEUE);
+        }
+        root.sync().map_err(|_| QUEUE)?;
+        outbox.sync().map_err(|_| QUEUE)?;
+        publish_exact(&recipient, &name, document.as_bytes(), document.len()).map_err(|_| QUEUE)?;
+        root.verify().map_err(|_| QUEUE)
+    }
+
     pub(super) fn restore_recovery(&self, form: &ProtectedForm, path: PathBuf) -> Result<()> {
         if !form.has_only(&[
             "action",
@@ -291,6 +324,13 @@ impl Selected {
         let (mut seed, request) = self.recovered_seed(schema, data)?;
         seed.clear();
         let pairing = setup_path(OsStr::new(request.pairing))?;
+        if let Some(handoff) = &self.handoff
+            && (pairing != handoff.pairing
+                || request.invitation != handoff.invitation
+                || request.signed != handoff.request)
+        {
+            return Err(REQUEST);
+        }
         backup_handoff::prove_monitor_recovery(
             &pairing,
             request.invitation,

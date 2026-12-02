@@ -101,14 +101,15 @@ impl Session {
                     .ok_or("Use a numeric BCH peer address and port.")?;
                 self.selected.as_mut().ok_or(UNAVAILABLE)?.connect(peer)?;
             }
-            "monitor_recovery_save" => {
-                self.recovery_proof = Some(self.selected()?.save_recovery(form)?);
-            }
-            "monitor_recovery_import" => {
-                self.recovery_proof = Some(self.selected()?.import_recovery(form)?);
-            }
-            "monitor_recovery_verify" => {
-                self.recovery_proof = Some(self.selected()?.verify_recovery(form)?);
+            "monitor_recovery_save" | "monitor_recovery_import" | "monitor_recovery_verify" => {
+                let selected = self.selected()?;
+                let proof = match action {
+                    "monitor_recovery_save" => selected.save_recovery(form),
+                    "monitor_recovery_import" => selected.import_recovery(form),
+                    _ => selected.verify_recovery(form),
+                }?;
+                selected.publish_recovery_reply(root, &proof)?;
+                self.recovery_proof = Some(proof);
             }
             "monitor_recovery_restore" => {
                 let name = name(form)?;

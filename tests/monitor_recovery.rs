@@ -3,6 +3,7 @@
 
 use olivine::{
     contextual::{Clock, Profile},
+    hash::sha256,
     wallet::Wallet,
 };
 use std::{
@@ -218,6 +219,9 @@ fn check_paired_recovery(kind: BackupKind) {
         &fs::read(outbox.join("monitor-offer")).unwrap(),
     );
     let request = fs::read(runner_pairing.join("words-request")).unwrap();
+    let proof_outbox = mac.join(".monitor-outbox");
+    let issuer_outbox = proof_outbox.join(source_key.trim());
+    let queued_proof = issuer_outbox.join(hex(&sha256(&request)));
     assert_eq!(
         string_field(&issued, "signed_request"),
         Some(hex(&request).as_str())
@@ -228,6 +232,7 @@ fn check_paired_recovery(kind: BackupKind) {
     *bad_request.last_mut().unwrap() ^= 1;
     private_write(&inbox.join("words-request"), &bad_request);
     assert!(string_field(&owner_app.request(SNAPSHOT), "pairedMonitor").is_none());
+    assert!(!proof_outbox.exists());
     private_write(&inbox.join("words-request"), &request);
     assert_eq!(
         string_field(&owner_app.request(SNAPSHOT), "pairedMonitor"),
@@ -254,6 +259,7 @@ fn check_paired_recovery(kind: BackupKind) {
         );
         assert!(string_field(&refused, "recoveryProof").is_none());
         assert!(!recovery_file.exists());
+        assert!(!proof_outbox.exists());
         owner_app.request(&save(&hex(SEED.as_bytes())))
     } else {
         let file = saved_backup.join("backup.oliv");
@@ -268,6 +274,7 @@ fn check_paired_recovery(kind: BackupKind) {
             assert!(string_field(response, "error").is_some(), "{response}");
             assert!(string_field(response, "recoveryProof").is_none());
             assert!(!recovery_file.exists());
+            assert!(!proof_outbox.exists());
         };
         assert_refused(&owner_app.request(&import(&"0".repeat(64))));
 
@@ -293,7 +300,24 @@ fn check_paired_recovery(kind: BackupKind) {
     };
     public_snapshot(&saved, &first.address);
     assert!(saved.contains(r#""recoveryConfigured":true"#));
-    let proof = string_field(&saved, "recoveryProof").expect("bound recovery evidence");
+    let saved_proof = string_field(&saved, "recoveryProof").expect("bound recovery evidence");
+    let assert_queued = |proof: &str| {
+        for directory in [&proof_outbox, &issuer_outbox] {
+            let metadata = fs::symlink_metadata(directory).unwrap();
+            assert!(metadata.is_dir());
+            assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
+        }
+        let metadata = fs::symlink_metadata(&queued_proof).unwrap();
+        assert!(metadata.is_file());
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_dir(&proof_outbox).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&issuer_outbox).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(&queued_proof).unwrap(),
+            format!("{proof}\n").as_bytes()
+        );
+    };
+    assert_queued(saved_proof);
     assert_eq!(
         fs::metadata(&recovery_file).unwrap().permissions().mode() & 0o777,
         0o600
@@ -323,10 +347,13 @@ fn check_paired_recovery(kind: BackupKind) {
         )
     };
     assert_eq!(
-        string_field(&successful(verify(first.address.as_str(), proof)), "status"),
+        string_field(
+            &successful(verify(first.address.as_str(), saved_proof)),
+            "status"
+        ),
         Some("wordsVerified")
     );
-    assert!(!verify(change, proof).status.success());
+    assert!(!verify(change, saved_proof).status.success());
 
     assert!(string_field(&owner_app.request(SNAPSHOT), "recoveryProof").is_none());
     owner_app.finish();
@@ -337,6 +364,11 @@ fn check_paired_recovery(kind: BackupKind) {
     assert!(reopened.contains(r#""recoveryConfigured":true"#));
     assert!(string_field(&reopened, "recoveryProof").is_none());
     assert_eq!(string_field(&reopened, "changePreview"), Some(change));
+    assert_queued(saved_proof);
+    fs::rename(&queued_proof, scratch.0.join("drained-proof")).unwrap();
+    assert!(string_field(&owner_app.request(SNAPSHOT), "recoveryProof").is_none());
+    let locked = owner_app.request(r#"{"action":"monitor_recovery_verify"}"#);
+    assert!(string_field(&locked, "recoveryProof").is_none());
     let rejected = owner_app
         .request(r#"{"action":"monitor_recovery_verify","vault":"wrong disposable owner vault"}"#);
     assert!(
@@ -344,27 +376,64 @@ fn check_paired_recovery(kind: BackupKind) {
         "{rejected}"
     );
     assert!(string_field(&rejected, "recoveryProof").is_none());
-    let verified = owner_app.request(&format!(
-        r#"{{"action":"monitor_recovery_verify","vault":"{RECOVERY_VAULT}"}}"#
-    ));
-    let proof = string_field(&verified, "recoveryProof").expect("verified after restart");
-    assert_eq!(
-        string_field(&successful(verify(first.address.as_str(), proof)), "status"),
-        Some("wordsVerified")
-    );
+    assert_eq!(fs::read_dir(&issuer_outbox).unwrap().count(), 0);
 
-    fs::rename(
-        owner_pairing.join("signing.key"),
-        scratch.0.join("unavailable-owner-key"),
-    )
-    .unwrap();
+    let verify_action =
+        format!(r#"{{"action":"monitor_recovery_verify","vault":"{RECOVERY_VAULT}"}}"#);
+    if words.is_some() {
+        let conflict = b"conflicting proof\n";
+        private_write(&queued_proof, conflict);
+        let refused = owner_app.request(&verify_action);
+        assert!(
+            refused.contains("Could not queue the recovery proof"),
+            "{refused}"
+        );
+        assert!(string_field(&refused, "recoveryProof").is_none());
+        assert_eq!(fs::read(&queued_proof).unwrap(), conflict);
+        fs::rename(&queued_proof, scratch.0.join("conflicting-proof")).unwrap();
+    }
+    for _ in 0..2 {
+        let verified = owner_app.request(&verify_action);
+        public_snapshot(&verified, &first.address);
+        assert_eq!(string_field(&verified, "recoveryProof"), Some(saved_proof));
+        assert_queued(saved_proof);
+    }
+    fs::rename(&queued_proof, scratch.0.join("drained-retry")).unwrap();
+
+    let owner_key_path = scratch.0.join("unavailable-owner-key");
+    fs::rename(owner_pairing.join("signing.key"), &owner_key_path).unwrap();
     let restored = owner_app.request(&format!(
         r#"{{"action":"monitor_recovery_restore","name":"restored","vault":"{RECOVERY_VAULT}","new-vault":"{RESTORED_VAULT}","new-vault-confirm":"{RESTORED_VAULT}"}}"#
     ));
     public_snapshot(&restored, &first.address);
     assert!(restored.contains(r#""names":["restored"]"#), "{restored}");
     assert!(string_field(&restored, "recoveryProof").is_none());
+    assert_eq!(fs::read_dir(&issuer_outbox).unwrap().count(), 0);
     owner_app.finish();
+
+    if let Some(words) = &words {
+        fs::rename(owner_key_path, owner_pairing.join("signing.key")).unwrap();
+        let mut manual = Native::open(&mac);
+        let enrolled = manual.request(&format!(
+            r#"{{"action":"monitor_enroll","name":"manual","network":"chipnet","expected":"{}","pairing":"{}","offer":"{}"}}"#,
+            first.address,
+            owner_pairing.display(),
+            outbox.join("monitor-offer").display(),
+        ));
+        public_snapshot(&enrolled, &first.address);
+        let saved = manual.request(&format!(
+            r#"{{"action":"monitor_recovery_save","words":"{words}","seed-passphrase":"{}","seed-format":"utf8-hex","vault":"{RECOVERY_VAULT}","vault-confirm":"{RECOVERY_VAULT}","pairing":"{}","invitation":"{}","signed-request":"{}"}}"#,
+            hex(SEED.as_bytes()),
+            owner_pairing.display(),
+            string_field(&issued, "invitation").unwrap(),
+            hex(&request),
+        ));
+        public_snapshot(&saved, &first.address);
+        assert_eq!(string_field(&saved, "recoveryProof"), Some(saved_proof));
+        assert_eq!(fs::read_dir(&issuer_outbox).unwrap().count(), 0);
+        manual.finish();
+    }
+
     let restored_path = mac.join("restored");
     let state_dir = restored_path.join("wallet");
     let mut restored = Wallet::open(&state_dir, Profile::Chipnet).unwrap();
