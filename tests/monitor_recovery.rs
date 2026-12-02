@@ -11,6 +11,7 @@ use std::{
     ffi::OsString,
     fs,
     io::{self, Read, Write},
+    net::{SocketAddr, TcpListener},
     os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
@@ -25,6 +26,8 @@ const RESTORED_VAULT: &str = "disposable restored wallet vault";
 const SEED: &str = "disposable café\nBIP39 phrase";
 const PATH: &str = "m/11'/1/7'";
 const SNAPSHOT: &str = r#"{"action":"snapshot"}"#;
+const DELIVERY_SETUP: &str = "Private delivery needs setup.";
+const WAITING_FOR_ACCOUNT: &str = "Waiting for the installation’s account.";
 
 #[test]
 fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
@@ -61,9 +64,12 @@ fn check_paired_recovery(kind: BackupKind) {
         let pairing = mac.join(".monitor-pairing");
         (mac, pairing)
     };
+    // Any request from the existing delivery worker is confined to this
+    // loopback listener. The chooser must not need a response from it.
+    let proxy = native_enrollment.then(|| TcpListener::bind("127.0.0.1:0").unwrap());
     let open_owner = || {
-        if native_enrollment {
-            Native::default_home(&home)
+        if let Some(proxy) = &proxy {
+            Native::default_home(&home, proxy.local_addr().unwrap())
         } else {
             Native::open(&mac)
         }
@@ -114,7 +120,11 @@ fn check_paired_recovery(kind: BackupKind) {
     let installation_key = scratch.0.join("installation-public-key.txt");
     private_write(&installation_key, source_key.as_bytes());
     if native_enrollment {
-        confirm_introduction(&mut open_owner(), &app, &inbox, source_key.trim());
+        let mut owner = open_owner();
+        assert_pairing_status(&mut owner, None);
+        confirm_introduction(&mut owner, &app, &inbox, source_key.trim());
+        assert_pairing_status(&mut owner, Some(DELIVERY_SETUP));
+        owner.finish();
     } else {
         successful(
             binary()
@@ -134,6 +144,31 @@ fn check_paired_recovery(kind: BackupKind) {
             .output()
             .unwrap(),
     );
+    if native_enrollment {
+        let mut owner = open_owner();
+        assert_pairing_status(&mut owner, Some(DELIVERY_SETUP));
+        configure_chooser_delivery(&runner_pairing, &owner_pairing);
+        assert_pairing_status(&mut owner, Some(WAITING_FOR_ACCOUNT));
+        owner.finish();
+
+        let mut owner = open_owner();
+        assert_pairing_status(&mut owner, Some(WAITING_FOR_ACCOUNT));
+        for (file, index) in [("pairing-service-ca.der", 10), ("peer-code-key.txt", 66)] {
+            let file = owner_pairing.join(file);
+            let original = fs::read(&file).unwrap();
+            let mut substituted = original.clone();
+            substituted[index] = if substituted[index] == b'0' {
+                b'1'
+            } else {
+                b'0'
+            };
+            private_write(&file, &substituted);
+            assert_pairing_status(&mut owner, Some(DELIVERY_SETUP));
+            private_write(&file, &original);
+            assert_pairing_status(&mut owner, Some(WAITING_FOR_ACCOUNT));
+        }
+        owner.finish();
+    }
 
     let runtime = Process::start(&source);
     let mut source_app = Native::open(&source_root);
@@ -255,17 +290,27 @@ fn check_paired_recovery(kind: BackupKind) {
     let mut bad_request = request.clone();
     *bad_request.last_mut().unwrap() ^= 1;
     private_write(&inbox.join("words-request"), &bad_request);
-    assert!(string_field(&owner_app.request(SNAPSHOT), "pairedMonitor").is_none());
+    let refused = owner_app.request(SNAPSHOT);
+    assert!(string_field(&refused, "pairedMonitor").is_none());
+    if native_enrollment {
+        assert_eq!(
+            string_field(&refused, "pairingStatus"),
+            Some(WAITING_FOR_ACCOUNT)
+        );
+    }
     assert!(!proof_outbox.exists());
     private_write(&inbox.join("words-request"), &request);
+    let delivered = owner_app.request(SNAPSHOT);
     assert_eq!(
-        string_field(&owner_app.request(SNAPSHOT), "pairedMonitor"),
+        string_field(&delivered, "pairedMonitor"),
         Some("Disposable runner")
     );
+    assert!(string_field(&delivered, "pairingStatus").is_none());
     assert!(!mac.join(".monitors").exists());
 
     let selected = owner_app.request(r#"{"action":"monitor_accept_paired"}"#);
     public_snapshot(&selected, &first.address);
+    assert!(string_field(&selected, "pairingStatus").is_none());
     assert_eq!(string_field(&selected, "clientGrant"), Some("active"));
     let name = string_field(&selected, "name").unwrap();
     let change = string_field(&selected, "changePreview").unwrap();
@@ -384,6 +429,7 @@ fn check_paired_recovery(kind: BackupKind) {
     owner_app.finish();
     fs::rename(&inbox, scratch.0.join("unavailable-inbox")).unwrap();
     let mut owner_app = open_owner();
+    assert_pairing_status(&mut owner_app, None);
     let reopened = owner_app.request(&format!(r#"{{"action":"monitor_open","name":"{name}"}}"#));
     public_snapshot(&reopened, &first.address);
     assert!(reopened.contains(r#""recoveryConfigured":true"#));
@@ -501,6 +547,39 @@ fn check_paired_recovery(kind: BackupKind) {
     restored_runtime.stop(&restored_path);
 }
 
+fn assert_pairing_status(owner: &mut Native, expected: Option<&str>) {
+    let snapshot = owner.request(SNAPSHOT);
+    assert!(!snapshot.contains(r#""error":"#));
+    assert_eq!(string_field(&snapshot, "pairingStatus"), expected);
+    assert!(string_field(&snapshot, "pairedMonitor").is_none());
+}
+
+fn configure_chooser_delivery(runner: &Path, owner: &Path) {
+    successful(
+        binary()
+            .args(["backup-handoff", "pair-owner"])
+            .arg(runner)
+            .arg(owner.join("owner-public-key.txt"))
+            .output()
+            .unwrap(),
+    );
+    let card = fs::read_to_string(runner.join("owner-code-key.txt")).unwrap();
+    let ca = include_bytes!("fixtures/pairing-test-ca.der");
+    let config = format!(
+        r#"{{"url":"https://delivery.invalid/v1/pairing/{}","peerRecipientCard":"{}","caSha256":"{}","caDerHex":"{}"}}"#,
+        "ab".repeat(32),
+        card.trim(),
+        hex(&sha256(ca)),
+        hex(ca),
+    );
+    successful(input(
+        binary()
+            .args(["backup-handoff", "configure-pairing-https"])
+            .arg(owner),
+        config.as_bytes(),
+    ));
+}
+
 fn confirm_introduction(owner: &mut Native, app: &Path, inbox: &Path, runner: &str) {
     let signer = [42; 32];
     let state = app.join("Owner Handoff State");
@@ -512,6 +591,7 @@ fn confirm_introduction(owner: &mut Native, app: &Path, inbox: &Path, runner: &s
     );
     let waiting = owner.request(SNAPSHOT);
     assert!(!waiting.contains("\"pairingConfirmation\"") && !waiting.contains("\"error\""));
+    assert!(string_field(&waiting, "pairingStatus").is_none());
     let mac = fs::read_to_string(state.join("enrollment-public-key.txt")).unwrap();
     let expires = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -538,6 +618,7 @@ fn confirm_introduction(owner: &mut Native, app: &Path, inbox: &Path, runner: &s
     assert_eq!(string_field(&pending, "runnerKey"), Some(runner));
     assert_eq!(string_field(&pending, "macKey"), Some(mac.trim()));
     assert!(string_field(&pending, "pairedMonitor").is_none());
+    assert!(string_field(&pending, "pairingStatus").is_none());
     assert!(!app.join("Olivine Pairing/peer.key").exists());
     let confirmed = owner.request(&format!(
         r#"{{"action":"monitor_confirm_pairing","id":"{id}"}}"#
@@ -691,9 +772,14 @@ impl Native {
         Self::start(setup(root, "wallet"))
     }
 
-    fn default_home(home: &Path) -> Self {
+    fn default_home(home: &Path, loopback_proxy: SocketAddr) -> Self {
         let mut command = binary();
-        command.args(["setup", "wallet"]).env("HOME", home);
+        command
+            .args(["setup", "wallet"])
+            .env("HOME", home)
+            .env("https_proxy", format!("http://{loopback_proxy}"))
+            .env_remove("no_proxy")
+            .env_remove("NO_PROXY");
         Self::start(command)
     }
 

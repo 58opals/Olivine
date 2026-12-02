@@ -12,6 +12,7 @@ struct WalletReply: Decodable {
     let monitors: [String]?
     let pairingConfirmation: PairingConfirmation?
     let pairedMonitor: String?
+    let pairingStatus: String?
     let monitor: MonitorOverview?
     let recoveryProof: String?
 }
@@ -212,6 +213,7 @@ final class WalletSession {
     private(set) var monitors: [String] = []
     private(set) var pairingConfirmation: PairingConfirmation?
     private(set) var pairedMonitor: String?
+    private(set) var pairingStatus: String?
     private(set) var monitor: MonitorOverview?
     private(set) var payment: WalletPayment?
     private(set) var notices: [String] = []
@@ -310,6 +312,7 @@ final class WalletSession {
                 monitors = reply.monitors ?? []
                 pairingConfirmation = reply.pairingConfirmation
                 pairedMonitor = reply.pairedMonitor
+                pairingStatus = reply.pairingStatus
                 monitor = reply.monitor
                 payment = reply.payment
                 notices = reply.messages
@@ -351,6 +354,7 @@ final class WalletSession {
             guard actionVersion == version else { return }
             guard let reply else {
                 pairingConfirmation = nil
+                pairingStatus = nil
                 if monitor != nil { endSelection(connectionError) }
                 return
             }
@@ -364,6 +368,7 @@ final class WalletSession {
             monitors = reply.monitors ?? []
             pairingConfirmation = reply.pairingConfirmation
             pairedMonitor = reply.pairedMonitor
+            pairingStatus = reply.pairingStatus
             payment = reply.payment
         }
     }
@@ -376,6 +381,7 @@ final class WalletSession {
         monitor = nil
         pairingConfirmation = nil
         pairedMonitor = nil
+        pairingStatus = nil
         payment = nil
         backup = nil
         recoveryProof = nil

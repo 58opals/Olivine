@@ -126,6 +126,10 @@ struct WalletWindow: View {
                     LabeledContent("Installation", value: pairedMonitor)
                     Button("Add Monitor") { session.send("monitor_accept_paired") }
                 }
+            } else if let pairingStatus = session.pairingStatus {
+                Section("Paired Installation") {
+                    Text(verbatim: pairingStatus)
+                }
             }
             if !session.monitors.isEmpty {
                 Section("Open a Monitor") {

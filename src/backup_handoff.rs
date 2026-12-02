@@ -21,7 +21,7 @@ pub(crate) use code_check::RecoveryDelivery;
 pub(crate) use code_check::{
     MonitorUpdate, RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup,
     parse_monitor_delivery, receive_monitor_https, receive_monitor_update_https,
-    receive_recovery_backup_https, submit_monitor_proof_https,
+    receive_recovery_backup_https, submit_monitor_proof_https, validate_monitor_delivery,
 };
 pub use code_check::{
     MonitorUpdateKind, publish_monitor_https, publish_monitor_update_https,

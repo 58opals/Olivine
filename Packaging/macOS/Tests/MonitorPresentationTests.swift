@@ -100,6 +100,7 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(wallet.name == "Personal")
     #expect(wallet.transactions.first?.incoming == 10_000)
     #expect(reply.pairingConfirmation == nil)
+    #expect(reply.pairingStatus == nil)
     #expect(reply.monitors == nil)
     #expect(reply.monitor == nil)
 }
@@ -121,6 +122,17 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(confirmation.request == "installation-request")
     #expect(confirmation.runnerKey == runnerKey)
     #expect(confirmation.macKey == macKey)
+    #expect(reply.pairedMonitor == nil)
+}
+
+@Test(arguments: [nil, "Private delivery needs setup.", "Waiting for the installation’s account."] as [String?])
+func pairedInstallationStatusIsOptional(status: String?) throws {
+    let field = status.map { ", \"pairingStatus\": \"\($0)\"" } ?? ""
+    let reply = try JSONDecoder().decode(
+        WalletReply.self, from: Data("{\"names\":[],\"messages\":[]\(field)}".utf8)
+    )
+    #expect(reply.pairingStatus == status)
+    #expect(reply.pairingConfirmation == nil)
     #expect(reply.pairedMonitor == nil)
 }
 

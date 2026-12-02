@@ -7,6 +7,8 @@ use super::super::{
     VerifiedRequest, WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof, hpke,
     issue_words_for_recipient_via, match_monitor_request, monitor, read_owner_selected, shared,
 };
+#[cfg(target_os = "macos")]
+use super::super::{owner_location::MonitorPins, proof::RECIPIENT_CARD_LEN};
 use super::{
     Result, Sealed, Unavailable, accept_sealed_confirmation, check_confirmed_recipient, digest,
     envelope, load_intent, paired_identities, recipient_secret, sealed_confirmation, sealed_offer,
@@ -141,6 +143,11 @@ impl Service {
         Endpoint::parse(&format!("{}/{record}", self.base)).map_err(|_| Unavailable)
     }
 
+    fn validate_trust(&self) -> Result<()> {
+        https::validate_pairing_configuration(&self.offer, self.ca.as_deref())
+            .map_err(|_| Unavailable)
+    }
+
     pub(super) fn receive<const N: usize>(&self, endpoint: &Endpoint) -> Result<[u8; N]> {
         https::pairing_delivery(endpoint, self.ca.as_deref(), None, N)
             .map_err(|_| Unavailable)?
@@ -153,6 +160,19 @@ impl Service {
             .map(|_| ())
             .map_err(|_| Unavailable)
     }
+}
+
+/// Check locally provisioned monitor delivery against a completed pairing.
+#[cfg(target_os = "macos")]
+pub(crate) fn validate_monitor_delivery(pins: &MonitorPins) -> Result<()> {
+    let service = Service::load(&pins.pairing)?;
+    let card = read_private_bounded(&pins.pairing, PEER_CARD, RECIPIENT_CARD_LEN * 2 + 1)
+        .map_err(|_| Unavailable)?;
+    let recipient = shared::verify_recipient_card(&card, &pins.owner, &pins.source)?;
+    if https::x25519::shared_secret(&[42; 32], &recipient).is_none() {
+        return Err(Unavailable);
+    }
+    service.validate_trust()
 }
 
 /// The authenticated peer and configured HTTPS route for one recovery enrollment.
@@ -178,11 +198,7 @@ impl RecoveryDelivery {
         if https::x25519::shared_secret(&[42; 32], &delivery.recipient).is_none() {
             return Err(Unavailable);
         }
-        https::validate_pairing_configuration(
-            &delivery.service.offer,
-            delivery.service.ca.as_deref(),
-        )
-        .map_err(|_| Unavailable)?;
+        delivery.service.validate_trust()?;
         Ok(delivery)
     }
 

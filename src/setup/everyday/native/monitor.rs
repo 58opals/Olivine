@@ -10,7 +10,7 @@ mod updates;
 
 use super::super::{FORM, ProtectedForm, Result, UNAVAILABLE, field};
 use crate::{
-    backup_handoff::enrollment,
+    backup_handoff::{enrollment, monitor_pins, validate_monitor_delivery},
     contextual::Profile,
     json::{self, Limits, Value, object, string},
     runtime_client::CredentialName,
@@ -203,7 +203,8 @@ impl Session {
             Some(catalog) => names(&catalog)?,
             None => Vec::new(),
         };
-        if !names.is_empty() {
+        let has_monitors = !names.is_empty();
+        if has_monitors {
             fields.push((
                 "monitors",
                 Value::Array(names.into_iter().map(string).collect()),
@@ -212,12 +213,14 @@ impl Session {
         if let Some(selected) = &self.selected {
             fields.push(("monitor", selected.snapshot(root, self.home.as_deref())?));
         } else {
+            let mut awaiting_confirmation = false;
             if let Some(home) = self.home.as_deref() {
                 root.verify().map_err(|_| PAIRING_ERROR)?;
                 let source = root.child(inbox::INBOX).join(INTRODUCTION_FILE);
                 if let Some(introduction) =
                     enrollment::pending(home, &source, now()).map_err(|_| PAIRING_ERROR)?
                 {
+                    awaiting_confirmation = true;
                     fields.push((
                         "pairingConfirmation",
                         object([
@@ -232,6 +235,17 @@ impl Session {
             }
             if let Some(pending) = inbox::Pending::read(root, self.home.as_deref()) {
                 fields.push(("pairedMonitor", string(pending.offer.installation)));
+            } else if !has_monitors
+                && !awaiting_confirmation
+                && let Some(home) = self.home.as_deref()
+                && let Ok(Some(pins)) = monitor_pins(home)
+            {
+                let message = if validate_monitor_delivery(&pins).is_ok() {
+                    "Waiting for the installation’s account."
+                } else {
+                    "Private delivery needs setup."
+                };
+                fields.push(("pairingStatus", string(message)));
             }
         }
         if let Some(proof) = self.recovery_proof.take() {

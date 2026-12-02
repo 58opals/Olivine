@@ -23,6 +23,7 @@ pub(crate) use delivery::RecoveryDelivery;
 pub(crate) use delivery::{
     RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup, parse_monitor_delivery,
     receive_monitor_https, receive_recovery_backup_https, submit_monitor_proof_https,
+    validate_monitor_delivery,
 };
 pub use delivery::{
     accept_https_recovery_code_check, confirm_https_recovery_code_check,

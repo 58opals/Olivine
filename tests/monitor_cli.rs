@@ -25,17 +25,7 @@ const ACCOUNT_PATH: &str = "m/11'/1/7'";
 
 // A synthetic P-256 root with CA and keyCertSign set, valid 2020–2049. Its
 // private key was discarded. The preview validates this anchor offline.
-const DELIVERY_CA: &str = concat!(
-    "308201493081f0a003020102020101300a06082a8648ce3d040302301c311a301806035504030c11",
-    "4f6c6976696e65205465737420526f6f74301e170d3230303130313030303030305a170d34393132",
-    "33313233353935395a301c311a301806035504030c114f6c6976696e65205465737420526f6f7430",
-    "59301306072a8648ce3d020106082a8648ce3d03010703420004ad9a592705ea8ba1ecca50f91c8a",
-    "2a8b0721d568a58b61e75a6ede22efcec074481ae816bcb0c0c8162ac5bf74146693a0a115211868",
-    "ed907d90bccc02994fa6a3233021300f0603551d130101ff040530030101ff300e0603551d0f0101",
-    "ff040403020204300a06082a8648ce3d040302034800304502202a9a6844f5c63443c5446785b08e",
-    "a404e4d0845d2900cf35d77539c0c5542bc4022100ac6b5e4dc214294c9251a59f2d13c97da1448e",
-    "3ab710f58e42088db296a08549",
-);
+const DELIVERY_CA: &[u8] = include_bytes!("fixtures/pairing-test-ca.der");
 
 struct Scratch(PathBuf);
 
@@ -462,9 +452,10 @@ fn recovery_enrollment_previews_its_binding_and_refuses_unapproved_scope() {
     cli_pin(&runner, owner_public.trim());
     let card = fs::read_to_string(owner.join("owner-code-key.txt")).unwrap();
     let service = format!("https://delivery.invalid/v1/pairing/{}", "ab".repeat(32));
-    let ca_pin = hex(&sha256(&unhex(DELIVERY_CA)));
+    let ca_pin = hex(&sha256(DELIVERY_CA));
+    let ca_der = hex(DELIVERY_CA);
     let config = format!(
-        r#"{{"url":"{service}","caSha256":"{ca_pin}","caDerHex":"{DELIVERY_CA}","peerRecipientCard":"{}"}}"#,
+        r#"{{"url":"{service}","caSha256":"{ca_pin}","caDerHex":"{ca_der}","peerRecipientCard":"{}"}}"#,
         card.trim()
     );
     success(
@@ -535,7 +526,7 @@ fn recovery_enrollment_previews_its_binding_and_refuses_unapproved_scope() {
         ("owner_signing_sha256", unhex(owner_public.trim())),
         ("owner_recipient_sha256", unhex(&card[2..66])),
         ("service_url_sha256", service.into_bytes()),
-        ("service_ca_sha256", unhex(DELIVERY_CA)),
+        ("service_ca_sha256", DELIVERY_CA.to_vec()),
     ] {
         assert_eq!(text_field(&preview, field), hex(&sha256(&bytes)), "{field}");
     }
