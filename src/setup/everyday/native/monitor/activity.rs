@@ -10,7 +10,7 @@ use crate::{
     wallet_disk::{PrivateStateFile, read_private_bounded},
     wallet_scan::{ChainPoint, RECOVERY_BRANCH_LIMIT, TransactionRecord},
     wallet_state::hex,
-    watch_only::{Monitor, MonitorActivity, MonitorObservation, MonitorStatus},
+    watch_only::{Monitor, MonitorActivity, MonitorObservation, MonitorProgress, MonitorStatus},
 };
 use std::{
     cmp::Reverse,
@@ -38,6 +38,7 @@ pub(super) struct Activity {
 struct Snapshot {
     status: MonitorStatus,
     last_verified: Option<Observation>,
+    progress: Option<MonitorProgress>,
 }
 
 #[derive(Clone)]
@@ -85,6 +86,7 @@ impl Activity {
         let snapshot = Arc::new(Mutex::new(Snapshot {
             status,
             last_verified,
+            progress: None,
         }));
         let signal = Arc::clone(&stop);
         let output = Arc::clone(&snapshot);
@@ -103,7 +105,13 @@ impl Activity {
                         saved = Some((view.selected_tip, view.checked_utc));
                     }
                     if let Ok(mut snapshot) = output.lock() {
-                        snapshot.status = next.status;
+                        snapshot.status =
+                            if next.status == MonitorStatus::Disconnected && next.made_progress {
+                                MonitorStatus::Incomplete
+                            } else {
+                                next.status
+                            };
+                        snapshot.progress = next.progress;
                         if let Some(mut view) = observation {
                             if let Some(previous) = &snapshot.last_verified
                                 && previous.selected_tip == view.selected_tip
@@ -145,6 +153,8 @@ fn run(
     let unavailable = || MonitorActivity {
         status: MonitorStatus::Unavailable,
         last_verified: None,
+        progress: None,
+        made_progress: false,
     };
     let Ok(scripts) = scripts(offer, stop) else {
         update(unavailable());
@@ -161,47 +171,49 @@ fn run(
     let mut disconnected = None;
     let mut monitor = None;
     while !stop.load(Ordering::Relaxed) {
-        peer = peer.or_else(|| {
-            // Look for a distinct peer first. The last peer can recover even
-            // when DNS is unavailable or returns no usable replacement.
-            peer_discovery::select_available(disconnected, || stop.load(Ordering::Relaxed))
-                .ok()
-                .or(disconnected)
-        });
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        let next = if let Some(address) = peer {
-            if monitor.is_none() {
-                monitor = open(offer, directory, scratch.0.path(), address, scripts.clone()).ok();
-                if let Some(view) = monitor.as_ref().and_then(Monitor::last_verified)
-                    && !stop.load(Ordering::Relaxed)
-                {
-                    update(MonitorActivity {
-                        status: MonitorStatus::Stale,
-                        last_verified: Some(view.clone()),
-                    });
-                }
-            }
+        if monitor.is_none() {
+            // Replay verified local progress even if no route has been discovered.
+            monitor = open(offer, directory, scratch.0.path(), peer, scripts.clone()).ok();
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            monitor.as_mut().map_or_else(unavailable, |monitor| {
+            if let Some(monitor) = &monitor {
+                let status = if peer.is_none() {
+                    MonitorStatus::Disconnected
+                } else if monitor.last_verified().is_some() {
+                    MonitorStatus::Stale
+                } else {
+                    MonitorStatus::Incomplete
+                };
+                update(monitor.activity(status));
+            }
+        }
+        let next = if let Some(monitor) = &mut monitor {
+            peer = peer.or_else(|| {
+                // Try another peer first, then retry the previous peer if no
+                // usable replacement is available.
+                peer_discovery::select_available(disconnected, || stop.load(Ordering::Relaxed))
+                    .ok()
+                    .or(disconnected)
+            });
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Some(address) = peer {
                 monitor.set_peer(address);
                 monitor.refresh()
-            })
-        } else {
-            MonitorActivity {
-                status: MonitorStatus::Disconnected,
-                last_verified: None,
+            } else {
+                monitor.activity(MonitorStatus::Disconnected)
             }
+        } else {
+            unavailable()
         };
         if stop.load(Ordering::Relaxed) {
             break;
         }
         let status = next.status;
         if automatic {
-            if status == MonitorStatus::Disconnected && peer.is_some() {
+            if status == MonitorStatus::Disconnected && !next.made_progress && peer.is_some() {
                 disconnected = peer.take();
             } else if matches!(status, MonitorStatus::Current | MonitorStatus::Stale)
                 && let Some(address) = peer
@@ -249,7 +261,7 @@ fn open(
     offer: &Offer,
     path: &Path,
     spool: &Path,
-    peer: SocketAddr,
+    peer: Option<SocketAddr>,
     scripts: Vec<[u8; 25]>,
 ) -> Result<Monitor, &'static str> {
     const ERROR: &str = "The verified history store is unavailable.";
@@ -263,7 +275,7 @@ fn open(
         Ok(_) => false,
         Err(_) => return Err(ERROR),
     };
-    Monitor::open(
+    Monitor::open_with_optional_peer(
         offer.profile,
         peer,
         &checkpoint_context(offer.profile)?,
@@ -322,8 +334,20 @@ impl Selected {
         };
         fields.push(("status", string(status)));
         let last = view.as_ref().and_then(|view| view.last_verified.as_ref());
-        let complete = last.is_some()
-            && matches!(status, "connected" | "stale" | "disconnected")
+        let progress = view.as_ref().and_then(|view| view.progress);
+        if let Some(progress) = progress {
+            let mut fields_at_tip = vec![("selectedTip", point(progress.selected_tip))];
+            if let Some(scanned) = progress.scanned_tip {
+                fields_at_tip.push(("scannedTip", point(scanned)));
+            }
+            fields.push(("chainProgress", object(fields_at_tip)));
+        }
+        let complete = last.is_some_and(|last| {
+            progress.is_some_and(|progress| {
+                progress.selected_tip == last.selected_tip
+                    && progress.scanned_tip == Some(progress.selected_tip)
+            })
+        }) && matches!(status, "connected" | "stale" | "disconnected")
             && self.offer.history_start.is_some();
         fields.push(("historyComplete", Value::Bool(complete)));
         let (receive_end, change_end) = if self.activity.is_some() {
@@ -340,6 +364,10 @@ impl Selected {
             })),
         ));
         if let Some(verified) = last {
+            fields.push((
+                "lastVerifiedHistoryComplete",
+                Value::Bool(self.offer.history_start.is_some()),
+            ));
             fields.push(("height", number(verified.selected_tip.height)));
             fields.push((
                 "blockHash",
@@ -375,6 +403,13 @@ impl Selected {
             })
             .collect()
     }
+}
+
+fn point(point: ChainPoint) -> Value {
+    object([
+        ("height", number(point.height)),
+        ("blockHash", string(display_hash(point.hash))),
+    ])
 }
 
 fn display_hash(mut bytes: [u8; 32]) -> String {

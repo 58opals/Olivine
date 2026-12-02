@@ -17,6 +17,58 @@ func balanceLabelsDescribeFreshnessAndCoverage(status: String, complete: Bool, l
     #expect(monitor.balanceTitle == label)
 }
 
+@Test(arguments: [
+    ("syncing", false, true, "Last verified balance"),
+    ("disconnected", false, true, "Last verified balance"),
+    ("syncing", true, false, "Last verified subtotal"),
+])
+func balanceUsesItsOwnCoverageDuringBranchChanges(
+    status: String, branchComplete: Bool, balanceComplete: Bool, label: String
+) throws {
+    let reply = try monitorReply(status: status, complete: branchComplete, activityJSON: """
+        \(verifiedActivityJSON),
+        "chainProgress": {
+          "selectedTip": {"height":108,"blockHash":"selected-header"},
+          "scannedTip": {"height":99,"blockHash":"scanned-block"}
+        },
+        "lastVerifiedHistoryComplete": \(balanceComplete)
+        """)
+    let monitor = try #require(reply.monitor)
+    let progress = try #require(monitor.chainProgress)
+    let transaction = try #require(monitor.transactions.first)
+
+    #expect(progress.selectedTip.height == 108)
+    #expect(progress.selectedTip.blockHash == "selected-header")
+    #expect(progress.scannedTip?.height == 99)
+    #expect(progress.scannedTip?.blockHash == "scanned-block")
+    #expect(monitor.height == 104)
+    #expect(monitor.blockHash == "balance-block")
+    #expect(monitor.confirmed == 6_800)
+    #expect(monitor.confirmations(for: transaction) == 1)
+    #expect(monitor.historyComplete == branchComplete)
+    #expect(monitor.balanceTitle == label)
+}
+
+@Test(arguments: [false, true])
+func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool) throws {
+    let scannedTip = hasScannedBlock ? #", "scannedTip": {"height":99,"blockHash":"scanned-block"}"# : ""
+    let reply = try monitorReply(status: "syncing", complete: false, activityJSON: """
+        "chainProgress": {
+          "selectedTip": {"height":108,"blockHash":"selected-header"}\(scannedTip)
+        },
+        "transactions": []
+        """)
+    let monitor = try #require(reply.monitor)
+    let progress = try #require(monitor.chainProgress)
+
+    #expect(progress.selectedTip.height == 108)
+    #expect(progress.scannedTip?.height == (hasScannedBlock ? 99 : nil))
+    #expect(monitor.height == nil)
+    #expect(monitor.confirmed == nil)
+    #expect(monitor.transactions.isEmpty)
+    #expect(monitor.balanceTitle == "Verified balance")
+}
+
 @Test func confirmationsUseTheVerifiedTipAndAttributionComesFromTheReceiptField() throws {
     let reply = try monitorReply(status: "disconnected", complete: true)
     let monitor = try #require(reply.monitor)
@@ -69,7 +121,21 @@ func chatReviewPreferenceKeepsTheAuthenticatedReport(reviewJSON: String?, label:
     #expect(report.clientGrant == "active")
 }
 
-private func monitorReply(status: String, complete: Bool, reviewJSON: String? = nil) throws -> WalletReply {
+private let verifiedActivityJSON = """
+    "height":104, "blockHash":"balance-block", "lastChecked":1799999999, "confirmed":6800,
+    "transactions":[
+      {"id":"authenticated", "height":104, "incoming":5300, "outgoing":10000,
+       "fee":200, "confirmedBy":"Example Runner", "paid":4500},
+      {"id":"observed", "height":102, "incoming":2300, "outgoing":4900},
+      {"id":"future", "height":105, "incoming":10000, "outgoing":0,
+       "confirmedBy":"Example Runner"}
+    ]
+    """
+
+private func monitorReply(
+    status: String, complete: Bool, reviewJSON: String? = nil,
+    activityJSON: String = verifiedActivityJSON
+) throws -> WalletReply {
     let review = reviewJSON.map { ", \"review\": \($0)" } ?? ""
     return try JSONDecoder().decode(WalletReply.self, from: Data("""
         {
@@ -77,19 +143,13 @@ private func monitorReply(status: String, complete: Bool, reviewJSON: String? = 
           "monitor":{
             "name":"Example Monitor", "runnerName":"Example Runner", "network":"chipnet",
             "path":"m/44'/1'/0'", "identity":"example-identity", "receiveAddress":"example-address",
-            "status":"\(status)", "height":104, "receiveEnd":64, "changeEnd":64,
+            "status":"\(status)", "receiveEnd":64, "changeEnd":64,
             "historyComplete":\(complete), "recoveryConfigured":false,
             "permissions":{
               "observedAt":1800000000, "source":"Example Runner", "spending":"Owner approval",
               "clientGrant":"active", "capabilityNames":["read","receive"], "stale":true\(review)
             },
-            "transactions":[
-              {"id":"authenticated", "height":104, "incoming":5300, "outgoing":10000,
-               "fee":200, "confirmedBy":"Example Runner", "paid":4500},
-              {"id":"observed", "height":102, "incoming":2300, "outgoing":4900},
-              {"id":"future", "height":105, "incoming":10000, "outgoing":0,
-               "confirmedBy":"Example Runner"}
-            ]
+            \(activityJSON)
           }
         }
         """.utf8))

@@ -23,7 +23,9 @@ use crate::{
     wallet_scan::{ChainPoint, Totals, TransactionRecord, Utxo},
 };
 
-pub use state::monitor::{Monitor, MonitorActivity, MonitorObservation, MonitorStatus};
+pub use state::monitor::{
+    Monitor, MonitorActivity, MonitorObservation, MonitorProgress, MonitorStatus,
+};
 use state::{Outcome, StartError, State, View};
 
 const VERSION_1: u32 = 1;

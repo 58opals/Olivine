@@ -1,4 +1,4 @@
-use super::{B, B2, FLOOR, FORK_SCRIPT, LOSING_TIP, WINNING_TIP, support};
+use super::{B, B2, CHECKPOINT, FLOOR, FORK_SCRIPT, LOSING_TIP, WINNING_TIP, support};
 use olivine::{
     contextual::{Profile, checkpoint_context},
     watch_only::{Monitor, MonitorStatus},
@@ -64,6 +64,11 @@ fn monitor_reopens_last_verified_activity_during_an_interrupted_reorganization()
         let (peer, server) = scripted_peer(scope, &plans);
         let mut monitor = open(peer, true, scripts.clone()).unwrap();
         assert!(monitor.last_verified().is_none());
+        assert_eq!(
+            monitor.progress().selected_tip.hash,
+            displayed_hash(CHECKPOINT)
+        );
+        assert_eq!(monitor.progress().scanned_tip, None);
 
         let result = monitor.refresh();
         assert_eq!(result.status, MonitorStatus::Stale);
@@ -76,6 +81,17 @@ fn monitor_reopens_last_verified_activity_during_an_interrupted_reorganization()
 
         let interrupted = monitor.refresh();
         assert_eq!(interrupted.status, MonitorStatus::Disconnected);
+        assert!(interrupted.made_progress);
+        let progress = interrupted.progress.unwrap();
+        assert_eq!(progress.selected_tip.height, FLOOR + 3);
+        assert_eq!(progress.selected_tip.hash, displayed_hash(WINNING_TIP));
+        let scanned = progress.scanned_tip.unwrap();
+        assert_eq!(scanned.height, FLOOR + 2);
+        // The intermediate block on branch B, independently identified by the fixture.
+        assert_eq!(
+            scanned.hash,
+            displayed_hash("000000007a6a6734f997416daf3916813ae2fa3188c9c4beca39a355b7a2f61e")
+        );
         let retained = interrupted.last_verified.unwrap();
         assert_eq!(retained.selected_tip, observation.selected_tip);
         assert_eq!(retained.checked_utc, observation.checked_utc);
@@ -87,6 +103,7 @@ fn monitor_reopens_last_verified_activity_during_an_interrupted_reorganization()
         other_scope[0][18] = 1;
         assert!(open(peer, false, other_scope).is_err());
         let mut reopened = open(peer, false, scripts.clone()).unwrap();
+        assert_eq!(reopened.progress(), progress);
         let cached = reopened.last_verified().unwrap();
         assert_eq!(cached.selected_tip, observation.selected_tip);
         assert_eq!(cached.totals, observation.totals);
@@ -110,7 +127,12 @@ fn monitor_reopens_last_verified_activity_during_an_interrupted_reorganization()
             ]
         );
 
-        assert_eq!(reopened.refresh().status, MonitorStatus::Disconnected);
+        let disconnected = reopened.refresh();
+        assert_eq!(disconnected.status, MonitorStatus::Disconnected);
+        assert!(!disconnected.made_progress);
+        let complete = disconnected.progress.unwrap();
+        assert_eq!(complete.selected_tip, replacement.selected_tip);
+        assert_eq!(complete.scanned_tip, Some(replacement.selected_tip));
         drop(reopened);
         let offline = open(peer, false, scripts).unwrap();
         assert_eq!(

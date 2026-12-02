@@ -74,6 +74,8 @@ struct MonitorOverview: Decodable {
     let lastChecked: UInt64?
     let confirmed: UInt64?
     let historyComplete: Bool
+    let lastVerifiedHistoryComplete: Bool?
+    let chainProgress: ChainProgress?
     let coverageStart: UInt64?
     let receiveEnd: UInt32
     let changeEnd: UInt32
@@ -81,6 +83,16 @@ struct MonitorOverview: Decodable {
     let permissions: Permissions?
     let recoveryConfigured: Bool
     let recoveryHandoffAvailable: Bool?
+
+    struct ChainProgress: Decodable {
+        struct Tip: Decodable {
+            let height: UInt64
+            let blockHash: String
+        }
+
+        let selectedTip: Tip
+        let scannedTip: Tip?
+    }
 
     enum ChainStatus: String, Decodable {
         case connected, disconnected, syncing, offline, stale, unavailable
@@ -131,7 +143,8 @@ struct MonitorOverview: Decodable {
     }
 
     var balanceTitle: String {
-        switch (status, historyComplete) {
+        guard height != nil else { return "Verified balance" }
+        return switch (status, lastVerifiedHistoryComplete ?? historyComplete) {
         case (.connected, true): "Verified balance"
         case (.connected, false): "Verified subtotal"
         case (_, true): "Last verified balance"

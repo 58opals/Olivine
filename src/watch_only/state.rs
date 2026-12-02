@@ -128,7 +128,7 @@ fn empty(path: &Path) -> bool {
 }
 
 pub(super) struct State {
-    peer: SocketAddr,
+    peer: Option<SocketAddr>,
     scratch: Scratch,
     chain: Chain,
     download_cursor: Hash,
@@ -150,12 +150,12 @@ impl State {
         if !peer.ip().is_loopback() || peer.port() == 0 {
             return Err(StartError::Invalid);
         }
-        Self::open(profile, peer, context, spool)
+        Self::open(profile, Some(peer), context, spool)
     }
 
     fn open(
         profile: Profile,
-        peer: SocketAddr,
+        peer: Option<SocketAddr>,
         context: &[[u8; 80]],
         spool: PathBuf,
     ) -> Result<Self, StartError> {
@@ -263,13 +263,14 @@ impl State {
             return Err(Status::Incomplete);
         }
         self.verify_store()?;
+        let peer = self.peer.ok_or(Status::Disconnected)?;
         let deadline = peer::operation_deadline(REFRESH_TIMEOUT).map_err(acquisition)?;
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .filter(|duration| !duration.is_zero())
             .ok_or(Status::Unavailable)?;
         let mut connection = Connection::open(
-            self.peer,
+            peer,
             self.chain.profile(),
             remaining,
             if self.monitor.is_some() {

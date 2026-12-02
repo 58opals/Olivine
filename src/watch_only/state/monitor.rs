@@ -27,6 +27,14 @@ pub enum MonitorStatus {
 pub struct MonitorActivity {
     pub status: MonitorStatus,
     pub last_verified: Option<MonitorObservation>,
+    pub progress: Option<MonitorProgress>,
+    pub made_progress: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonitorProgress {
+    pub selected_tip: ChainPoint,
+    pub scanned_tip: Option<ChainPoint>,
 }
 
 pub(super) struct Scope {
@@ -46,12 +54,23 @@ impl Monitor {
         spool: PathBuf,
         store: PathBuf,
         create: bool,
+        scripts: Vec<[u8; 25]>,
+    ) -> Result<Self, &'static str> {
+        Self::open_with_optional_peer(profile, Some(peer), context, spool, store, create, scripts)
+    }
+
+    pub(crate) fn open_with_optional_peer(
+        profile: Profile,
+        peer: Option<SocketAddr>,
+        context: &[[u8; 80]],
+        spool: PathBuf,
+        store: PathBuf,
+        create: bool,
         mut scripts: Vec<[u8; 25]>,
     ) -> Result<Self, &'static str> {
-        if peer.port() == 0
-            || peer.ip().is_unspecified()
-            || peer.ip().is_multicast()
-            || scripts.is_empty()
+        if peer.is_some_and(|peer| {
+            peer.port() == 0 || peer.ip().is_unspecified() || peer.ip().is_multicast()
+        }) || scripts.is_empty()
             || scripts.len() > 2 * crate::wallet_scan::RECOVERY_BRANCH_LIMIT as usize
             || scripts
                 .iter()
@@ -81,26 +100,47 @@ impl Monitor {
         self.0.monitor.as_ref()?.observation.as_ref()
     }
 
+    /// Committed progress on the locally selected branch, including after replay.
+    pub fn progress(&self) -> MonitorProgress {
+        MonitorProgress {
+            selected_tip: self.0.scan.selected_tip,
+            scanned_tip: self.0.scan.scan_tip,
+        }
+    }
+
     #[cfg(target_os = "macos")]
     pub(crate) fn set_peer(&mut self, peer: SocketAddr) {
         // The locator cursor is part of the durable header replay sequence.
-        self.0.peer = peer;
+        self.0.peer = Some(peer);
     }
 
     pub fn refresh(&mut self) -> MonitorActivity {
-        let status = match self.0.refresh_checked() {
+        let previous = self.progress();
+        let result = self.0.refresh_checked();
+        let made_progress = self.progress() != previous;
+        let status = match result {
             Ok(()) => match self.0.monitor_is_current() {
                 Ok(true) => MonitorStatus::Current,
                 Ok(false) => MonitorStatus::Stale,
                 Err(_) => MonitorStatus::Unavailable,
             },
             Err(Status::Disconnected) => MonitorStatus::Disconnected,
-            Err(Status::Incomplete | Status::Unsupported) => MonitorStatus::Incomplete,
+            Err(Status::Incomplete) => MonitorStatus::Incomplete,
+            // A receive budget can expire after committing valid records.
+            Err(Status::Unsupported) if made_progress => MonitorStatus::Incomplete,
             Err(_) => MonitorStatus::Unavailable,
         };
+        let mut activity = self.activity(status);
+        activity.made_progress = made_progress;
+        activity
+    }
+
+    pub(crate) fn activity(&self, status: MonitorStatus) -> MonitorActivity {
         MonitorActivity {
             status,
             last_verified: self.last_verified().cloned(),
+            progress: Some(self.progress()),
+            made_progress: false,
         }
     }
 }

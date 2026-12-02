@@ -44,12 +44,18 @@ struct MonitorDashboard: View {
         Form {
             Section("Balance") {
                 Label(monitor.status.title, systemImage: monitor.status.symbol)
-                LabeledContent(monitor.balanceTitle, value: monitor.confirmed.map(satoshis) ?? "Unavailable")
                 if let height = monitor.height {
-                    LabeledContent("Last verified block", value: height.formatted())
+                    LabeledContent(monitor.balanceTitle, value: monitor.confirmed.map(satoshis) ?? "Unavailable")
+                    LabeledContent("Balance as of block", value: height.formatted())
+                    if let checked = monitor.lastChecked {
+                        LabeledContent("Balance last checked", value: date(checked).formatted(date: .abbreviated, time: .standard))
+                    }
+                } else {
+                    LabeledContent(monitor.balanceTitle, value: "Unavailable")
                 }
-                if let checked = monitor.lastChecked {
-                    LabeledContent("Last checked", value: date(checked).formatted(date: .abbreviated, time: .standard))
+                if let progress = monitor.chainProgress {
+                    LabeledContent("Selected header height", value: progress.selectedTip.height.formatted())
+                    LabeledContent("Last scanned block", value: progress.scannedTip?.height.formatted() ?? "Unavailable")
                 }
                 DisclosureGroup("Scan Coverage") {
                     if let start = monitor.coverageStart {
@@ -57,27 +63,36 @@ struct MonitorDashboard: View {
                     }
                     LabeledContent("Receive indices", value: indices(endingBefore: monitor.receiveEnd))
                     LabeledContent("Change indices", value: indices(endingBefore: monitor.changeEnd))
+                    if let progress = monitor.chainProgress {
+                        LabeledContent("Selected header ID") { selectable(progress.selectedTip.blockHash) }
+                        if let scanned = progress.scannedTip {
+                            LabeledContent("Last scanned block ID") { selectable(scanned.blockHash) }
+                        }
+                    }
                     if let hash = monitor.blockHash {
-                        LabeledContent("Last verified block ID") { selectable(hash) }
+                        LabeledContent("Balance block ID") { selectable(hash) }
                     }
                 }
                 if !monitor.historyComplete {
-                    Text("Transaction history is incomplete. The balance may omit activity outside the scanned coverage.")
+                    Text(monitor.chainProgress == nil
+                         ? "Current transaction coverage is unavailable."
+                         : "Transaction history for the selected branch is incomplete.")
                         .foregroundStyle(.secondary)
                 }
                 if monitor.canSetPeer == true && monitor.status != .connected {
                     Button("Set BCH Peer…") { settingPeer = true }
                 }
             }
-            Section("Recent Transactions") {
-                if monitor.transactions.isEmpty {
-                    Text(monitor.height == nil
-                         ? "No verified blocks available."
-                         : "No verified transactions in the scanned coverage.")
+            Section(monitor.height != nil && monitor.status != .connected ? "Last Verified Transactions" : "Recent Transactions") {
+                if monitor.height == nil {
+                    Text("Transactions unavailable until the first scan finishes.")
                         .foregroundStyle(.secondary)
-                }
-                ForEach(monitor.transactions) { transaction in
-                    transactionRow(transaction)
+                } else if monitor.transactions.isEmpty {
+                    Text("No transactions in the last verified view.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(monitor.transactions) { transaction in
+                        transactionRow(transaction)
+                    }
                 }
                 Button("Import Payment Receipt…") { choosingReceipt = true }
             }
@@ -103,7 +118,7 @@ struct MonitorDashboard: View {
             LabeledContent("Confirmed in block", value: transaction.height.formatted())
             if let confirmations = monitor.confirmations(for: transaction) {
                 LabeledContent(
-                    monitor.status == .connected ? "Confirmations" : "Confirmations at last verified block",
+                    monitor.status == .connected ? "Confirmations" : "Confirmations at balance block",
                     value: confirmations.formatted()
                 )
             }
