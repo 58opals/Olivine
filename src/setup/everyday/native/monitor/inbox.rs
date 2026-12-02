@@ -1,8 +1,8 @@
 //! Adopt a private delivery addressed to the already pinned owner device.
 
-use super::{MAX_PROFILE, PROFILE, PrivateDirectory, Selected, catalog, decode_hex};
+use super::{MAX_PROFILE, PROFILE, PrivateDirectory, Selected, catalog, decode_hex, relay};
 use crate::{
-    backup_handoff::{match_monitor_request, monitor_pins},
+    backup_handoff::{match_monitor_request, monitor_pins, parse_monitor_delivery},
     json::{Value, object, string},
     setup::monitor_offer::Offer,
     wallet_disk::{read_private_bounded, read_private_fixed},
@@ -29,14 +29,23 @@ pub(super) struct Handoff {
 }
 
 impl Pending {
-    pub(super) fn read(root: &PrivateDirectory, default: bool) -> Option<Self> {
+    pub(super) fn read(root: &PrivateDirectory, home: Option<&Path>) -> Option<Self> {
         root.verify().ok()?;
         let inbox = root.child(INBOX);
-        let offer = read_private_bounded(&inbox, "monitor-offer", MAX_PROFILE).ok()?;
-        let request = read_private_bounded(&inbox, "words-request", 512).ok()?;
-        let (pairing, source, owner) = if default {
-            let home = std::env::var_os("HOME")?;
-            let pins = monitor_pins(Path::new(&home)).ok()??;
+        let (pairing, source, owner) = if let Some(home) = home {
+            let pins = monitor_pins(home).ok()??;
+            if let Ok(raw) = relay::read_record(&inbox)
+                && let Ok(record) = parse_monitor_delivery(&raw, &pins.source, &pins.owner)
+                && let Some(pending) = Self::new(
+                    root,
+                    pins.pairing.clone(),
+                    record.offer,
+                    record.invitation,
+                    &record.request,
+                )
+            {
+                return Some(pending);
+            }
             (pins.pairing, pins.source, pins.owner)
         } else {
             // An explicit session root may have its own independently provisioned pins.
@@ -46,8 +55,20 @@ impl Pending {
             let owner = unhex(std::str::from_utf8(owner.strip_suffix(b"\n")?).ok()?).ok()?;
             (pairing, source, owner)
         };
+        let offer = read_private_bounded(&inbox, "monitor-offer", MAX_PROFILE).ok()?;
+        let request = read_private_bounded(&inbox, "words-request", 512).ok()?;
         let offer = Offer::verify(&offer, &source).ok()?;
         let invitation = match_monitor_request(&request, &source, &owner, &offer).ok()?;
+        Self::new(root, pairing, offer, invitation, &request)
+    }
+
+    fn new(
+        root: &PrivateDirectory,
+        pairing: PathBuf,
+        offer: Offer,
+        invitation: String,
+        request: &[u8],
+    ) -> Option<Self> {
         let name = hex(&offer.account_id);
         if catalog(root, false)
             .ok()?
@@ -62,7 +83,7 @@ impl Pending {
             handoff: Handoff {
                 pairing,
                 invitation,
-                request: hex(&request),
+                request: hex(request),
             },
         })
     }

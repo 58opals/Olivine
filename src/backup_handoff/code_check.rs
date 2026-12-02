@@ -18,7 +18,11 @@ use crate::{
 };
 pub use delivery::{
     accept_https_recovery_code_check, confirm_https_recovery_code_check,
-    offer_https_recovery_code_check,
+    offer_https_recovery_code_check, publish_monitor_https, receive_words_proof_https,
+};
+#[cfg(target_os = "macos")]
+pub(crate) use delivery::{
+    parse_monitor_delivery, receive_monitor_https, submit_monitor_proof_https,
 };
 use envelope::{Kind, Sealed};
 use std::{

@@ -20,7 +20,7 @@ use crate::{
 use std::{ffi::OsStr, fs, io, path::PathBuf};
 
 const FILE: &str = "recovery-vault";
-const OUTBOX: &str = ".monitor-outbox";
+pub(super) const OUTBOX: &str = ".monitor-outbox";
 const MAX_FILE: usize = ENVELOPE_OVERHEAD + 8 * 1024;
 const WORDS_SCHEMA: u32 = 1;
 const IMPORTED_SEED_SCHEMA: u32 = 2;

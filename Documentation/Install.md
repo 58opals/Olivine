@@ -883,6 +883,8 @@ From **Public Pairing Documents** inside **Olivine Pairing**, return `owner-publ
 
 With an [authenticated setup introduction](Runtime.md#introduce-a-mac-from-an-authenticated-setup), the main Olivine app shows the install request and both public signing keys in its chooser. Select **Pair This Mac** to confirm that request. Olivine keeps the pairing in its default Application Support directory and reuses an existing pairing at its saved location. **Add Monitor** remains a separate action when the authenticated account delivery arrives. Pairing grants no spending permission.
 
+With [sealed HTTPS monitor delivery](Runtime.md#deliver-a-monitor-and-its-recovery-proof) configured for the pairing, open Olivine and select **Add Monitor** when the account appears. Recovery still needs an explicit verification with the local vault. Olivine sends the resulting signed proof to the paired installation and retries interrupted delivery from its private outbox.
+
 If the installation sends a public recovery-code check, choose **Confirm Recovery Code Path**. Select the signed offer and an existing owner-private folder for the result. Return only `code-check-confirmation.txt`. The check can run before transferring any wallet files. [Installation-side commands](Runtime.md#private-backup-handoff)
 
 For an encrypted code check, a trusted local delivery client can invoke the companion executable:

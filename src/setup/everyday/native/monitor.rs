@@ -5,6 +5,7 @@ mod cache;
 mod delivery;
 mod inbox;
 mod recovery;
+mod relay;
 
 use super::super::{FORM, ProtectedForm, Result, UNAVAILABLE, field};
 use crate::{
@@ -16,7 +17,12 @@ use crate::{
     wallet_disk::{read_private_bounded, verify_private_published},
     wallet_state::{hex, unhex},
 };
-use std::{ffi::OsStr, fs, io, net::SocketAddr, path::Path};
+use std::{
+    ffi::OsStr,
+    fs, io,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 const DIRECTORY: &str = ".monitors";
 const PROFILE: &str = "profile";
@@ -31,16 +37,23 @@ pub(super) struct Session {
     selected: Option<Selected>,
     recovery_proof: Option<String>,
     notice: Option<&'static str>,
-    use_default_pairing: bool,
+    home: Option<PathBuf>,
+    relay: Option<relay::Worker>,
 }
 
 impl Session {
-    pub(super) fn new(use_default_pairing: bool) -> Self {
+    pub(super) fn new(default: bool) -> Self {
+        let home = if default {
+            std::env::var_os("HOME").map(PathBuf::from)
+        } else {
+            None
+        };
         Self {
             selected: None,
             recovery_proof: None,
             notice: None,
-            use_default_pairing,
+            home,
+            relay: None,
         }
     }
 
@@ -58,20 +71,20 @@ impl Session {
         self.notice = None;
         match action {
             "monitor_confirm_pairing"
-                if self.use_default_pairing
-                    && self.selected.is_none()
-                    && form.has_only(&["action", "id"]) =>
+                if self.selected.is_none() && form.has_only(&["action", "id"]) =>
             {
+                let home = self.home.as_deref().ok_or(FORM)?;
                 let id = unhex(required(form, "id")?).map_err(|_| FORM)?;
-                let home = std::env::var_os("HOME").ok_or(PAIRING_ERROR)?;
                 root.verify().map_err(|_| PAIRING_ERROR)?;
                 let source = root.child(inbox::INBOX).join(INTRODUCTION_FILE);
-                enrollment::confirm(Path::new(&home), &source, id, now())
-                    .map_err(|_| PAIRING_ERROR)?;
+                enrollment::confirm(home, &source, id, now()).map_err(|_| PAIRING_ERROR)?;
+                if let Some(relay) = &self.relay {
+                    relay.wake();
+                }
                 self.notice = Some("This Mac is paired with the installation.");
             }
             "monitor_accept_paired" if form.has_only(&["action"]) && self.selected.is_none() => {
-                let pending = inbox::Pending::read(root, self.use_default_pairing)
+                let pending = inbox::Pending::read(root, self.home.as_deref())
                     .ok_or("No authenticated monitor delivery matches this device pairing.")?;
                 self.selected = Some(pending.accept(root)?);
             }
@@ -125,6 +138,9 @@ impl Session {
                     _ => selected.verify_recovery(form),
                 }?;
                 selected.publish_recovery_reply(root, &proof)?;
+                if let Some(relay) = &self.relay {
+                    relay.wake();
+                }
                 self.recovery_proof = Some(proof);
             }
             "monitor_recovery_restore" => {
@@ -154,6 +170,11 @@ impl Session {
         root: &PrivateDirectory,
         fields: &mut Vec<(&'static str, Value)>,
     ) -> Result<()> {
+        if self.relay.is_none()
+            && let Some(home) = self.home.as_deref()
+        {
+            self.relay = relay::Worker::start(root, home);
+        }
         let names = match catalog(root, false)? {
             Some(catalog) => names(&catalog)?,
             None => Vec::new(),
@@ -167,12 +188,11 @@ impl Session {
         if let Some(selected) = &self.selected {
             fields.push(("monitor", selected.snapshot(root)?));
         } else {
-            if self.use_default_pairing {
-                let home = std::env::var_os("HOME").ok_or(PAIRING_ERROR)?;
+            if let Some(home) = self.home.as_deref() {
                 root.verify().map_err(|_| PAIRING_ERROR)?;
                 let source = root.child(inbox::INBOX).join(INTRODUCTION_FILE);
-                if let Some(introduction) = enrollment::pending(Path::new(&home), &source, now())
-                    .map_err(|_| PAIRING_ERROR)?
+                if let Some(introduction) =
+                    enrollment::pending(home, &source, now()).map_err(|_| PAIRING_ERROR)?
                 {
                     fields.push((
                         "pairingConfirmation",
@@ -186,7 +206,7 @@ impl Session {
                     ));
                 }
             }
-            if let Some(pending) = inbox::Pending::read(root, self.use_default_pairing) {
+            if let Some(pending) = inbox::Pending::read(root, self.home.as_deref()) {
                 fields.push(("pairedMonitor", string(pending.offer.installation)));
             }
         }

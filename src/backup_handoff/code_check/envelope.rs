@@ -1,6 +1,8 @@
-//! Sealed transport for the two fixed recovery code-check records.
+//! Fixed, authenticated envelopes addressed to independently paired devices.
 
-use super::super::{Identity, Result, Unavailable, hpke, random, read_owner_selected};
+use super::super::{
+    Identity, Result, Unavailable, WORDS_PROOF_LEN, hpke, random, read_owner_selected,
+};
 use super::{CONFIRMATION_LEN, OFFER_LEN};
 use crate::{
     chacha20poly1305,
@@ -11,17 +13,14 @@ use crate::{
 };
 use std::{io, path::Path};
 
-const MAGIC: &[u8; 8] = b"OLIVCSE1";
-const ENCAPSULATION_END: usize = MAGIC.len() + 32;
+const MAGIC_LEN: usize = 8;
+const ENCAPSULATION_END: usize = MAGIC_LEN + 32;
 const HEADER_LEN: usize = ENCAPSULATION_END + 24;
-const SEALED_LEN: usize = OFFER_LEN + 16;
-const SIGNED_LEN: usize = HEADER_LEN + SEALED_LEN;
-const ENVELOPE_LEN: usize = SIGNED_LEN + 64;
-const CACHE_LEN: usize = 32 + ENVELOPE_LEN;
-const CONTEXT_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/context/v1\0";
-const EXPORT_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/key/v1";
-const SIGN_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/signature/v1\0";
-const CACHE_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/cache/v1\0";
+const OVERHEAD: usize = HEADER_LEN + 16 + 64;
+const ENVELOPE_LEN: usize = OFFER_LEN + OVERHEAD;
+pub(super) const MONITOR_LEN: usize = 4096;
+pub(super) const MONITOR_BUNDLE_LEN: usize = MONITOR_LEN - OVERHEAD;
+pub(super) const PROOF_LEN: usize = WORDS_PROOF_LEN + OVERHEAD;
 
 pub(super) type Sealed = [u8; ENVELOPE_LEN];
 pub(super) const OFFER_OUTBOX: &str = "code-check-offer.oliv";
@@ -41,23 +40,64 @@ impl Kind {
         }
     }
 
-    fn cache_name(self) -> &'static str {
-        match self {
-            Self::Offer => "sealed-code-check-offer",
-            Self::Confirmation(_) => "sealed-code-check-confirmation",
+    fn packet(self) -> Packet<ENVELOPE_LEN, OFFER_LEN> {
+        let (direction, binding, cache_name) = match self {
+            Self::Offer => (1, [0; 32], "sealed-code-check-offer"),
+            Self::Confirmation(hash) => (2, hash, "sealed-code-check-confirmation"),
+        };
+        Packet {
+            magic: b"OLIVCSE1",
+            domains: &Domains {
+                context: b"olivine/backup-handoff/code-check-envelope/context/v1\0",
+                key: b"olivine/backup-handoff/code-check-envelope/key/v1",
+                signature: b"olivine/backup-handoff/code-check-envelope/signature/v1\0",
+                cache: b"olivine/backup-handoff/code-check-envelope/cache/v1\0",
+            },
+            direction,
+            binding,
+            cache_name,
         }
     }
+}
 
-    fn context(self, sender: &[u8; 33], receiver: &[u8; 33], recipient: &[u8; 32]) -> [u8; 32] {
-        let (direction, request) = match self {
-            Self::Offer => (1, [0; 32]),
-            Self::Confirmation(offer_hash) => (2, offer_hash),
-        };
-        digest(
-            CONTEXT_DOMAIN,
-            &[&[direction], sender, receiver, recipient, &request],
-        )
+struct Domains {
+    context: &'static [u8],
+    key: &'static [u8],
+    signature: &'static [u8],
+    cache: &'static [u8],
+}
+
+const MONITOR_DOMAINS: Domains = Domains {
+    context: b"olivine/backup-handoff/monitor-envelope/context/v1\0",
+    key: b"olivine/backup-handoff/monitor-envelope/key/v1",
+    signature: b"olivine/backup-handoff/monitor-envelope/signature/v1\0",
+    cache: b"olivine/backup-handoff/monitor-envelope/cache/v1\0",
+};
+
+pub(super) const MONITOR: Packet<MONITOR_LEN, MONITOR_BUNDLE_LEN> = Packet {
+    magic: b"OLIVMSE1",
+    domains: &MONITOR_DOMAINS,
+    direction: 1,
+    binding: [0; 32],
+    cache_name: "sealed-monitor-enrollment",
+};
+
+pub(super) fn words_proof(request_hash: [u8; 32]) -> Packet<PROOF_LEN, WORDS_PROOF_LEN> {
+    Packet {
+        magic: b"OLIVMSE1",
+        domains: &MONITOR_DOMAINS,
+        direction: 2,
+        binding: request_hash,
+        cache_name: "sealed-monitor-words-proof",
     }
+}
+
+pub(super) struct Packet<const WIRE: usize, const PLAIN: usize> {
+    magic: &'static [u8; MAGIC_LEN],
+    domains: &'static Domains,
+    direction: u8,
+    binding: [u8; 32],
+    cache_name: &'static str,
 }
 
 fn digest(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
@@ -69,79 +109,175 @@ fn digest(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     hash.finalize()
 }
 
-fn authenticate(
-    envelope: &[u8; ENVELOPE_LEN],
-    sender: &[u8; 33],
-    context: &[u8; 32],
-) -> Result<()> {
-    if &envelope[..MAGIC.len()] != MAGIC {
-        return Err(Unavailable);
-    }
-    let (signed, signature) = envelope.split_at(SIGNED_LEN);
-    let signature = signature.try_into().expect("fixed signature length");
-    schnorr::verify(sender, &digest(SIGN_DOMAIN, &[context, signed]), signature)
-        .map_err(|_| Unavailable)
-}
+impl<const WIRE: usize, const PLAIN: usize> Packet<WIRE, PLAIN> {
+    const SIGNED_LEN: usize = WIRE - 64;
 
-fn seal(
-    local: &Identity,
-    recipient: &[u8; 32],
-    context: &[u8; 32],
-    record: &[u8],
-) -> Result<[u8; ENVELOPE_LEN]> {
-    let ephemeral = random()?;
-    let nonce = random()?;
-    let nonce: &[u8; 24] = nonce.as_bytes()[..24]
-        .try_into()
-        .expect("fixed nonce length");
-    let (enc, key) =
-        hpke::sender(ephemeral.as_bytes(), recipient, context, EXPORT_DOMAIN).ok_or(Unavailable)?;
-    let mut envelope = [0; ENVELOPE_LEN];
-    envelope[..MAGIC.len()].copy_from_slice(MAGIC);
-    envelope[MAGIC.len()..ENCAPSULATION_END].copy_from_slice(&enc);
-    envelope[ENCAPSULATION_END..HEADER_LEN].copy_from_slice(nonce);
-    let mut padded = Secret::from_bytes([0; OFFER_LEN]);
-    padded.as_mut_bytes()[..record.len()].copy_from_slice(record);
-    let ciphertext = chacha20poly1305::seal(
-        key.as_bytes(),
-        nonce,
-        &envelope[..HEADER_LEN],
-        padded.as_bytes(),
-    )
-    .map_err(|_| Unavailable)?;
-    envelope[HEADER_LEN..SIGNED_LEN].copy_from_slice(&ciphertext);
-    let message = digest(SIGN_DOMAIN, &[context, &envelope[..SIGNED_LEN]]);
-    let signature = schnorr::sign(local.secret.as_bytes(), &message).map_err(|_| Unavailable)?;
-    envelope[SIGNED_LEN..].copy_from_slice(&signature);
-    Ok(envelope)
+    fn context(&self, sender: &[u8; 33], receiver: &[u8; 33], recipient: &[u8; 32]) -> [u8; 32] {
+        digest(
+            self.domains.context,
+            &[
+                &[self.direction],
+                sender,
+                receiver,
+                recipient,
+                &self.binding,
+            ],
+        )
+    }
+
+    fn authenticate(
+        &self,
+        envelope: &[u8; WIRE],
+        sender: &[u8; 33],
+        context: &[u8; 32],
+    ) -> Result<()> {
+        if &envelope[..MAGIC_LEN] != self.magic {
+            return Err(Unavailable);
+        }
+        let (signed, signature) = envelope.split_at(Self::SIGNED_LEN);
+        let signature = signature.try_into().expect("fixed signature length");
+        let message = digest(self.domains.signature, &[context, signed]);
+        schnorr::verify(sender, &message, signature).map_err(|_| Unavailable)
+    }
+
+    fn seal(
+        &self,
+        local: &Identity,
+        recipient: &[u8; 32],
+        context: &[u8; 32],
+        record: &[u8],
+    ) -> Result<[u8; WIRE]> {
+        const { assert!(WIRE == PLAIN + OVERHEAD) };
+        let ephemeral = random()?;
+        let nonce = random()?;
+        let nonce: &[u8; 24] = nonce.as_bytes()[..24]
+            .try_into()
+            .expect("fixed nonce length");
+        let (enc, key) = hpke::sender(ephemeral.as_bytes(), recipient, context, self.domains.key)
+            .ok_or(Unavailable)?;
+        let mut envelope = [0; WIRE];
+        envelope[..MAGIC_LEN].copy_from_slice(self.magic);
+        envelope[MAGIC_LEN..ENCAPSULATION_END].copy_from_slice(&enc);
+        envelope[ENCAPSULATION_END..HEADER_LEN].copy_from_slice(nonce);
+        let mut padded = Secret::from_bytes([0; PLAIN]);
+        padded.as_mut_bytes()[..record.len()].copy_from_slice(record);
+        let ciphertext = chacha20poly1305::seal(
+            key.as_bytes(),
+            nonce,
+            &envelope[..HEADER_LEN],
+            padded.as_bytes(),
+        )
+        .map_err(|_| Unavailable)?;
+        envelope[HEADER_LEN..Self::SIGNED_LEN].copy_from_slice(&ciphertext);
+        let message = digest(
+            self.domains.signature,
+            &[context, &envelope[..Self::SIGNED_LEN]],
+        );
+        let signature =
+            schnorr::sign(local.secret.as_bytes(), &message).map_err(|_| Unavailable)?;
+        envelope[Self::SIGNED_LEN..].copy_from_slice(&signature);
+        Ok(envelope)
+    }
+
+    fn cached(
+        &self,
+        pairing: &Path,
+        binding: &[u8; 32],
+        sender: &[u8; 33],
+        context: &[u8; 32],
+    ) -> Result<Option<[u8; WIRE]>> {
+        let mut envelope = None;
+        verify_private_published(pairing, self.cache_name, 32 + WIRE, |bytes| {
+            if bytes.len() != 32 + WIRE || &bytes[..32] != binding {
+                return Err(invalid());
+            }
+            let sealed = bytes[32..]
+                .try_into()
+                .expect("fixed cached envelope length");
+            self.authenticate(&sealed, sender, context)
+                .map_err(|_| invalid())?;
+            envelope = Some(sealed);
+            Ok(())
+        })
+        .map_err(|_| Unavailable)?;
+        Ok(envelope)
+    }
+
+    /// Persist one immutable ciphertext before attempting any delivery.
+    pub(super) fn retain(
+        &self,
+        pairing: &Path,
+        local: &Identity,
+        peer: &[u8; 33],
+        recipient: &[u8; 32],
+        record: &[u8],
+    ) -> Result<[u8; WIRE]> {
+        if record.len() > PLAIN || &local.public == peer {
+            return Err(Unavailable);
+        }
+        let context = self.context(&local.public, peer, recipient);
+        let binding = digest(self.domains.cache, &[&context, record]);
+        let existing = || self.cached(pairing, &binding, &local.public, &context);
+        match existing()? {
+            Some(existing) => Ok(existing),
+            None => {
+                let candidate = self.seal(local, recipient, &context, record)?;
+                let mut cached = Vec::with_capacity(32 + WIRE);
+                cached.extend_from_slice(&binding);
+                cached.extend_from_slice(&candidate);
+                match publish_private_new(pairing, self.cache_name, &cached) {
+                    Ok(()) => Ok(candidate),
+                    // A concurrent publisher or an interrupted directory sync can
+                    // leave a complete file. Validate and sync it before delivery.
+                    Err(_) => existing()?.ok_or(Unavailable),
+                }
+            }
+        }
+    }
+
+    pub(super) fn open(
+        &self,
+        envelope: &[u8; WIRE],
+        local: &Identity,
+        peer: &[u8; 33],
+        recipient_secret: &Secret<32>,
+    ) -> Result<Secret<PLAIN>> {
+        const { assert!(WIRE == PLAIN + OVERHEAD) };
+        if &local.public == peer {
+            return Err(Unavailable);
+        }
+        let recipient = hpke::public_key(recipient_secret.as_bytes());
+        let context = self.context(peer, &local.public, &recipient);
+        self.authenticate(envelope, peer, &context)?;
+        let enc = envelope[MAGIC_LEN..ENCAPSULATION_END]
+            .try_into()
+            .expect("fixed encapsulation length");
+        let nonce = envelope[ENCAPSULATION_END..HEADER_LEN]
+            .try_into()
+            .expect("fixed nonce length");
+        let key = hpke::recipient(recipient_secret.as_bytes(), enc, &context, self.domains.key)
+            .ok_or(Unavailable)?;
+        let mut plain = chacha20poly1305::open(
+            key.as_bytes(),
+            nonce,
+            &envelope[..HEADER_LEN],
+            &envelope[HEADER_LEN..Self::SIGNED_LEN],
+        )
+        .map_err(|_| Unavailable)?;
+        let result = if plain.len() == PLAIN {
+            let mut record = Secret::from_bytes([0; PLAIN]);
+            record.as_mut_bytes().copy_from_slice(&plain);
+            Ok(record)
+        } else {
+            Err(Unavailable)
+        };
+        plain.fill(0);
+        result
+    }
 }
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
-}
-
-fn cached_envelope(
-    pairing: &Path,
-    name: &str,
-    binding: &[u8; 32],
-    sender: &[u8; 33],
-    context: &[u8; 32],
-) -> Result<Option<[u8; ENVELOPE_LEN]>> {
-    let mut envelope = None;
-    verify_private_published(pairing, name, CACHE_LEN, |bytes| {
-        let bytes: &[u8; CACHE_LEN] = bytes.try_into().map_err(|_| invalid())?;
-        if &bytes[..32] != binding {
-            return Err(invalid());
-        }
-        let sealed = bytes[32..]
-            .try_into()
-            .expect("fixed cached envelope length");
-        authenticate(&sealed, sender, context).map_err(|_| invalid())?;
-        envelope = Some(sealed);
-        Ok(())
-    })
-    .map_err(|_| Unavailable)?;
-    Ok(envelope)
 }
 
 pub(super) fn publish_outbox(output: &Path, name: &str, envelope: &Sealed) -> Result<()> {
@@ -164,7 +300,6 @@ pub(super) fn publish_outbox(output: &Path, name: &str, envelope: &Sealed) -> Re
     Ok(())
 }
 
-/// Persist one immutable ciphertext before attempting any delivery.
 pub(super) fn retain_ciphertext(
     kind: Kind,
     pairing: &Path,
@@ -173,28 +308,11 @@ pub(super) fn retain_ciphertext(
     recipient: &[u8; 32],
     record: &[u8],
 ) -> Result<Sealed> {
-    if record.len() != kind.record_len() || &local.public == peer {
+    if record.len() != kind.record_len() {
         return Err(Unavailable);
     }
-    let context = kind.context(&local.public, peer, recipient);
-    let binding = digest(CACHE_DOMAIN, &[&context, record]);
-    let cache_name = kind.cache_name();
-    let existing = || cached_envelope(pairing, cache_name, &binding, &local.public, &context);
-    match existing()? {
-        Some(existing) => Ok(existing),
-        None => {
-            let candidate = seal(local, recipient, &context, record)?;
-            let mut cached = [0; CACHE_LEN];
-            cached[..32].copy_from_slice(&binding);
-            cached[32..].copy_from_slice(&candidate);
-            match publish_private_new(pairing, cache_name, &cached) {
-                Ok(()) => Ok(candidate),
-                // A concurrent publisher or an interrupted directory sync can
-                // leave a complete file. Validate and sync it before delivery.
-                Err(_) => existing()?.ok_or(Unavailable),
-            }
-        }
-    }
+    kind.packet()
+        .retain(pairing, local, peer, recipient, record)
 }
 
 pub(super) fn read(input: &Path) -> Result<Sealed> {
@@ -210,35 +328,82 @@ pub(super) fn open(
     peer: &[u8; 33],
     recipient_secret: &Secret<32>,
 ) -> Result<Secret<OFFER_LEN>> {
-    if &local.public == peer {
+    let record = kind
+        .packet()
+        .open(envelope, local, peer, recipient_secret)?;
+    if record.as_bytes()[kind.record_len()..]
+        .iter()
+        .any(|&byte| byte != 0)
+    {
         return Err(Unavailable);
     }
-    let recipient = hpke::public_key(recipient_secret.as_bytes());
-    let context = kind.context(peer, &local.public, &recipient);
-    authenticate(envelope, peer, &context)?;
-    let enc = envelope[MAGIC.len()..ENCAPSULATION_END]
-        .try_into()
-        .expect("fixed encapsulation length");
-    let nonce = envelope[ENCAPSULATION_END..HEADER_LEN]
-        .try_into()
-        .expect("fixed nonce length");
-    let key = hpke::recipient(recipient_secret.as_bytes(), enc, &context, EXPORT_DOMAIN)
-        .ok_or(Unavailable)?;
-    let mut plain = chacha20poly1305::open(
-        key.as_bytes(),
-        nonce,
-        &envelope[..HEADER_LEN],
-        &envelope[HEADER_LEN..SIGNED_LEN],
-    )
-    .map_err(|_| Unavailable)?;
-    let result =
-        if plain.len() == OFFER_LEN && plain[kind.record_len()..].iter().all(|&byte| byte == 0) {
-            let mut record = Secret::from_bytes([0; OFFER_LEN]);
-            record.as_mut_bytes().copy_from_slice(&plain);
-            Ok(record)
-        } else {
-            Err(Unavailable)
+    Ok(record)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sealed_monitor_proof_requires_exact_request_and_both_paired_devices() {
+        let source = Identity::from_secret(Secret::from_bytes([1; 32])).unwrap();
+        let owner = Identity::from_secret(Secret::from_bytes([2; 32])).unwrap();
+        let third_party = Identity::from_secret(Secret::from_bytes([3; 32])).unwrap();
+        let source_secret = Secret::from_bytes([4; 32]);
+        let recipient = hpke::public_key(source_secret.as_bytes());
+        let packet = words_proof([5; 32]);
+        let raw_proof = [6; WORDS_PROOF_LEN];
+        let seal_for = |sender: &Identity| {
+            let context = packet.context(&sender.public, &source.public, &recipient);
+            packet
+                .seal(sender, &recipient, &context, &raw_proof)
+                .unwrap()
         };
-    plain.fill(0);
-    result
+        let mut sealed = seal_for(&owner);
+        assert_eq!(sealed.len(), 241);
+        assert_eq!(
+            packet
+                .open(&sealed, &source, &owner.public, &source_secret)
+                .unwrap()
+                .as_bytes(),
+            &raw_proof
+        );
+        assert!(
+            words_proof([7; 32])
+                .open(&sealed, &source, &owner.public, &source_secret)
+                .is_err()
+        );
+        assert!(
+            packet
+                .open(
+                    &sealed,
+                    &source,
+                    &owner.public,
+                    &Secret::from_bytes([8; 32])
+                )
+                .is_err()
+        );
+        assert!(
+            packet
+                .open(&sealed, &third_party, &owner.public, &source_secret)
+                .is_err()
+        );
+        let substituted = seal_for(&third_party);
+        assert!(
+            packet
+                .open(&substituted, &source, &third_party.public, &source_secret)
+                .is_ok()
+        );
+        assert!(
+            packet
+                .open(&substituted, &source, &owner.public, &source_secret)
+                .is_err()
+        );
+        sealed[HEADER_LEN] ^= 1;
+        assert!(
+            packet
+                .open(&sealed, &source, &owner.public, &source_secret)
+                .is_err()
+        );
+    }
 }

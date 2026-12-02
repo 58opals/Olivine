@@ -22,6 +22,8 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff offer-code-check-https PAIRING_DIR
   olivine backup-handoff confirm-code-check-https PAIRING_DIR
   olivine backup-handoff accept-code-check-https PAIRING_DIR
+  olivine backup-handoff publish-monitor-https PAIRING_DIR MONITOR_OFFER
+  olivine backup-handoff receive-words-proof-https PAIRING_DIR
   olivine backup-handoff save PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR
   olivine backup-handoff save-shared PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR CODE_DIR
   olivine backup-handoff acknowledge PAIRING_DIR INVITATION_HEX SAVED_DIR
@@ -36,6 +38,10 @@ The code-check commands confirm the independently paired devices derive the
 same secret. They need no wallet or backup. The sealed commands protect the
 signed offer and confirmation in transit. The HTTPS commands use the pairing's
 configured private delivery.
+
+Publish-monitor-https sends the signed monitor offer and the pairing's retained
+original words request together. Receive-words-proof-https prints a proof only
+after verifying it against that original request.
 
 On the issuing installation, use 'olivine setup issue-backup-handoff' to print a
 public invitation and stage the request and backup.oliv files. Transfer those
@@ -215,6 +221,21 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             backup_handoff::accept_https_recovery_code_check(Path::new(pairing)),
             b"Sealed recovery code path confirmed.\n",
         ),
+        (Some("publish-monitor-https"), [pairing, offer]) => status(
+            backup_handoff::publish_monitor_https(Path::new(pairing), Path::new(offer)),
+            b"Sealed monitor enrollment delivered.\n",
+        ),
+        (Some("receive-words-proof-https"), [pairing]) => {
+            let Ok(proof) = backup_handoff::receive_words_proof_https(Path::new(pairing)) else {
+                return refused();
+            };
+            output(
+                format!(
+                    "{{\"schema_version\":1,\"status\":\"wordsVerified\",\"proof\":\"{proof}\"}}\n"
+                )
+                .as_bytes(),
+            )
+        }
         (Some("save"), [pairing, invitation, request, backup, saved]) => {
             let Some(invitation) = public_hex(invitation) else {
                 return usage();

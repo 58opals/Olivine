@@ -18,6 +18,11 @@ pub use code_check::{
     confirm_recovery_code_check, confirm_sealed_recovery_code_check,
     offer_https_recovery_code_check, offer_recovery_code_check, offer_sealed_recovery_code_check,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use code_check::{
+    parse_monitor_delivery, receive_monitor_https, submit_monitor_proof_https,
+};
+pub use code_check::{publish_monitor_https, receive_words_proof_https};
 pub(crate) use funding::{
     FundingTarget, retain_funding_evidence, verify_funding_evidence,
     verify_retained_funding_evidence,
@@ -890,7 +895,6 @@ pub(crate) fn saved_monitor_seed(
     saved_package_seed(&file, binding, phrase, Some(offer.generation))
 }
 
-#[cfg(target_os = "macos")]
 fn monitor_binding(offer: &monitor::Offer, package_sha256: [u8; 32]) -> Binding {
     Binding {
         profile: offer.profile,
@@ -904,7 +908,6 @@ fn monitor_binding(offer: &monitor::Offer, package_sha256: [u8; 32]) -> Binding 
 }
 
 /// Compare two separately authenticated delivery records using only public pins.
-#[cfg(target_os = "macos")]
 pub(crate) fn match_monitor_request(
     bytes: &[u8],
     source: &[u8; 33],
