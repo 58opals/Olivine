@@ -20,6 +20,7 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff offer-code-check-sealed PAIRING_DIR OWNER_CODE_KEY OUTPUT_DIR
   olivine backup-handoff confirm-code-check-sealed PAIRING_DIR RUNNER_CODE_KEY OFFER_ENVELOPE OUTPUT_DIR
   olivine backup-handoff accept-code-check-sealed PAIRING_DIR CONFIRMATION_ENVELOPE
+  olivine backup-handoff configure-pairing-https PAIRING_DIR
   olivine backup-handoff offer-code-check-https PAIRING_DIR
   olivine backup-handoff confirm-code-check-https PAIRING_DIR
   olivine backup-handoff accept-code-check-https PAIRING_DIR
@@ -40,6 +41,9 @@ The code-check commands confirm the independently paired devices derive the
 same secret. They need no wallet or backup. The sealed commands protect the
 signed offer and confirmation in transit. The HTTPS commands use the pairing's
 configured private delivery.
+
+Configure-pairing-https is for trusted setup. It reads the bounded delivery
+configuration over a protected pipe and uses the established device pins.
 
 Publish-monitor-https sends the signed monitor offer and the pairing's retained
 original words request together. Receive-words-proof-https prints a proof only
@@ -224,6 +228,10 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
                 Path::new(confirmation),
             ),
             b"Sealed recovery code path confirmed.\n",
+        ),
+        (Some("configure-pairing-https"), [pairing]) => status(
+            backup_handoff::configure_pairing_https_stdin(Path::new(pairing)),
+            b"Private pairing delivery configured.\n",
         ),
         (Some("offer-code-check-https"), [pairing]) => status(
             backup_handoff::offer_https_recovery_code_check(Path::new(pairing)),

@@ -18,8 +18,9 @@ fn main() -> ExitCode {
 #[cfg(target_os = "macos")]
 mod macos {
     use olivine::backup_handoff::{
-        Error as HandoffError, acknowledge_saved_backup_file, confirm_https_recovery_code_check,
-        confirm_recovery_code_check, confirm_sealed_recovery_code_check, owner_device_pairing,
+        Error as HandoffError, acknowledge_saved_backup_file, configure_pairing_https_stdin,
+        confirm_https_recovery_code_check, confirm_recovery_code_check,
+        confirm_sealed_recovery_code_check, owner_device_pairing,
         owner_device_pairing_ready_pinned, pair_on_owner_device, pair_on_owner_device_pinned,
         save_shared_for_owner,
     };
@@ -33,7 +34,8 @@ mod macos {
     };
 
     const ACTIONS: &str = "Pair with Installation\nChoose another folder…\nConfirm Recovery Code Path\nSave Backup\nVerify Saved Backup\n";
-    const HEADLESS_USAGE: &str = "Usage:\n  olivine-backup-handoff pair --installation-key ABS --sha256 HEX\n  olivine-backup-handoff pairing-status --installation-key ABS --sha256 HEX\n  olivine-backup-handoff confirm-code-check-sealed --runner-code-key ABS --offer ABS --output-directory ABS\n  olivine-backup-handoff confirm-code-check-https\nHEX must contain 64 lowercase hexadecimal digits.\n";
+    const HEADLESS_USAGE: &str = "Usage:\n  olivine-backup-handoff pair --installation-key ABS --sha256 HEX\n  olivine-backup-handoff pairing-status --installation-key ABS --sha256 HEX\n  olivine-backup-handoff confirm-code-check-sealed --runner-code-key ABS --offer ABS --output-directory ABS\n  olivine-backup-handoff confirm-code-check-https\n  olivine-backup-handoff configure-pairing-https\nHEX must contain 64 lowercase hexadecimal digits.\n";
+    const CONFIRMATION_REFUSED: &str = "Could not confirm the sealed recovery code check.";
     const LIMIT: usize = 8192;
     const BACKUP_FOLDER: &str = "Olivine Backup";
     const RECOVERY_CODE_FOLDER: &str = "Olivine Recovery Code";
@@ -439,9 +441,10 @@ mod macos {
             })
     }
 
-    fn confirm_with_saved_pairing(
-        confirm: impl FnOnce(&Path) -> Result<(), HandoffError>,
+    fn with_saved_pairing(
+        operation: impl FnOnce(&Path) -> Result<(), HandoffError>,
         success: &str,
+        refusal: &str,
     ) -> ExitCode {
         let Some(home) = std::env::home_dir() else {
             eprintln!("Could not locate the owner's home folder.");
@@ -458,13 +461,13 @@ mod macos {
                 return ExitCode::FAILURE;
             }
         };
-        match confirm(&pairing) {
+        match operation(&pairing) {
             Ok(()) => {
                 println!("{success}");
                 ExitCode::SUCCESS
             }
             Err(_) => {
-                eprintln!("Could not confirm the sealed recovery code check.");
+                eprintln!("{refusal}");
                 ExitCode::FAILURE
             }
         }
@@ -479,7 +482,7 @@ mod macos {
             return ExitCode::SUCCESS;
         }
         if let Some(confirmation) = sealed_confirmation_arguments(args) {
-            return confirm_with_saved_pairing(
+            return with_saved_pairing(
                 |pairing| {
                     confirm_sealed_recovery_code_check(
                         pairing,
@@ -489,12 +492,21 @@ mod macos {
                     )
                 },
                 "Sealed recovery code confirmation saved.",
+                CONFIRMATION_REFUSED,
             );
         }
         if matches!(args, [action] if action == "confirm-code-check-https") {
-            return confirm_with_saved_pairing(
+            return with_saved_pairing(
                 confirm_https_recovery_code_check,
                 "Sealed recovery code confirmation delivered.",
+                CONFIRMATION_REFUSED,
+            );
+        }
+        if matches!(args, [action] if action == "configure-pairing-https") {
+            return with_saved_pairing(
+                configure_pairing_https_stdin,
+                "Private pairing delivery configured.",
+                "Could not configure private pairing delivery.",
             );
         }
         let Some((status, key, digest)) = pairing_arguments(args) else {

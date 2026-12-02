@@ -3,6 +3,7 @@
 
 mod delivery;
 mod envelope;
+mod provision;
 
 use super::{Identity, Result, Unavailable, disjoint, hpke, pairing_keys, random, retain, shared};
 use crate::{
@@ -27,6 +28,7 @@ pub use delivery::{
     receive_words_proof_https,
 };
 use envelope::{Kind, Sealed};
+pub use provision::configure_pairing_https_stdin;
 use std::{
     io::{self, ErrorKind},
     path::Path,

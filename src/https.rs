@@ -147,6 +147,14 @@ pub(crate) fn get(
     )
 }
 
+/// Check the paired relay's native endpoint and trust input without connecting.
+pub(crate) fn validate_pairing_configuration(
+    endpoint: &Endpoint,
+    ca: Option<&[u8]>,
+) -> io::Result<()> {
+    native::validate_pairing_configuration(endpoint, ca)
+}
+
 /// Send one bounded opaque pairing record, or read one from the selected endpoint.
 /// A submission expects an empty acknowledgment and is never retried here.
 pub(crate) fn pairing_delivery(

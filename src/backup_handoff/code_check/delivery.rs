@@ -21,10 +21,11 @@ use crate::{
 };
 use std::path::Path;
 
-const SERVICE: &str = "pairing-service";
-const SERVICE_CA: &str = "pairing-service-ca.der";
-const PEER_CARD: &str = "peer-code-key.txt";
-const MAX_CA: usize = 8192;
+pub(super) const SERVICE: &str = "pairing-service";
+pub(super) const SERVICE_CA: &str = "pairing-service-ca.der";
+pub(super) const PEER_CARD: &str = "peer-code-key.txt";
+pub(super) const MAX_CA: usize = 8192;
+pub(super) const MAX_SERVICE: usize = 2048;
 const MAILBOX_PATH: &str = "/v1/pairing/";
 const MONITOR_ENROLLMENT: &str = "monitor-enrollment";
 const WORDS_PROOF: &str = "words-proof";
@@ -53,36 +54,78 @@ fn routes(base: &str) -> Result<(Endpoint, Endpoint)> {
     Ok((at("offer")?, at("confirmation")?))
 }
 
-impl Service {
-    fn load(pairing: &Path) -> Result<Self> {
-        let bytes = read_private_bounded(pairing, SERVICE, 2048).map_err(|_| Unavailable)?;
-        let Value::Object(fields) = json::parse(&bytes, Limits::WIRE).map_err(|_| Unavailable)?
+#[derive(PartialEq, Eq)]
+pub(super) struct ServiceConfig {
+    url: String,
+    pub(super) ca_pin: Option<[u8; 32]>,
+}
+
+impl ServiceConfig {
+    pub(super) fn parse(bytes: &[u8]) -> Result<Self> {
+        let Value::Object(fields) = json::parse(bytes, Limits::WIRE).map_err(|_| Unavailable)?
         else {
             return Err(Unavailable);
         };
+        Self::from_fields(fields)
+    }
+
+    pub(super) fn from_fields(fields: Vec<(String, Value)>) -> Result<Self> {
         let mut url = None;
-        let mut ca = None;
+        let mut ca_pin = None;
         for (name, value) in fields {
             match (name.as_str(), value) {
                 ("url", Value::String(value)) if url.is_none() => url = Some(value),
-                ("caSha256", Value::String(value)) if ca.is_none() => {
-                    let pin = unhex::<32>(&value).map_err(|_| Unavailable)?;
-                    let der = read_private_bounded(pairing, SERVICE_CA, MAX_CA)
-                        .map_err(|_| Unavailable)?;
-                    if der.is_empty() || sha256(&der) != pin {
-                        return Err(Unavailable);
-                    }
-                    ca = Some(der);
+                ("caSha256", Value::String(value)) if ca_pin.is_none() => {
+                    ca_pin = Some(unhex(&value).map_err(|_| Unavailable)?);
                 }
                 _ => return Err(Unavailable),
             }
         }
-        let base = url.ok_or(Unavailable)?;
-        let (offer, confirmation) = routes(&base)?;
+        Ok(Self {
+            url: url.ok_or(Unavailable)?,
+            ca_pin,
+        })
+    }
+
+    pub(super) fn encode(&self) -> Result<Vec<u8>> {
+        let mut fields = vec![("url", json::string(&self.url))];
+        if let Some(pin) = self.ca_pin {
+            fields.push(("caSha256", json::string(hex(&pin))));
+        }
+        let bytes = json::encode(&json::object(fields), Limits::WIRE).map_err(|_| Unavailable)?;
+        if bytes.len() > MAX_SERVICE {
+            return Err(Unavailable);
+        }
+        Ok(bytes)
+    }
+
+    pub(super) fn validate(&self, ca: Option<&[u8]>) -> Result<()> {
+        let (offer, _) = routes(&self.url)?;
+        if ca.map(sha256) != self.ca_pin {
+            return Err(Unavailable);
+        }
+        https::validate_pairing_configuration(&offer, ca).map_err(|_| Unavailable)
+    }
+}
+
+impl Service {
+    fn load(pairing: &Path) -> Result<Self> {
+        let bytes = read_private_bounded(pairing, SERVICE, MAX_SERVICE).map_err(|_| Unavailable)?;
+        let config = ServiceConfig::parse(&bytes)?;
+        let ca = if let Some(pin) = config.ca_pin {
+            let der = read_private_bounded(pairing, SERVICE_CA, MAX_CA).map_err(|_| Unavailable)?;
+            if der.is_empty() || sha256(&der) != pin {
+                return Err(Unavailable);
+            }
+            Some(der)
+        } else {
+            None
+        };
+        let (offer, confirmation) = routes(&config.url)?;
         Ok(Self {
             offer,
             confirmation,
-            base,
+            base: config.url,
             ca,
         })
     }

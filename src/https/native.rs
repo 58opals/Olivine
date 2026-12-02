@@ -298,6 +298,32 @@ pub(super) fn post(
     Ok(Response { status: 200, body })
 }
 
+pub(super) fn validate_pairing_configuration(
+    endpoint: &Endpoint,
+    ca: Option<&[u8]>,
+) -> io::Result<()> {
+    Request::parse(endpoint)?;
+    if let Some(der) = ca {
+        let anchor = cert::Certificate::parse(der).map_err(certificate_error)?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(certificate_error)?
+            .as_secs();
+        if !anchor.ca
+            || !anchor.key_cert_sign
+            || anchor.server_auth == Some(false)
+            || anchor.issuer != anchor.subject
+            || !(anchor.not_before..=anchor.not_after).contains(&now)
+            || !anchor.is_signed_by(&anchor)
+        {
+            return Err(certificate_error("unsupported HTTPS pairing CA"));
+        }
+    } else {
+        super::trust::load().map_err(|error| Failure::PlatformTrust.attach(error))?;
+    }
+    Ok(())
+}
+
 pub(super) fn pairing_delivery(
     endpoint: &Endpoint,
     ca: Option<&[u8]>,

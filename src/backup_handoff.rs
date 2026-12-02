@@ -22,9 +22,10 @@ pub(crate) use code_check::{
 };
 pub use code_check::{
     accept_https_recovery_code_check, accept_recovery_code_check,
-    accept_sealed_recovery_code_check, confirm_https_recovery_code_check,
-    confirm_recovery_code_check, confirm_sealed_recovery_code_check,
-    offer_https_recovery_code_check, offer_recovery_code_check, offer_sealed_recovery_code_check,
+    accept_sealed_recovery_code_check, configure_pairing_https_stdin,
+    confirm_https_recovery_code_check, confirm_recovery_code_check,
+    confirm_sealed_recovery_code_check, offer_https_recovery_code_check, offer_recovery_code_check,
+    offer_sealed_recovery_code_check,
 };
 pub use code_check::{
     publish_monitor_https, publish_recovery_backup_https, receive_words_proof_https,
