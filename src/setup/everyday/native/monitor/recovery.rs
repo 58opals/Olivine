@@ -3,7 +3,7 @@
 use super::{Selected, required};
 use crate::{
     backup_handoff::{self, SourceReceive},
-    bip32::Seed,
+    bip32::{ConfiguredSeed, Seed},
     bip39::{self, Entropy},
     custody::{ENVELOPE_OVERHEAD, Header, Key, Kind},
     hash::sha256,
@@ -21,10 +21,13 @@ use std::{ffi::OsStr, fs, io, path::PathBuf};
 
 const FILE: &str = "recovery-vault";
 const MAX_FILE: usize = ENVELOPE_OVERHEAD + 8 * 1024;
+const WORDS_SCHEMA: u32 = 1;
+const IMPORTED_SEED_SCHEMA: u32 = 2;
 const UNLOCK: &str = "Could not unlock the monitor recovery vault.";
 const STORE: &str = "Could not save the monitor recovery vault. Keep your original backup.";
 const REPRODUCE: &str = "The words and seed passphrase did not reproduce the monitored account.";
 const REQUEST: &str = "The signed recovery request did not match the monitored receive request.";
+const BACKUP: &str = "Could not verify the saved encrypted backup for this monitor. Check the saved backup folder and recovery code.";
 
 struct Request<'a> {
     pairing: &'a str,
@@ -58,12 +61,7 @@ impl Selected {
         }
         let phrase = vault(form)?;
         confirm_vault(form, &phrase)?;
-        self.directory.verify().map_err(|_| STORE)?;
-        if self.recovery_configured()? {
-            return Err(
-                "A recovery vault is already saved. Unlock it to verify the retained backup.",
-            );
-        }
+        self.require_new_vault()?;
         let words = bip39::parse_entropy(required(form, "words")?.as_bytes())
             .map_err(|_| "Enter a checksum-valid English BIP39 backup.")?;
         let passphrase = BrowserSecret::read_seed(
@@ -91,14 +89,99 @@ impl Selected {
                 required(form, "signed-request")?,
             )
         };
-        let pairing = pairing.to_str().ok_or(REQUEST)?.as_bytes();
-        let path = self.offer.path.to_string();
-        let parts = [
+        let data = self.recovery_data(
             words.as_bytes(),
             passphrase.as_bytes(),
-            pairing,
-            invitation.as_bytes(),
-            request.as_bytes(),
+            Request {
+                pairing: pairing.to_str().ok_or(REQUEST)?,
+                invitation,
+                signed: request,
+            },
+        )?;
+        self.save_recovery_data(phrase.as_bytes(), WORDS_SCHEMA, data)
+    }
+
+    pub(super) fn import_recovery(&self, form: &ProtectedForm) -> Result<String> {
+        if !form.has_only(&[
+            "action",
+            "backup-file",
+            "recovery-code",
+            "recovery-code-format",
+            "vault",
+            "vault-confirm",
+            "vault-format",
+        ]) {
+            return Err(FORM);
+        }
+        let handoff = self.handoff.as_ref().ok_or(REQUEST)?;
+        let phrase = vault(form)?;
+        confirm_vault(form, &phrase)?;
+        self.require_new_vault()?;
+        let file = setup_path(OsStr::new(required(form, "backup-file")?))?;
+        let code = BrowserSecret::read_vault(
+            form.get("recovery-code-format"),
+            required(form, "recovery-code")?,
+        )
+        .map_err(|_| BACKUP)?;
+        let request = Request {
+            pairing: handoff.pairing.to_str().ok_or(REQUEST)?,
+            invitation: &handoff.invitation,
+            signed: &handoff.request,
+        };
+        let mut seed = backup_handoff::saved_monitor_seed(
+            &handoff.pairing,
+            &file,
+            code.as_bytes(),
+            &self.offer,
+        )
+        .map_err(|_| BACKUP)?;
+        drop(code);
+        let mut derivation = ProtectedBytes(Vec::with_capacity(65));
+        match &seed {
+            Seed::Words(_) => {}
+            Seed::Configured(configured) => {
+                // The backup retains the derived bytes, without the original BIP39 passphrase.
+                derivation.0.push(u8::from(configured.uses_passphrase));
+                derivation.0.extend_from_slice(&configured.derived);
+            }
+            Seed::Raw(_) => {
+                seed.clear();
+                return Err(BACKUP);
+            }
+        }
+        // Check the package's own path before serializing under the offer's path.
+        let data = if self.offer.matches_recovery_seed(&seed) {
+            self.recovery_data(seed.bytes(), &derivation.0, request)
+        } else {
+            Err(BACKUP)
+        };
+        seed.clear();
+        self.save_recovery_data(phrase.as_bytes(), IMPORTED_SEED_SCHEMA, data?)
+    }
+
+    fn require_new_vault(&self) -> Result<()> {
+        self.directory.verify().map_err(|_| STORE)?;
+        if self.recovery_configured()? {
+            return Err(
+                "A recovery vault is already saved. Unlock it to verify the retained backup.",
+            );
+        }
+        Ok(())
+    }
+
+    fn recovery_data(
+        &self,
+        entropy: &[u8],
+        derivation: &[u8],
+        request: Request<'_>,
+    ) -> Result<ProtectedBytes> {
+        let path = self.offer.path.to_string();
+        let parts = [
+            entropy,
+            derivation,
+            request.pairing.as_bytes(),
+            request.invitation.as_bytes(),
+            request.signed.as_bytes(),
             path.as_bytes(),
         ];
         let total: usize = parts.iter().map(|bytes| bytes.len() + 2).sum();
@@ -109,7 +192,16 @@ impl Selected {
             data.0.extend_from_slice(&size.to_le_bytes());
             data.0.extend_from_slice(bytes);
         }
-        self.prove(&data.0)?;
+        Ok(data)
+    }
+
+    fn save_recovery_data(
+        &self,
+        phrase: &[u8],
+        schema: u32,
+        data: ProtectedBytes,
+    ) -> Result<String> {
+        self.prove(schema, &data.0)?;
         let salt = fresh_client_nonce().map_err(|_| STORE)?;
         let nonce = fresh_client_nonce().map_err(|_| STORE)?;
         let header = Header {
@@ -120,9 +212,9 @@ impl Selected {
             nonce: nonce[..24].try_into().unwrap(),
             sequence: 1,
             kind: Kind::MonitorRecovery,
-            plaintext_schema: 1,
+            plaintext_schema: schema,
         };
-        let key = Key::derive(phrase.as_bytes(), &header.salt).map_err(|_| STORE)?;
+        let key = Key::derive(phrase, &header.salt).map_err(|_| STORE)?;
         let encrypted = key.seal(&header, &data.0).map_err(|_| STORE)?;
         if self.directory.publish(FILE, &encrypted).is_err()
             && !verify_private_published(self.directory.path(), FILE, MAX_FILE, |bytes| {
@@ -137,8 +229,8 @@ impl Selected {
             return Err(STORE);
         }
         // Return evidence only after opening the exact copy now retained on disk.
-        self.unlock(phrase.as_bytes())
-            .and_then(|plain| self.prove(&plain.0))
+        self.unlock(phrase)
+            .and_then(|(schema, plain)| self.prove(schema, &plain.0))
     }
 
     pub(super) fn verify_recovery(&self, form: &ProtectedForm) -> Result<String> {
@@ -146,8 +238,8 @@ impl Selected {
             return Err(FORM);
         }
         let phrase = vault(form)?;
-        let data = self.unlock(phrase.as_bytes())?;
-        self.prove(&data.0)
+        let (schema, data) = self.unlock(phrase.as_bytes())?;
+        self.prove(schema, &data.0)
     }
 
     pub(super) fn restore_recovery(&self, form: &ProtectedForm, path: PathBuf) -> Result<()> {
@@ -170,15 +262,15 @@ impl Selected {
         if new.as_bytes() != confirmation.as_bytes() {
             return Err("The new wallet passphrases did not match.");
         }
-        let data = self.unlock(phrase.as_bytes())?;
-        let (seed, _) = self.recovered_seed(&data.0)?;
+        let (schema, data) = self.unlock(phrase.as_bytes())?;
+        let (seed, _) = self.recovered_seed(schema, &data.0)?;
         // The signed original receive child can differ from raw index zero.
         // recovered_seed checked the entire account and the offer checked the child.
         create_words_wallet(path, self.offer.profile, seed, new.as_bytes(), None)?;
         Ok(())
     }
 
-    fn unlock(&self, phrase: &[u8]) -> Result<ProtectedBytes> {
+    fn unlock(&self, phrase: &[u8]) -> Result<(u32, ProtectedBytes)> {
         self.directory.verify().map_err(|_| UNLOCK)?;
         let encrypted =
             read_private_bounded(self.directory.path(), FILE, MAX_FILE).map_err(|_| UNLOCK)?;
@@ -191,12 +283,12 @@ impl Selected {
         }
         let key = Key::derive(phrase, &header.salt).map_err(|_| UNLOCK)?;
         key.open(&header, &encrypted)
-            .map(ProtectedBytes)
+            .map(|data| (header.plaintext_schema, ProtectedBytes(data)))
             .map_err(|_| UNLOCK)
     }
 
-    fn prove(&self, data: &[u8]) -> Result<String> {
-        let (mut seed, request) = self.recovered_seed(data)?;
+    fn prove(&self, schema: u32, data: &[u8]) -> Result<String> {
+        let (mut seed, request) = self.recovered_seed(schema, data)?;
         seed.clear();
         let pairing = setup_path(OsStr::new(request.pairing))?;
         backup_handoff::prove_monitor_recovery(
@@ -218,13 +310,13 @@ impl Selected {
         .map_err(|_| REQUEST)
     }
 
-    fn recovered_seed<'a>(&self, data: &'a [u8]) -> Result<(Seed, Request<'a>)> {
+    fn recovered_seed<'a>(&self, schema: u32, data: &'a [u8]) -> Result<(Seed, Request<'a>)> {
         let (digest, mut fields) = data.split_at_checked(32).ok_or(UNLOCK)?;
         if digest != sha256(self.offer.bytes()) {
             return Err(UNLOCK);
         }
         let entropy = Entropy::from_slice(take(&mut fields)?).map_err(|_| UNLOCK)?;
-        let passphrase = std::str::from_utf8(take(&mut fields)?).map_err(|_| UNLOCK)?;
+        let derivation = take(&mut fields)?;
         let pairing = std::str::from_utf8(take(&mut fields)?).map_err(|_| UNLOCK)?;
         let invitation = std::str::from_utf8(take(&mut fields)?).map_err(|_| UNLOCK)?;
         let request = std::str::from_utf8(take(&mut fields)?).map_err(|_| UNLOCK)?;
@@ -232,12 +324,26 @@ impl Selected {
         if !fields.is_empty() || path != self.offer.path.to_string() {
             return Err(UNLOCK);
         }
-        let mut seed = Seed::from_mnemonic(
-            entropy,
-            passphrase,
-            Some(self.offer.path.clone()),
-            self.offer.profile == crate::contextual::Profile::Chipnet,
-        );
+        let mut seed = match (schema, derivation) {
+            (WORDS_SCHEMA, bytes) => Seed::from_mnemonic(
+                entropy,
+                std::str::from_utf8(bytes).map_err(|_| UNLOCK)?,
+                Some(self.offer.path.clone()),
+                self.offer.profile == crate::contextual::Profile::Chipnet,
+            ),
+            (IMPORTED_SEED_SCHEMA, []) => {
+                Seed::Words(entropy.as_bytes().try_into().map_err(|_| UNLOCK)?)
+            }
+            (IMPORTED_SEED_SCHEMA, [passphrase @ 0..=1, derived @ ..]) => {
+                Seed::Configured(Box::new(ConfiguredSeed {
+                    entropy,
+                    path: self.offer.path.clone(),
+                    uses_passphrase: *passphrase == 1,
+                    derived: derived.try_into().map_err(|_| UNLOCK)?,
+                }))
+            }
+            _ => return Err(UNLOCK),
+        };
         if !self.offer.matches_recovery_seed(&seed) {
             seed.clear();
             return Err(REPRODUCE);

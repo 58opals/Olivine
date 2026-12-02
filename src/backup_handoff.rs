@@ -663,17 +663,24 @@ fn save_for_owner(
 
 fn authenticate_saved_request(
     pairing: &Path,
-    invitation: [u8; 33],
     saved: &Path,
+    invitation: Option<[u8; 33]>,
+    source_pin: Option<&[u8; 33]>,
 ) -> Result<(Identity, VerifiedRequest)> {
-    let invitation = InvitationId::decode(&invitation).map_err(|_| Unavailable)?;
+    let invitation = invitation
+        .as_ref()
+        .map(|bytes| InvitationId::decode(bytes).map_err(|_| Unavailable))
+        .transpose()?;
     disjoint(pairing, saved)?;
     let (identity, source) = pairing_keys(pairing)?;
+    if source_pin.is_some_and(|pin| pin != &source) {
+        return Err(Unavailable);
+    }
     let request = signed_request(saved)?;
     let verified = request
         .verify(&source, &identity.public)
         .map_err(|_| Unavailable)?;
-    if request.invitation() != invitation {
+    if invitation.is_some_and(|invitation| request.invitation() != invitation) {
         return Err(Error::InvitationMismatch);
     }
     let marker: [u8; 32] = read_private_fixed(saved, SAVED).map_err(|_| Unavailable)?;
@@ -691,7 +698,7 @@ pub fn acknowledge_saved_backup(
     saved: &Path,
     phrase: &[u8],
 ) -> Result<()> {
-    let (identity, verified) = authenticate_saved_request(pairing, invitation, saved)?;
+    let (identity, verified) = authenticate_saved_request(pairing, saved, Some(invitation), None)?;
     let binding = verified.binding();
     let digest = verified_package_hash(binding, &saved.join(BACKUP), phrase)?;
     if digest != binding.package_sha256 {
@@ -741,14 +748,35 @@ pub(crate) fn saved_words(
     saved: &Path,
     phrase: &[u8],
 ) -> Result<SavedWords> {
-    let (owner, request) = authenticate_saved_request(pairing, invitation, saved)?;
-    let binding = request.binding();
-    let package = read_owner_selected(&saved.join(BACKUP), MAX_PACKAGE)?;
+    let (owner, request) = authenticate_saved_request(pairing, saved, Some(invitation), None)?;
+    let seed = saved_package_seed(&saved.join(BACKUP), request.binding(), phrase, None)?;
+    Ok(SavedWords {
+        owner,
+        request,
+        seed,
+    })
+}
+
+fn saved_package_seed(
+    file: &Path,
+    binding: Binding,
+    phrase: &[u8],
+    generation: Option<[u8; 16]>,
+) -> Result<crate::bip32::Seed> {
+    let package = read_owner_selected(file, MAX_PACKAGE)?;
     if sha256(&package) != binding.package_sha256 {
         return Err(Unavailable);
     }
+    if let Some(expected) = generation {
+        use crate::custody::{Header, Kind};
+        let header =
+            Header::parse(&package, binding.profile, Kind::Recovery).map_err(|_| Unavailable)?;
+        if header.recovery_generation != expected {
+            return Err(Unavailable);
+        }
+    }
     let address = binding.address();
-    let seed = saved_receive_words(
+    saved_receive_words(
         &package,
         binding.profile,
         phrase,
@@ -757,12 +785,7 @@ pub(crate) fn saved_words(
         binding.child_index,
         &address,
     )
-    .map_err(|_| Unavailable)?;
-    Ok(SavedWords {
-        owner,
-        request,
-        seed,
-    })
+    .map_err(|_| Unavailable)
 }
 
 /// Owner-device variant using a separately held recovery-code file.
@@ -837,6 +860,44 @@ fn authenticate_words_request(
 #[cfg(target_os = "macos")]
 pub(crate) use owner_location::monitor_pins;
 
+/// Open the exact selected owner-saved file for an independently enrolled monitor.
+#[cfg(target_os = "macos")]
+pub(crate) fn saved_monitor_seed(
+    pairing: &Path,
+    file: &Path,
+    phrase: &[u8],
+    offer: &monitor::Offer,
+) -> Result<crate::bip32::Seed> {
+    let file = destination(file)?;
+    if file.file_name() != Some(std::ffi::OsStr::new(BACKUP)) {
+        return Err(Unavailable);
+    }
+    let saved = file.parent().ok_or(Unavailable)?;
+    // The device-specific saved marker attests to the earlier invitation check.
+    // The file request has its own invitation, distinct from the words request.
+    let (_, request) = authenticate_saved_request(pairing, saved, None, Some(&offer.source_pin))?;
+    let binding = request.binding();
+    if binding.package_sha256 == [0; 32]
+        || binding != monitor_binding(offer, binding.package_sha256)
+    {
+        return Err(Unavailable);
+    }
+    saved_package_seed(&file, binding, phrase, Some(offer.generation))
+}
+
+#[cfg(target_os = "macos")]
+fn monitor_binding(offer: &monitor::Offer, package_sha256: [u8; 32]) -> Binding {
+    Binding {
+        profile: offer.profile,
+        wallet_id: offer.wallet_id,
+        account_id: offer.account_id,
+        operation_id: offer.operation_id,
+        child_index: offer.child_index,
+        address_hash: offer.address_hash,
+        package_sha256,
+    }
+}
+
 /// Compare two separately authenticated delivery records using only public pins.
 #[cfg(target_os = "macos")]
 pub(crate) fn match_monitor_request(
@@ -850,18 +911,7 @@ pub(crate) fn match_monitor_request(
         .verify(source, owner)
         .map_err(|_| Unavailable)?
         .binding();
-    if !request.is_words_only()
-        || binding
-            != (Binding {
-                profile: offer.profile,
-                wallet_id: offer.wallet_id,
-                account_id: offer.account_id,
-                operation_id: offer.operation_id,
-                child_index: offer.child_index,
-                address_hash: offer.address_hash,
-                package_sha256: [0; 32],
-            })
-    {
+    if !request.is_words_only() || binding != monitor_binding(offer, [0; 32]) {
         return Err(Unavailable);
     }
     Ok(wallet_state::hex(&request.invitation().encode()))

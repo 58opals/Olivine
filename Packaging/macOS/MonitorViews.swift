@@ -179,7 +179,10 @@ struct MonitorDashboard: View {
                     Button("Restore Restricted Wallet…") { recoveryForm = .restore }
                 } else {
                     Text("Verify the owner’s backup before funding this account.")
-                    Button("Save and Verify Backup…") { recoveryForm = .save }
+                    if monitor.recoveryHandoffAvailable == true {
+                        Button("Use Saved Encrypted Backup…") { recoveryForm = .importBackup }
+                    }
+                    Button("Use Recovery Words…") { recoveryForm = .save }
                 }
             }
             if let proof {
@@ -277,6 +280,7 @@ private struct MonitorPeerForm: View {
 
 private enum RecoveryFormMode: String, Identifiable {
     case save, verify, restore
+    case importBackup = "import"
 
     var id: Self { self }
     var title: String {
@@ -284,6 +288,7 @@ private enum RecoveryFormMode: String, Identifiable {
         case .save: "Save and Verify Backup"
         case .verify: "Unlock and Verify Backup"
         case .restore: "Restore Restricted Wallet"
+        case .importBackup: "Import and Verify Backup"
         }
     }
 
@@ -292,6 +297,7 @@ private enum RecoveryFormMode: String, Identifiable {
         case .save: 600
         case .verify: 300
         case .restore: 490
+        case .importBackup: 470
         }
     }
 }
@@ -315,14 +321,35 @@ private struct MonitorRecoveryForm: View {
     @State private var newVault = ""
     @State private var newVaultConfirmation = ""
     @State private var newVaultFormat = "single-line"
+    @State private var backupFile = ""
+    @State private var recoveryCode = ""
+    @State private var recoveryCodeFormat = "single-line"
 
     var body: some View {
         Form {
-            Section(mode.title) {
+            if mode == .importBackup {
+                Section("Saved Encrypted Backup") {
+                    MonitorPathField("Saved backup file", path: $backupFile)
+                    Text("Choose backup.oliv from your saved backup folder.")
+                        .foregroundStyle(.secondary)
+                    SecureField("Recovery code", text: $recoveryCode).privacySensitive()
+                    DisclosureGroup("Recovery Code Format") {
+                        Picker("Format", selection: $recoveryCodeFormat) {
+                            Text("Single line").tag("single-line")
+                            Text("Raw bytes hex").tag("raw-hex")
+                        }
+                    }
+                }
+            }
+            Section(mode == .importBackup ? "Local Recovery Vault" : mode.title) {
                 LabeledContent("Network", value: monitor.network.capitalized)
                 LabeledContent("BIP32 account path", value: monitor.path)
-                SecureField("Recovery vault passphrase", text: $vault).privacySensitive()
-                if mode == .save {
+                SecureField(
+                    mode == .importBackup ? "New recovery vault passphrase" : "Recovery vault passphrase",
+                    text: $vault
+                )
+                .privacySensitive()
+                if mode == .save || mode == .importBackup {
                     SecureField("Confirm recovery vault passphrase", text: $confirmation).privacySensitive()
                 }
                 VaultFormatControl(format: $vaultFormat)
@@ -372,6 +399,8 @@ private struct MonitorRecoveryForm: View {
             return true
         case .restore:
             return !walletName.isEmpty && !newVault.isEmpty && !newVaultConfirmation.isEmpty
+        case .importBackup:
+            return !backupFile.isEmpty && !recoveryCode.isEmpty && !confirmation.isEmpty
         case .save:
             guard !confirmation.isEmpty, !words.isEmpty else { return false }
             return monitor.recoveryHandoffAvailable == true
@@ -382,6 +411,11 @@ private struct MonitorRecoveryForm: View {
     private func submit() {
         var fields = ["vault": vault, "vault-format": vaultFormat]
         switch mode {
+        case .importBackup:
+            fields["backup-file"] = backupFile
+            fields["recovery-code"] = recoveryCode
+            fields["recovery-code-format"] = recoveryCodeFormat
+            fields["vault-confirm"] = confirmation
         case .save:
             fields["vault-confirm"] = confirmation
             fields["words"] = words
@@ -407,6 +441,7 @@ private struct MonitorRecoveryForm: View {
         seed = ""
         newVault = ""
         newVaultConfirmation = ""
+        recoveryCode = ""
         dismiss()
     }
 }

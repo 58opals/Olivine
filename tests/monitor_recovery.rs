@@ -12,6 +12,7 @@ use std::{
     os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -25,6 +26,20 @@ const SNAPSHOT: &str = r#"{"action":"snapshot"}"#;
 
 #[test]
 fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
+    check_paired_recovery(BackupKind::Words);
+}
+
+#[test]
+fn paired_monitor_imports_saved_encrypted_backup_without_reading_words() {
+    check_paired_recovery(BackupKind::Encrypted);
+}
+
+enum BackupKind {
+    Words,
+    Encrypted,
+}
+
+fn check_paired_recovery(kind: BackupKind) {
     let scratch = Scratch::new();
     let source_root = scratch.0.join("src");
     let source = source_root.join("runner");
@@ -104,12 +119,6 @@ fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
         opened.contains(r#""wallet":{"#) && !opened.contains(r#""error":"#),
         "{opened}"
     );
-    let backup = source_app.request(&format!(
-        r#"{{"action":"backup","vault":"{SOURCE_VAULT}"}}"#
-    ));
-    let words = string_field(&backup, "words").expect("protected source backup");
-    assert_eq!(words.split_whitespace().count(), 24);
-    assert_eq!(string_field(&backup, "path"), Some(PATH));
     successful(
         setup(&source, "connect")
             .args(["--client", "mcp"])
@@ -121,8 +130,9 @@ fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
     let account_id = hex(&info.account_id);
     let generation = hex(&info.recovery_generation);
     let operation = hex(&first.operation_id);
-    let issued = successful(
-        setup(&source, "issue-recovery-words")
+    let issue = |action| {
+        let mut command = setup(&source, action);
+        command
             .arg("--pairing-directory")
             .arg(&runner_pairing)
             .args([
@@ -136,11 +146,49 @@ fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
                 &operation,
                 "--child-index",
                 "0",
-            ])
-            .output()
-            .unwrap(),
-    );
+            ]);
+        command
+    };
+    let issued = successful(issue("issue-recovery-words").output().unwrap());
     assert_eq!(string_field(&issued, "status"), Some("wordsRequestIssued"));
+    let saved_backup = scratch.0.join("saved");
+    let saved_code = scratch.0.join("code");
+    let words = match kind {
+        BackupKind::Words => {
+            let backup = source_app.request(&format!(
+                r#"{{"action":"backup","vault":"{SOURCE_VAULT}"}}"#
+            ));
+            let words = string_field(&backup, "words").expect("protected source backup");
+            assert_eq!(words.split_whitespace().count(), 24);
+            assert_eq!(string_field(&backup, "path"), Some(PATH));
+            Some(words.to_owned())
+        }
+        BackupKind::Encrypted => {
+            let invitation = successful(
+                issue("issue-backup-handoff")
+                    .arg("--owner-code-key")
+                    .arg(owner_pairing.join("owner-code-key.txt"))
+                    .arg("--outbox")
+                    .arg(&outbox)
+                    .output()
+                    .unwrap(),
+            );
+            assert_ne!(Some(invitation.trim()), string_field(&issued, "invitation"));
+            successful(
+                binary()
+                    .args(["backup-handoff", "save-shared"])
+                    .arg(&owner_pairing)
+                    .arg(invitation.trim())
+                    .arg(outbox.join("request"))
+                    .arg(outbox.join("backup.oliv"))
+                    .arg(&saved_backup)
+                    .arg(&saved_code)
+                    .output()
+                    .unwrap(),
+            );
+            None
+        }
+    };
     let mut offer = setup(&source, "monitor-offer");
     offer
         .arg("--pairing-directory")
@@ -193,20 +241,56 @@ fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
     let change = string_field(&selected, "changePreview").unwrap();
     assert_ne!(change, first.address);
     let recovery_file = mac.join(".monitors").join(name).join("recovery-vault");
-    let save = |seed| {
-        format!(
-            r#"{{"action":"monitor_recovery_save","words":"{words}","seed-passphrase":"{seed}","seed-format":"utf8-hex","vault":"{RECOVERY_VAULT}","vault-confirm":"{RECOVERY_VAULT}"}}"#
-        )
-    };
-    let refused = owner_app.request(&save("626164"));
-    assert!(
-        refused.contains("did not reproduce the monitored account"),
-        "{refused}"
-    );
-    assert!(string_field(&refused, "recoveryProof").is_none());
-    assert!(!recovery_file.exists());
+    let saved = if let Some(words) = &words {
+        let save = |seed| {
+            format!(
+                r#"{{"action":"monitor_recovery_save","words":"{words}","seed-passphrase":"{seed}","seed-format":"utf8-hex","vault":"{RECOVERY_VAULT}","vault-confirm":"{RECOVERY_VAULT}"}}"#
+            )
+        };
+        let refused = owner_app.request(&save("626164"));
+        assert!(
+            refused.contains("did not reproduce the monitored account"),
+            "{refused}"
+        );
+        assert!(string_field(&refused, "recoveryProof").is_none());
+        assert!(!recovery_file.exists());
+        owner_app.request(&save(&hex(SEED.as_bytes())))
+    } else {
+        let file = saved_backup.join("backup.oliv");
+        let code = fs::read_to_string(saved_code.join("recovery-code.txt")).unwrap();
+        let import = |code: &str| {
+            format!(
+                r#"{{"action":"monitor_recovery_import","backup-file":"{}","recovery-code":"{code}","vault":"{RECOVERY_VAULT}","vault-confirm":"{RECOVERY_VAULT}"}}"#,
+                file.display()
+            )
+        };
+        let assert_refused = |response: &str| {
+            assert!(string_field(response, "error").is_some(), "{response}");
+            assert!(string_field(response, "recoveryProof").is_none());
+            assert!(!recovery_file.exists());
+        };
+        assert_refused(&owner_app.request(&import(&"0".repeat(64))));
 
-    let saved = owner_app.request(&save(&hex(SEED.as_bytes())));
+        let original = fs::read(&file).unwrap();
+        let mut tampered = original.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        private_write(&file, &tampered);
+        assert_refused(&owner_app.request(&import(&code)));
+        private_write(&file, &original);
+
+        let saved = owner_app.request(&import(&code));
+        assert!(!saved.contains(&code));
+        for directory in [&saved_backup, &saved_code, &outbox] {
+            fs::rename(directory, directory.with_extension("unavailable")).unwrap();
+        }
+        // The source verifier must use the original words-only request.
+        fs::rename(
+            runner_pairing.join("request"),
+            scratch.0.join("unavailable-file-request"),
+        )
+        .unwrap();
+        saved
+    };
     public_snapshot(&saved, &first.address);
     assert!(saved.contains(r#""recoveryConfigured":true"#));
     let proof = string_field(&saved, "recoveryProof").expect("bound recovery evidence");
@@ -215,11 +299,13 @@ fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
         0o600
     );
     let encrypted = fs::read(&recovery_file).unwrap();
-    assert!(
-        !encrypted
-            .windows(words.len())
-            .any(|window| window == words.as_bytes())
-    );
+    if let Some(words) = &words {
+        assert!(
+            !encrypted
+                .windows(words.len())
+                .any(|window| window == words.as_bytes())
+        );
+    }
     assert!(
         !encrypted
             .windows(SEED.len())
@@ -290,6 +376,8 @@ fn paired_monitor_recovers_the_original_request_with_a_separate_vault() {
     let recovered = restored.info().unwrap();
     assert!(recovered.restricted && !recovered.authority_history_complete);
     assert_ne!(recovered.wallet_id, info.wallet_id);
+    assert_ne!(recovered.account_id, info.account_id);
+    assert!(!recovered.discovery_complete);
     drop(restored);
 
     let restored_runtime = Process::start(&restored_path);
@@ -396,7 +484,12 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let path = PathBuf::from(format!("/tmp/olivine-mr-{}", std::process::id()));
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = PathBuf::from(format!(
+            "/tmp/olivine-mr-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         private_directory(&path);
         Self(path)
     }

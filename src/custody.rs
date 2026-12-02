@@ -335,7 +335,7 @@ impl Header {
     fn supports_schema(&self) -> bool {
         #[cfg(target_os = "macos")]
         if self.kind == Kind::MonitorRecovery {
-            return self.plaintext_schema == 1;
+            return matches!(self.plaintext_schema, 1..=2);
         }
         matches!(
             (self.kind, self.plaintext_schema),

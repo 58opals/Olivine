@@ -104,6 +104,9 @@ impl Session {
             "monitor_recovery_save" => {
                 self.recovery_proof = Some(self.selected()?.save_recovery(form)?);
             }
+            "monitor_recovery_import" => {
+                self.recovery_proof = Some(self.selected()?.import_recovery(form)?);
+            }
             "monitor_recovery_verify" => {
                 self.recovery_proof = Some(self.selected()?.verify_recovery(form)?);
             }
