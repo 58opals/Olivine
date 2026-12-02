@@ -8,6 +8,7 @@ mod recovery;
 
 use super::super::{FORM, ProtectedForm, Result, UNAVAILABLE, field};
 use crate::{
+    backup_handoff::enrollment,
     contextual::Profile,
     json::{self, Limits, Value, object, string},
     runtime_client::CredentialName,
@@ -23,6 +24,8 @@ const PEER: &str = "peer";
 const RECEIPTS: &str = "receipts";
 const MAX_PROFILE: usize = 8 * 1024;
 const PROFILE_ERROR: &str = "Could not open the private monitor profile.";
+const INTRODUCTION_FILE: &str = "pairing-introduction";
+const PAIRING_ERROR: &str = "Could not confirm the authenticated installation request.";
 
 pub(super) struct Session {
     selected: Option<Selected>,
@@ -54,6 +57,19 @@ impl Session {
         self.recovery_proof = None;
         self.notice = None;
         match action {
+            "monitor_confirm_pairing"
+                if self.use_default_pairing
+                    && self.selected.is_none()
+                    && form.has_only(&["action", "id"]) =>
+            {
+                let id = unhex(required(form, "id")?).map_err(|_| FORM)?;
+                let home = std::env::var_os("HOME").ok_or(PAIRING_ERROR)?;
+                root.verify().map_err(|_| PAIRING_ERROR)?;
+                let source = root.child(inbox::INBOX).join(INTRODUCTION_FILE);
+                enrollment::confirm(Path::new(&home), &source, id, now())
+                    .map_err(|_| PAIRING_ERROR)?;
+                self.notice = Some("This Mac is paired with the installation.");
+            }
             "monitor_accept_paired" if form.has_only(&["action"]) && self.selected.is_none() => {
                 let pending = inbox::Pending::read(root, self.use_default_pairing)
                     .ok_or("No authenticated monitor delivery matches this device pairing.")?;
@@ -150,8 +166,29 @@ impl Session {
         }
         if let Some(selected) = &self.selected {
             fields.push(("monitor", selected.snapshot(root)?));
-        } else if let Some(pending) = inbox::Pending::read(root, self.use_default_pairing) {
-            fields.push(("pairedMonitor", string(pending.offer.installation)));
+        } else {
+            if self.use_default_pairing {
+                let home = std::env::var_os("HOME").ok_or(PAIRING_ERROR)?;
+                root.verify().map_err(|_| PAIRING_ERROR)?;
+                let source = root.child(inbox::INBOX).join(INTRODUCTION_FILE);
+                if let Some(introduction) = enrollment::pending(Path::new(&home), &source, now())
+                    .map_err(|_| PAIRING_ERROR)?
+                {
+                    fields.push((
+                        "pairingConfirmation",
+                        object([
+                            ("id", string(hex(&introduction.id))),
+                            ("owner", string(hex(&introduction.owner))),
+                            ("request", string(hex(&introduction.request))),
+                            ("runnerKey", string(hex(&introduction.runner))),
+                            ("macKey", string(hex(&introduction.mac))),
+                        ]),
+                    ));
+                }
+            }
+            if let Some(pending) = inbox::Pending::read(root, self.use_default_pairing) {
+                fields.push(("pairedMonitor", string(pending.offer.installation)));
+            }
         }
         if let Some(proof) = self.recovery_proof.take() {
             fields.push(("recoveryProof", string(proof)));

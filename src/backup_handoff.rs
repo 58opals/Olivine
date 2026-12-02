@@ -1,6 +1,8 @@
 //! Local backup handoff for independently paired owner and installation keys.
 
 mod code_check;
+#[cfg(target_os = "macos")]
+pub(crate) mod enrollment;
 mod funding;
 mod hpke;
 pub(crate) mod monitor;

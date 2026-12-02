@@ -99,8 +99,29 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     let wallet = try #require(reply.wallet)
     #expect(wallet.name == "Personal")
     #expect(wallet.transactions.first?.incoming == 10_000)
+    #expect(reply.pairingConfirmation == nil)
     #expect(reply.monitors == nil)
     #expect(reply.monitor == nil)
+}
+
+@Test func pairingSnapshotPreservesTheRequestAndBothSigningKeys() throws {
+    let runnerKey = "02" + String(repeating: "ab", count: 32)
+    let macKey = "03" + String(repeating: "cd", count: 32)
+    let reply = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {
+          "names":[], "messages":[],
+          "pairingConfirmation":{
+            "id":"pairing-id", "owner":"trusted-owner", "request":"installation-request",
+            "runnerKey":"\(runnerKey)", "macKey":"\(macKey)"
+          }
+        }
+        """.utf8))
+    let confirmation = try #require(reply.pairingConfirmation)
+    #expect(confirmation.id == "pairing-id")
+    #expect(confirmation.request == "installation-request")
+    #expect(confirmation.runnerKey == runnerKey)
+    #expect(confirmation.macKey == macKey)
+    #expect(reply.pairedMonitor == nil)
 }
 
 @Test(arguments: [

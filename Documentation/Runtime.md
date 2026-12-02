@@ -310,6 +310,20 @@ After `backup-handoff accept PAIRING_DIR ACKNOWLEDGMENT`, a local caller can run
 
 The command rechecks the saved request and retained acknowledgment against the paired keys. An exact match exits zero and prints `{"schema_version":1,"status":"verified"}`. Missing evidence or a mismatch exits 1 with empty stdout. The result contains no address. The check leaves the retained files unchanged and works with the wallet closed and the returned acknowledgment file elsewhere. The owner-only pairing directory still needs write access for the temporary ownership check. Before presenting a receive address, the caller still checks the live wallet and its funding prerequisites.
 
+### Introduce a Mac from an authenticated setup
+
+A trusted setup integration must independently authenticate the owner, the original install request and both device signing keys. It provisions the introducer's compressed 33-byte Schnorr public key followed by the expected 32-byte owner identifier as raw bytes in `~/Library/Application Support/Olivine/Owner Handoff State/pairing-introducer`. Use a private directory and file with modes `0700` and `0600`. The integration provisions this trust record through its authenticated local setup. The delivery service only supplies files in the monitor inbox.
+
+On first open without an existing pairing, Olivine reserves its default signing identity and writes its public document as `enrollment-public-key.txt` in the same state directory. The trusted setup integration uses the independently verified Mac key and original runner identity to authorize the exact install request. Deliver a fixed 203-byte file to `~/Library/Application Support/Olivine/wallets/.monitor-inbox/pairing-introduction` with these fields in order:
+
+1. A version byte of `1`.
+2. The 32-byte owner identifier and the 32-byte install request identifier. Use opaque identifiers bound to the authenticated owner and exact original request.
+3. The 33-byte compressed runner signing key followed by the 33-byte compressed Mac signing key.
+4. An eight-byte unsigned expiration time in Unix seconds, big-endian.
+5. A 64-byte Schnorr signature of SHA-256 over `olivine/native-owner-enrollment/v1` followed by a NUL byte and the preceding 139 bytes.
+
+The chooser displays only a current introduction from the separately trusted signer for the configured owner and this Mac. The confirmation binds the full signed record. A changed introduction requires fresh review. After approval, Olivine retains the approved record and can complete the same pairing after an interruption. The integration uses the existing paired public documents for its return path. A signed account and its original receive request are checked independently before **Add Monitor** becomes available.
+
 ## Owner recovery discovery
 
 `inspect_recovery_discovery_block` uses the ordinary pinned, authenticated unlocked owner connection. Pass the matching wallet ID, exact selected block height and raw hash, receive or change branch, and a nonempty half-open child interval of at most 64 indices. The wallet must be restricted with incomplete discovery, and the runtime must hold the corresponding verified ChainStore. Use the existing `runtime owner --method ... --params ...` grammar. [Closed request and result fields](LocalProtocol.md#owner-recovery-discovery)

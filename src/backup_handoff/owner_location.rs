@@ -74,8 +74,9 @@ impl Paths {
 
     fn historical_pairing(&self) -> Result<Option<PathBuf>> {
         let mut selected = None;
+        let default = self.default_pairing();
         for path in [
-            self.default_pairing(),
+            default.clone(),
             self.home.join(PAIRING),
             self.support.join("Olivine Backup Handoff"),
         ] {
@@ -93,7 +94,12 @@ impl Paths {
                 continue;
             }
             let identity = Identity::load(&path)?;
-            let peer = read_private_fixed(&path, PEER).map_err(|_| Unavailable)?;
+            let Some(peer) = optional_private(&path, PEER)? else {
+                if path == default && key_only(&path)? {
+                    continue;
+                }
+                return Err(Unavailable);
+            };
             if peer == identity.public || secp256k1::validate_public_key(&peer).is_err() {
                 return Err(Unavailable);
             }
@@ -180,6 +186,22 @@ fn pairing_directory(path: &Path) -> Result<(fs::File, u32)> {
         return Err(Unavailable);
     }
     open_private_root(path).map_err(|_| Unavailable)
+}
+
+fn key_only(pairing: &Path) -> Result<bool> {
+    let mut entries = fs::read_dir(pairing).map_err(|_| Unavailable)?;
+    let first = entries.next().transpose().map_err(|_| Unavailable)?;
+    Ok(first.is_some_and(|entry| entry.file_name() == KEY) && entries.next().is_none())
+}
+
+fn reserved_key(pairing: &Path) -> Result<Option<[u8; 33]>> {
+    if metadata(pairing)?.is_none() || !key_only(pairing)? {
+        return Ok(None);
+    }
+    let (held, owner) = pairing_directory(pairing)?;
+    let identity = Identity::load(pairing)?;
+    verify_directory(pairing, owner, &held).map_err(|_| Unavailable)?;
+    Ok(Some(identity.public))
 }
 
 #[cfg(target_os = "macos")]
@@ -299,6 +321,25 @@ fn tighten_empty_pairing(path: &Path, before: &fs::Metadata, owner: u32) -> Resu
     held.sync_all().map_err(|_| Unavailable)
 }
 
+fn check_empty_pairing(path: &Path, before: &fs::Metadata) -> Result<()> {
+    let mode = before.mode() & 0o7777;
+    if !before.is_dir()
+        || !(mode == 0o700 || cfg!(target_os = "macos") && mode == 0o755)
+        || real_directory(path)? != path
+        || fs::read_dir(path)
+            .map_err(|_| Unavailable)?
+            .next()
+            .is_some()
+    {
+        return Err(Unavailable);
+    }
+    #[cfg(target_os = "macos")]
+    if mode == 0o755 {
+        tighten_empty_pairing(path, before, effective_uid()?)?;
+    }
+    Ok(())
+}
+
 fn optional_private<const N: usize>(directory: &Path, name: &str) -> Result<Option<[u8; N]>> {
     match read_private_fixed(directory, name) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -409,7 +450,46 @@ pub(super) fn pair(home: &Path, parent: Option<&Path>, source: [u8; 33]) -> Resu
         .map(real_directory)
         .transpose()?
         .map(|parent| parent.join(PAIRING));
-    let selection = if let Some(selection) = recorded(&paths)? {
+    pair_at(&paths, requested, source, None)
+}
+
+/// A pending enrollment has only the default owner signing key until approval.
+#[cfg(any(test, target_os = "macos"))]
+pub(super) fn enrollment_key(home: &Path) -> Result<Option<[u8; 33]>> {
+    let paths = Paths::new(home)?;
+    if recorded(&paths)?.is_some() || paths.historical_pairing()?.is_some() {
+        return Ok(None);
+    }
+    let pairing = paths.default_pairing();
+    if let Some(key) = reserved_key(&pairing)? {
+        return Ok(Some(key));
+    }
+    paths.prepare_app()?;
+    if let Some(before) = metadata(&pairing)? {
+        check_empty_pairing(&pairing, &before)?;
+    }
+    ensure_private_directory(&pairing)?;
+    Ok(Some(super::create_identity(&pairing)?))
+}
+
+/// Complete only the default pairing bound to the displayed enrollment key.
+#[cfg(any(test, target_os = "macos"))]
+pub(super) fn pair_enrollment(home: &Path, owner: [u8; 33], source: [u8; 33]) -> Result<()> {
+    if owner == source {
+        return Err(Unavailable);
+    }
+    secp256k1::validate_public_key(&source).map_err(|_| Unavailable)?;
+    let paths = Paths::new(home)?;
+    pair_at(&paths, Some(paths.default_pairing()), source, Some(owner))
+}
+
+fn pair_at(
+    paths: &Paths,
+    requested: Option<PathBuf>,
+    source: [u8; 33],
+    enrollment_owner: Option<[u8; 33]>,
+) -> Result<()> {
+    let selection = if let Some(selection) = recorded(paths)? {
         let choice = &selection.choice;
         if choice.source != source || requested.is_some_and(|path| path != choice.pairing) {
             return Err(Unavailable);
@@ -417,6 +497,9 @@ pub(super) fn pair(home: &Path, parent: Option<&Path>, source: [u8; 33]) -> Resu
         selection
     } else {
         let previous = paths.historical_pairing()?;
+        if enrollment_owner.is_some() && previous.is_some() {
+            return Err(Unavailable);
+        }
         if previous
             .as_ref()
             .zip(requested.as_ref())
@@ -432,29 +515,19 @@ pub(super) fn pair(home: &Path, parent: Option<&Path>, source: [u8; 33]) -> Resu
         if pairing.starts_with(&state) || state.starts_with(&pairing) {
             return Err(Unavailable);
         }
-        let fresh = if previous.is_none() {
-            metadata(&pairing)?
+        let reserved = if pairing == paths.default_pairing() {
+            reserved_key(&pairing)?
         } else {
             None
         };
-        if let Some(before) = &fresh {
-            let mode = before.mode() & 0o7777;
-            if !before.is_dir()
-                || !(mode == 0o700 || cfg!(target_os = "macos") && mode == 0o755)
-                || real_directory(&pairing)? != pairing
-                || fs::read_dir(&pairing)
-                    .map_err(|_| Unavailable)?
-                    .next()
-                    .is_some()
-            {
-                return Err(Unavailable);
-            }
+        if enrollment_owner.is_some_and(|expected| reserved != Some(expected)) {
+            return Err(Unavailable);
         }
-        #[cfg(target_os = "macos")]
-        if let Some(before) = fresh
-            && before.mode() & 0o7777 == 0o755
+        if previous.is_none()
+            && reserved.is_none()
+            && let Some(before) = metadata(&pairing)?
         {
-            tighten_empty_pairing(&pairing, &before, effective_uid()?)?;
+            check_empty_pairing(&pairing, &before)?;
         }
         paths.prepare_app()?;
         let choice = Choice { pairing, source };
@@ -467,17 +540,24 @@ pub(super) fn pair(home: &Path, parent: Option<&Path>, source: [u8; 33]) -> Resu
         }
     };
     let Selection { choice, ready } = selection;
+    let pairing = &choice.pairing;
+    if let Some(owner) = enrollment_owner
+        && Identity::load(pairing)?.public != owner
+    {
+        return Err(Unavailable);
+    }
     if ready.is_none() {
         check_partial(&choice)?;
         ensure_private_directory(&choice.pairing)?;
     }
-    let pairing = &choice.pairing;
     let (held, owner) = pairing_directory(pairing)?;
     if ready.is_none() {
         prepare_pairing(pairing, &choice.source)?;
     }
     let material = documents(&choice)?;
-    if ready.is_some_and(|keys| keys != material.keys) {
+    if ready.is_some_and(|keys| keys != material.keys)
+        || enrollment_owner.is_some_and(|owner| material.keys[..33] != owner)
+    {
         return Err(Unavailable);
     }
     verify_directory(pairing, owner, &held).map_err(|_| Unavailable)?;
@@ -638,6 +718,46 @@ mod tests {
     }
 
     #[test]
+    fn enrollment_retains_the_exact_default_key_across_initial_pairing_and_retry() {
+        for interrupted in [false, true] {
+            let home = Home::new();
+            let paths = Paths::new(&home.0).unwrap();
+            let (_, source) = home.installation_key(1);
+            let (_, wrong) = home.installation_key(2);
+            assert!(pair_enrollment(&home.0, wrong, source).is_err());
+            assert!(!paths.app().exists());
+
+            let pairing = paths.default_pairing();
+            let owner = enrollment_key(&home.0).unwrap().unwrap();
+            assert!(key_only(&pairing).unwrap());
+            assert_eq!(enrollment_key(&home.0).unwrap(), Some(owner));
+            assert_eq!(owner_device_pairing(&home.0).unwrap(), None);
+            assert!(pair_enrollment(&home.0, wrong, source).is_err());
+            assert!(!paths.state().exists());
+
+            if interrupted {
+                let state = paths.state();
+                ensure_private_directory(&state).unwrap();
+                let choice = Choice {
+                    pairing: pairing.clone(),
+                    source,
+                };
+                retain(&state, CHOICE, &choice.encode().unwrap()).unwrap();
+                assert_eq!(enrollment_key(&home.0).unwrap(), None);
+            }
+            pair_enrollment(&home.0, owner, source).unwrap();
+            pairing_ready_for_source(&home.0, source).unwrap();
+            let initial = published(&pairing);
+            assert_eq!(Identity::load(&pairing).unwrap().public, owner);
+            assert_eq!(enrollment_key(&home.0).unwrap(), None);
+            assert!(pair_enrollment(&home.0, wrong, source).is_err());
+            assert!(pair_enrollment(&home.0, owner, wrong).is_err());
+            pair_enrollment(&home.0, owner, source).unwrap();
+            assert_eq!(published(&pairing), initial);
+        }
+    }
+
+    #[test]
     fn default_pairing_reopens_and_refuses_switch_or_missing_private_key() {
         let home = Home::new();
         let paths = Paths::new(&home.0).unwrap();
@@ -771,6 +891,7 @@ mod tests {
             source,
         };
         retain(&paths.state(), CHOICE, &pending.encode().unwrap()).unwrap();
+        assert_eq!(enrollment_key(&home.0).unwrap(), None);
         assert_eq!(
             owner_device_pairing(&home.0).unwrap(),
             Some(pairing.clone())
@@ -796,6 +917,7 @@ mod tests {
             .0
             .join("Library/Application Support/Olivine Backup Handoff");
         prepare_pairing(&prior, &source).unwrap();
+        assert_eq!(enrollment_key(&home.0).unwrap(), None);
         assert_eq!(owner_device_pairing(&home.0).unwrap(), Some(prior.clone()));
         pair_on_owner_device(&home.0, None, &key).unwrap();
         assert_eq!(owner_device_pairing(&home.0).unwrap(), Some(prior.clone()));

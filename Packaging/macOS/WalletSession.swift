@@ -10,9 +10,18 @@ struct WalletReply: Decodable {
     let error: String?
     let backup: RecoveryBackup?
     let monitors: [String]?
+    let pairingConfirmation: PairingConfirmation?
     let pairedMonitor: String?
     let monitor: MonitorOverview?
     let recoveryProof: String?
+}
+
+struct PairingConfirmation: Decodable {
+    let id: String
+    let owner: String
+    let request: String
+    let runnerKey: String
+    let macKey: String
 }
 
 struct WalletOverview: Decodable {
@@ -200,6 +209,7 @@ final class WalletSession {
     private(set) var names: [String] = []
     private(set) var wallet: WalletOverview?
     private(set) var monitors: [String] = []
+    private(set) var pairingConfirmation: PairingConfirmation?
     private(set) var pairedMonitor: String?
     private(set) var monitor: MonitorOverview?
     private(set) var payment: WalletPayment?
@@ -297,6 +307,7 @@ final class WalletSession {
                 names = reply.names
                 wallet = reply.wallet
                 monitors = reply.monitors ?? []
+                pairingConfirmation = reply.pairingConfirmation
                 pairedMonitor = reply.pairedMonitor
                 monitor = reply.monitor
                 payment = reply.payment
@@ -338,6 +349,7 @@ final class WalletSession {
             refreshing = false
             guard actionVersion == version else { return }
             guard let reply else {
+                pairingConfirmation = nil
                 if monitor != nil { endSelection(connectionError) }
                 return
             }
@@ -349,6 +361,7 @@ final class WalletSession {
             monitor = reply.monitor
             names = reply.names
             monitors = reply.monitors ?? []
+            pairingConfirmation = reply.pairingConfirmation
             pairedMonitor = reply.pairedMonitor
             payment = reply.payment
         }
@@ -360,6 +373,7 @@ final class WalletSession {
         connection = nil
         wallet = nil
         monitor = nil
+        pairingConfirmation = nil
         pairedMonitor = nil
         payment = nil
         backup = nil

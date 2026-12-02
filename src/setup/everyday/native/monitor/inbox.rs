@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const INBOX: &str = ".monitor-inbox";
+pub(super) const INBOX: &str = ".monitor-inbox";
 const PAIRING: &str = ".monitor-pairing";
 
 pub(super) struct Pending {

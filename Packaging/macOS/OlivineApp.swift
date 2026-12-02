@@ -111,6 +111,16 @@ struct WalletWindow: View {
 
     private var chooser: some View {
         Form {
+            if let confirmation = session.pairingConfirmation {
+                Section("Pairing Request") {
+                    pairingDetail("Runner public signing key", value: confirmation.runnerKey)
+                    pairingDetail("Mac public signing key", value: confirmation.macKey)
+                    pairingDetail("Request reference", value: confirmation.request)
+                    Button("Pair This Mac") {
+                        session.send("monitor_confirm_pairing", ["id": confirmation.id])
+                    }
+                }
+            }
             if let pairedMonitor = session.pairedMonitor {
                 Section("Paired Installation") {
                     LabeledContent("Installation", value: pairedMonitor)
@@ -152,6 +162,16 @@ struct WalletWindow: View {
         }
         .formStyle(.grouped)
         .disabled(session.isBusy)
+    }
+
+    private func pairingDetail(_ label: LocalizedStringKey, value: String) -> some View {
+        LabeledContent(label) {
+            Text(verbatim: value)
+                .font(.system(.body, design: .monospaced))
+                .textSelection(.enabled)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

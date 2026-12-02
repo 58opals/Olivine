@@ -4,6 +4,7 @@
 use olivine::{
     contextual::{Clock, Profile},
     hash::sha256,
+    schnorr, secp256k1,
     wallet::Wallet,
 };
 use std::{
@@ -46,8 +47,27 @@ fn check_paired_recovery(kind: BackupKind) {
     let source = source_root.join("runner");
     private_directory(&source_root);
     let runner_pairing = scratch.0.join("runner-pairing");
-    let mac = scratch.0.join("mac");
-    let owner_pairing = mac.join(".monitor-pairing");
+    let home = scratch.0.join("home");
+    let native_enrollment = matches!(kind, BackupKind::Words);
+    let support = home.join("Library/Application Support");
+    let app = support.join("Olivine");
+    let (mac, owner_pairing) = if native_enrollment {
+        private_directory(&home);
+        fs::create_dir_all(&support).unwrap();
+        private_directory(&app);
+        (app.join("wallets"), app.join("Olivine Pairing"))
+    } else {
+        let mac = scratch.0.join("mac");
+        let pairing = mac.join(".monitor-pairing");
+        (mac, pairing)
+    };
+    let open_owner = || {
+        if native_enrollment {
+            Native::default_home(&home)
+        } else {
+            Native::open(&mac)
+        }
+    };
     let inbox = mac.join(".monitor-inbox");
     let outbox = scratch.0.join("outbox");
     for path in [&runner_pairing, &mac, &inbox, &outbox] {
@@ -93,14 +113,18 @@ fn check_paired_recovery(kind: BackupKind) {
     );
     let installation_key = scratch.0.join("installation-public-key.txt");
     private_write(&installation_key, source_key.as_bytes());
-    successful(
-        binary()
-            .args(["backup-handoff", "pair-owner"])
-            .arg(&owner_pairing)
-            .arg(&installation_key)
-            .output()
-            .unwrap(),
-    );
+    if native_enrollment {
+        confirm_introduction(&mut open_owner(), &app, &inbox, source_key.trim());
+    } else {
+        successful(
+            binary()
+                .args(["backup-handoff", "pair-owner"])
+                .arg(&owner_pairing)
+                .arg(&installation_key)
+                .output()
+                .unwrap(),
+        );
+    }
     let owner_key = fs::read_to_string(owner_pairing.join("owner-public-key.txt")).unwrap();
     successful(
         binary()
@@ -226,7 +250,7 @@ fn check_paired_recovery(kind: BackupKind) {
         string_field(&issued, "signed_request"),
         Some(hex(&request).as_str())
     );
-    let mut owner_app = Native::open(&mac);
+    let mut owner_app = open_owner();
     assert!(string_field(&owner_app.request(SNAPSHOT), "pairedMonitor").is_none());
     let mut bad_request = request.clone();
     *bad_request.last_mut().unwrap() ^= 1;
@@ -238,6 +262,7 @@ fn check_paired_recovery(kind: BackupKind) {
         string_field(&owner_app.request(SNAPSHOT), "pairedMonitor"),
         Some("Disposable runner")
     );
+    assert!(!mac.join(".monitors").exists());
 
     let selected = owner_app.request(r#"{"action":"monitor_accept_paired"}"#);
     public_snapshot(&selected, &first.address);
@@ -358,7 +383,7 @@ fn check_paired_recovery(kind: BackupKind) {
     assert!(string_field(&owner_app.request(SNAPSHOT), "recoveryProof").is_none());
     owner_app.finish();
     fs::rename(&inbox, scratch.0.join("unavailable-inbox")).unwrap();
-    let mut owner_app = Native::open(&mac);
+    let mut owner_app = open_owner();
     let reopened = owner_app.request(&format!(r#"{{"action":"monitor_open","name":"{name}"}}"#));
     public_snapshot(&reopened, &first.address);
     assert!(reopened.contains(r#""recoveryConfigured":true"#));
@@ -476,6 +501,53 @@ fn check_paired_recovery(kind: BackupKind) {
     restored_runtime.stop(&restored_path);
 }
 
+fn confirm_introduction(owner: &mut Native, app: &Path, inbox: &Path, runner: &str) {
+    let signer = [42; 32];
+    let state = app.join("Owner Handoff State");
+    private_directory(&state);
+    let introducer = secp256k1::public_key(&signer).unwrap();
+    private_write(
+        &state.join("pairing-introducer"),
+        &[introducer.as_slice(), &[21; 32]].concat(),
+    );
+    let waiting = owner.request(SNAPSHOT);
+    assert!(!waiting.contains("\"pairingConfirmation\"") && !waiting.contains("\"error\""));
+    let mac = fs::read_to_string(state.join("enrollment-public-key.txt")).unwrap();
+    let expires = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 300;
+    let mut wire = vec![1];
+    wire.extend_from_slice(&[21; 32]);
+    wire.extend_from_slice(&[22; 32]);
+    for key in [runner, mac.trim()] {
+        wire.extend(
+            (0..key.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&key[i..i + 2], 16).unwrap()),
+        );
+    }
+    wire.extend_from_slice(&expires.to_be_bytes());
+    let digest = sha256(&[b"olivine/native-owner-enrollment/v1\0".as_slice(), &wire].concat());
+    wire.extend_from_slice(&schnorr::sign(&signer, &digest).unwrap());
+    private_write(&inbox.join("pairing-introduction"), &wire);
+    let pending = owner.request(SNAPSHOT);
+    let id = hex(&sha256(&wire));
+    assert_eq!(string_field(&pending, "id"), Some(id.as_str()));
+    assert_eq!(string_field(&pending, "runnerKey"), Some(runner));
+    assert_eq!(string_field(&pending, "macKey"), Some(mac.trim()));
+    assert!(string_field(&pending, "pairedMonitor").is_none());
+    assert!(!app.join("Olivine Pairing/peer.key").exists());
+    let confirmed = owner.request(&format!(
+        r#"{{"action":"monitor_confirm_pairing","id":"{id}"}}"#
+    ));
+    assert!(confirmed.contains("This Mac is paired with the installation."));
+    assert!(!confirmed.contains("\"pairingConfirmation\""));
+    assert!(string_field(&confirmed, "pairedMonitor").is_none());
+    assert_eq!(fs::read(state.join("enrollment-confirmed")).unwrap(), wire);
+}
+
 fn binary() -> Command {
     Command::new(
         std::env::var_os("OLIVINE_MONITOR_TEST_EXECUTABLE")
@@ -555,7 +627,7 @@ impl Scratch {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = PathBuf::from(format!(
-            "/tmp/olivine-mr-{}-{}",
+            "/tmp/ov-{:x}-{:x}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -616,8 +688,18 @@ struct Native {
 
 impl Native {
     fn open(root: &Path) -> Self {
+        Self::start(setup(root, "wallet"))
+    }
+
+    fn default_home(home: &Path) -> Self {
+        let mut command = binary();
+        command.args(["setup", "wallet"]).env("HOME", home);
+        Self::start(command)
+    }
+
+    fn start(mut command: Command) -> Self {
         let mut process = Process(
-            setup(root, "wallet")
+            command
                 .arg("--app-session")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
