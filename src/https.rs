@@ -16,6 +16,7 @@ pub(crate) use post::{Cancellation, Post, prepare_post};
 
 const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE: usize = 32 * 1024 * 1024;
+const MAX_PAIRING_DELIVERY: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
@@ -146,6 +147,30 @@ pub(crate) fn get(
     )
 }
 
+/// Send one bounded opaque pairing record, or read one from the selected endpoint.
+/// A submission expects an empty acknowledgment and is never retried here.
+pub(crate) fn pairing_delivery(
+    endpoint: &Endpoint,
+    ca: Option<&[u8]>,
+    body: Option<&[u8]>,
+    max_response: usize,
+) -> io::Result<Vec<u8>> {
+    let valid = match body {
+        Some(body) => (1..=MAX_PAIRING_DELIVERY).contains(&body.len()) && max_response == 0,
+        None => (1..=MAX_PAIRING_DELIVERY).contains(&max_response),
+    };
+    if !valid {
+        return Err(invalid_input("invalid HTTPS pairing delivery limits"));
+    }
+    native::pairing_delivery(
+        endpoint,
+        ca,
+        body,
+        max_response,
+        Instant::now() + MAX_TIMEOUT,
+    )
+}
+
 /// Read the Location of a single authenticated 301 without following it.
 pub(crate) fn get_header_redirect(
     endpoint: &Endpoint,
@@ -184,6 +209,26 @@ mod tests {
             "https://example.test/\n--insecure",
         ] {
             assert!(Endpoint::parse(url).is_err());
+        }
+    }
+
+    #[test]
+    fn pairing_delivery_rejects_out_of_scope_body_or_response_limits() {
+        let endpoint = Endpoint::parse("https://pairing.example/offer").unwrap();
+        let too_large = [0; MAX_PAIRING_DELIVERY + 1];
+        for (body, limit) in [
+            (Some(&[][..]), 0),
+            (Some(too_large.as_slice()), 0),
+            (Some(&[1][..]), 1),
+            (None, 0),
+            (None, too_large.len()),
+        ] {
+            assert_eq!(
+                pairing_delivery(&endpoint, None, body, limit)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidInput
+            );
         }
     }
 

@@ -19,6 +19,9 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff offer-code-check-sealed PAIRING_DIR OWNER_CODE_KEY OUTPUT_DIR
   olivine backup-handoff confirm-code-check-sealed PAIRING_DIR RUNNER_CODE_KEY OFFER_ENVELOPE OUTPUT_DIR
   olivine backup-handoff accept-code-check-sealed PAIRING_DIR CONFIRMATION_ENVELOPE
+  olivine backup-handoff offer-code-check-https PAIRING_DIR
+  olivine backup-handoff confirm-code-check-https PAIRING_DIR
+  olivine backup-handoff accept-code-check-https PAIRING_DIR
   olivine backup-handoff save PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR
   olivine backup-handoff save-shared PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR CODE_DIR
   olivine backup-handoff acknowledge PAIRING_DIR INVITATION_HEX SAVED_DIR
@@ -29,10 +32,10 @@ const HELP: &str = "Olivine backup handoff
 
 Use existing owner-only directories and independently verified pairing keys.
 
-The code-check commands use public documents to confirm the paired devices
-derive the same secret. The sealed commands protect the signed offer and
-confirmation in transit. Both forms use independently established pairings
-and need no wallet or backup.
+The code-check commands confirm the independently paired devices derive the
+same secret. They need no wallet or backup. The sealed commands protect the
+signed offer and confirmation in transit. The HTTPS commands use the pairing's
+configured private delivery.
 
 On the issuing installation, use 'olivine setup issue-backup-handoff' to print a
 public invitation and stage the request and backup.oliv files. Transfer those
@@ -198,6 +201,18 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
                 Path::new(pairing),
                 Path::new(confirmation),
             ),
+            b"Sealed recovery code path confirmed.\n",
+        ),
+        (Some("offer-code-check-https"), [pairing]) => status(
+            backup_handoff::offer_https_recovery_code_check(Path::new(pairing)),
+            b"Sealed recovery code offer delivered.\n",
+        ),
+        (Some("confirm-code-check-https"), [pairing]) => status(
+            backup_handoff::confirm_https_recovery_code_check(Path::new(pairing)),
+            b"Sealed recovery code confirmation delivered.\n",
+        ),
+        (Some("accept-code-check-https"), [pairing]) => status(
+            backup_handoff::accept_https_recovery_code_check(Path::new(pairing)),
             b"Sealed recovery code path confirmed.\n",
         ),
         (Some("save"), [pairing, invitation, request, backup, saved]) => {

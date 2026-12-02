@@ -1,6 +1,7 @@
 //! A signed proof that both paired devices derive the same HPKE secret.
 //! This exchange neither opens a wallet nor carries recovery material.
 
+mod delivery;
 mod envelope;
 
 use super::{Identity, Result, Unavailable, disjoint, hpke, pairing_keys, random, retain, shared};
@@ -15,7 +16,11 @@ use crate::{
     },
     wallet_state::{hex, unhex},
 };
-use envelope::Kind;
+pub use delivery::{
+    accept_https_recovery_code_check, confirm_https_recovery_code_check,
+    offer_https_recovery_code_check,
+};
+use envelope::{Kind, Sealed};
 use std::{
     io::{self, ErrorKind},
     path::Path,
@@ -305,13 +310,17 @@ pub fn offer_sealed_recovery_code_check(
 ) -> Result<()> {
     disjoint(pairing, output)?;
     open_private_root(output).map_err(|_| Unavailable)?;
+    let offer = sealed_offer(pairing, owner_code_card)?;
+    envelope::publish_outbox(output, envelope::OFFER_OUTBOX, &offer)
+}
+
+fn sealed_offer(pairing: &Path, owner_code_card: &Path) -> Result<Sealed> {
     let (source, owner) = paired_identities(pairing)?;
     let recipient = shared::card_recipient(owner_code_card, &source.public, &owner)?;
     let intent = offer_intent(pairing, &source, &owner, &recipient)?;
-    envelope::publish(
+    envelope::retain_ciphertext(
         Kind::Offer,
         pairing,
-        output,
         &source,
         &owner,
         &recipient,
@@ -328,15 +337,19 @@ pub fn confirm_sealed_recovery_code_check(
 ) -> Result<()> {
     disjoint(pairing, output)?;
     open_private_root(output).map_err(|_| Unavailable)?;
+    let confirmation = sealed_confirmation(pairing, runner_code_card, &envelope::read(offer)?)?;
+    envelope::publish_outbox(output, envelope::CONFIRMATION_OUTBOX, &confirmation)
+}
+
+fn sealed_confirmation(pairing: &Path, runner_code_card: &Path, offer: &Sealed) -> Result<Sealed> {
     let (owner, source) = paired_identities(pairing)?;
     let secret = recipient_secret(pairing)?;
     let recipient = shared::card_recipient(runner_code_card, &owner.public, &source)?;
     let offer = envelope::open(Kind::Offer, offer, &owner, &source, &secret)?;
     let confirmation = signed_confirmation(offer.as_bytes(), &owner, &source, &secret)?;
-    envelope::publish(
+    envelope::retain_ciphertext(
         Kind::Confirmation(sha256(offer.as_bytes())),
         pairing,
-        output,
         &owner,
         &source,
         &recipient,
@@ -346,6 +359,10 @@ pub fn confirm_sealed_recovery_code_check(
 
 /// Verify and retain the encrypted reply for the original signed offer.
 pub fn accept_sealed_recovery_code_check(pairing: &Path, confirmation: &Path) -> Result<()> {
+    accept_sealed_confirmation(pairing, &envelope::read(confirmation)?)
+}
+
+fn accept_sealed_confirmation(pairing: &Path, confirmation: &Sealed) -> Result<()> {
     let (source, owner) = paired_identities(pairing)?;
     let intent = load_intent(pairing)?.ok_or(Unavailable)?;
     let kind = Kind::Confirmation(sha256(retained_offer(&intent)));

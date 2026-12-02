@@ -260,7 +260,8 @@ pub(super) fn get(
         ));
     }
     let request = Request::parse(endpoint)?;
-    let (connection, _socket) = authenticate(&request, deadline, Transfer::Read(cancellation))?;
+    let (connection, _socket) =
+        authenticate(&request, deadline, Transfer::Read(cancellation), None)?;
     connection.get(&request, max_body).map_err(io_error)
 }
 
@@ -271,7 +272,7 @@ pub(super) fn get_header_redirect(
 ) -> io::Result<String> {
     let request = Request::parse(endpoint)?;
     let (mut connection, _socket) =
-        authenticate(&request, deadline, Transfer::Read(Some(cancellation)))?;
+        authenticate(&request, deadline, Transfer::Read(Some(cancellation)), None)?;
     connection.send_get(&request).map_err(io_error)?;
     connection
         .receive_response(http::Response::redirect())
@@ -288,7 +289,7 @@ pub(super) fn post(
 ) -> io::Result<Response> {
     let request = Request::parse(endpoint)?;
     let (connection, _socket) =
-        authenticate(&request, deadline, Transfer::Submission(cancellation))?;
+        authenticate(&request, deadline, Transfer::Submission(cancellation), None)?;
     let body = await_body()?;
     cancellation.check()?;
     let body = connection
@@ -297,14 +298,46 @@ pub(super) fn post(
     Ok(Response { status: 200, body })
 }
 
+pub(super) fn pairing_delivery(
+    endpoint: &Endpoint,
+    ca: Option<&[u8]>,
+    body: Option<&[u8]>,
+    max_response: usize,
+    deadline: Instant,
+) -> io::Result<Vec<u8>> {
+    let request = Request::parse(endpoint)?;
+    let cancellation = Cancellation::default();
+    let transfer = if body.is_some() {
+        Transfer::Submission(&cancellation)
+    } else {
+        Transfer::Read(None)
+    };
+    let (connection, _socket) = authenticate(&request, deadline, transfer, ca)?;
+    match body {
+        Some(body) => connection.post_pairing(&request, body),
+        None => connection.get(&request, max_response),
+    }
+    .map_err(io_error)
+}
+
 fn authenticate<'a>(
     request: &Request<'_>,
     deadline: Instant,
     transfer: Transfer<'a>,
+    ca: Option<&[u8]>,
 ) -> io::Result<(Authenticated, Option<SocketRegistration<'a>>)> {
     time_left(deadline)?;
     let proxy = proxy::selected(request.name, |name| std::env::var_os(name))?;
-    let roots = super::trust::load().map_err(|error| Failure::PlatformTrust.attach(error))?;
+    let roots = match ca {
+        Some(ca) => {
+            // A pairing-only root is already pinned by local configuration.
+            // Reject malformed DER before opening a connection; the ordinary
+            // TLS path checks CA authority, validity and the server DNS name.
+            cert::Certificate::parse(ca).map_err(certificate_error)?;
+            vec![ca.to_vec()]
+        }
+        None => super::trust::load().map_err(|error| Failure::PlatformTrust.attach(error))?,
+    };
     let cancellation = transfer.cancellation();
     if let Some(cancellation) = cancellation {
         cancellation.check()?;
@@ -508,20 +541,35 @@ impl Authenticated {
     }
 
     fn post(mut self, request: &Request<'_>, body: Body, max_body: usize) -> Result<Vec<u8>> {
+        self.send_post(request, "application/json", &body.0)?;
+        drop(body);
+        self.response(max_body)
+    }
+
+    fn post_pairing(mut self, request: &Request<'_>, body: &[u8]) -> Result<Vec<u8>> {
+        self.send_post(request, "application/octet-stream", body)?;
+        self.response(0)
+    }
+
+    fn send_post(
+        &mut self,
+        request: &Request<'_>,
+        content_type: &'static str,
+        body: &[u8],
+    ) -> Result<()> {
         let authority = request.authority();
         let message = format!(
-            "POST {} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {USER_AGENT}\r\nConnection: close\r\nAccept-Encoding: identity\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            "POST {} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {USER_AGENT}\r\nConnection: close\r\nAccept-Encoding: identity\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
             request.target,
-            body.0.len(),
+            body.len(),
         );
         self.wire
             .send_encrypted(&mut self.send, APPLICATION, message.as_bytes())?;
-        for fragment in body.0.chunks(RECORD_PLAINTEXT) {
+        for fragment in body.chunks(RECORD_PLAINTEXT) {
             self.wire
                 .send_encrypted(&mut self.send, APPLICATION, fragment)?;
         }
-        drop(body);
-        self.response(max_body)
+        Ok(())
     }
 
     fn response(self, max_body: usize) -> Result<Vec<u8>> {
@@ -612,6 +660,7 @@ mod tests {
                     Some(concat!("User-Agent: Olivine/", env!("CARGO_PKG_VERSION")))
                 );
                 if let Some(body) = body {
+                    assert!(headers.contains("\r\nContent-Type: application/json\r\n"));
                     assert!(headers.ends_with("\r\nContent-Length: 2\r\n\r\n"));
                     let (kind, actual) =
                         server.receive_encrypted(&mut incoming, &mut false).unwrap();
@@ -647,6 +696,45 @@ mod tests {
             };
             assert_eq!(response.unwrap(), b"ok");
             task.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn pairing_post_sends_exact_bytes_and_requires_an_empty_200() {
+        let endpoint = Endpoint::parse("https://pairing.example/offer").unwrap();
+        let request = Request::parse(&endpoint).unwrap();
+        let body = b"\x00\x80\xff";
+        for (response, accepted) in [
+            (&b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"[..], true),
+            (&b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx"[..], false),
+            (
+                &b"HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\n\r\n"[..],
+                false,
+            ),
+        ] {
+            let (client, mut server, mut incoming, mut outgoing) = encrypted_pair();
+            let peer = thread::spawn(move || {
+                let (kind, headers) = server.receive_encrypted(&mut incoming, &mut false).unwrap();
+                assert_eq!(kind, APPLICATION);
+                let headers = std::str::from_utf8(&headers).unwrap();
+                assert!(headers.starts_with("POST /offer HTTP/1.1\r\n"));
+                assert!(headers.ends_with(
+                    "\r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\n\r\n"
+                ));
+                assert_eq!(
+                    server.receive_encrypted(&mut incoming, &mut false).unwrap(),
+                    (APPLICATION, body.to_vec())
+                );
+                server
+                    .send_encrypted(&mut outgoing, APPLICATION, response)
+                    .unwrap();
+            });
+            let ack = client.post_pairing(&request, body);
+            assert_eq!(ack.is_ok(), accepted);
+            if let Ok(ack) = ack {
+                assert!(ack.is_empty());
+            }
+            peer.join().unwrap();
         }
     }
 

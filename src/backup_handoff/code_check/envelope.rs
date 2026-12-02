@@ -23,6 +23,10 @@ const EXPORT_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/key/v1
 const SIGN_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/signature/v1\0";
 const CACHE_DOMAIN: &[u8] = b"olivine/backup-handoff/code-check-envelope/cache/v1\0";
 
+pub(super) type Sealed = [u8; ENVELOPE_LEN];
+pub(super) const OFFER_OUTBOX: &str = "code-check-offer.oliv";
+pub(super) const CONFIRMATION_OUTBOX: &str = "code-check-confirmation.oliv";
+
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Offer,
@@ -37,13 +41,10 @@ impl Kind {
         }
     }
 
-    fn names(self) -> (&'static str, &'static str) {
+    fn cache_name(self) -> &'static str {
         match self {
-            Self::Offer => ("sealed-code-check-offer", "code-check-offer.oliv"),
-            Self::Confirmation(_) => (
-                "sealed-code-check-confirmation",
-                "code-check-confirmation.oliv",
-            ),
+            Self::Offer => "sealed-code-check-offer",
+            Self::Confirmation(_) => "sealed-code-check-confirmation",
         }
     }
 
@@ -143,7 +144,7 @@ fn cached_envelope(
     Ok(envelope)
 }
 
-fn publish_outbox(output: &Path, name: &str, envelope: &[u8; ENVELOPE_LEN]) -> Result<()> {
+pub(super) fn publish_outbox(output: &Path, name: &str, envelope: &Sealed) -> Result<()> {
     let complete_existing = || {
         verify_private_published(output, name, ENVELOPE_LEN, |bytes| {
             if bytes == envelope {
@@ -163,44 +164,48 @@ fn publish_outbox(output: &Path, name: &str, envelope: &[u8; ENVELOPE_LEN]) -> R
     Ok(())
 }
 
-/// Persist one immutable ciphertext before copying it into the delivery outbox.
-pub(super) fn publish(
+/// Persist one immutable ciphertext before attempting any delivery.
+pub(super) fn retain_ciphertext(
     kind: Kind,
     pairing: &Path,
-    output: &Path,
     local: &Identity,
     peer: &[u8; 33],
     recipient: &[u8; 32],
     record: &[u8],
-) -> Result<()> {
+) -> Result<Sealed> {
     if record.len() != kind.record_len() || &local.public == peer {
         return Err(Unavailable);
     }
     let context = kind.context(&local.public, peer, recipient);
     let binding = digest(CACHE_DOMAIN, &[&context, record]);
-    let (cache_name, outbox_name) = kind.names();
+    let cache_name = kind.cache_name();
     let existing = || cached_envelope(pairing, cache_name, &binding, &local.public, &context);
-    let envelope = match existing()? {
-        Some(existing) => existing,
+    match existing()? {
+        Some(existing) => Ok(existing),
         None => {
             let candidate = seal(local, recipient, &context, record)?;
             let mut cached = [0; CACHE_LEN];
             cached[..32].copy_from_slice(&binding);
             cached[32..].copy_from_slice(&candidate);
             match publish_private_new(pairing, cache_name, &cached) {
-                Ok(()) => candidate,
+                Ok(()) => Ok(candidate),
                 // A concurrent publisher or an interrupted directory sync can
                 // leave a complete file. Validate and sync it before delivery.
-                Err(_) => existing()?.ok_or(Unavailable)?,
+                Err(_) => existing()?.ok_or(Unavailable),
             }
         }
-    };
-    publish_outbox(output, outbox_name, &envelope)
+    }
+}
+
+pub(super) fn read(input: &Path) -> Result<Sealed> {
+    read_owner_selected(input, ENVELOPE_LEN)?
+        .try_into()
+        .map_err(|_| Unavailable)
 }
 
 pub(super) fn open(
     kind: Kind,
-    input: &Path,
+    envelope: &Sealed,
     local: &Identity,
     peer: &[u8; 33],
     recipient_secret: &Secret<32>,
@@ -208,8 +213,6 @@ pub(super) fn open(
     if &local.public == peer {
         return Err(Unavailable);
     }
-    let bytes = read_owner_selected(input, ENVELOPE_LEN)?;
-    let envelope = bytes.as_slice().try_into().map_err(|_| Unavailable)?;
     let recipient = hpke::public_key(recipient_secret.as_bytes());
     let context = kind.context(peer, &local.public, &recipient);
     authenticate(envelope, peer, &context)?;

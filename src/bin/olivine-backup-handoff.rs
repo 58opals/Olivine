@@ -18,8 +18,8 @@ fn main() -> ExitCode {
 #[cfg(target_os = "macos")]
 mod macos {
     use olivine::backup_handoff::{
-        Error as HandoffError, acknowledge_saved_backup_file, confirm_recovery_code_check,
-        confirm_sealed_recovery_code_check, owner_device_pairing,
+        Error as HandoffError, acknowledge_saved_backup_file, confirm_https_recovery_code_check,
+        confirm_recovery_code_check, confirm_sealed_recovery_code_check, owner_device_pairing,
         owner_device_pairing_ready_pinned, pair_on_owner_device, pair_on_owner_device_pinned,
         save_shared_for_owner,
     };
@@ -33,7 +33,7 @@ mod macos {
     };
 
     const ACTIONS: &str = "Pair with Installation\nChoose another folder…\nConfirm Recovery Code Path\nSave Backup\nVerify Saved Backup\n";
-    const HEADLESS_USAGE: &str = "Usage:\n  olivine-backup-handoff pair --installation-key ABS --sha256 HEX\n  olivine-backup-handoff pairing-status --installation-key ABS --sha256 HEX\n  olivine-backup-handoff confirm-code-check-sealed --runner-code-key ABS --offer ABS --output-directory ABS\nHEX must contain 64 lowercase hexadecimal digits.\n";
+    const HEADLESS_USAGE: &str = "Usage:\n  olivine-backup-handoff pair --installation-key ABS --sha256 HEX\n  olivine-backup-handoff pairing-status --installation-key ABS --sha256 HEX\n  olivine-backup-handoff confirm-code-check-sealed --runner-code-key ABS --offer ABS --output-directory ABS\n  olivine-backup-handoff confirm-code-check-https\nHEX must contain 64 lowercase hexadecimal digits.\n";
     const LIMIT: usize = 8192;
     const BACKUP_FOLDER: &str = "Olivine Backup";
     const RECOVERY_CODE_FOLDER: &str = "Olivine Recovery Code";
@@ -439,7 +439,10 @@ mod macos {
             })
     }
 
-    fn confirm_sealed(args: SealedConfirmation<'_>) -> ExitCode {
+    fn confirm_with_saved_pairing(
+        confirm: impl FnOnce(&Path) -> Result<(), HandoffError>,
+        success: &str,
+    ) -> ExitCode {
         let Some(home) = std::env::home_dir() else {
             eprintln!("Could not locate the owner's home folder.");
             return ExitCode::FAILURE;
@@ -455,14 +458,9 @@ mod macos {
                 return ExitCode::FAILURE;
             }
         };
-        match confirm_sealed_recovery_code_check(
-            &pairing,
-            args.runner_card,
-            args.offer,
-            args.output,
-        ) {
+        match confirm(&pairing) {
             Ok(()) => {
-                println!("Sealed recovery code confirmation saved.");
+                println!("{success}");
                 ExitCode::SUCCESS
             }
             Err(_) => {
@@ -481,7 +479,23 @@ mod macos {
             return ExitCode::SUCCESS;
         }
         if let Some(confirmation) = sealed_confirmation_arguments(args) {
-            return confirm_sealed(confirmation);
+            return confirm_with_saved_pairing(
+                |pairing| {
+                    confirm_sealed_recovery_code_check(
+                        pairing,
+                        confirmation.runner_card,
+                        confirmation.offer,
+                        confirmation.output,
+                    )
+                },
+                "Sealed recovery code confirmation saved.",
+            );
+        }
+        if matches!(args, [action] if action == "confirm-code-check-https") {
+            return confirm_with_saved_pairing(
+                confirm_https_recovery_code_check,
+                "Sealed recovery code confirmation delivered.",
+            );
         }
         let Some((status, key, digest)) = pairing_arguments(args) else {
             eprint!("{HEADLESS_USAGE}");
@@ -609,6 +623,15 @@ mod macos {
                 OsString::from("/private/tmp/unrelated"),
             ]);
             assert!(sealed_confirmation_arguments(&with_override).is_none());
+        }
+
+        #[test]
+        fn headless_https_confirmation_refuses_delivery_overrides() {
+            for flag in ["--url", "--runner-code-key", "--output-directory"] {
+                let args =
+                    ["confirm-code-check-https", flag, "/private/tmp/override"].map(OsString::from);
+                assert_eq!(headless(&args), ExitCode::from(2));
+            }
         }
 
         #[test]
