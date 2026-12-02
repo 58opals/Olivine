@@ -22,11 +22,12 @@ use crate::{
     wallet_state::address_network,
     wire_cursor::{SliceCursor, SliceError},
 };
-use std::{io::ErrorKind, path::Path};
+use std::{io::ErrorKind, ops::Range, path::Path};
 
 const OFFER_V1_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v1\0";
 const OFFER_V2_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v2\0";
 const RECEIPT_DOMAIN: &[u8] = b"olivine/hd-monitor/payment-receipt/v1\0";
+const SIGNATURE_LEN: usize = 64;
 const MAX_OFFER: usize = 4096;
 const MAX_RECEIPT: usize = 256;
 const MAX_INSTALLATION: usize = 80;
@@ -58,6 +59,31 @@ fn offer_domain(version: u8) -> Result<&'static [u8]> {
     }
 }
 
+fn offer_version(permissions: Option<Permissions>) -> u8 {
+    if permissions.and_then(|report| report.review).is_some() {
+        2
+    } else {
+        1
+    }
+}
+
+fn append_permissions(body: &mut Vec<u8>, permissions: Option<Permissions>) {
+    let Some(report) = permissions else {
+        body.extend([0; 14]);
+        return;
+    };
+    body.extend(report.reported_at.to_be_bytes());
+    body.push(match report.policy {
+        Policy::ApprovalRequired => 1,
+        Policy::Autonomous => 2,
+    });
+    body.push(report.status as u8);
+    body.extend(report.capabilities.to_be_bytes());
+    if let Some(review) = report.review {
+        body.push(review as u8);
+    }
+}
+
 fn signed(identity: &Identity, domain: &[u8], mut body: Vec<u8>) -> Result<Vec<u8>> {
     let signature = schnorr::sign(identity.secret.as_bytes(), &digest(domain, &body))
         .map_err(|_| Unavailable)?;
@@ -74,7 +100,7 @@ fn authenticate<'a>(
     if bytes.len() > maximum {
         return Err(Unavailable);
     }
-    let signature_offset = bytes.len().checked_sub(64).ok_or(Unavailable)?;
+    let signature_offset = bytes.len().checked_sub(SIGNATURE_LEN).ok_or(Unavailable)?;
     let (body, signature) = bytes.split_at(signature_offset);
     schnorr::verify(
         pin,
@@ -126,6 +152,7 @@ pub(crate) struct Offer {
     pub(crate) installation: String,
     pub(crate) client: Option<String>,
     pub(crate) permissions: Option<Permissions>,
+    permission_bytes: Range<usize>,
     pub(crate) history_start: Option<u32>,
     principal: Option<[u8; 16]>,
 }
@@ -134,6 +161,7 @@ impl Offer {
     pub(crate) fn verify(bytes: &[u8], source_pin: &[u8; 33]) -> Result<Self> {
         let domain = offer_domain(*bytes.first().ok_or(Unavailable)?)?;
         let mut reader = authenticate(bytes, MAX_OFFER, domain, source_pin)?;
+        let body_length = reader.tail().len();
         let version = reader.byte()?;
         let profile = match reader.byte()? {
             1 => Profile::Mainnet,
@@ -160,6 +188,7 @@ impl Offer {
         }
         let account = PublicKey::new(reader.array()?, reader.array()?).map_err(|_| Unavailable)?;
         let principal = reader.array()?;
+        let permission_start = body_length - reader.tail().len();
         let reported_at = u64::from_be_bytes(reader.array()?);
         let policy = reader.byte()?;
         let status = reader.byte()?;
@@ -169,6 +198,7 @@ impl Offer {
         } else {
             None
         };
+        let permission_end = body_length - reader.tail().len();
         let permissions = match (reported_at, policy, status, capabilities) {
             (0, 0, 0, 0) if review.is_none() => None,
             (reported_at, policy, status, capabilities)
@@ -237,6 +267,7 @@ impl Offer {
             installation: installation.to_owned(),
             client,
             permissions,
+            permission_bytes: permission_start..permission_end,
             history_start: (start != 0).then_some(start),
             principal: (principal != [0; 16]).then_some(principal),
         })
@@ -301,6 +332,55 @@ impl Offer {
 
     pub(crate) fn principal(&self) -> Result<[u8; 16]> {
         self.principal.ok_or(Unavailable)
+    }
+
+    /// Replace only the permission report on the exact authenticated account.
+    pub(super) fn sign_permissions(
+        &self,
+        source: &Identity,
+        permissions: Permissions,
+    ) -> Result<Vec<u8>> {
+        self.principal()?;
+        if source.public != self.source_pin {
+            return Err(Unavailable);
+        }
+        let version = offer_version(Some(permissions));
+        let mut body = self.bytes[..self.permission_bytes.start].to_vec();
+        body[0] = version;
+        append_permissions(&mut body, Some(permissions));
+        body.extend(&self.bytes[self.permission_bytes.end..self.bytes.len() - SIGNATURE_LEN]);
+        let bytes = signed(source, offer_domain(version)?, body)?;
+        Self::verify(&bytes, &self.source_pin)?;
+        Ok(bytes)
+    }
+
+    pub(super) fn sign_receipt(
+        &self,
+        source: &Identity,
+        operation_id: [u8; 16],
+        payment: &Payment,
+    ) -> Result<Receipt> {
+        if source.public != self.source_pin {
+            return Err(Unavailable);
+        }
+        let mut body = vec![1];
+        body.extend(sha256(self.bytes()));
+        body.extend(operation_id);
+        body.extend(payment.txid);
+        body.extend(payment.amount_sat.to_be_bytes());
+        body.extend(payment.fee_sat.to_be_bytes());
+        body.extend(payment.recipient.as_bytes());
+        let bytes = signed(source, RECEIPT_DOMAIN, body)?;
+        let receipt = self.verify_receipt(&bytes)?;
+        if receipt.operation_id != operation_id
+            || receipt.txid != payment.txid
+            || receipt.recipient != payment.recipient
+            || receipt.amount_sat != payment.amount_sat
+            || receipt.fee_sat != payment.fee_sat
+        {
+            return Err(Unavailable);
+        }
+        Ok(receipt)
     }
 
     #[cfg(target_os = "macos")]
@@ -407,8 +487,7 @@ pub(crate) fn export(
         Profile::Mainnet => 1,
         Profile::Chipnet => 2,
     };
-    let review = account.permissions.and_then(|report| report.review);
-    let version = if review.is_some() { 2 } else { 1 };
+    let version = offer_version(account.permissions);
     let mut body = Vec::new();
     body.extend([version, profile_byte]);
     body.extend(account.wallet_id);
@@ -423,20 +502,7 @@ pub(crate) fn export(
     body.extend(account.key.public_key());
     body.extend(account.key.chain_code());
     body.extend(account.principal.unwrap_or_default());
-    if let Some(report) = account.permissions {
-        body.extend(report.reported_at.to_be_bytes());
-        body.push(match report.policy {
-            Policy::ApprovalRequired => 1,
-            Policy::Autonomous => 2,
-        });
-        body.push(report.status as u8);
-        body.extend(report.capabilities.to_be_bytes());
-    } else {
-        body.extend([0; 14]);
-    }
-    if let Some(review) = review {
-        body.push(review as u8);
-    }
+    append_permissions(&mut body, account.permissions);
     body.push(installation.len() as u8);
     body.extend(installation.as_bytes());
     let client = client.unwrap_or_default();
@@ -463,26 +529,7 @@ pub(crate) fn export_receipt(
 ) -> Result<()> {
     disjoint(pairing, outbox)?;
     let source = Identity::load(pairing)?;
-    if source.public != offer.source_pin {
-        return Err(Unavailable);
-    }
-    let mut body = vec![1];
-    body.extend(sha256(offer.bytes()));
-    body.extend(operation_id);
-    body.extend(payment.txid);
-    body.extend(payment.amount_sat.to_be_bytes());
-    body.extend(payment.fee_sat.to_be_bytes());
-    body.extend(payment.recipient.as_bytes());
-    let bytes = signed(&source, RECEIPT_DOMAIN, body)?;
-    let receipt = offer.verify_receipt(&bytes)?;
-    if receipt.operation_id != operation_id
-        || receipt.txid != payment.txid
-        || receipt.recipient != payment.recipient
-        || receipt.amount_sat != payment.amount_sat
-        || receipt.fee_sat != payment.fee_sat
-    {
-        return Err(Unavailable);
-    }
+    let receipt = offer.sign_receipt(&source, operation_id, payment)?;
     deliver(outbox, RECEIPT_FILE, receipt.bytes(), MAX_RECEIPT)
 }
 
@@ -576,6 +623,14 @@ mod tests {
             assert_eq!(offered.permissions.unwrap().review, Some(preference));
             assert!(offered.same_account(&original));
             assert!(offered.verify_receipt(&receipt).is_err());
+            let updated = original
+                .sign_permissions(&identity, account.permissions.unwrap())
+                .unwrap();
+            assert_eq!(updated[..updated.len() - 64], v2[..v2.len() - 64]);
+            let mut cleared_report = offered.permissions.unwrap();
+            cleared_report.review = None;
+            let cleared = offered.sign_permissions(&identity, cleared_report).unwrap();
+            assert_eq!(cleared[..cleared.len() - 64], v1[..v1.len() - 64]);
             v2[REVIEW_BYTE] = 3 - tag;
             assert!(Offer::verify(&v2, &pin).is_err());
             v2.truncate(v2.len() - 64);
@@ -585,6 +640,15 @@ mod tests {
                 assert!(Offer::verify(&signed, &pin).is_err());
             }
         }
+        let other_pairing = scratch.path("other-pairing");
+        super::super::ensure_private_directory(&other_pairing).unwrap();
+        super::super::create_identity(&other_pairing).unwrap();
+        let other_source = Identity::load(&other_pairing).unwrap();
+        assert!(
+            original
+                .sign_permissions(&other_source, account.permissions.unwrap())
+                .is_err()
+        );
         assert!(original.verify_receipt(&receipt).is_ok());
     }
 }

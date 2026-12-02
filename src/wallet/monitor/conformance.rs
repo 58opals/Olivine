@@ -203,20 +203,62 @@ fn receipt_cli_retains_real_client_provenance_after_rotation_and_rejects_mismatc
     assert_eq!(revoked_report.status, GrantStatus::Revoked);
     assert_eq!(revoked_report.capabilities, 0);
 
+    let report_client = |principal, enrollment, credential_generation| Client {
+        wallet_id: header.wallet_id,
+        account_id: unhex(ACCOUNT).unwrap(),
+        generation: header.recovery_generation,
+        principal: [principal; 16],
+        credential_generation,
+        enrollment_key: [enrollment; 32],
+    };
+    {
+        let mut wallet = Wallet::open(&layout.join("wallet"), PROFILE).unwrap();
+        let current = report_client(0x11, 0x91, 2);
+        let clock = Clock::Healthy(OBSERVED);
+        assert!(matches!(
+            wallet.monitor_observations(&current, clock, true, |_| false),
+            Err(Error::Locked)
+        ));
+        wallet.unlock(PASS).unwrap();
+        let (report, payment) = wallet
+            .monitor_observations(&current, clock, true, |_| false)
+            .unwrap();
+        assert_eq!(report.unwrap().status, GrantStatus::Active);
+        let (operation_id, payment) =
+            payment.expect("the named client's retained admitted payment");
+        assert_eq!(hex(&operation_id), PAYMENT);
+        assert_eq!(hex(&payment.txid), TXID);
+        assert_eq!(payment.recipient, RECIPIENT);
+        assert_eq!((payment.amount_sat, payment.fee_sat), (1000, 360));
+        let (report, remaining) = wallet
+            .monitor_observations(&current, Clock::Unavailable, true, |id| id == operation_id)
+            .unwrap();
+        assert!(report.is_none() && remaining.is_none());
+        let (report, skipped) = wallet
+            .monitor_observations(&current, clock, false, |_| {
+                panic!("unexpected payment scan")
+            })
+            .unwrap();
+        assert_eq!(report.unwrap().status, GrantStatus::Active);
+        assert!(skipped.is_none());
+        let (report, other_payment) = wallet
+            .monitor_observations(&report_client(0x22, 0x96, 2), clock, true, |_| false)
+            .unwrap();
+        assert_eq!(report.unwrap().status, GrantStatus::Revoked);
+        assert!(other_payment.is_none());
+        assert!(matches!(
+            wallet.monitor_observations(&report_client(0x11, 0x96, 2), clock, true, |_| false),
+            Err(Error::AccountMismatch)
+        ));
+    }
+
     let mut different_account = Wallet::monitor_account(
         &layout.join("wallet"),
         PROFILE,
         PASS,
         unhex(FIRST).unwrap(),
         (3, 1),
-        Some(Client {
-            wallet_id: header.wallet_id,
-            account_id: unhex(ACCOUNT).unwrap(),
-            generation: header.recovery_generation,
-            principal: [0x11; 16],
-            credential_generation: 2,
-            enrollment_key: [0x91; 32],
-        }),
+        Some(report_client(0x11, 0x91, 2)),
         Clock::Healthy(OBSERVED),
     )
     .unwrap();

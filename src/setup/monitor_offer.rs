@@ -2,7 +2,7 @@
 
 use super::{Flags, Layout, Result, USAGE, checkpoint, connection, output, setup_path};
 use crate::{
-    backup_handoff::monitor,
+    backup_handoff::{monitor, monitor_publisher},
     local_client,
     runtime_client::CredentialName,
     wallet::{Wallet, monitor::ReviewPreference, system_clock},
@@ -16,6 +16,101 @@ pub(super) use monitor::Offer;
 const OFFER: &str = "Could not authenticate the HD account or save the monitor offer. Check the original receive operation, range, pairing and private outbox.";
 const RECEIPT: &str = "Could not authenticate an admitted payment from the paired installation or save its receipt. Check the original offer, payment operation and private outbox.";
 const VAULT: &str = "Provide the vault passphrase through protected FIFO stdin.";
+
+pub(super) struct Delivery {
+    directory: OsString,
+    client: String,
+    action: DeliveryAction,
+}
+
+enum DeliveryAction {
+    Enable {
+        pairing: PathBuf,
+        offer: PathBuf,
+    },
+    Review {
+        connection: [u8; 32],
+        preference: Option<ReviewPreference>,
+    },
+}
+
+impl Delivery {
+    pub(super) fn parse(command: &str, mut flags: Flags) -> Result<Self> {
+        let directory = flags.required("--directory")?;
+        let client = flags
+            .required("--client")?
+            .into_string()
+            .map_err(|_| USAGE)?;
+        CredentialName::new(client.clone()).map_err(|_| USAGE)?;
+        let action = if command == "enable-monitor-delivery" {
+            DeliveryAction::Enable {
+                pairing: checkpoint::absolute_file(flags.take("--pairing-directory"))?,
+                offer: checkpoint::absolute_file(flags.take("--offer"))?,
+            }
+        } else {
+            let connection = unhex(
+                flags
+                    .required("--expected-connection")?
+                    .to_str()
+                    .ok_or(USAGE)?,
+            )
+            .map_err(|_| USAGE)?;
+            let preference = match flags.required("--review-preference")?.to_str() {
+                Some("ask") => Some(ReviewPreference::Ask),
+                Some("default") => Some(ReviewPreference::Default),
+                Some("unavailable") => None,
+                _ => return Err(USAGE),
+            };
+            DeliveryAction::Review {
+                connection,
+                preference,
+            }
+        };
+        if !flags.is_empty() {
+            return Err(USAGE);
+        }
+        Ok(Self {
+            directory,
+            client,
+            action,
+        })
+    }
+
+    pub(super) fn run(self) -> Result<()> {
+        let layout = Layout::open(setup_path(&self.directory)?)?;
+        layout.check_existing()?;
+        let (client, pin) = connection::monitor_connection(&layout, &self.client)?
+            .ok_or("The selected installation client is not enrolled.")?;
+        match self.action {
+            DeliveryAction::Enable { pairing, offer } => {
+                monitor_publisher::enroll(
+                    &layout.wallet(),
+                    layout.profile,
+                    &pairing,
+                    &offer,
+                    &self.client,
+                    client,
+                    pin,
+                )
+                .map_err(
+                    |_| "Could not enable updates for the retained monitor enrollment and client.",
+                )?;
+                output(b"Enabled automatic monitor updates for the paired owner device.\n")
+            }
+            DeliveryAction::Review {
+                connection,
+                preference,
+            } => {
+                if connection != pin {
+                    return Err("The supplied connection does not match the enrolled client.");
+                }
+                monitor_publisher::set_review(&layout.wallet(), pin, preference)
+                    .map_err(|_| "Could not save the review preference for the enabled monitor.")?;
+                output(b"Saved the reported host review preference.\n")
+            }
+        }
+    }
+}
 
 pub(super) struct Action {
     directory: OsString,

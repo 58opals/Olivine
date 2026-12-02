@@ -177,6 +177,7 @@ impl Runtime {
             };
             if self.authority.phase() == ProcessState::Stopping
                 && self.authority.drained()
+                && self.authority.monitor_delivery_ready_to_exit()
                 && self.connections.iter().all(Option::is_none)
             {
                 break;

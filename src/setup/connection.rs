@@ -620,18 +620,28 @@ pub(super) fn monitor_client(
     layout: &Layout,
     name: &str,
 ) -> Result<Option<crate::wallet::monitor::Client>> {
+    Ok(monitor_connection(layout, name)?.map(|(client, _)| client))
+}
+
+pub(super) fn monitor_connection(
+    layout: &Layout,
+    name: &str,
+) -> Result<Option<(crate::wallet::monitor::Client, [u8; 32])>> {
     let Some(client) = layout.client(name, false)? else {
         return Ok(None);
     };
     let (intent, binding) = connection_records(&client)?;
-    Ok(Some(crate::wallet::monitor::Client {
-        wallet_id: intent.wallet_id,
-        account_id: intent.account_id,
-        generation: intent.recovery_generation,
-        principal: binding.id,
-        credential_generation: binding.generation,
-        enrollment_key: intent.request_key,
-    }))
+    Ok(Some((
+        crate::wallet::monitor::Client {
+            wallet_id: intent.wallet_id,
+            account_id: intent.account_id,
+            generation: intent.recovery_generation,
+            principal: binding.id,
+            credential_generation: binding.generation,
+            enrollment_key: intent.request_key,
+        },
+        connection_pin(name, intent, binding),
+    )))
 }
 
 fn credential_file(

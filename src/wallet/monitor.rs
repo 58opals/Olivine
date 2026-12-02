@@ -174,6 +174,44 @@ pub(crate) struct Payment {
     pub(crate) fee_sat: u64,
 }
 
+type Observations = (Option<Permissions>, Option<([u8; 16], Payment)>);
+
+fn admitted_payment<'a>(
+    state: &State,
+    principal: [u8; 16],
+    operation: &'a authority::Operation,
+) -> Option<(&'a authority::PaymentPreview, &'a authority::SignedEvidence)> {
+    if operation.account_id != state.account
+        || operation.origin_recovery_generation != state.generation
+        || operation.origin_principal_id != principal
+    {
+        return None;
+    }
+    let OperationDetail::Payment(payment) = &operation.detail else {
+        return None;
+    };
+    // Confirmations remain a chain observation by the monitor. The
+    // installation attests only its own previously admitted payment.
+    if payment.attempts.is_empty() {
+        return None;
+    }
+    Some((payment.preview.as_deref()?, payment.signed.as_ref()?))
+}
+
+impl Payment {
+    fn from_admitted(
+        preview: &authority::PaymentPreview,
+        signed: &authority::SignedEvidence,
+    ) -> Self {
+        Self {
+            txid: signed.txid,
+            recipient: preview.recipient.clone(),
+            amount_sat: preview.amount_sat,
+            fee_sat: preview.fee_sat,
+        }
+    }
+}
+
 impl Wallet {
     pub(crate) fn monitor_account(
         path: &Path,
@@ -248,33 +286,38 @@ impl Wallet {
         if (state.wallet_id, state.account, state.generation) != identity || principal == [0; 16] {
             return Err(Error::AccountMismatch);
         }
-        let operation = state
+        let (preview, signed) = state
             .authority
             .find_operation(&operation_id)
-            .filter(|op| {
-                op.account_id == state.account
-                    && op.origin_recovery_generation == state.generation
-                    && op.origin_principal_id == principal
-            })
+            .and_then(|operation| admitted_payment(&state, principal, operation))
             .ok_or(Error::AuthorityUnavailable)?;
-        let OperationDetail::Payment(payment) = &operation.detail else {
-            return Err(Error::AuthorityUnavailable);
-        };
-        let preview = payment
-            .preview
-            .as_ref()
-            .ok_or(Error::AuthorityUnavailable)?;
-        let signed = payment.signed.as_ref().ok_or(Error::AuthorityUnavailable)?;
-        // Confirmations remain a chain observation by the monitor. The
-        // installation attests only its own previously admitted payment.
-        if payment.attempts.is_empty() {
+        Ok(Payment::from_admitted(preview, signed))
+    }
+
+    /// Project the exact named enrollment while its authority is unlocked.
+    /// Include the oldest unpublished admitted payment only when requested.
+    pub(crate) fn monitor_observations(
+        &self,
+        client: &Client,
+        clock: Clock,
+        include_payment: bool,
+        mut seen_payment: impl FnMut([u8; 16]) -> bool,
+    ) -> Result<Observations> {
+        let state = &self.authority()?.state;
+        if state.restricted || !state.authority_complete {
             return Err(Error::AuthorityUnavailable);
         }
-        Ok(Payment {
-            txid: signed.txid,
-            recipient: preview.recipient.clone(),
-            amount_sat: preview.amount_sat,
-            fee_sat: preview.fee_sat,
-        })
+        let principal = client.authenticated_principal(state)?;
+        super::auth::runtime_commitment(self)?;
+        let payment = if include_payment {
+            state.authority.operations.iter().find_map(|operation| {
+                let (preview, signed) = admitted_payment(state, principal, operation)?;
+                let id = operation.operation_id;
+                (!seen_payment(id)).then(|| (id, Payment::from_admitted(preview, signed)))
+            })
+        } else {
+            None
+        };
+        Ok((client.report(state, clock), payment))
     }
 }

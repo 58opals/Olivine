@@ -8,6 +8,7 @@ mod hpke;
 pub(crate) mod monitor;
 #[cfg(target_os = "macos")]
 mod monitor_backup;
+pub(crate) mod monitor_publisher;
 mod ordinary_pair;
 pub(crate) mod ordinary_pair_delivery;
 mod owner_location;

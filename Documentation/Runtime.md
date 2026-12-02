@@ -328,9 +328,25 @@ The mailbox suffixes for this flow are `/monitor-enrollment` (4096 sealed bytes)
 
 #### Deliver later monitor updates
 
-Use `backup-handoff publish-monitor-update-https PAIRING_DIR ORIGINAL_OFFER SEQUENCE permissions|receipt RECORD` to send a signed report from `setup monitor-offer` or a signed receipt from `setup monitor-receipt`. Supply the exact offer from the original enrollment as `ORIGINAL_OFFER`. Export permission reports into fresh private outboxes so they carry the current signed observation. Export receipts against the original offer.
+After the private HTTPS enrollment is published, the owner or trusted local setup integration can enable automatic updates on the installation. Use absolute paths, the exact enrolled offer, its existing pairing directory and its named client. The vault can stay locked during registration.
 
-Start the shared update sequence at decimal 1 and advance it after the command confirms delivery. Retry an interrupted publication with the same sequence and record. Each `/monitor-updates/<sequence>` suffix uses the same immutable POST and GET contract with one 4096-byte sealed record and a sequence rendered as 16 lowercase hexadecimal digits. Both the paired devices and exact enrollment are authenticated for every slot.
+```sh
+olivine setup enable-monitor-delivery --directory "$WALLET_DIR" \
+  --pairing-directory "$PAIRING_DIR" --offer "$ORIGINAL_OFFER" --client "$CLIENT"
+```
+
+The trusted local host can report its own review setting for that exact connection. Use the hexadecimal `--expected-connection` argument from the existing client's `setup launcher --format json` arguments. Supply `ask`, `default` or `unavailable`. The host supplies the setting through trusted local setup, outside the client's MCP request interface. This records display information and leaves wallet policy, grant capabilities and revocation under the existing owner controls.
+
+```sh
+olivine setup monitor-review --directory "$WALLET_DIR" --client "$CLIENT" \
+  --expected-connection "$CONNECTION_PIN" --review-preference ask
+```
+
+The unlocked authority observes committed grant changes and admitted client payments. Both managed and socket-free authorities sign the updates and select consecutive slots automatically. If the delivery service is unavailable or its acknowledgment is interrupted, delivery retries only the pending monitor record with the same slot and bytes. A subsequent ordinary authority run can resume the pending delivery. The wallet operation stays committed throughout.
+
+For manual delivery, `backup-handoff publish-monitor-update-https PAIRING_DIR ORIGINAL_OFFER SEQUENCE permissions|receipt RECORD` sends a signed report from `setup monitor-offer` or a signed receipt from `setup monitor-receipt`. Supply the exact enrolled offer and export each newer report to a fresh private outbox. Start at decimal sequence 1 and advance after the command confirms delivery. Retry an interrupted publication with the same sequence and record. The [private file inbox](Install.md#monitor-an-installation-from-olivine-wallet) remains available for manual delivery without the HTTPS service.
+
+Each `/monitor-updates/<sequence>` suffix uses the same immutable POST and GET contract with one 4096-byte sealed record and a sequence rendered as 16 lowercase hexadecimal digits. Both the paired devices and exact enrollment are authenticated for every slot.
 
 The Mac reads updates while the paired monitor is open, including with Recovery locked. It durably applies each update before moving forward. Account preserves the existing report freshness and revocation rules. Activity names the installation only when the authenticated receipt matches its independently verified outgoing transaction.
 

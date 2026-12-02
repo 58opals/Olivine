@@ -34,6 +34,7 @@ use std::{
     io::{self, ErrorKind},
     path::Path,
 };
+pub(super) use updates::{MonitorStage, MonitorUpdateSender};
 #[cfg(target_os = "macos")]
 pub(crate) use updates::{MonitorUpdate, receive_monitor_update_https};
 pub use updates::{MonitorUpdateKind, publish_monitor_update_https};

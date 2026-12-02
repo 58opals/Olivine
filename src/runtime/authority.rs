@@ -2,8 +2,9 @@
 //! effects and every protected descriptor write return through these guards.
 use super::{BoundaryError, BoundaryResult, Config, Error, Result};
 use crate::{
+    backup_handoff::monitor_publisher::Publisher,
     chain_store::ChainStore,
-    contextual::Profile,
+    contextual::{Clock, Profile},
     hash::sha256,
     local_protocol::{
         self as wire, Command, CorrelationId, Frame, Hello, OwnerStatus, ProcessState, Request,
@@ -142,6 +143,7 @@ pub(super) struct Authority {
     controller: Option<RetainedSynchronizer>,
     worker: Option<Acquisition>,
     relay: Option<RelaySlot>,
+    monitor_delivery: Publisher,
     next_idle_source_check: Instant,
     phase: ProcessState,
     failure: Option<Error>,
@@ -213,6 +215,7 @@ impl Authority {
             public_receipt_fallback: false,
             receive_directory,
             https,
+            monitor_delivery: Publisher::new(config.state_dir.clone()),
             spool: config.state_dir,
             controller: None,
             worker: None,
@@ -243,6 +246,9 @@ impl Authority {
     }
     pub(super) fn drained(&self) -> bool {
         self.worker.is_none() && self.relay.is_none()
+    }
+    pub(super) fn monitor_delivery_ready_to_exit(&self) -> bool {
+        self.monitor_delivery.ready_to_exit()
     }
     pub(super) fn failed(&self) -> bool {
         self.failure.is_some()
@@ -501,7 +507,20 @@ impl Authority {
         request: Request,
     ) -> BoundaryResult<(Frame, ReplyRecipe)> {
         let sample = self.sample();
-        self.dispatch_with(session, request, sample.as_ref(), &mut OsEntropy)
+        let revoked = matches!(&request.command, Command::RevokeIntegration(_));
+        let reply = self.dispatch_with(session, request, sample.as_ref(), &mut OsEntropy);
+        if revoked && matches!(session, Session::Owner(_)) && self.phase == ProcessState::Unlocked {
+            self.poll_monitor_delivery(true);
+        }
+        reply
+    }
+
+    fn poll_monitor_delivery(&mut self, after_revocation: bool) {
+        let clock = self
+            .sample()
+            .map_or(Clock::Unavailable, |sample| Clock::Healthy(sample.utc()));
+        self.monitor_delivery
+            .poll(&self.wallet, clock, after_revocation);
     }
 
     fn dispatch_with(
@@ -1461,6 +1480,9 @@ impl Authority {
         }
         if self.phase == ProcessState::Stopping {
             return Ok(progress);
+        }
+        if self.monitor_delivery.due() {
+            self.poll_monitor_delivery(false);
         }
         if self.phase == ProcessState::Unlocked
             && let (Some(controller), Some(headers)) = (&mut self.controller, &self.headers)

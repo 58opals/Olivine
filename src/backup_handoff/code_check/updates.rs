@@ -3,6 +3,7 @@
 #[cfg(target_os = "macos")]
 use super::super::match_monitor_request;
 use super::super::{
+    Identity, WORDS_REQUEST_LEN,
     monitor::{Offer, Receipt},
     read_owner_selected,
 };
@@ -16,14 +17,29 @@ use super::{
 };
 use crate::{
     hash::{Sha256, sha256},
-    wallet_disk::{publish_private_new, read_private_fixed, verify_private_published},
+    wallet::monitor::{GrantStatus, Payment, Permissions},
+    wallet_disk::{
+        PrivateStateFile, publish_private_new, read_private_bounded, read_private_fixed,
+        verify_private_published,
+    },
+    wallet_state::hex,
 };
-use std::{io::ErrorKind, path::Path};
+use std::{
+    collections::HashSet,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 const UPDATE_DOMAIN: &[u8] = b"olivine/backup-handoff/monitor-update/v1\0";
 const PREFIX_LEN: usize = 3;
 const MAX_RECORD: usize = MONITOR_BUNDLE_LEN - PREFIX_LEN;
 const CACHE_LEN: usize = 32 + MONITOR_LEN;
+const QUEUE: &str = "automatic-monitor-update";
+const REVOCATION: &str = "automatic-monitor-revocation";
+const STAMP_LEN: usize = 15;
+const QUEUE_LIMIT: usize = 8 + STAMP_LEN + MONITOR_BUNDLE_LEN;
+const REFRESH_REPORT_SECONDS: u64 = 12 * 60 * 60;
 
 #[derive(Clone, Copy)]
 pub enum MonitorUpdateKind {
@@ -62,7 +78,6 @@ impl MonitorUpdate {
         bundle
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn unpack(original: &Offer, bundle: &[u8; MONITOR_BUNDLE_LEN]) -> Result<Self> {
         let kind = match bundle[0] {
             1 => MonitorUpdateKind::Permissions,
@@ -153,34 +168,320 @@ pub fn publish_monitor_update_https(
     record: &Path,
 ) -> Result<()> {
     let slot = Slot::new(sequence)?;
-    let (source, owner) = paired_identities(pairing)?;
-    let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
-    let enrollment = monitor_enrollment(pairing, original_offer, &source.public, &owner)?;
-    envelope::MONITOR.require_retained(
-        pairing,
-        &source.public,
-        &owner,
-        &recipient,
-        &enrollment.bundle,
-    )?;
+    let sender = MonitorUpdateSender::open(pairing, original_offer)?;
     let bytes = read_owner_selected(record, MAX_RECORD)?;
-    let update = MonitorUpdate::verify(kind, &enrollment.offer, &bytes)?;
-    slot.require_previous_ack(pairing)?;
+    let update = MonitorUpdate::verify(kind, sender.offer(), &bytes)?;
+    let packet = {
+        let (_, queue) = sender.queue()?;
+        if queue
+            .pending
+            .as_ref()
+            .is_some_and(|(pending, _)| pending.0 == slot.0)
+        {
+            return Err(Unavailable);
+        }
+        sender.seal(slot, &update.pack())?
+    };
+    sender.deliver(slot, &packet)
+}
 
-    let service = Service::load(pairing)?;
-    let endpoint = service.route(&slot.route())?;
-    let cache_name = slot.cache_name();
-    let packet = envelope::monitor_update(
-        slot.binding(&enrollment.offer, &enrollment.request),
-        &cache_name,
-    )
-    .retain(pairing, &source, &owner, &recipient, &update.pack())?;
-    let digest = sha256(&packet);
-    if !slot.acknowledged(pairing, &digest)? {
-        service.submit(&endpoint, &packet)?;
-        slot.acknowledge(pairing, &digest)?;
+pub(crate) enum MonitorStage {
+    Staged,
+    AlreadyObserved,
+    Pending,
+}
+
+pub(crate) struct MonitorUpdateSender {
+    pairing: PathBuf,
+    source: Identity,
+    owner: [u8; 33],
+    recipient: [u8; 32],
+    offer: Offer,
+    offer_digest: [u8; 32],
+    request: [u8; WORDS_REQUEST_LEN],
+    delivered: Mutex<HashSet<[u8; 16]>>,
+}
+
+struct Queue {
+    completed: u64,
+    report: [u8; STAMP_LEN],
+    pending: Option<(Slot, [u8; MONITOR_BUNDLE_LEN])>,
+}
+
+impl Queue {
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let (sequence, rest) = bytes.split_first_chunk::<8>().ok_or(Unavailable)?;
+        let (report, rest) = rest.split_first_chunk::<STAMP_LEN>().ok_or(Unavailable)?;
+        let sequence = u64::from_be_bytes(*sequence);
+        let (completed, pending) = if rest.is_empty() {
+            (sequence, None)
+        } else {
+            let slot = Slot::new(sequence)?;
+            (
+                sequence - 1,
+                Some((slot, rest.try_into().map_err(|_| Unavailable)?)),
+            )
+        };
+        Ok(Self {
+            completed,
+            report: *report,
+            pending,
+        })
     }
-    Ok(())
+
+    fn store(&self, file: &mut PrivateStateFile) -> Result<()> {
+        let sequence = self
+            .pending
+            .as_ref()
+            .map_or(self.completed, |(slot, _)| slot.0);
+        let mut bytes = sequence.to_be_bytes().to_vec();
+        bytes.extend(self.report);
+        if let Some((_, bundle)) = &self.pending {
+            bytes.extend_from_slice(bundle);
+        }
+        file.publish(&bytes).map_err(|_| Unavailable)
+    }
+}
+
+fn permission_stamp(report: Permissions) -> [u8; STAMP_LEN] {
+    let mut bytes = [0; STAMP_LEN];
+    bytes[..8].copy_from_slice(&report.reported_at.to_be_bytes());
+    bytes[8] = report.status as u8;
+    bytes[9] = report.policy as u8;
+    bytes[10..14].copy_from_slice(&report.capabilities.to_be_bytes());
+    bytes[14] = report.review.map_or(0, |preference| preference as u8);
+    bytes
+}
+
+impl MonitorUpdateSender {
+    pub(crate) fn open(pairing: &Path, original_offer: &Path) -> Result<Self> {
+        let (source, owner) = paired_identities(pairing)?;
+        let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
+        let enrollment = monitor_enrollment(pairing, original_offer, &source.public, &owner)?;
+        envelope::MONITOR.require_retained(
+            pairing,
+            &source.public,
+            &owner,
+            &recipient,
+            &enrollment.bundle,
+        )?;
+        Ok(Self {
+            pairing: pairing.to_owned(),
+            source,
+            owner,
+            recipient,
+            offer_digest: sha256(enrollment.offer.bytes()),
+            offer: enrollment.offer,
+            request: enrollment.request,
+            delivered: Mutex::default(),
+        })
+    }
+
+    pub(crate) fn offer(&self) -> &Offer {
+        &self.offer
+    }
+
+    fn queue(&self) -> Result<(PrivateStateFile, Queue)> {
+        let file = PrivateStateFile::open(&self.pairing.join(QUEUE)).map_err(|_| Unavailable)?;
+        let queue = match file.read_bounded(QUEUE_LIMIT).map_err(|_| Unavailable)? {
+            Some(bytes) => Queue::decode(&bytes)?,
+            None => Queue {
+                completed: 0,
+                report: self
+                    .offer
+                    .permissions
+                    .map_or([0; STAMP_LEN], permission_stamp),
+                pending: None,
+            },
+        };
+        Ok((file, queue))
+    }
+
+    pub(crate) fn has_pending(&self) -> bool {
+        let has_revocation = self.pairing.join(REVOCATION).exists();
+        match read_private_bounded(&self.pairing, QUEUE, QUEUE_LIMIT) {
+            Ok(bytes) => Queue::decode(&bytes).map_or(true, |queue| {
+                queue.pending.is_some()
+                    || (has_revocation && queue.report[8] != GrantStatus::Revoked as u8)
+            }),
+            Err(error) => has_revocation || error.kind() != ErrorKind::NotFound,
+        }
+    }
+
+    fn receipt_name(id: [u8; 16]) -> String {
+        format!("delivered-monitor-payment-{}", hex(&id))
+    }
+
+    pub(crate) fn payment_seen(&self, id: [u8; 16]) -> bool {
+        if self
+            .delivered
+            .lock()
+            .is_ok_and(|delivered| delivered.contains(&id))
+        {
+            return true;
+        }
+        read_private_fixed::<32>(&self.pairing, &Self::receipt_name(id)).is_ok_and(|digest| {
+            if digest != self.offer_digest {
+                return false;
+            }
+            if let Ok(mut delivered) = self.delivered.lock() {
+                delivered.insert(id);
+            }
+            true
+        })
+    }
+
+    fn next_slot(&self, completed: u64) -> Result<Slot> {
+        let mut sequence = completed;
+        loop {
+            sequence = sequence.checked_add(1).ok_or(Unavailable)?;
+            let slot = Slot(sequence);
+            match read_private_fixed::<CACHE_LEN>(&self.pairing, &slot.cache_name()) {
+                Ok(cached) if slot.acknowledged(&self.pairing, &sha256(&cached[32..]))? => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(slot),
+                _ => return Err(Unavailable),
+            }
+        }
+    }
+
+    pub(crate) fn stage_permissions(&self, report: Permissions) -> Result<MonitorStage> {
+        let (mut file, mut queue) = self.queue()?;
+        let next = permission_stamp(report);
+        let last_time = u64::from_be_bytes(queue.report[..8].try_into().unwrap());
+        let revokes =
+            report.status == GrantStatus::Revoked && queue.report[8] != GrantStatus::Revoked as u8;
+        if report.reported_at < last_time
+            || (queue.report[8] == GrantStatus::Revoked as u8
+                && report.status != GrantStatus::Revoked)
+            || (next[8..] == queue.report[8..]
+                && report.reported_at - last_time < REFRESH_REPORT_SECONDS)
+        {
+            return Ok(MonitorStage::AlreadyObserved);
+        }
+        if (!revokes && report.reported_at == last_time) || queue.pending.is_some() {
+            return Ok(MonitorStage::Pending);
+        }
+        let update =
+            MonitorUpdate::Permissions(self.offer.sign_permissions(&self.source, report)?).pack();
+        queue.pending = Some((self.next_slot(queue.completed)?, update));
+        queue.store(&mut file)?;
+        Ok(MonitorStage::Staged)
+    }
+
+    /// Leave a terminal observation even while an older slot is in flight.
+    /// The terminal record joins the consecutive stream after the older ACK.
+    pub(crate) fn note_revocation(&self, report: Permissions) -> Result<()> {
+        if report.status != GrantStatus::Revoked {
+            return Ok(());
+        }
+        if self.revocation()?.is_none() {
+            let update =
+                MonitorUpdate::Permissions(self.offer.sign_permissions(&self.source, report)?)
+                    .pack();
+            if publish_private_new(&self.pairing, REVOCATION, &update).is_err()
+                && self.revocation()?.is_none()
+            {
+                return Err(Unavailable);
+            }
+        }
+        Ok(())
+    }
+
+    fn revocation(&self) -> Result<Option<[u8; MONITOR_BUNDLE_LEN]>> {
+        match read_private_fixed(&self.pairing, REVOCATION) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(Unavailable),
+        }
+    }
+
+    pub(crate) fn stage_receipt(&self, id: [u8; 16], payment: &Payment) -> Result<MonitorStage> {
+        let (mut file, mut queue) = self.queue()?;
+        if queue.pending.is_some() {
+            return Ok(MonitorStage::Pending);
+        }
+        if self.payment_seen(id) {
+            return Ok(MonitorStage::AlreadyObserved);
+        }
+        let slot = self.next_slot(queue.completed)?;
+        let receipt = self.offer.sign_receipt(&self.source, id, payment)?;
+        queue.pending = Some((slot, MonitorUpdate::Receipt(receipt).pack()));
+        queue.store(&mut file)?;
+        Ok(MonitorStage::Staged)
+    }
+
+    fn seal(&self, slot: Slot, bundle: &[u8; MONITOR_BUNDLE_LEN]) -> Result<[u8; MONITOR_LEN]> {
+        slot.require_previous_ack(&self.pairing)?;
+        envelope::monitor_update(slot.binding(&self.offer, &self.request), &slot.cache_name())
+            .retain(
+                &self.pairing,
+                &self.source,
+                &self.owner,
+                &self.recipient,
+                bundle,
+            )
+    }
+
+    fn deliver(&self, slot: Slot, packet: &[u8; MONITOR_LEN]) -> Result<()> {
+        let digest = sha256(packet);
+        if !slot.acknowledged(&self.pairing, &digest)? {
+            let service = Service::load(&self.pairing)?;
+            service.submit(&service.route(&slot.route())?, packet)?;
+            slot.acknowledge(&self.pairing, &digest)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn drain_one(&self) -> Result<bool> {
+        let (slot, bundle) = {
+            let (mut file, mut queue) = self.queue()?;
+            if queue.pending.is_none()
+                && queue.report[8] != GrantStatus::Revoked as u8
+                && let Some(bundle) = self.revocation()?
+            {
+                queue.pending = Some((self.next_slot(queue.completed)?, bundle));
+                queue.store(&mut file)?;
+            }
+            let Some(pending) = queue.pending else {
+                return Ok(false);
+            };
+            pending
+        };
+        let update = MonitorUpdate::unpack(&self.offer, &bundle)?;
+        let packet = self.seal(slot, &bundle)?;
+        self.deliver(slot, &packet)?;
+        let (mut file, mut queue) = self.queue()?;
+        if queue.completed >= slot.0 {
+            return Ok(true);
+        }
+        if queue.pending.as_ref().map(|(slot, _)| slot.0) != Some(slot.0) {
+            return Err(Unavailable);
+        }
+        match update {
+            MonitorUpdate::Permissions(bytes) => {
+                let report = Offer::verify(&bytes, &self.offer.source_pin)?
+                    .permissions
+                    .ok_or(Unavailable)?;
+                queue.report = permission_stamp(report);
+            }
+            MonitorUpdate::Receipt(receipt) => {
+                if publish_private_new(
+                    &self.pairing,
+                    &Self::receipt_name(receipt.operation_id),
+                    &self.offer_digest,
+                )
+                .is_err()
+                    && !self.payment_seen(receipt.operation_id)
+                {
+                    return Err(Unavailable);
+                }
+            }
+        }
+        queue.completed = slot.0;
+        queue.pending = None;
+        queue.store(&mut file)?;
+        Ok(true)
+    }
 }
 
 /// Receive only the next update signed for the exact enrolled offer and request.
@@ -385,20 +686,15 @@ mod tests {
         assert!(MonitorUpdate::unpack(&original.offer, &invalid_padding).is_err());
 
         let receipts = directory("receipts");
-        monitor::export_receipt(
-            &pairing,
-            &receipts,
-            &original.offer,
-            [7; 16],
-            &Payment {
-                txid: [8; 32],
-                recipient: "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap".into(),
-                amount_sat: 1000,
-                fee_sat: 219,
-            },
-        )
-        .unwrap();
-        let receipt = fs::read(receipts.join(monitor::RECEIPT_FILE)).unwrap();
+        let payment = Payment {
+            txid: [8; 32],
+            recipient: "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap".into(),
+            amount_sat: 1000,
+            fee_sat: 219,
+        };
+        monitor::export_receipt(&pairing, &receipts, &original.offer, [7; 16], &payment).unwrap();
+        let receipt_path = receipts.join(monitor::RECEIPT_FILE);
+        let receipt = fs::read(&receipt_path).unwrap();
         let receipt =
             MonitorUpdate::verify(MonitorUpdateKind::Receipt, &original.offer, &receipt).unwrap();
         assert!(matches!(
@@ -421,5 +717,64 @@ mod tests {
         first.acknowledge(&pairing, &sha256(&sealed)).unwrap();
         second.require_previous_ack(&pairing).unwrap();
         assert!(first.acknowledged(&pairing, &[0; 32]).is_err());
+
+        let original_path = scratch.path("original").join(monitor::OFFER_FILE);
+        let open = || MonitorUpdateSender::open(&pairing, &original_path).unwrap();
+        let sender = open();
+        assert!(matches!(
+            sender.stage_permissions(later.offer.permissions.unwrap()),
+            Ok(MonitorStage::Pending)
+        ));
+        assert!(matches!(
+            sender.stage_receipt([7; 16], &payment),
+            Ok(MonitorStage::Staged)
+        ));
+        let bundle = receipt.pack();
+        let packet = sender.seal(second, &bundle).unwrap();
+        assert!(
+            publish_monitor_update_https(
+                &pairing,
+                &original_path,
+                2,
+                MonitorUpdateKind::Receipt,
+                &receipt_path
+            )
+            .is_err()
+        );
+
+        let sender = open();
+        let mut revoked = original.offer.permissions.unwrap();
+        revoked.status = GrantStatus::Revoked;
+        revoked.capabilities = 0;
+        {
+            let (_lock, _) = sender.queue().unwrap();
+            sender.note_revocation(revoked).unwrap();
+        }
+        assert!(sender.has_pending());
+        assert_eq!(packet, sender.seal(second, &bundle).unwrap());
+        second.acknowledge(&pairing, &sha256(&packet)).unwrap();
+        assert!(sender.drain_one().unwrap());
+        assert!(open().payment_seen([7; 16]));
+        assert!(sender.has_pending());
+
+        // The absent service leaves slot three retained and ready to retry.
+        assert!(sender.drain_one().is_err());
+        let terminal = sender.revocation().unwrap().unwrap();
+        let third = Slot::new(3).unwrap();
+        let encrypted = sender.seal(third, &terminal).unwrap();
+        third.acknowledge(&pairing, &sha256(&encrypted)).unwrap();
+        let sender = open();
+        assert!(sender.drain_one().unwrap());
+        assert!(!sender.has_pending());
+        assert!(matches!(
+            sender.stage_receipt([7; 16], &payment),
+            Ok(MonitorStage::AlreadyObserved)
+        ));
+        let mut active = later.offer.permissions.unwrap();
+        active.reported_at += 1;
+        assert!(matches!(
+            sender.stage_permissions(active),
+            Ok(MonitorStage::AlreadyObserved)
+        ));
     }
 }
