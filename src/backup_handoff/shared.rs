@@ -51,7 +51,15 @@ pub(super) fn prepare_recipient(pairing: &Path, source: &[u8; 33]) -> Result<()>
 
 pub(super) fn card_recipient(card: &Path, source: &[u8; 33], owner: &[u8; 33]) -> Result<[u8; 32]> {
     let bytes = read_regular_bounded(card, RECIPIENT_CARD_LEN * 2 + 1).map_err(|_| Unavailable)?;
-    let hex = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
+    verify_recipient_card(&bytes, source, owner)
+}
+
+pub(super) fn verify_recipient_card(
+    document: &[u8],
+    source: &[u8; 33],
+    owner: &[u8; 33],
+) -> Result<[u8; 32]> {
+    let hex = document.strip_suffix(b"\n").unwrap_or(document);
     let raw: [u8; RECIPIENT_CARD_LEN] =
         wallet_state::unhex(std::str::from_utf8(hex).map_err(|_| Unavailable)?)
             .map_err(|_| Unavailable)?;

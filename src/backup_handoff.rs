@@ -10,6 +10,7 @@ mod ordinary_pair;
 pub(crate) mod ordinary_pair_delivery;
 mod owner_location;
 mod proof;
+mod verified_pairing;
 mod shared;
 
 pub use code_check::{
@@ -29,6 +30,7 @@ pub(crate) use funding::{
 };
 pub use owner_location::{owner_device_pairing, pair_on_owner_device};
 pub(crate) use shared::issue_shared_for_source_via;
+pub use verified_pairing::accept_owner_recipient;
 
 use std::{
     fmt, fs,

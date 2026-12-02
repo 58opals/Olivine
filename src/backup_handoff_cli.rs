@@ -13,6 +13,7 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff create-identity PAIRING_DIR
   olivine backup-handoff pin-peer PAIRING_DIR PEER_PUBLIC_KEY_HEX
   olivine backup-handoff pair-owner PAIRING_DIR INSTALLATION_KEY_DOCUMENT
+  olivine backup-handoff pair-owner-verified PAIRING_DIR OWNER_KEY_DOCUMENT OWNER_RECIPIENT_CARD EXPECTED_OWNER_KEY_SHA256
   olivine backup-handoff offer-code-check PAIRING_DIR OWNER_CODE_KEY OUTPUT_DIR
   olivine backup-handoff confirm-code-check PAIRING_DIR OFFER_FILE OUTPUT_DIR
   olivine backup-handoff accept-code-check PAIRING_DIR CONFIRMATION_FILE
@@ -165,6 +166,20 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             backup_handoff::prepare_owner_pairing(Path::new(pairing), Path::new(document)),
             b"Owner pairing prepared.\n",
         ),
+        (Some("pair-owner-verified"), [pairing, document, card, digest]) => {
+            let Some(digest) = public_hex(digest) else {
+                return usage();
+            };
+            status(
+                backup_handoff::accept_owner_recipient(
+                    Path::new(pairing),
+                    Path::new(document),
+                    Path::new(card),
+                    &digest,
+                ),
+                b"Verified owner pairing prepared.\n",
+            )
+        }
         (Some("offer-code-check"), [pairing, owner_card, output]) => status(
             backup_handoff::offer_recovery_code_check(
                 Path::new(pairing),
