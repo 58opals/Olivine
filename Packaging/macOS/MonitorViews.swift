@@ -177,8 +177,14 @@ struct MonitorDashboard: View {
                     Label("Recovery backup locked", systemImage: "lock")
                     Button("Unlock and Verify Backup…") { recoveryForm = .verify }
                     Button("Restore Restricted Wallet…") { recoveryForm = .restore }
+                    if monitor.deliveredBackupAvailable == true {
+                        Button("Export Owner Backup…") { recoveryForm = .export }
+                    }
                 } else {
                     Text("Verify the owner’s backup before funding this account.")
+                    if monitor.deliveredBackupAvailable == true {
+                        Button("Use Delivered Backup…") { recoveryForm = .delivered }
+                    }
                     if monitor.recoveryHandoffAvailable == true {
                         Button("Use Saved Encrypted Backup…") { recoveryForm = .importBackup }
                     }
@@ -279,7 +285,7 @@ private struct MonitorPeerForm: View {
 }
 
 private enum RecoveryFormMode: String, Identifiable {
-    case save, verify, restore
+    case save, verify, restore, delivered, export
     case importBackup = "import"
 
     var id: Self { self }
@@ -289,6 +295,8 @@ private enum RecoveryFormMode: String, Identifiable {
         case .verify: "Unlock and Verify Backup"
         case .restore: "Restore Restricted Wallet"
         case .importBackup: "Import and Verify Backup"
+        case .delivered: "Verify Delivered Backup"
+        case .export: "Export Owner Backup"
         }
     }
 
@@ -298,7 +306,13 @@ private enum RecoveryFormMode: String, Identifiable {
         case .verify: 300
         case .restore: 490
         case .importBackup: 470
+        case .delivered: 330
+        case .export: 420
         }
+    }
+
+    var createsVault: Bool {
+        self == .save || self == .importBackup || self == .delivered
     }
 }
 
@@ -324,6 +338,8 @@ private struct MonitorRecoveryForm: View {
     @State private var backupFile = ""
     @State private var recoveryCode = ""
     @State private var recoveryCodeFormat = "single-line"
+    @State private var backupDirectory = ""
+    @State private var recoveryCodeDirectory = ""
 
     var body: some View {
         Form {
@@ -341,15 +357,21 @@ private struct MonitorRecoveryForm: View {
                     }
                 }
             }
-            Section(mode == .importBackup ? "Local Recovery Vault" : mode.title) {
+            if mode == .export {
+                Section("Independent Storage") {
+                    MonitorPathField("Backup folder", path: $backupDirectory, kind: .folder)
+                    MonitorPathField("Separate recovery code folder", path: $recoveryCodeDirectory, kind: .folder)
+                }
+            }
+            Section(mode.createsVault ? "Local Recovery Vault" : mode.title) {
                 LabeledContent("Network", value: monitor.network.capitalized)
                 LabeledContent("BIP32 account path", value: monitor.path)
                 SecureField(
-                    mode == .importBackup ? "New recovery vault passphrase" : "Recovery vault passphrase",
+                    mode.createsVault ? "New recovery vault passphrase" : "Recovery vault passphrase",
                     text: $vault
                 )
                 .privacySensitive()
-                if mode == .save || mode == .importBackup {
+                if mode.createsVault {
                     SecureField("Confirm recovery vault passphrase", text: $confirmation).privacySensitive()
                 }
                 VaultFormatControl(format: $vaultFormat)
@@ -401,6 +423,10 @@ private struct MonitorRecoveryForm: View {
             return !walletName.isEmpty && !newVault.isEmpty && !newVaultConfirmation.isEmpty
         case .importBackup:
             return !backupFile.isEmpty && !recoveryCode.isEmpty && !confirmation.isEmpty
+        case .delivered:
+            return !confirmation.isEmpty
+        case .export:
+            return !backupDirectory.isEmpty && !recoveryCodeDirectory.isEmpty
         case .save:
             guard !confirmation.isEmpty, !words.isEmpty else { return false }
             return monitor.recoveryHandoffAvailable == true
@@ -416,6 +442,11 @@ private struct MonitorRecoveryForm: View {
             fields["recovery-code"] = recoveryCode
             fields["recovery-code-format"] = recoveryCodeFormat
             fields["vault-confirm"] = confirmation
+        case .delivered:
+            fields["vault-confirm"] = confirmation
+        case .export:
+            fields["backup-directory"] = backupDirectory
+            fields["recovery-code-directory"] = recoveryCodeDirectory
         case .save:
             fields["vault-confirm"] = confirmation
             fields["words"] = words

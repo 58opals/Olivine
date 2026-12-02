@@ -6,28 +6,35 @@ pub(crate) mod enrollment;
 mod funding;
 mod hpke;
 pub(crate) mod monitor;
+#[cfg(target_os = "macos")]
+mod monitor_backup;
 mod ordinary_pair;
 pub(crate) mod ordinary_pair_delivery;
 mod owner_location;
 mod proof;
-mod verified_pairing;
 mod shared;
+mod verified_pairing;
 
+#[cfg(target_os = "macos")]
+pub(crate) use code_check::{
+    RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup, parse_monitor_delivery,
+    receive_monitor_https, receive_recovery_backup_https, submit_monitor_proof_https,
+};
 pub use code_check::{
     accept_https_recovery_code_check, accept_recovery_code_check,
     accept_sealed_recovery_code_check, confirm_https_recovery_code_check,
     confirm_recovery_code_check, confirm_sealed_recovery_code_check,
     offer_https_recovery_code_check, offer_recovery_code_check, offer_sealed_recovery_code_check,
 };
-#[cfg(target_os = "macos")]
-pub(crate) use code_check::{
-    parse_monitor_delivery, receive_monitor_https, submit_monitor_proof_https,
+pub use code_check::{
+    publish_monitor_https, publish_recovery_backup_https, receive_words_proof_https,
 };
-pub use code_check::{publish_monitor_https, receive_words_proof_https};
 pub(crate) use funding::{
     FundingTarget, retain_funding_evidence, verify_funding_evidence,
     verify_retained_funding_evidence,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use monitor_backup::{delivered_monitor_seed, export_delivered_monitor_backup};
 pub use owner_location::{owner_device_pairing, pair_on_owner_device};
 pub(crate) use shared::issue_shared_for_source_via;
 pub use verified_pairing::accept_owner_recipient;
@@ -787,9 +794,13 @@ fn saved_package_seed(
             return Err(Unavailable);
         }
     }
+    package_seed(&package, binding, phrase)
+}
+
+fn package_seed(package: &[u8], binding: Binding, phrase: &[u8]) -> Result<crate::bip32::Seed> {
     let address = binding.address();
     saved_receive_words(
-        &package,
+        package,
         binding.profile,
         phrase,
         binding.wallet_id,

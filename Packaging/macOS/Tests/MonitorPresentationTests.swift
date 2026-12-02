@@ -124,6 +124,17 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(reply.pairedMonitor == nil)
 }
 
+@Test(arguments: [nil, false, true] as [Bool?])
+func deliveredBackupAvailabilityIsOptionalAndExplicit(available: Bool?) throws {
+    let state = available.map { ", \"deliveredBackupAvailable\": \($0)" } ?? ""
+    let reply = try monitorReply(
+        status: "offline", complete: false, activityJSON: verifiedActivityJSON + state
+    )
+    let monitor = try #require(reply.monitor)
+    #expect(monitor.deliveredBackupAvailable == available)
+    #expect(!monitor.recoveryConfigured)
+}
+
 @Test(arguments: [
     (#""ask""#, "Ask in chat"),
     (#""default""#, "Use default"),

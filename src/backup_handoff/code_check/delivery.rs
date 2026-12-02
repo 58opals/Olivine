@@ -1,14 +1,18 @@
 //! Bounded HTTPS delivery of typed sealed records for an established pairing.
 
+#[cfg(target_os = "macos")]
+use super::super::monitor_binding;
 use super::super::{
-    SignedRequest, VerifiedRequest, WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof,
-    match_monitor_request, monitor, read_owner_selected, shared,
+    BACKUP, Binding, MAX_SIGNED_REQUEST_LEN, REQUEST, SignedRequest, VerifiedRequest,
+    WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof, match_monitor_request, monitor,
+    read_owner_selected, shared,
 };
 use super::{
     Result, Sealed, Unavailable, accept_sealed_confirmation, envelope, load_intent,
     paired_identities, recipient_secret, sealed_confirmation, sealed_offer,
 };
 use crate::{
+    custody::{Header, Kind},
     hash::sha256,
     https::{self, Endpoint},
     json::{self, Limits, Value},
@@ -24,6 +28,10 @@ const MAX_CA: usize = 8192;
 const MAILBOX_PATH: &str = "/v1/pairing/";
 const MONITOR_ENROLLMENT: &str = "monitor-enrollment";
 const WORDS_PROOF: &str = "words-proof";
+const RECOVERY_BACKUP: &str = "recovery-backup";
+pub(crate) const RECOVERY_BACKUP_BUNDLE_LEN: usize = envelope::RECOVERY_BACKUP_BUNDLE_LEN;
+const BACKUP_PREFIX_LEN: usize = MAX_SIGNED_REQUEST_LEN + 2;
+const MAX_RECOVERY_BACKUP: usize = RECOVERY_BACKUP_BUNDLE_LEN - BACKUP_PREFIX_LEN;
 const OFFER_LENGTH_LEN: usize = 2;
 const MAX_ENROLLMENT_OFFER: usize =
     envelope::MONITOR_BUNDLE_LEN - OFFER_LENGTH_LEN - WORDS_REQUEST_LEN;
@@ -239,9 +247,245 @@ pub(crate) fn submit_monitor_proof_https(
     service.submit(&endpoint, &packet)
 }
 
+/// Publish the installation's exact retained shared backup for its original receive.
+pub fn publish_recovery_backup_https(pairing: &Path, outbox: &Path) -> Result<()> {
+    let (source, owner) = paired_identities(pairing)?;
+    let words_request = retained_words_request(pairing)?;
+    let original = authenticate_words(&words_request, &source.public, &owner)?.binding();
+
+    let request =
+        read_private_fixed::<MAX_SIGNED_REQUEST_LEN>(pairing, REQUEST).map_err(|_| Unavailable)?;
+    let exported =
+        read_private_fixed::<MAX_SIGNED_REQUEST_LEN>(outbox, REQUEST).map_err(|_| Unavailable)?;
+    if request != exported {
+        return Err(Unavailable);
+    }
+    let package =
+        read_private_bounded(outbox, BACKUP, MAX_RECOVERY_BACKUP).map_err(|_| Unavailable)?;
+    authenticate_shared_backup(&request, &package, original, &source.public, &owner)?;
+
+    let service = Service::load(pairing)?;
+    let endpoint = service.route(RECOVERY_BACKUP)?;
+    let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
+    let bundle = pack_recovery_backup(&request, &package)?;
+    let packet = envelope::recovery_backup(sha256(&words_request))
+        .retain(pairing, &source, &owner, &recipient, &bundle)?;
+    service.submit(&endpoint, &packet)
+}
+
+fn pack_recovery_backup(
+    request: &[u8; MAX_SIGNED_REQUEST_LEN],
+    package: &[u8],
+) -> Result<[u8; RECOVERY_BACKUP_BUNDLE_LEN]> {
+    if package.is_empty() || package.len() > MAX_RECOVERY_BACKUP {
+        return Err(Unavailable);
+    }
+    let mut bundle = [0; RECOVERY_BACKUP_BUNDLE_LEN];
+    bundle[..MAX_SIGNED_REQUEST_LEN].copy_from_slice(request);
+    bundle[MAX_SIGNED_REQUEST_LEN..BACKUP_PREFIX_LEN]
+        .copy_from_slice(&(package.len() as u16).to_be_bytes());
+    bundle[BACKUP_PREFIX_LEN..][..package.len()].copy_from_slice(package);
+    Ok(bundle)
+}
+
+fn authenticate_shared_backup(
+    request: &[u8],
+    package: &[u8],
+    original: Binding,
+    source: &[u8; 33],
+    owner: &[u8; 33],
+) -> Result<Header> {
+    let request = SignedRequest::decode(request)
+        .and_then(|request| request.verify(source, owner))
+        .map_err(|_| Unavailable)?;
+    let binding = request.binding();
+    if request.encapsulation().is_none()
+        || (Binding {
+            package_sha256: [0; 32],
+            ..binding
+        }) != original
+        || binding.package_sha256 != sha256(package)
+    {
+        return Err(Unavailable);
+    }
+    let header =
+        Header::parse(package, binding.profile, Kind::Recovery).map_err(|_| Unavailable)?;
+    if header.wallet_id != binding.wallet_id {
+        return Err(Unavailable);
+    }
+    Ok(header)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_recovery_backup(bundle: &[u8]) -> Result<(&[u8], &[u8])> {
+    let bundle: &[u8; RECOVERY_BACKUP_BUNDLE_LEN] = bundle.try_into().map_err(|_| Unavailable)?;
+    let package_len = u16::from_be_bytes([
+        bundle[MAX_SIGNED_REQUEST_LEN],
+        bundle[BACKUP_PREFIX_LEN - 1],
+    ]);
+    let package_len = usize::from(package_len);
+    if package_len == 0 || package_len > MAX_RECOVERY_BACKUP {
+        return Err(Unavailable);
+    }
+    let (package, padding) = bundle[BACKUP_PREFIX_LEN..].split_at(package_len);
+    if padding.iter().any(|&byte| byte != 0) {
+        return Err(Unavailable);
+    }
+    Ok((&bundle[..MAX_SIGNED_REQUEST_LEN], package))
+}
+
+/// Verify owner-local staged delivery without recovering the backup key or seed.
+#[cfg(target_os = "macos")]
+pub(crate) fn authenticate_recovery_backup<'a>(
+    bundle: &'a [u8],
+    words_request: &[u8],
+    offer: &monitor::Offer,
+    source: &[u8; 33],
+    owner: &[u8; 33],
+) -> Result<(&'a [u8], &'a [u8])> {
+    if &offer.source_pin != source {
+        return Err(Unavailable);
+    }
+    match_monitor_request(words_request, source, owner, offer)?;
+    let (request, package) = parse_recovery_backup(bundle)?;
+    let original = monitor_binding(offer, [0; 32]);
+    let header = authenticate_shared_backup(request, package, original, source, owner)?;
+    if header.recovery_generation != offer.generation {
+        return Err(Unavailable);
+    }
+    Ok((request, package))
+}
+
+/// Fetch a backup addressed to the paired owner for the exact monitor request.
+#[cfg(target_os = "macos")]
+pub(crate) fn receive_recovery_backup_https(
+    pairing: &Path,
+    words_request: &[u8],
+    offer: &monitor::Offer,
+) -> Result<Vec<u8>> {
+    let (owner, source) = paired_identities(pairing)?;
+    let secret = recipient_secret(pairing)?;
+    let service = Service::load(pairing)?;
+    let packet = service.receive(&service.route(RECOVERY_BACKUP)?)?;
+    let bundle =
+        envelope::recovery_backup(sha256(words_request)).open(&packet, &owner, &source, &secret)?;
+    authenticate_recovery_backup(
+        bundle.as_bytes(),
+        words_request,
+        offer,
+        &source,
+        &owner.public,
+    )?;
+    Ok(bundle.as_bytes().to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_slot_fits_the_longest_account_path_and_requires_the_original_receive() {
+        use super::super::super::{Identity, InvitationId, hpke};
+        use crate::{
+            authority::Policy,
+            bip32::{ConfiguredSeed, EXHAUSTED, Seed},
+            bip39::Entropy,
+            contextual::Profile,
+            custody::ENVELOPE_OVERHEAD,
+            wallet::Secret,
+            wallet_state::Recovery,
+        };
+
+        let profile = Profile::Mainnet;
+        let path = format!("m{}", "/2147483647'".repeat(253)).parse().unwrap();
+        let recovery = Recovery {
+            account: [1; 16],
+            seed: Seed::Configured(Box::new(ConfiguredSeed {
+                entropy: Entropy::from_slice(&[2; 32]).unwrap(),
+                path,
+                uses_passphrase: false,
+                derived: [3; 64],
+            })),
+            receive_next: EXHAUSTED,
+            receive_watch_next: Some(EXHAUSTED),
+            change_next: EXHAUSTED,
+            change_watch_next: Some(EXHAUSTED),
+            default_policy: Policy::ApprovalRequired,
+            policy_revision: u64::MAX - 1,
+            frontiers_complete: false,
+            source_sequence: u64::MAX,
+            source_hash: [4; 32],
+        };
+        let plaintext_len = recovery.encode(profile).unwrap().len();
+        let header = Header {
+            profile,
+            wallet_id: [5; 16],
+            recovery_generation: [6; 16],
+            salt: [7; 16],
+            nonce: [8; 24],
+            sequence: recovery.source_sequence,
+            kind: Kind::Recovery,
+            plaintext_schema: recovery.recovery_schema(),
+        };
+        // Use the encoder's size with canonical framing; delivery does not
+        // decrypt the placeholder ciphertext in this test.
+        let mut package = header.encode(plaintext_len).unwrap().to_vec();
+        package.resize(ENVELOPE_OVERHEAD + plaintext_len, 9);
+        assert!(package.len() > envelope::MONITOR_BUNDLE_LEN - BACKUP_PREFIX_LEN);
+
+        let source = Identity::from_secret(Secret::from_bytes([10; 32])).unwrap();
+        let owner = Identity::from_secret(Secret::from_bytes([11; 32])).unwrap();
+        let original = Binding {
+            profile,
+            wallet_id: header.wallet_id,
+            account_id: recovery.account,
+            operation_id: [12; 16],
+            child_index: 0,
+            address_hash: [13; 20],
+            package_sha256: [0; 32],
+        };
+        let request = SignedRequest::sign_shared(
+            InvitationId::new([14; 32]).unwrap(),
+            Binding {
+                package_sha256: sha256(&package),
+                ..original
+            },
+            hpke::public_key(&[15; 32]),
+            source.secret.as_bytes(),
+            &source.public,
+            &owner.public,
+        )
+        .unwrap();
+        let encoded: [u8; MAX_SIGNED_REQUEST_LEN] = request.encode().try_into().unwrap();
+        let mut bundle = pack_recovery_backup(&encoded, &package).unwrap();
+        let (request, parsed) = parse_recovery_backup(&bundle).unwrap();
+        assert_eq!(request, encoded);
+        assert_eq!(parsed, package);
+        let authenticated =
+            authenticate_shared_backup(request, parsed, original, &source.public, &owner.public)
+                .unwrap();
+        assert_eq!(
+            authenticated.recovery_generation,
+            header.recovery_generation
+        );
+
+        let unrelated = Binding {
+            child_index: 1,
+            ..original
+        };
+        assert!(
+            authenticate_shared_backup(request, parsed, unrelated, &source.public, &owner.public)
+                .is_err()
+        );
+        bundle[BACKUP_PREFIX_LEN + package.len() - 1] ^= 1;
+        let (request, changed) = parse_recovery_backup(&bundle).unwrap();
+        assert!(
+            authenticate_shared_backup(request, changed, original, &source.public, &owner.public)
+                .is_err()
+        );
+        bundle[RECOVERY_BACKUP_BUNDLE_LEN - 1] = 1;
+        assert!(parse_recovery_backup(&bundle).is_err());
+    }
 
     #[test]
     fn routes_accept_only_one_private_pairing_mailbox_on_a_configured_origin() {

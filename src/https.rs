@@ -16,7 +16,7 @@ pub(crate) use post::{Cancellation, Post, prepare_post};
 
 const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE: usize = 32 * 1024 * 1024;
-const MAX_PAIRING_DELIVERY: usize = 4096;
+const MAX_PAIRING_DELIVERY: usize = 8192;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {

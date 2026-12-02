@@ -130,11 +130,19 @@ impl Session {
                     .ok_or("Use a numeric BCH peer address and port.")?;
                 self.selected.as_mut().ok_or(UNAVAILABLE)?.connect(peer)?;
             }
-            "monitor_recovery_save" | "monitor_recovery_import" | "monitor_recovery_verify" => {
+            "monitor_recovery_save"
+            | "monitor_recovery_import"
+            | "monitor_recovery_delivered"
+            | "monitor_recovery_verify" => {
                 let selected = self.selected()?;
                 let proof = match action {
                     "monitor_recovery_save" => selected.save_recovery(form),
                     "monitor_recovery_import" => selected.import_recovery(form),
+                    "monitor_recovery_delivered" => selected.import_delivered_recovery(
+                        root,
+                        self.home.as_deref().ok_or(FORM)?,
+                        form,
+                    ),
                     _ => selected.verify_recovery(form),
                 }?;
                 selected.publish_recovery_reply(root, &proof)?;
@@ -142,6 +150,14 @@ impl Session {
                     relay.wake();
                 }
                 self.recovery_proof = Some(proof);
+            }
+            "monitor_recovery_export" => {
+                self.selected()?.export_delivered_recovery(
+                    root,
+                    self.home.as_deref().ok_or(FORM)?,
+                    form,
+                )?;
+                self.notice = Some("Encrypted backup and recovery code saved separately.");
             }
             "monitor_recovery_restore" => {
                 let name = name(form)?;
@@ -186,7 +202,7 @@ impl Session {
             ));
         }
         if let Some(selected) = &self.selected {
-            fields.push(("monitor", selected.snapshot(root)?));
+            fields.push(("monitor", selected.snapshot(root, self.home.as_deref())?));
         } else {
             if let Some(home) = self.home.as_deref() {
                 root.verify().map_err(|_| PAIRING_ERROR)?;
@@ -310,7 +326,7 @@ impl Selected {
         Ok(selected)
     }
 
-    fn snapshot(&self, root: &PrivateDirectory) -> Result<Value> {
+    fn snapshot(&self, root: &PrivateDirectory, home: Option<&Path>) -> Result<Value> {
         self.directory.verify().map_err(|_| PROFILE_ERROR)?;
         let mut fields = vec![
             ("name", string(&self.name)),
@@ -329,6 +345,11 @@ impl Selected {
                 Value::Bool(self.handoff.is_some()),
             ),
         ];
+        if let Some(home) = home
+            && self.delivered_backup(root, home).is_ok()
+        {
+            fields.push(("deliveredBackupAvailable", Value::Bool(true)));
+        }
         self.activity_fields(root, &mut fields);
         if let Some(receive) = &self.receive_preview {
             fields.push(("receivePreview", string(receive)));

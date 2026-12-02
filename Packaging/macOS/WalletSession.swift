@@ -92,6 +92,7 @@ struct MonitorOverview: Decodable {
     let permissions: Permissions?
     let recoveryConfigured: Bool
     let recoveryHandoffAvailable: Bool?
+    let deliveredBackupAvailable: Bool?
 
     struct ChainProgress: Decodable {
         struct Tip: Decodable {

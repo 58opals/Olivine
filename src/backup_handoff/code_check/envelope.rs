@@ -21,6 +21,8 @@ const ENVELOPE_LEN: usize = OFFER_LEN + OVERHEAD;
 pub(super) const MONITOR_LEN: usize = 4096;
 pub(super) const MONITOR_BUNDLE_LEN: usize = MONITOR_LEN - OVERHEAD;
 pub(super) const PROOF_LEN: usize = WORDS_PROOF_LEN + OVERHEAD;
+const RECOVERY_BACKUP_LEN: usize = 8192;
+pub(super) const RECOVERY_BACKUP_BUNDLE_LEN: usize = RECOVERY_BACKUP_LEN - OVERHEAD;
 
 pub(super) type Sealed = [u8; ENVELOPE_LEN];
 pub(super) const OFFER_OUTBOX: &str = "code-check-offer.oliv";
@@ -89,6 +91,18 @@ pub(super) fn words_proof(request_hash: [u8; 32]) -> Packet<PROOF_LEN, WORDS_PRO
         direction: 2,
         binding: request_hash,
         cache_name: "sealed-monitor-words-proof",
+    }
+}
+
+pub(super) fn recovery_backup(
+    request_hash: [u8; 32],
+) -> Packet<RECOVERY_BACKUP_LEN, RECOVERY_BACKUP_BUNDLE_LEN> {
+    Packet {
+        magic: b"OLIVMSE1",
+        domains: &MONITOR_DOMAINS,
+        direction: 3,
+        binding: request_hash,
+        cache_name: "sealed-monitor-recovery-backup",
     }
 }
 

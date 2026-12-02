@@ -24,6 +24,7 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff confirm-code-check-https PAIRING_DIR
   olivine backup-handoff accept-code-check-https PAIRING_DIR
   olivine backup-handoff publish-monitor-https PAIRING_DIR MONITOR_OFFER
+  olivine backup-handoff publish-recovery-backup-https PAIRING_DIR BACKUP_OUTBOX
   olivine backup-handoff receive-words-proof-https PAIRING_DIR
   olivine backup-handoff save PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR
   olivine backup-handoff save-shared PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR CODE_DIR
@@ -239,6 +240,10 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         (Some("publish-monitor-https"), [pairing, offer]) => status(
             backup_handoff::publish_monitor_https(Path::new(pairing), Path::new(offer)),
             b"Sealed monitor enrollment delivered.\n",
+        ),
+        (Some("publish-recovery-backup-https"), [pairing, outbox]) => status(
+            backup_handoff::publish_recovery_backup_https(Path::new(pairing), Path::new(outbox)),
+            b"Sealed recovery backup delivered.\n",
         ),
         (Some("receive-words-proof-https"), [pairing]) => {
             let Ok(proof) = backup_handoff::receive_words_proof_https(Path::new(pairing)) else {

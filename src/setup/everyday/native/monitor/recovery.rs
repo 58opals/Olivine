@@ -1,8 +1,12 @@
 //! The recovery vault is opened only by explicit owner actions.
 
-use super::{PrivateDirectory, Selected, decode_hex, hex, publish_exact, required};
+use super::{
+    PrivateDirectory, Selected, decode_hex, hex,
+    inbox::{Handoff, INBOX},
+    publish_exact, relay, required,
+};
 use crate::{
-    backup_handoff::{self, SourceReceive},
+    backup_handoff::{self, RECOVERY_BACKUP_BUNDLE_LEN, SourceReceive},
     bip32::{ConfiguredSeed, Seed},
     bip39::{self, Entropy},
     custody::{ENVELOPE_OVERHEAD, Header, Key, Kind},
@@ -17,7 +21,11 @@ use crate::{
     wallet::fresh_client_nonce,
     wallet_disk::{read_private_bounded, verify_private_published},
 };
-use std::{ffi::OsStr, fs, io, path::PathBuf};
+use std::{
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 const FILE: &str = "recovery-vault";
 pub(super) const OUTBOX: &str = ".monitor-outbox";
@@ -29,6 +37,9 @@ const STORE: &str = "Could not save the monitor recovery vault. Keep your origin
 const REPRODUCE: &str = "The words and seed passphrase did not reproduce the monitored account.";
 const REQUEST: &str = "The signed recovery request did not match the monitored receive request.";
 const BACKUP: &str = "Could not verify the saved encrypted backup for this monitor. Check the saved backup folder and recovery code.";
+const DELIVERED_BACKUP: &str = "Could not verify the delivered encrypted backup for this monitor.";
+const EXPORT_BACKUP: &str =
+    "Could not save the encrypted backup and recovery code to the selected folders.";
 const QUEUE: &str =
     "Could not queue the recovery proof. Check the private delivery folder and verify again.";
 
@@ -36,6 +47,16 @@ struct Request<'a> {
     pairing: &'a str,
     invitation: &'a str,
     signed: &'a str,
+}
+
+impl<'a> Request<'a> {
+    fn from_handoff(handoff: &'a Handoff) -> Result<Self> {
+        Ok(Self {
+            pairing: handoff.pairing.to_str().ok_or(REQUEST)?,
+            invitation: &handoff.invitation,
+            signed: &handoff.request,
+        })
+    }
 }
 
 impl Selected {
@@ -126,12 +147,8 @@ impl Selected {
             required(form, "recovery-code")?,
         )
         .map_err(|_| BACKUP)?;
-        let request = Request {
-            pairing: handoff.pairing.to_str().ok_or(REQUEST)?,
-            invitation: &handoff.invitation,
-            signed: &handoff.request,
-        };
-        let mut seed = backup_handoff::saved_monitor_seed(
+        let request = Request::from_handoff(handoff)?;
+        let seed = backup_handoff::saved_monitor_seed(
             &handoff.pairing,
             &file,
             code.as_bytes(),
@@ -139,6 +156,104 @@ impl Selected {
         )
         .map_err(|_| BACKUP)?;
         drop(code);
+        self.save_imported_seed(seed, phrase.as_bytes(), request)
+    }
+
+    pub(super) fn import_delivered_recovery(
+        &self,
+        root: &PrivateDirectory,
+        home: &Path,
+        form: &ProtectedForm,
+    ) -> Result<String> {
+        if !form.has_only(&["action", "vault", "vault-confirm", "vault-format"]) {
+            return Err(FORM);
+        }
+        let phrase = vault(form)?;
+        confirm_vault(form, &phrase)?;
+        self.require_new_vault()?;
+        let handoff = self.handoff.as_ref().ok_or(REQUEST)?;
+        let request = Request::from_handoff(handoff)?;
+        let (bundle, words_request) = self.delivered_backup(root, home)?;
+        let seed = backup_handoff::delivered_monitor_seed(
+            &handoff.pairing,
+            &bundle,
+            &words_request,
+            &self.offer,
+        )
+        .map_err(|_| DELIVERED_BACKUP)?;
+        self.save_imported_seed(seed, phrase.as_bytes(), request)
+    }
+
+    pub(super) fn delivered_backup(
+        &self,
+        root: &PrivateDirectory,
+        home: &Path,
+    ) -> Result<([u8; RECOVERY_BACKUP_BUNDLE_LEN], Vec<u8>)> {
+        let handoff = self.handoff.as_ref().ok_or(DELIVERED_BACKUP)?;
+        let pins = backup_handoff::monitor_pins(home)
+            .map_err(|_| DELIVERED_BACKUP)?
+            .ok_or(DELIVERED_BACKUP)?;
+        if pins.pairing != handoff.pairing || pins.source != self.offer.source_pin {
+            return Err(DELIVERED_BACKUP);
+        }
+        let words_request = decode_hex(&handoff.request).ok_or(DELIVERED_BACKUP)?;
+        root.verify().map_err(|_| DELIVERED_BACKUP)?;
+        let inbox = PrivateDirectory::open(root.child(INBOX)).map_err(|_| DELIVERED_BACKUP)?;
+        if inbox.owner() != root.owner() {
+            return Err(DELIVERED_BACKUP);
+        }
+        let bundle = relay::read_backup(&inbox, &words_request).map_err(|_| DELIVERED_BACKUP)?;
+        backup_handoff::authenticate_recovery_backup(
+            &bundle,
+            &words_request,
+            &self.offer,
+            &pins.source,
+            &pins.owner,
+        )
+        .map_err(|_| DELIVERED_BACKUP)?;
+        root.verify().map_err(|_| DELIVERED_BACKUP)?;
+        Ok((bundle, words_request))
+    }
+
+    pub(super) fn export_delivered_recovery(
+        &self,
+        root: &PrivateDirectory,
+        home: &Path,
+        form: &ProtectedForm,
+    ) -> Result<()> {
+        if !form.has_only(&[
+            "action",
+            "vault",
+            "vault-format",
+            "backup-directory",
+            "recovery-code-directory",
+        ]) {
+            return Err(FORM);
+        }
+        let phrase = vault(form)?;
+        self.unlock(phrase.as_bytes())?;
+        drop(phrase);
+        let handoff = self.handoff.as_ref().ok_or(REQUEST)?;
+        let saved = setup_path(OsStr::new(required(form, "backup-directory")?))?;
+        let code_dir = setup_path(OsStr::new(required(form, "recovery-code-directory")?))?;
+        let (bundle, words_request) = self.delivered_backup(root, home)?;
+        backup_handoff::export_delivered_monitor_backup(
+            &handoff.pairing,
+            &bundle,
+            &words_request,
+            &self.offer,
+            &saved,
+            &code_dir,
+        )
+        .map_err(|_| EXPORT_BACKUP)
+    }
+
+    fn save_imported_seed(
+        &self,
+        mut seed: Seed,
+        phrase: &[u8],
+        request: Request<'_>,
+    ) -> Result<String> {
         let mut derivation = ProtectedBytes(Vec::with_capacity(65));
         match &seed {
             Seed::Words(_) => {}
@@ -159,7 +274,7 @@ impl Selected {
             Err(BACKUP)
         };
         seed.clear();
-        self.save_recovery_data(phrase.as_bytes(), IMPORTED_SEED_SCHEMA, data?)
+        self.save_recovery_data(phrase, IMPORTED_SEED_SCHEMA, data?)
     }
 
     fn require_new_vault(&self) -> Result<()> {
