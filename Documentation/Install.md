@@ -883,6 +883,17 @@ From **Public Pairing Documents** inside **Olivine Pairing**, return `owner-publ
 
 If the installation sends a public recovery-code check, choose **Confirm Recovery Code Path**. Select the signed offer and an existing owner-private folder for the result. Return only `code-check-confirmation.txt`. The check can run before transferring any wallet files. [Installation-side commands](Runtime.md#private-backup-handoff)
 
+For an encrypted code check, a trusted local delivery client can invoke the companion executable:
+
+```sh
+olivine-backup-handoff confirm-code-check-sealed \
+  --runner-code-key "$INSTALLATION_CODE_CARD" \
+  --offer "$RECEIVED_ENCRYPTED_OFFER" \
+  --output-directory "$PRIVATE_OUTBOX"
+```
+
+Use absolute paths and an existing owner-private outbox. The command uses the recorded owner pairing location and leaves `code-check-confirmation.oliv` for the delivery client. It exits with status 3 when there is no saved pairing. A new owner authenticates the installation's public-key document through the first-time pairing action. The installation separately authenticates the owner's public key. [Installation-side commands](Runtime.md#private-backup-handoff)
+
 Choose **Save Backup** and select the public invitation, the downloaded signed request and the downloaded encrypted file. Choose separate locations for **Olivine Backup** and **Olivine Recovery Code**. The app verifies the files and saves the encrypted backup and its recovery code in separate owner-private folders. Keep the code apart from the backup and retain it for a future restore. The invitation contains only the public request reference. Use a private delivery channel for the signed request and encrypted backup.
 
 Close the action after saving. Open the app again and choose **Verify Saved Backup**. Select the same invitation, choose the saved backup folder, then select `recovery-code.txt` from **Olivine Recovery Code**. The app verifies the reopened backup and records `acknowledgment.txt` on success. Send only that acknowledgment back to the originating installation. If you already had a pairing in a different location and Olivine asks for it, select that existing folder. [Installation-side commands](Runtime.md#private-backup-handoff)

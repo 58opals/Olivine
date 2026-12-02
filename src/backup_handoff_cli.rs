@@ -16,6 +16,9 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff offer-code-check PAIRING_DIR OWNER_CODE_KEY OUTPUT_DIR
   olivine backup-handoff confirm-code-check PAIRING_DIR OFFER_FILE OUTPUT_DIR
   olivine backup-handoff accept-code-check PAIRING_DIR CONFIRMATION_FILE
+  olivine backup-handoff offer-code-check-sealed PAIRING_DIR OWNER_CODE_KEY OUTPUT_DIR
+  olivine backup-handoff confirm-code-check-sealed PAIRING_DIR RUNNER_CODE_KEY OFFER_ENVELOPE OUTPUT_DIR
+  olivine backup-handoff accept-code-check-sealed PAIRING_DIR CONFIRMATION_ENVELOPE
   olivine backup-handoff save PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR
   olivine backup-handoff save-shared PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR CODE_DIR
   olivine backup-handoff acknowledge PAIRING_DIR INVITATION_HEX SAVED_DIR
@@ -27,7 +30,9 @@ const HELP: &str = "Olivine backup handoff
 Use existing owner-only directories and independently verified pairing keys.
 
 The code-check commands use public documents to confirm the paired devices
-derive the same secret. They need no wallet or backup.
+derive the same secret. The sealed commands protect the signed offer and
+confirmation in transit. Both forms use independently established pairings
+and need no wallet or backup.
 
 On the issuing installation, use 'olivine setup issue-backup-handoff' to print a
 public invitation and stage the request and backup.oliv files. Transfer those
@@ -170,6 +175,30 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         (Some("accept-code-check"), [pairing, confirmation]) => status(
             backup_handoff::accept_recovery_code_check(Path::new(pairing), Path::new(confirmation)),
             b"Recovery code path confirmed.\n",
+        ),
+        (Some("offer-code-check-sealed"), [pairing, owner_card, output]) => status(
+            backup_handoff::offer_sealed_recovery_code_check(
+                Path::new(pairing),
+                Path::new(owner_card),
+                Path::new(output),
+            ),
+            b"Sealed recovery code check prepared.\n",
+        ),
+        (Some("confirm-code-check-sealed"), [pairing, runner_card, offer, output]) => status(
+            backup_handoff::confirm_sealed_recovery_code_check(
+                Path::new(pairing),
+                Path::new(runner_card),
+                Path::new(offer),
+                Path::new(output),
+            ),
+            b"Sealed recovery code confirmation saved.\n",
+        ),
+        (Some("accept-code-check-sealed"), [pairing, confirmation]) => status(
+            backup_handoff::accept_sealed_recovery_code_check(
+                Path::new(pairing),
+                Path::new(confirmation),
+            ),
+            b"Sealed recovery code path confirmed.\n",
         ),
         (Some("save"), [pairing, invitation, request, backup, saved]) => {
             let Some(invitation) = public_hex(invitation) else {

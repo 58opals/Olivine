@@ -19,8 +19,9 @@ fn main() -> ExitCode {
 mod macos {
     use olivine::backup_handoff::{
         Error as HandoffError, acknowledge_saved_backup_file, confirm_recovery_code_check,
-        owner_device_pairing, owner_device_pairing_ready_pinned, pair_on_owner_device,
-        pair_on_owner_device_pinned, save_shared_for_owner,
+        confirm_sealed_recovery_code_check, owner_device_pairing,
+        owner_device_pairing_ready_pinned, pair_on_owner_device, pair_on_owner_device_pinned,
+        save_shared_for_owner,
     };
     use std::{
         ffi::OsString,
@@ -32,7 +33,7 @@ mod macos {
     };
 
     const ACTIONS: &str = "Pair with Installation\nChoose another folder…\nConfirm Recovery Code Path\nSave Backup\nVerify Saved Backup\n";
-    const HEADLESS_USAGE: &str = "Usage:\n  olivine-backup-handoff pair --installation-key ABS --sha256 HEX\n  olivine-backup-handoff pairing-status --installation-key ABS --sha256 HEX\nHEX must contain 64 lowercase hexadecimal digits.\n";
+    const HEADLESS_USAGE: &str = "Usage:\n  olivine-backup-handoff pair --installation-key ABS --sha256 HEX\n  olivine-backup-handoff pairing-status --installation-key ABS --sha256 HEX\n  olivine-backup-handoff confirm-code-check-sealed --runner-code-key ABS --offer ABS --output-directory ABS\nHEX must contain 64 lowercase hexadecimal digits.\n";
     const LIMIT: usize = 8192;
     const BACKUP_FOLDER: &str = "Olivine Backup";
     const RECOVERY_CODE_FOLDER: &str = "Olivine Recovery Code";
@@ -400,6 +401,77 @@ mod macos {
         Some((status, key, decode_lower_hex(digest.as_encoded_bytes())?))
     }
 
+    #[derive(Debug, Eq, PartialEq)]
+    struct SealedConfirmation<'a> {
+        runner_card: &'a Path,
+        offer: &'a Path,
+        output: &'a Path,
+    }
+
+    fn sealed_confirmation_arguments(args: &[OsString]) -> Option<SealedConfirmation<'_>> {
+        let [
+            action,
+            runner_flag,
+            runner_card,
+            offer_flag,
+            offer,
+            output_flag,
+            output,
+        ] = args
+        else {
+            return None;
+        };
+        if action != "confirm-code-check-sealed"
+            || runner_flag != "--runner-code-key"
+            || offer_flag != "--offer"
+            || output_flag != "--output-directory"
+        {
+            return None;
+        }
+        let [runner_card, offer, output] = [runner_card, offer, output].map(Path::new);
+        [runner_card, offer, output]
+            .iter()
+            .all(|path| path.is_absolute())
+            .then_some(SealedConfirmation {
+                runner_card,
+                offer,
+                output,
+            })
+    }
+
+    fn confirm_sealed(args: SealedConfirmation<'_>) -> ExitCode {
+        let Some(home) = std::env::home_dir() else {
+            eprintln!("Could not locate the owner's home folder.");
+            return ExitCode::FAILURE;
+        };
+        let pairing = match owner_device_pairing(&home) {
+            Ok(Some(pairing)) => pairing,
+            Ok(None) => {
+                eprintln!("No established owner pairing is available.");
+                return ExitCode::from(3);
+            }
+            Err(_) => {
+                eprintln!("Could not verify the saved owner pairing.");
+                return ExitCode::FAILURE;
+            }
+        };
+        match confirm_sealed_recovery_code_check(
+            &pairing,
+            args.runner_card,
+            args.offer,
+            args.output,
+        ) {
+            Ok(()) => {
+                println!("Sealed recovery code confirmation saved.");
+                ExitCode::SUCCESS
+            }
+            Err(_) => {
+                eprintln!("Could not confirm the sealed recovery code check.");
+                ExitCode::FAILURE
+            }
+        }
+    }
+
     fn headless(args: &[OsString]) -> ExitCode {
         if matches!(args, [help] if help == "--help" || help == "-h") {
             println!(
@@ -407,6 +479,9 @@ mod macos {
             );
             print!("\n{HEADLESS_USAGE}");
             return ExitCode::SUCCESS;
+        }
+        if let Some(confirmation) = sealed_confirmation_arguments(args) {
+            return confirm_sealed(confirmation);
         }
         let Some((status, key, digest)) = pairing_arguments(args) else {
             eprint!("{HEADLESS_USAGE}");
@@ -501,6 +576,39 @@ mod macos {
             args[2] = key.into();
             args[1] = "--pairing-directory".into();
             assert!(pairing_arguments(&args).is_none());
+        }
+
+        #[test]
+        fn headless_sealed_confirmation_uses_only_absolute_delivery_paths() {
+            let mut args = [
+                "confirm-code-check-sealed",
+                "--runner-code-key",
+                "/private/tmp/runner-code-key.txt",
+                "--offer",
+                "/private/tmp/check.oliv",
+                "--output-directory",
+                "/private/tmp/owner reply",
+            ]
+            .map(OsString::from);
+            assert_eq!(
+                sealed_confirmation_arguments(&args),
+                Some(SealedConfirmation {
+                    runner_card: Path::new("/private/tmp/runner-code-key.txt"),
+                    offer: Path::new("/private/tmp/check.oliv"),
+                    output: Path::new("/private/tmp/owner reply"),
+                })
+            );
+            for index in [2, 4, 6] {
+                let absolute = std::mem::replace(&mut args[index], "relative".into());
+                assert!(sealed_confirmation_arguments(&args).is_none());
+                args[index] = absolute;
+            }
+            let mut with_override = args.to_vec();
+            with_override.extend([
+                OsString::from("--pairing-directory"),
+                OsString::from("/private/tmp/unrelated"),
+            ]);
+            assert!(sealed_confirmation_arguments(&with_override).is_none());
         }
 
         #[test]

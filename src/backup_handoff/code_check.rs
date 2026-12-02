@@ -1,17 +1,25 @@
 //! A signed proof that both paired devices derive the same HPKE secret.
 //! This exchange neither opens a wallet nor carries recovery material.
 
+mod envelope;
+
 use super::{Identity, Result, Unavailable, disjoint, hpke, pairing_keys, random, retain, shared};
 use crate::{
-    hash::Sha256,
+    hash::{Sha256, sha256},
     hmac::HmacSha256,
     local_client::read_regular_bounded,
     schnorr, secp256k1,
     wallet::Secret,
-    wallet_disk::{open_private_root, read_private_fixed},
+    wallet_disk::{
+        open_private_root, publish_private_new, read_private_fixed, verify_private_published,
+    },
     wallet_state::{hex, unhex},
 };
-use std::{io::ErrorKind, path::Path};
+use envelope::Kind;
+use std::{
+    io::{self, ErrorKind},
+    path::Path,
+};
 
 const VERSION: u8 = 1;
 const NONCE_END: usize = 33;
@@ -129,16 +137,50 @@ fn retained_offer(intent: &Secret<INTENT_LEN>) -> &[u8; OFFER_LEN] {
 }
 
 fn load_intent(pairing: &Path) -> Result<Option<Secret<INTENT_LEN>>> {
-    match read_private_fixed(pairing, INTENT) {
-        Ok(bytes) => Ok(Some(Secret::from_bytes(bytes))),
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            match read_private_fixed::<CONFIRMATION_LEN>(pairing, ACCEPTED) {
-                Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-                _ => Err(Unavailable),
-            }
-        }
-        Err(_) => Err(Unavailable),
+    let mut intent = None;
+    verify_private_published(pairing, INTENT, INTENT_LEN, |bytes| {
+        let bytes = bytes
+            .try_into()
+            .map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
+        intent = Some(Secret::from_bytes(bytes));
+        Ok(())
+    })
+    .map_err(|_| Unavailable)?;
+    if intent.is_none()
+        && !matches!(
+            read_private_fixed::<CONFIRMATION_LEN>(pairing, ACCEPTED),
+            Err(error) if error.kind() == ErrorKind::NotFound
+        )
+    {
+        return Err(Unavailable);
     }
+    Ok(intent)
+}
+
+fn offer_intent(
+    pairing: &Path,
+    source: &Identity,
+    owner: &[u8; 33],
+    recipient: &[u8; 32],
+) -> Result<Secret<INTENT_LEN>> {
+    let intent = if let Some(intent) = load_intent(pairing)? {
+        intent
+    } else {
+        let candidate = make_intent(source, owner, recipient)?;
+        match publish_private_new(pairing, INTENT, candidate.as_bytes()) {
+            Ok(()) => candidate,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                load_intent(pairing)?.ok_or(Unavailable)?
+            }
+            Err(_) => return Err(Unavailable),
+        }
+    };
+    let offer = retained_offer(&intent);
+    verify_offer(offer, &source.public, owner)?;
+    if offer_recipient(offer) != recipient {
+        return Err(Unavailable);
+    }
+    Ok(intent)
 }
 
 fn read_public<const N: usize>(path: &Path) -> Result<[u8; N]> {
@@ -164,19 +206,45 @@ pub fn offer_recovery_code_check(
     open_private_root(output).map_err(|_| Unavailable)?;
     let (source, owner) = paired_identities(pairing)?;
     let recipient = shared::card_recipient(owner_code_card, &source.public, &owner)?;
-    let intent = if let Some(intent) = load_intent(pairing)? {
-        intent
-    } else {
-        let intent = make_intent(&source, &owner, &recipient)?;
-        retain(pairing, INTENT, intent.as_bytes())?;
-        intent
-    };
+    let intent = offer_intent(pairing, &source, &owner, &recipient)?;
     let offer = retained_offer(&intent);
-    verify_offer(offer, &source.public, &owner)?;
-    if offer_recipient(offer) != &recipient {
+    write_public::<{ 2 * OFFER_LEN + 1 }>(output, OFFER_FILE, offer)
+}
+
+fn recipient_secret(pairing: &Path) -> Result<Secret<32>> {
+    Ok(Secret::from_bytes(
+        read_private_fixed(pairing, shared::OWNER_SECRET).map_err(|_| Unavailable)?,
+    ))
+}
+
+fn signed_confirmation(
+    offer: &[u8; OFFER_LEN],
+    owner: &Identity,
+    source: &[u8; 33],
+    secret: &Secret<32>,
+) -> Result<[u8; CONFIRMATION_LEN]> {
+    verify_offer(offer, source, &owner.public)?;
+    if hpke::public_key(secret.as_bytes()) != *offer_recipient(offer) {
         return Err(Unavailable);
     }
-    write_public::<{ 2 * OFFER_LEN + 1 }>(output, OFFER_FILE, offer)
+    let enc = offer[NONCE_END..ENCAPSULATION_END]
+        .try_into()
+        .expect("fixed encapsulation");
+    let info = offer_context(offer, source, &owner.public);
+    let key =
+        hpke::recipient(secret.as_bytes(), enc, &info, EXPORTER_CONTEXT).ok_or(Unavailable)?;
+    let mut confirmation = [0; CONFIRMATION_LEN];
+    confirmation[..NONCE_END].copy_from_slice(&offer[..NONCE_END]);
+    confirmation[NONCE_END..CONFIRMATION_BODY_LEN].copy_from_slice(&proof(&key, offer));
+    let signed = digest(
+        CONFIRMATION_DOMAIN,
+        source,
+        &owner.public,
+        &[offer, &confirmation[..CONFIRMATION_BODY_LEN]],
+    );
+    let signature = schnorr::sign(owner.secret.as_bytes(), &signed).map_err(|_| Unavailable)?;
+    confirmation[CONFIRMATION_BODY_LEN..].copy_from_slice(&signature);
+    Ok(confirmation)
 }
 
 /// Verify an imported offer and return proof from the paired owner device.
@@ -184,30 +252,7 @@ pub fn confirm_recovery_code_check(pairing: &Path, offer: &Path, output: &Path) 
     disjoint(pairing, output)?;
     let (owner, source) = paired_identities(pairing)?;
     let offer = read_public(offer)?;
-    verify_offer(&offer, &source, &owner.public)?;
-    let secret = Secret::from_bytes(
-        read_private_fixed(pairing, shared::OWNER_SECRET).map_err(|_| Unavailable)?,
-    );
-    if hpke::public_key(secret.as_bytes()) != *offer_recipient(&offer) {
-        return Err(Unavailable);
-    }
-    let enc = offer[NONCE_END..ENCAPSULATION_END]
-        .try_into()
-        .expect("fixed encapsulation");
-    let info = offer_context(&offer, &source, &owner.public);
-    let key =
-        hpke::recipient(secret.as_bytes(), enc, &info, EXPORTER_CONTEXT).ok_or(Unavailable)?;
-    let mut confirmation = [0; CONFIRMATION_LEN];
-    confirmation[..NONCE_END].copy_from_slice(&offer[..NONCE_END]);
-    confirmation[NONCE_END..CONFIRMATION_BODY_LEN].copy_from_slice(&proof(&key, &offer));
-    let signed = digest(
-        CONFIRMATION_DOMAIN,
-        &source,
-        &owner.public,
-        &[&offer, &confirmation[..CONFIRMATION_BODY_LEN]],
-    );
-    let signature = schnorr::sign(owner.secret.as_bytes(), &signed).map_err(|_| Unavailable)?;
-    confirmation[CONFIRMATION_BODY_LEN..].copy_from_slice(&signature);
+    let confirmation = signed_confirmation(&offer, &owner, &source, &recipient_secret(pairing)?)?;
     write_public::<{ 2 * CONFIRMATION_LEN + 1 }>(output, CONFIRMATION_FILE, &confirmation)
 }
 
@@ -250,6 +295,86 @@ pub fn accept_recovery_code_check(pairing: &Path, confirmation: &Path) -> Result
     let confirmation = read_public(confirmation)?;
     verify_confirmation(&intent, &confirmation, &source.public, &owner)?;
     retain(pairing, ACCEPTED, &confirmation)
+}
+
+/// Publish the paired installation's encrypted code-check offer.
+pub fn offer_sealed_recovery_code_check(
+    pairing: &Path,
+    owner_code_card: &Path,
+    output: &Path,
+) -> Result<()> {
+    disjoint(pairing, output)?;
+    open_private_root(output).map_err(|_| Unavailable)?;
+    let (source, owner) = paired_identities(pairing)?;
+    let recipient = shared::card_recipient(owner_code_card, &source.public, &owner)?;
+    let intent = offer_intent(pairing, &source, &owner, &recipient)?;
+    envelope::publish(
+        Kind::Offer,
+        pairing,
+        output,
+        &source,
+        &owner,
+        &recipient,
+        retained_offer(&intent),
+    )
+}
+
+/// Verify an encrypted offer and publish the encrypted reply to that installation.
+pub fn confirm_sealed_recovery_code_check(
+    pairing: &Path,
+    runner_code_card: &Path,
+    offer: &Path,
+    output: &Path,
+) -> Result<()> {
+    disjoint(pairing, output)?;
+    open_private_root(output).map_err(|_| Unavailable)?;
+    let (owner, source) = paired_identities(pairing)?;
+    let secret = recipient_secret(pairing)?;
+    let recipient = shared::card_recipient(runner_code_card, &owner.public, &source)?;
+    let offer = envelope::open(Kind::Offer, offer, &owner, &source, &secret)?;
+    let confirmation = signed_confirmation(offer.as_bytes(), &owner, &source, &secret)?;
+    envelope::publish(
+        Kind::Confirmation(sha256(offer.as_bytes())),
+        pairing,
+        output,
+        &owner,
+        &source,
+        &recipient,
+        &confirmation,
+    )
+}
+
+/// Verify and retain the encrypted reply for the original signed offer.
+pub fn accept_sealed_recovery_code_check(pairing: &Path, confirmation: &Path) -> Result<()> {
+    let (source, owner) = paired_identities(pairing)?;
+    let intent = load_intent(pairing)?.ok_or(Unavailable)?;
+    let kind = Kind::Confirmation(sha256(retained_offer(&intent)));
+    let opened = envelope::open(
+        kind,
+        confirmation,
+        &source,
+        &owner,
+        &recipient_secret(pairing)?,
+    )?;
+    let confirmation = opened.as_bytes()[..CONFIRMATION_LEN]
+        .try_into()
+        .expect("fixed confirmation layout");
+    verify_confirmation(&intent, confirmation, &source.public, &owner)?;
+    match publish_private_new(pairing, ACCEPTED, confirmation) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            let verified =
+                verify_private_published(pairing, ACCEPTED, CONFIRMATION_LEN, |retained| {
+                    if retained != confirmation {
+                        return Err(ErrorKind::InvalidData.into());
+                    }
+                    Ok(())
+                })
+                .map_err(|_| Unavailable)?;
+            verified.then_some(()).ok_or(Unavailable)
+        }
+        Err(_) => Err(Unavailable),
+    }
 }
 
 pub(super) fn check_confirmed_recipient(pairing: &Path, recipient: &[u8; 32]) -> Result<()> {
@@ -378,5 +503,98 @@ mod tests {
         fs::remove_file(source.join(INTENT)).unwrap();
         assert!(check_confirmed_recipient(&source, &recipient).is_err());
         assert!(offer_recovery_code_check(&source, &card, &outbox).is_err());
+    }
+
+    #[test]
+    fn sealed_code_check_reuses_the_original_records_across_delivery_retries() {
+        let scratch = Scratch::new();
+        let source = scratch.directory("source");
+        let owner = scratch.directory("owner");
+        let offer_out = scratch.directory("offer");
+        let offer_retry = scratch.directory("offer-retry");
+        let confirmation_out = scratch.directory("confirmation");
+        let confirmation_retry = scratch.directory("confirmation-retry");
+        let legacy = scratch.directory("legacy");
+        let source_key = super::super::create_identity(&source).unwrap();
+        let owner_key = super::super::create_identity(&owner).unwrap();
+        super::super::pin_peer(&source, owner_key).unwrap();
+        super::super::pin_peer(&owner, source_key).unwrap();
+        shared::prepare_recipient(&source, &owner_key).unwrap();
+        shared::prepare_recipient(&owner, &source_key).unwrap();
+        let owner_card = owner.join("owner-code-key.txt");
+        let source_card = source.join("owner-code-key.txt");
+
+        offer_recovery_code_check(&source, &owner_card, &legacy).unwrap();
+        let legacy_offer = read_public::<OFFER_LEN>(&legacy.join(OFFER_FILE)).unwrap();
+        std::thread::scope(|scope| {
+            let first =
+                scope.spawn(|| offer_sealed_recovery_code_check(&source, &owner_card, &offer_out));
+            let second = offer_sealed_recovery_code_check(&source, &owner_card, &offer_retry);
+            assert!(first.join().unwrap().is_ok() || second.is_ok());
+        });
+        offer_sealed_recovery_code_check(&source, &owner_card, &offer_out).unwrap();
+        offer_sealed_recovery_code_check(&source, &owner_card, &offer_retry).unwrap();
+        let offer_name = "code-check-offer.oliv";
+        let offer_path = offer_out.join(offer_name);
+        let ciphertext = fs::read(&offer_path).unwrap();
+        assert_eq!(ciphertext, fs::read(offer_retry.join(offer_name)).unwrap());
+        assert!(
+            !ciphertext
+                .windows(OFFER_LEN)
+                .any(|window| window == legacy_offer)
+        );
+        assert!(!offer_out.join(OFFER_FILE).exists());
+
+        assert!(
+            confirm_sealed_recovery_code_check(&owner, &owner_card, &offer_path, &confirmation_out)
+                .is_err()
+        );
+        assert!(
+            confirm_sealed_recovery_code_check(
+                &owner,
+                &source_card,
+                &legacy.join(OFFER_FILE),
+                &confirmation_out
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_dir(&confirmation_out).unwrap().count(), 0);
+
+        confirm_recovery_code_check(&owner, &legacy.join(OFFER_FILE), &legacy).unwrap();
+        let legacy_confirmation =
+            read_public::<CONFIRMATION_LEN>(&legacy.join(CONFIRMATION_FILE)).unwrap();
+        confirm_sealed_recovery_code_check(&owner, &source_card, &offer_path, &confirmation_out)
+            .unwrap();
+        let reply_name = "code-check-confirmation.oliv";
+        let reply_path = confirmation_out.join(reply_name);
+        assert!(!confirmation_out.join(CONFIRMATION_FILE).exists());
+        let reply = fs::read(&reply_path).unwrap();
+        assert_eq!(ciphertext.len(), reply.len());
+        assert!(
+            !reply
+                .windows(CONFIRMATION_LEN)
+                .any(|window| window == legacy_confirmation)
+        );
+        let mut tampered = reply.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        let injection = scratch.0.join("tampered.oliv");
+        fs::write(&injection, tampered).unwrap();
+        assert!(accept_sealed_recovery_code_check(&source, &injection).is_err());
+        assert!(accept_sealed_recovery_code_check(&source, &offer_path).is_err());
+        assert!(!source.join(ACCEPTED).exists());
+
+        accept_sealed_recovery_code_check(&source, &reply_path).unwrap();
+        fs::remove_file(&reply_path).unwrap();
+        confirm_sealed_recovery_code_check(&owner, &source_card, &offer_path, &confirmation_retry)
+            .unwrap();
+        let recovered = confirmation_retry.join(reply_name);
+        assert_eq!(reply, fs::read(&recovered).unwrap());
+        accept_sealed_recovery_code_check(&source, &recovered).unwrap();
+        assert_eq!(
+            read_private_fixed::<CONFIRMATION_LEN>(&source, ACCEPTED).unwrap(),
+            legacy_confirmation
+        );
+        let recipient = shared::card_recipient(&owner_card, &source_key, &owner_key).unwrap();
+        assert!(check_confirmed_recipient(&source, &recipient).is_ok());
     }
 }

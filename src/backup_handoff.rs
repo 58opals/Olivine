@@ -11,7 +11,9 @@ mod proof;
 mod shared;
 
 pub use code_check::{
-    accept_recovery_code_check, confirm_recovery_code_check, offer_recovery_code_check,
+    accept_recovery_code_check, accept_sealed_recovery_code_check, confirm_recovery_code_check,
+    confirm_sealed_recovery_code_check, offer_recovery_code_check,
+    offer_sealed_recovery_code_check,
 };
 pub(crate) use funding::{
     FundingTarget, retain_funding_evidence, verify_funding_evidence,
