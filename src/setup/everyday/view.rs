@@ -335,8 +335,7 @@ impl WalletView {
             }))
             .and_then(|reply| reply.into_data().map_err(|_| READ_UNAVAILABLE))
             .and_then(|data| decode_history(&data, selected));
-        let (matched, previous) =
-            display_snapshot(&balance, &history, cache::Cache::open(selected));
+        let (matched, previous) = display_snapshot(&balance, &history, selected);
         Ok(Self {
             restricted,
             offline,
@@ -693,7 +692,7 @@ fn decode_history(data: &Value, selected: &Selected) -> Result<History> {
 fn display_snapshot(
     balance: &Result<Balance>,
     history: &Result<History>,
-    cache: Option<cache::Cache>,
+    selected: &Selected,
 ) -> (bool, Option<cache::Snapshot>) {
     if let (Ok(balance), Ok(history)) = (balance, history)
         && balance.coverage.complete
@@ -701,16 +700,17 @@ fn display_snapshot(
         && balance.coverage.tip == history.coverage.tip
         && let Some(confirmed) = balance.confirmed
     {
-        if let Some(mut cache) = cache {
-            let _ = cache.save(cache::Snapshot {
+        let _ = cache::save(
+            selected,
+            cache::Snapshot {
                 point: balance.coverage.tip,
                 confirmed,
                 history: history.rows.clone(),
-            });
-        }
+            },
+        );
         (true, None)
     } else {
-        (false, cache.and_then(cache::Cache::into_saved))
+        (false, cache::load(selected))
     }
 }
 
@@ -752,7 +752,9 @@ mod tests {
     use crate::{
         json::{self, Limits},
         test_fixture::{ScratchDirectory, field_mut},
+        wallet_disk::PrivateStateFile,
     };
+    use std::{io::Write as _, os::unix::fs::OpenOptionsExt};
 
     #[test]
     fn authenticated_view_keeps_offline_history_and_withholds_current_spendability() {
@@ -802,7 +804,7 @@ mod tests {
         let (matched, previous) = display_snapshot(
             &decode_balance(&data, &selected),
             &decode_history(&data, &selected),
-            cache::Cache::open(&selected),
+            &selected,
         );
         assert!(matched && previous.is_none());
         let mut wallet = WalletView {
@@ -861,7 +863,7 @@ mod tests {
         let (matched, previous) = display_snapshot(
             &decode_balance(&data, &selected),
             &decode_history(&other_tip, &selected),
-            cache::Cache::open(&selected),
+            &selected,
         );
         assert!(!matched);
         assert_eq!(previous.unwrap().point.hash, [0xcc; 32]);
@@ -876,10 +878,13 @@ mod tests {
         *field_mut(&mut reset, "spendable_sat") = Value::Null;
         *field_mut(&mut reset, "reserved_sat") = Value::Null;
         *field_mut(&mut reset, "transactions") = Value::Array(Vec::new());
+        let record = scratch.path(cache::RECORD);
+        let intact = fs::read(&record).unwrap();
+        let writer = PrivateStateFile::open(&record).unwrap();
         let (matched, previous) = display_snapshot(
             &decode_balance(&reset, &selected),
             &decode_history(&reset, &selected),
-            cache::Cache::open(&selected),
+            &selected,
         );
         assert!(!matched);
         let saved = previous.unwrap();
@@ -913,6 +918,33 @@ mod tests {
             field(&native, "transactions"),
             field(&expected, "transactions")
         );
+        assert_eq!(fs::read(&record).unwrap(), intact);
+        drop(writer);
+
+        let invalid = b"invalid saved view";
+        let replacement = scratch.path("replacement");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&replacement)
+            .unwrap()
+            .write_all(invalid)
+            .unwrap();
+        fs::rename(replacement, &record).unwrap();
+        let (matched, previous) = display_snapshot(&wallet.balance, &wallet.history, &selected);
+        assert!(!matched && previous.is_none());
+        wallet.previous = previous;
+        let native = wallet.native(&selected, None);
+        assert_eq!(field(&native, "confirmed").unwrap(), &Value::Null);
+        assert_eq!(field(&native, "spendable").unwrap(), &Value::Null);
+        let (matched, previous) = display_snapshot(
+            &decode_balance(&data, &selected),
+            &decode_history(&data, &selected),
+            &selected,
+        );
+        assert!(matched && previous.is_none());
+        assert_eq!(fs::read(&record).unwrap(), invalid);
 
         for (blocker, label) in [
             (

@@ -2,11 +2,14 @@
 
 use super::Selected;
 use crate::{
-    contextual::Profile, transaction::MAX_MONEY, wallet::ChainPoint, wallet_disk::PrivateStateFile,
+    contextual::Profile,
+    transaction::MAX_MONEY,
+    wallet::ChainPoint,
+    wallet_disk::{PrivateStateFile, read_private_bounded},
 };
 use std::path::Path;
 
-const RECORD: &str = "browser-view";
+pub(super) const RECORD: &str = "browser-view";
 const VERSION: &[u8] = b"OLIVBV01";
 const ROOT_LEN: usize = 8 + 3 * 16 + 1 + 4 + 32 + 8 + 1;
 const ROW_LEN: usize = 32 + 4 + 8 + 8 + 8;
@@ -65,6 +68,15 @@ struct Scope {
 }
 
 impl Scope {
+    fn selected(selected: &Selected) -> Self {
+        Self {
+            wallet: selected.wallet_id,
+            account: selected.account_id,
+            generation: selected.generation,
+            network: selected.layout.profile,
+        }
+    }
+
     fn prefix(self) -> Vec<u8> {
         let network = match self.network {
             Profile::Mainnet => 1,
@@ -80,44 +92,34 @@ impl Scope {
     }
 }
 
-pub(super) struct Cache {
-    file: PrivateStateFile,
-    scope: Scope,
-    saved: Option<Snapshot>,
+pub(super) fn load(selected: &Selected) -> Option<Snapshot> {
+    let root = &selected.layout.root;
+    root.verify().ok()?;
+    let snapshot = load_scoped(root.path(), Scope::selected(selected))?;
+    root.verify().ok()?;
+    Some(snapshot)
 }
 
-impl Cache {
-    pub(super) fn open(selected: &Selected) -> Option<Self> {
-        let scope = Scope {
-            wallet: selected.wallet_id,
-            account: selected.account_id,
-            generation: selected.generation,
-            network: selected.layout.profile,
-        };
-        Self::open_scoped(&selected.layout.root.child(RECORD), scope)
-    }
+fn load_scoped(directory: &Path, scope: Scope) -> Option<Snapshot> {
+    let bytes = read_private_bounded(directory, RECORD, MAX_BYTES).ok()?;
+    decode(&bytes, scope)
+}
 
-    fn open_scoped(path: &Path, scope: Scope) -> Option<Self> {
-        let file = PrivateStateFile::open(path).ok()?;
-        let saved = match file.read_bounded(MAX_BYTES).ok()? {
-            Some(bytes) => Some(decode(&bytes, scope)?),
-            None => None,
-        };
-        Some(Self { file, scope, saved })
-    }
+pub(super) fn save(selected: &Selected, snapshot: Snapshot) -> Option<()> {
+    let root = &selected.layout.root;
+    root.verify().ok()?;
+    save_scoped(root.path(), Scope::selected(selected), snapshot)
+}
 
-    pub(super) fn into_saved(self) -> Option<Snapshot> {
-        self.saved
+fn save_scoped(directory: &Path, scope: Scope, snapshot: Snapshot) -> Option<()> {
+    let mut file = PrivateStateFile::open(&directory.join(RECORD)).ok()?;
+    // Keep the existing record untouched if it no longer belongs to this view.
+    if let Some(bytes) = file.read_bounded(MAX_BYTES).ok()?
+        && decode(&bytes, scope)? == snapshot
+    {
+        return Some(());
     }
-
-    pub(super) fn save(&mut self, snapshot: Snapshot) -> Option<()> {
-        if self.saved.as_ref() != Some(&snapshot) {
-            let bytes = encode(&snapshot, self.scope)?;
-            self.file.publish(&bytes).ok()?;
-            self.saved = Some(snapshot);
-        }
-        Some(())
-    }
+    file.publish(&encode(&snapshot, scope)?).ok()
 }
 
 fn encode(snapshot: &Snapshot, scope: Scope) -> Option<Vec<u8>> {
@@ -207,18 +209,10 @@ mod tests {
                 fee: None,
             }],
         };
-        assert!(
-            Cache::open_scoped(&path, scope)
-                .unwrap()
-                .into_saved()
-                .is_none()
-        );
-        let mut cache = Cache::open_scoped(&path, scope).unwrap();
-        cache.save(snapshot()).unwrap();
-        drop(cache);
+        assert!(load_scoped(&scratch.0, scope).is_none());
+        save_scoped(&scratch.0, scope, snapshot()).unwrap();
         let persisted = std::fs::read(&path).unwrap();
-        let reopened = Cache::open_scoped(&path, scope).unwrap();
-        assert_eq!(reopened.into_saved(), Some(snapshot()));
+        assert_eq!(load_scoped(&scratch.0, scope), Some(snapshot()));
 
         for wrong in [
             Scope {
@@ -238,7 +232,7 @@ mod tests {
                 ..scope
             },
         ] {
-            assert!(Cache::open_scoped(&path, wrong).is_none());
+            assert!(load_scoped(&scratch.0, wrong).is_none());
         }
         assert_eq!(std::fs::read(&path).unwrap(), persisted);
         assert!(decode(&persisted[..persisted.len() - 1], scope).is_none());
