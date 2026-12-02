@@ -113,7 +113,7 @@ Usage:
   olivine setup pair-wallet-offer --directory ABS --pairing-directory ABS --owner-code-key ABS --outbox ABS --operation-id ID --receive-end N --change-end N
   olivine setup pair-wallet-accept --directory NEW_ABS --pairing-directory ABS --inbox ABS --expected-first-receive ADDRESS --ack-directory ABS
   olivine setup pair-wallet-verify --pairing-directory ABS --outbox ABS --acknowledgment ABS
-  olivine setup monitor-offer --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --operation-id ID --receive-end N --change-end N [--client NAME]
+  olivine setup monitor-offer --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --operation-id ID --receive-end N --change-end N [--client NAME [--review-preference ask|default]]
   olivine setup monitor-receipt --directory ABS --pairing-directory ABS --offer ABS_FILE --outbox ABS --operation-id ID
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N

@@ -139,7 +139,7 @@ struct MonitorDashboard: View {
                     if let capabilities = report.capabilityNames, !capabilities.isEmpty {
                         LabeledContent("Reported capabilities", value: capabilities.joined(separator: ", "))
                     }
-                    LabeledContent("Reported review preference", value: report.review ?? "Unavailable")
+                    LabeledContent("Chat review preference", value: report.chatReviewLabel)
                     LabeledContent("Report age") {
                         Text(date(report.observedAt), style: .relative)
                     }

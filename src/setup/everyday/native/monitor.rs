@@ -313,6 +313,9 @@ impl Selected {
             if let Some(client) = &self.offer.client {
                 permissions.push(("client", string(client)));
             }
+            if let Some(review) = report.review {
+                permissions.push(("review", string(review.as_str())));
+            }
             fields.push(("permissions", object(permissions)));
         }
         if let Some(start) = self.offer.history_start {

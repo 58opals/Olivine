@@ -102,7 +102,8 @@ fn export(
     outbox: &Path,
     operation_id: &[u8; 16],
     receive_end: &str,
-    client: &str,
+    client: Option<&str>,
+    review: Option<&str>,
 ) -> Output {
     let mut command = setup(source, "monitor-offer");
     command
@@ -119,10 +120,29 @@ fn export(
             receive_end,
             "--change-end",
             "2",
-            "--client",
-            client,
         ]);
+    if let Some(client) = client {
+        command.args(["--client", client]);
+    }
+    if let Some(review) = review {
+        command.args(["--review-preference", review]);
+    }
     with_vault(command)
+}
+
+fn wait_for_later_report_time() {
+    let instant = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let prior = instant();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while instant() <= prior {
+        assert!(Instant::now() < deadline, "report time did not advance");
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
@@ -165,7 +185,20 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
     cli_pin(&runner, &owner_public);
     cli_pin(&owner, &runner_public);
     for (operation, end) in [(&later.operation_id, "2"), (&first.operation_id, "1")] {
-        let refused = export(&source, &runner, &inbox, operation, end, "mcp");
+        let refused = export(&source, &runner, &inbox, operation, end, Some("mcp"), None);
+        assert!(!refused.status.success() && refused.stdout.is_empty());
+        assert!(!inbox.join("monitor-offer").exists());
+    }
+    for (client, review) in [(None, "ask"), (Some("mcp"), "approve")] {
+        let refused = export(
+            &source,
+            &runner,
+            &inbox,
+            &first.operation_id,
+            "2",
+            client,
+            Some(review),
+        );
         assert!(!refused.status.success() && refused.stdout.is_empty());
         assert!(!inbox.join("monitor-offer").exists());
     }
@@ -175,7 +208,8 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
         &inbox,
         &first.operation_id,
         "2",
-        "mcp",
+        Some("mcp"),
+        None,
     ));
     assert!(saved.starts_with("Saved the private monitor offer."));
     let offer = inbox.join("monitor-offer");
@@ -190,8 +224,25 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
         &inbox,
         &first.operation_id,
         "2",
-        "mcp",
+        Some("mcp"),
+        None,
     ));
+    assert_eq!(fs::read(&offer).unwrap(), retained);
+
+    let ask = scratch.directory("ask");
+    let default = scratch.directory("default");
+    for (outbox, preference) in [(&ask, "ask"), (&default, "default")] {
+        wait_for_later_report_time();
+        success(export(
+            &source,
+            &runner,
+            outbox,
+            &first.operation_id,
+            "2",
+            Some("mcp"),
+            Some(preference),
+        ));
+    }
     assert_eq!(fs::read(&offer).unwrap(), retained);
     assert_eq!(
         fs::read(wallet_path.join("wallet.oliv")).unwrap(),
@@ -212,10 +263,6 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
     let refused = with_vault(receipt);
     assert!(!refused.status.success() && refused.stdout.is_empty());
     assert!(!inbox.join("monitor-receipt").exists());
-    let prior = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     let revoked = scratch.directory("revoked");
     success(
         setup(&source, "revoke")
@@ -236,28 +283,18 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
         &another_client,
         &first.operation_id,
         "2",
-        "checkout",
+        Some("checkout"),
+        Some("ask"),
     ));
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        <= prior
-    {
-        assert!(
-            Instant::now() < deadline,
-            "permission fixture time did not advance"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_later_report_time();
     success(export(
         &source,
         &runner,
         &revoked,
         &first.operation_id,
         "2",
-        "mcp",
+        Some("mcp"),
+        None,
     ));
     runtime.stop(&source);
 
@@ -272,6 +309,7 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
             &offer,
             &revoked.join("monitor-offer"),
             &another_client.join("monitor-offer"),
+            [&ask.join("monitor-offer"), &default.join("monitor-offer")],
             &first.address,
         );
     }
@@ -320,6 +358,7 @@ fn check_native(
     offer: &Path,
     revoked: &Path,
     another_client: &Path,
+    [ask, default]: [&Path; 2],
     address: &str,
 ) {
     let catalog = scratch.0.join("mac");
@@ -349,12 +388,7 @@ fn check_native(
     let enrolled = session.request(&request("runner", "chipnet", address, pairing, offer));
     assert_snapshot(&enrolled, address);
     assert_eq!(text_field(&enrolled, "client"), "mcp");
-    assert_eq!(text_field(&enrolled, "clientGrant"), "active");
-    assert_eq!(text_field(&enrolled, "spending"), "Owner approval");
-    assert!(
-        enrolled.contains(r#""capabilityNames":["read","receive"]"#),
-        "{enrolled}"
-    );
+    assert_active_review(&enrolled, None);
     let change = text_field(&enrolled, "changePreview");
     assert_ne!(change, address);
     assert!(cashaddr::decode(Network::Chipnet, change).is_ok());
@@ -368,7 +402,17 @@ fn check_native(
     let snapshot = r#"{"action":"snapshot"}"#;
     let mismatched = session.request(snapshot);
     assert_eq!(text_field(&mismatched, "client"), "mcp");
-    assert_eq!(text_field(&mismatched, "clientGrant"), "active");
+    assert_active_review(&mismatched, None);
+
+    for (file, expected) in [(ask, "ask"), (default, "default"), (ask, "default")] {
+        fs::copy(file, &permissions).unwrap();
+        assert_active_review(&session.request(snapshot), Some(expected));
+    }
+    fs::remove_file(&permissions).unwrap();
+    session.finish();
+    let mut session = NativeSession::open(&catalog);
+    let open = r#"{"action":"monitor_open","name":"runner"}"#;
+    assert_active_review(&session.request(open), Some("default"));
 
     fs::copy(revoked, &permissions).unwrap();
     let writing = fs::File::open(catalog.join(".monitors/runner")).unwrap();
@@ -385,11 +429,11 @@ fn check_native(
     assert_eq!(text_field(&updated, "clientGrant"), "revoked");
     assert_eq!(text_field(&updated, "spending"), "Owner approval");
     assert!(updated.contains(r#""capabilityNames":[]"#), "{updated}");
-    fs::copy(offer, &permissions).unwrap();
-    assert_eq!(
-        text_field(&session.request(snapshot), "clientGrant"),
-        "revoked"
-    );
+    assert!(!updated.contains(r#""review":"#), "{updated}");
+    fs::copy(default, &permissions).unwrap();
+    let replayed = session.request(snapshot);
+    assert_eq!(text_field(&replayed, "clientGrant"), "revoked");
+    assert!(!replayed.contains(r#""review":"#), "{replayed}");
     fs::remove_dir_all(delivery).unwrap();
     session.finish();
 
@@ -397,11 +441,25 @@ fn check_native(
     fs::rename(pairing, scratch.0.join("unavailable-pairing")).unwrap();
     fs::rename(offer, scratch.0.join("unavailable-offer")).unwrap();
     let mut session = NativeSession::open(&catalog);
-    let reopened = session.request(r#"{"action":"monitor_open","name":"runner"}"#);
+    let reopened = session.request(open);
     assert_snapshot(&reopened, address);
     assert_eq!(text_field(&reopened, "changePreview"), change);
     assert_eq!(text_field(&reopened, "clientGrant"), "revoked");
     session.finish();
+}
+
+#[cfg(target_os = "macos")]
+fn assert_active_review(response: &str, preference: Option<&str>) {
+    assert_eq!(text_field(response, "clientGrant"), "active");
+    assert_eq!(text_field(response, "spending"), "Owner approval");
+    assert_eq!(text_field(response, "source"), "Disposable runner · mcp");
+    assert!(response.contains(r#""capabilityNames":["read","receive"]"#));
+    assert!(response.contains(r#""stale":false"#));
+    if let Some(preference) = preference {
+        assert_eq!(text_field(response, "review"), preference);
+    } else {
+        assert!(!response.contains(r#""review":"#), "{response}");
+    }
 }
 
 #[cfg(target_os = "macos")]

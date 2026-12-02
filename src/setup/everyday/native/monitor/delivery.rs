@@ -131,7 +131,7 @@ mod tests {
         bip32::Seed,
         contextual::Profile,
         test_fixture::ScratchDirectory,
-        wallet::monitor::{Account, Payment},
+        wallet::monitor::{Account, Payment, ReviewPreference},
         wallet_scan::ChainPoint,
         wallet_state::unhex,
     };
@@ -163,7 +163,7 @@ mod tests {
         let inbox = PrivateDirectory::create(root.child(INBOX)).unwrap();
         let catalog = PrivateDirectory::create(scratch.path("selected")).unwrap();
         let pin = create_identity(pairing.path()).unwrap();
-        let signed = |name, client, status, reported_at| {
+        let signed = |name, client, status, reported_at, review| {
             let outbox = PrivateDirectory::create(scratch.path(name)).unwrap();
             let mut account = account();
             account.permissions = Some(Permissions {
@@ -171,6 +171,7 @@ mod tests {
                 policy: Policy::ApprovalRequired,
                 status,
                 capabilities: if status == GrantStatus::Active { 5 } else { 0 },
+                review,
             });
             monitor::export(
                 pairing.path(),
@@ -184,33 +185,39 @@ mod tests {
             .unwrap();
             outbox.child(monitor::OFFER_FILE)
         };
-        let active = signed("active", "mcp", GrantStatus::Active, 100);
+        let ask = Some(ReviewPreference::Ask);
+        let default = Some(ReviewPreference::Default);
+        let active = signed("active", "mcp", GrantStatus::Active, 100, ask);
         let offer = Offer::verify(&fs::read(active).unwrap(), &pin).unwrap();
         let directory = PrivateDirectory::create(catalog.child("wallet")).unwrap();
         let selected = Selected::new("wallet", directory, offer, None).unwrap();
         selected.persist().unwrap();
         let delivery = inbox.child(PERMISSIONS);
         for invalid in [
-            signed("other-client", "other", GrantStatus::Revoked, 100),
-            signed("older", "mcp", GrantStatus::Revoked, 99),
-            signed("future", "mcp", GrantStatus::Revoked, now().unwrap() + 60),
+            signed("other-client", "other", GrantStatus::Revoked, 100, default),
+            signed("older", "mcp", GrantStatus::Revoked, 99, default),
+            signed(
+                "future",
+                "mcp",
+                GrantStatus::Revoked,
+                now().unwrap() + 60,
+                default,
+            ),
         ] {
             fs::copy(invalid, &delivery).unwrap();
-            assert_eq!(
-                permissions(&root, &selected).unwrap().status,
-                GrantStatus::Active
-            );
+            let report = permissions(&root, &selected).unwrap();
+            assert_eq!((report.status, report.review), (GrantStatus::Active, ask));
         }
 
         fs::copy(
-            signed("same-second", "mcp", GrantStatus::Revoked, 100),
+            signed("same-second", "mcp", GrantStatus::Revoked, 100, None),
             &delivery,
         )
         .unwrap();
         let revoked = permissions(&root, &selected).unwrap();
         assert_eq!(
-            (revoked.status, revoked.reported_at),
-            (GrantStatus::Revoked, 100)
+            (revoked.status, revoked.reported_at, revoked.review),
+            (GrantStatus::Revoked, 100, None)
         );
         drop(selected);
         fs::remove_file(&delivery).unwrap();
@@ -225,22 +232,22 @@ mod tests {
                 permissions(&root, &reopened).unwrap().status,
                 GrantStatus::Revoked
             );
-            fs::copy(signed(name, "mcp", status, time), &delivery).unwrap();
+            fs::copy(signed(name, "mcp", status, time, ask), &delivery).unwrap();
             let report = permissions(&root, &reopened).unwrap();
             assert_eq!(
-                (report.status, report.reported_at),
-                (GrantStatus::Revoked, 100)
+                (report.status, report.reported_at, report.review),
+                (GrantStatus::Revoked, 100, None)
             );
         }
         fs::copy(
-            signed("newer-revoked", "mcp", GrantStatus::Revoked, 102),
+            signed("newer-revoked", "mcp", GrantStatus::Revoked, 102, default),
             &delivery,
         )
         .unwrap();
         let report = permissions(&root, &reopened).unwrap();
         assert_eq!(
-            (report.status, report.reported_at),
-            (GrantStatus::Revoked, 102)
+            (report.status, report.reported_at, report.review),
+            (GrantStatus::Revoked, 102, default)
         );
     }
 

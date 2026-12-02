@@ -83,6 +83,7 @@ impl Client {
             policy: state.default_policy,
             status,
             capabilities,
+            review: None,
         })
     }
 }
@@ -93,6 +94,32 @@ pub(crate) struct Permissions {
     pub(crate) policy: authority::Policy,
     pub(crate) status: GrantStatus,
     pub(crate) capabilities: u32,
+    pub(crate) review: Option<ReviewPreference>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum ReviewPreference {
+    Ask = 1,
+    Default = 2,
+}
+
+impl ReviewPreference {
+    pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
+        match byte {
+            1 => Some(Self::Ask),
+            2 => Some(Self::Default),
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Default => "default",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

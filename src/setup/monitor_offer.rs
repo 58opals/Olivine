@@ -5,7 +5,7 @@ use crate::{
     backup_handoff::monitor,
     local_client,
     runtime_client::CredentialName,
-    wallet::{Wallet, system_clock},
+    wallet::{Wallet, monitor::ReviewPreference, system_clock},
     wallet_state::unhex,
 };
 use std::{ffi::OsString, path::PathBuf};
@@ -29,6 +29,7 @@ enum Purpose {
     Offer {
         installation: String,
         client: Option<String>,
+        review: Option<ReviewPreference>,
         bounds: (u32, u32),
     },
     Receipt {
@@ -59,9 +60,23 @@ impl Action {
                     Ok(name)
                 })
                 .transpose()?;
+            let review = match flags.take("--review-preference") {
+                None => None,
+                Some(value) => {
+                    if client.is_none() {
+                        return Err("--review-preference requires an explicit --client.");
+                    }
+                    Some(match value.to_str() {
+                        Some("ask") => ReviewPreference::Ask,
+                        Some("default") => ReviewPreference::Default,
+                        _ => return Err(USAGE),
+                    })
+                }
+            };
             Purpose::Offer {
                 installation,
                 client,
+                review,
                 bounds: (
                     bound(&mut flags, "--receive-end")?,
                     bound(&mut flags, "--change-end")?,
@@ -97,6 +112,7 @@ impl Action {
             Purpose::Offer {
                 installation,
                 client,
+                review,
                 bounds,
             } => {
                 let require_client = client.is_some();
@@ -106,7 +122,7 @@ impl Action {
                     return Err("The selected installation client is not enrolled.");
                 }
                 let client = source.as_ref().map(|_| client.as_str());
-                let account = Wallet::monitor_account(
+                let mut account = Wallet::monitor_account(
                     &wallet,
                     layout.profile,
                     vault.as_bytes(),
@@ -116,6 +132,11 @@ impl Action {
                     system_clock(),
                 )
                 .map_err(|_| OFFER)?;
+                if let Some(review) = review {
+                    // The trusted installation supplies the authenticated chat preference.
+                    // The wallet supplies the client's own recorded grant and policy.
+                    account.permissions.as_mut().ok_or(OFFER)?.review = Some(review);
+                }
                 monitor::export(
                     &self.pairing,
                     &self.outbox,

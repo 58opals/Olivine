@@ -16,7 +16,7 @@ use crate::{
     runtime_client::CredentialName,
     schnorr,
     transaction::MAX_MONEY,
-    wallet::monitor::{Account, GrantStatus, Payment, Permissions},
+    wallet::monitor::{Account, GrantStatus, Payment, Permissions, ReviewPreference},
     wallet_disk::read_private_bounded,
     wallet_scan::RECOVERY_BRANCH_LIMIT,
     wallet_state::address_network,
@@ -24,7 +24,8 @@ use crate::{
 };
 use std::{io::ErrorKind, path::Path};
 
-const OFFER_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v1\0";
+const OFFER_V1_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v1\0";
+const OFFER_V2_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v2\0";
 const RECEIPT_DOMAIN: &[u8] = b"olivine/hd-monitor/payment-receipt/v1\0";
 const MAX_OFFER: usize = 4096;
 const MAX_RECEIPT: usize = 256;
@@ -47,6 +48,14 @@ fn digest(domain: &[u8], body: &[u8]) -> [u8; 32] {
     hash.update(domain);
     hash.update(body);
     hash.finalize()
+}
+
+fn offer_domain(version: u8) -> Result<&'static [u8]> {
+    match version {
+        1 => Ok(OFFER_V1_DOMAIN),
+        2 => Ok(OFFER_V2_DOMAIN),
+        _ => Err(Unavailable),
+    }
 }
 
 fn signed(identity: &Identity, domain: &[u8], mut body: Vec<u8>) -> Result<Vec<u8>> {
@@ -123,10 +132,9 @@ pub(crate) struct Offer {
 
 impl Offer {
     pub(crate) fn verify(bytes: &[u8], source_pin: &[u8; 33]) -> Result<Self> {
-        let mut reader = authenticate(bytes, MAX_OFFER, OFFER_DOMAIN, source_pin)?;
-        if reader.byte()? != 1 {
-            return Err(Unavailable);
-        }
+        let domain = offer_domain(*bytes.first().ok_or(Unavailable)?)?;
+        let mut reader = authenticate(bytes, MAX_OFFER, domain, source_pin)?;
+        let version = reader.byte()?;
         let profile = match reader.byte()? {
             1 => Profile::Mainnet,
             2 => Profile::Chipnet,
@@ -156,8 +164,13 @@ impl Offer {
         let policy = reader.byte()?;
         let status = reader.byte()?;
         let capabilities = u32::from_be_bytes(reader.array()?);
+        let review = if version == 2 {
+            Some(ReviewPreference::from_byte(reader.byte()?).ok_or(Unavailable)?)
+        } else {
+            None
+        };
         let permissions = match (reported_at, policy, status, capabilities) {
-            (0, 0, 0, 0) => None,
+            (0, 0, 0, 0) if review.is_none() => None,
             (reported_at, policy, status, capabilities)
                 if principal != [0; 16] && reported_at != 0 && capabilities & !63 == 0 =>
             {
@@ -175,6 +188,7 @@ impl Offer {
                     policy,
                     status,
                     capabilities,
+                    review,
                 })
             }
             _ => return Err(Unavailable),
@@ -344,8 +358,14 @@ impl Offer {
     }
 
     fn same_terms(&self, other: &Self) -> bool {
-        let permission_terms =
-            |report: Permissions| (report.policy, report.status, report.capabilities);
+        let permission_terms = |report: Permissions| {
+            (
+                report.policy,
+                report.status,
+                report.capabilities,
+                report.review,
+            )
+        };
         self.same_account(other)
             && self.receive_end == other.receive_end
             && self.change_end == other.change_end
@@ -387,8 +407,10 @@ pub(crate) fn export(
         Profile::Mainnet => 1,
         Profile::Chipnet => 2,
     };
+    let review = account.permissions.and_then(|report| report.review);
+    let version = if review.is_some() { 2 } else { 1 };
     let mut body = Vec::new();
-    body.extend([1, profile_byte]);
+    body.extend([version, profile_byte]);
     body.extend(account.wallet_id);
     body.extend(account.account_id);
     body.extend(account.generation);
@@ -412,13 +434,16 @@ pub(crate) fn export(
     } else {
         body.extend([0; 14]);
     }
+    if let Some(review) = review {
+        body.push(review as u8);
+    }
     body.push(installation.len() as u8);
     body.extend(installation.as_bytes());
     let client = client.unwrap_or_default();
     body.push(client.len().try_into().map_err(|_| Unavailable)?);
     body.extend(client.as_bytes());
     body.extend(account.path.to_string().as_bytes());
-    let bytes = signed(&source, OFFER_DOMAIN, body)?;
+    let bytes = signed(&source, offer_domain(version)?, body)?;
     let offer = Offer::verify(&bytes, &source.public)?;
     match read_private_bounded(outbox, OFFER_FILE, MAX_OFFER) {
         Ok(existing) if Offer::verify(&existing, &source.public)?.same_terms(&offer) => Ok(()),
@@ -459,4 +484,107 @@ pub(crate) fn export_receipt(
         return Err(Unavailable);
     }
     deliver(outbox, RECEIPT_FILE, receipt.bytes(), MAX_RECEIPT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{bip32::Seed, test_fixture::ScratchDirectory, wallet_state::unhex};
+    use std::fs;
+
+    #[test]
+    fn signed_review_preference_has_canonical_versions_and_preserves_receipt_binding() {
+        const REVIEW_BYTE: usize = 197;
+        let scratch = ScratchDirectory::new("olivine-signed-review");
+        let pairing = scratch.path("pairing");
+        super::super::ensure_private_directory(&pairing).unwrap();
+        let pin = super::super::create_identity(&pairing).unwrap();
+        let identity = Identity::load(&pairing).unwrap();
+        let (path, key) = Seed::Raw(std::array::from_fn(|i| i as u8))
+            .public_account(true)
+            .unwrap();
+        let profile = Profile::Chipnet;
+        let mut account = Account {
+            wallet_id: [1; 16],
+            account_id: [2; 16],
+            generation: [3; 16],
+            operation_id: [4; 16],
+            child_index: 0,
+            address_hash: unhex("a5ef72f023487561f3611a3e8d002689547e7c73").unwrap(),
+            path,
+            key,
+            history_start: Some(profile.checkpoint_height()),
+            principal: Some([5; 16]),
+            permissions: Some(Permissions {
+                reported_at: 100,
+                policy: Policy::ApprovalRequired,
+                status: GrantStatus::Active,
+                capabilities: 5,
+                review: None,
+            }),
+        };
+        let export_offer = |name, account: &Account| {
+            let outbox = scratch.path(name);
+            super::super::ensure_private_directory(&outbox).unwrap();
+            export(
+                &pairing,
+                &outbox,
+                profile,
+                "Fixture",
+                Some("mcp"),
+                (3, 1),
+                account,
+            )
+            .unwrap();
+            fs::read(outbox.join(OFFER_FILE)).unwrap()
+        };
+        let v1 = export_offer("original", &account);
+        assert_eq!(v1[0], 1);
+        assert_eq!(v1[REVIEW_BYTE], 7);
+        let original = Offer::verify(&v1, &pin).unwrap();
+        assert_eq!(original.permissions.unwrap().review, None);
+        let receipts = scratch.path("receipts");
+        super::super::ensure_private_directory(&receipts).unwrap();
+        export_receipt(
+            &pairing,
+            &receipts,
+            &original,
+            [6; 16],
+            &Payment {
+                txid: [7; 32],
+                recipient: "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap".into(),
+                amount_sat: 1000,
+                fee_sat: 219,
+            },
+        )
+        .unwrap();
+        let receipt = fs::read(receipts.join(RECEIPT_FILE)).unwrap();
+        for (name, preference, tag) in [
+            ("ask", ReviewPreference::Ask, 1),
+            ("default", ReviewPreference::Default, 2),
+        ] {
+            account.permissions.as_mut().unwrap().review = Some(preference);
+            let mut v2 = export_offer(name, &account);
+            assert_eq!(v2[0], 2);
+            assert_eq!(v2[REVIEW_BYTE], tag);
+            assert_eq!(&v1[1..REVIEW_BYTE], &v2[1..REVIEW_BYTE]);
+            assert_eq!(
+                &v1[REVIEW_BYTE..v1.len() - 64],
+                &v2[REVIEW_BYTE + 1..v2.len() - 64],
+            );
+            let offered = Offer::verify(&v2, &pin).unwrap();
+            assert_eq!(offered.permissions.unwrap().review, Some(preference));
+            assert!(offered.same_account(&original));
+            assert!(offered.verify_receipt(&receipt).is_err());
+            v2[REVIEW_BYTE] = 3 - tag;
+            assert!(Offer::verify(&v2, &pin).is_err());
+            v2.truncate(v2.len() - 64);
+            for unknown in [0, 3] {
+                v2[REVIEW_BYTE] = unknown;
+                let signed = signed(&identity, OFFER_V2_DOMAIN, v2.clone()).unwrap();
+                assert!(Offer::verify(&signed, &pin).is_err());
+            }
+        }
+        assert!(original.verify_receipt(&receipt).is_ok());
+    }
 }

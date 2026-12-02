@@ -111,9 +111,23 @@ struct MonitorOverview: Decodable {
         let source: String
         let spending: String
         let clientGrant: String?
-        let review: String?
+        private let review: ReviewPreference?
         let capabilityNames: [String]?
         let stale: Bool
+
+        var chatReviewLabel: String { review?.label ?? "Unavailable" }
+
+        private struct ReviewPreference: Decodable {
+            let label: String?
+
+            init(from decoder: any Decoder) throws {
+                switch try? decoder.singleValueContainer().decode(String.self) {
+                case "ask": label = "Ask in chat"
+                case "default": label = "Use default"
+                default: label = nil
+                }
+            }
+        }
     }
 
     var balanceTitle: String {

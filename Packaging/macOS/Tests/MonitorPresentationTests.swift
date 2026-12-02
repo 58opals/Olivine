@@ -51,8 +51,27 @@ func balanceLabelsDescribeFreshnessAndCoverage(status: String, complete: Bool, l
     #expect(reply.monitor == nil)
 }
 
-private func monitorReply(status: String, complete: Bool) throws -> WalletReply {
-    try JSONDecoder().decode(WalletReply.self, from: Data("""
+@Test(arguments: [
+    (#""ask""#, "Ask in chat"),
+    (#""default""#, "Use default"),
+    (nil, "Unavailable"),
+    ("null", "Unavailable"),
+    (#""future""#, "Unavailable"),
+    ("true", "Unavailable"),
+] as [(String?, String)])
+func chatReviewPreferenceKeepsTheAuthenticatedReport(reviewJSON: String?, label: String) throws {
+    let reply = try monitorReply(status: "connected", complete: true, reviewJSON: reviewJSON)
+    let report = try #require(reply.monitor?.permissions)
+    #expect(report.chatReviewLabel == label)
+    #expect(report.source == "Example Runner")
+    #expect(report.observedAt == 1_800_000_000)
+    #expect(report.stale)
+    #expect(report.clientGrant == "active")
+}
+
+private func monitorReply(status: String, complete: Bool, reviewJSON: String? = nil) throws -> WalletReply {
+    let review = reviewJSON.map { ", \"review\": \($0)" } ?? ""
+    return try JSONDecoder().decode(WalletReply.self, from: Data("""
         {
           "names":[], "messages":[], "monitors":["Example Monitor"],
           "monitor":{
@@ -62,7 +81,7 @@ private func monitorReply(status: String, complete: Bool) throws -> WalletReply 
             "historyComplete":\(complete), "recoveryConfigured":false,
             "permissions":{
               "observedAt":1800000000, "source":"Example Runner", "spending":"Owner approval",
-              "clientGrant":"active", "capabilityNames":["read","receive"], "stale":true
+              "clientGrant":"active", "capabilityNames":["read","receive"], "stale":true\(review)
             },
             "transactions":[
               {"id":"authenticated", "height":104, "incoming":5300, "outgoing":10000,
