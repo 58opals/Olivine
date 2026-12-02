@@ -324,7 +324,7 @@ Issue a shared encrypted backup for the same receive operation with `setup issue
 
 An explicit successful Recovery action still verifies the original receive request in the separate local vault. The app retains the signed proof and sends it in the background, including after an interrupted acknowledgment or restart. The issuer runs `backup-handoff receive-words-proof-https PAIRING_DIR`. Success returns `wordsVerified` and the proof for its original retained request. Use the existing funding readiness command for any funding decision.
 
-The mailbox suffixes for this flow are `/monitor-enrollment` (4096 sealed bytes), `/recovery-backup` (8192 sealed bytes), and `/words-proof` (241 sealed bytes). They use the same immutable POST and GET contract. Repeated attempts use the same retained ciphertext. The relay receives only sealed bytes.
+The mailbox suffixes for this flow are `/monitor-enrollment` (4096 sealed bytes), `/recovery-backup` (8192 sealed bytes), and `/words-proof` (241 sealed bytes). They use the same immutable POST and GET contract. When a client [waits on an approved enrollment](Install.md#monitor-an-installation-from-olivine-wallet), the exact `/words-proof` endpoint returns an empty, explicitly framed HTTP 404 while the slot is absent. Only that response over verified TLS continues the bounded wait. The immediate proof command still performs one GET. Repeated uploads use the same retained ciphertext. The relay receives only sealed bytes.
 
 #### Deliver later monitor updates
 

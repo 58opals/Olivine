@@ -4,7 +4,7 @@
 use super::super::monitor_binding;
 use super::super::{
     BACKUP, Binding, Identity, MAX_SIGNED_REQUEST_LEN, REQUEST, SignedRequest, SourceReceive,
-    VerifiedRequest, WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof,
+    VerifiedRequest, WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof, hpke,
     issue_words_for_recipient_via, match_monitor_request, monitor, read_owner_selected, shared,
 };
 use super::{
@@ -20,7 +20,11 @@ use crate::{
     wallet_disk::{read_private_bounded, read_private_fixed},
     wallet_state::{hex, unhex},
 };
-use std::path::Path;
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 pub(super) const SERVICE: &str = "pairing-service";
 pub(super) const SERVICE_CA: &str = "pairing-service-ca.der";
@@ -30,6 +34,7 @@ pub(super) const MAX_SERVICE: usize = 2048;
 const MAILBOX_PATH: &str = "/v1/pairing/";
 const MONITOR_ENROLLMENT: &str = "monitor-enrollment";
 const WORDS_PROOF: &str = "words-proof";
+const PROOF_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const RECOVERY_BACKUP: &str = "recovery-backup";
 const RECOVERY_DELIVERY_DOMAIN: &[u8] = b"olivine/backup-handoff/recovery-delivery/v1\0";
 pub(crate) const RECOVERY_BACKUP_BUNDLE_LEN: usize = envelope::RECOVERY_BACKUP_BUNDLE_LEN;
@@ -247,7 +252,11 @@ impl RecoveryDelivery {
         Ok(())
     }
 
-    pub(crate) fn publish_monitor(&self, pairing: &Path, offer_file: &Path) -> Result<()> {
+    pub(crate) fn publish_monitor(
+        &self,
+        pairing: &Path,
+        offer_file: &Path,
+    ) -> Result<[u8; WORDS_REQUEST_LEN]> {
         let endpoint = self.service.route(MONITOR_ENROLLMENT)?;
         let enrollment = monitor_enrollment(pairing, offer_file, &self.source.public, &self.owner)?;
         let packet = envelope::MONITOR.retain(
@@ -257,7 +266,8 @@ impl RecoveryDelivery {
             &self.recipient,
             &enrollment.bundle,
         )?;
-        self.service.submit(&endpoint, &packet)
+        self.service.submit(&endpoint, &packet)?;
+        Ok(enrollment.request)
     }
 
     pub(crate) fn publish_backup(&self, pairing: &Path, outbox: &Path) -> Result<()> {
@@ -293,6 +303,57 @@ impl RecoveryDelivery {
         )?;
         self.service.submit(&endpoint, &packet)
     }
+
+    /// Wait on the exact request that the approved enrollment uploaded.
+    pub(crate) fn wait_for_words_proof(
+        &self,
+        pairing: &Path,
+        request: &[u8; WORDS_REQUEST_LEN],
+        wait: Duration,
+    ) -> Result<Option<String>> {
+        let deadline = Instant::now() + wait;
+        let verified = authenticate_words(request, &self.source.public, &self.owner)?;
+        let secret = recipient_secret(pairing)?;
+        let recipient = shared::card_recipient(
+            &pairing.join("owner-code-key.txt"),
+            &self.owner,
+            &self.source.public,
+        )?;
+        if hpke::public_key(secret.as_bytes()) != recipient {
+            return Err(Unavailable);
+        }
+        let endpoint = self.service.route(WORDS_PROOF)?;
+        let packet = envelope::words_proof(sha256(request));
+        loop {
+            let received = https::pairing_lookup(
+                &endpoint,
+                self.service.ca.as_deref(),
+                envelope::PROOF_LEN,
+                deadline,
+            )
+            .map_err(|_| Unavailable)?;
+            if let Some(bytes) = received {
+                let proof = packet.open(
+                    bytes.as_slice().try_into().map_err(|_| Unavailable)?,
+                    &self.source,
+                    &self.owner,
+                    &secret,
+                )?;
+                verify_words(&verified, proof.as_bytes())?;
+                if Instant::now() >= deadline {
+                    return Err(Unavailable);
+                }
+                return Ok(Some(hex(proof.as_bytes())));
+            }
+            // A completed, verified miss is the only reason to keep waiting.
+            thread::sleep(
+                PROOF_POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now())),
+            );
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+        }
+    }
 }
 
 /// Upload the already-paired installation's retained encrypted offer.
@@ -322,7 +383,9 @@ pub fn accept_https_recovery_code_check(pairing: &Path) -> Result<()> {
 
 /// Send the signed monitor offer together with this pairing's exact words request.
 pub fn publish_monitor_https(pairing: &Path, offer_file: &Path) -> Result<()> {
-    RecoveryDelivery::for_publication(pairing)?.publish_monitor(pairing, offer_file)
+    RecoveryDelivery::for_publication(pairing)?
+        .publish_monitor(pairing, offer_file)
+        .map(|_| ())
 }
 
 pub(super) struct MonitorEnrollment {

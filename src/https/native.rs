@@ -346,6 +346,21 @@ pub(super) fn pairing_delivery(
     .map_err(io_error)
 }
 
+pub(super) fn pairing_lookup(
+    endpoint: &Endpoint,
+    ca: Option<&[u8]>,
+    max_response: usize,
+    deadline: Instant,
+) -> io::Result<Option<Vec<u8>>> {
+    let request = Request::parse(endpoint)?;
+    let (mut connection, _socket) = authenticate(&request, deadline, Transfer::Read(None), ca)?;
+    connection.send_get(&request).map_err(io_error)?;
+    connection
+        .receive_response(http::Response::pairing_lookup(max_response))
+        .and_then(http::Response::into_pairing_record)
+        .map_err(io_error)
+}
+
 fn authenticate<'a>(
     request: &Request<'_>,
     deadline: Instant,

@@ -117,7 +117,7 @@ Usage:
   olivine setup monitor-offer --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --operation-id ID --receive-end N --change-end N [--client NAME [--review-preference ask|default]]
   olivine setup monitor-receipt --directory ABS --pairing-directory ABS --offer ABS_FILE --outbox ABS --operation-id ID
   olivine setup enable-monitor-delivery --directory ABS --pairing-directory ABS --offer ABS_FILE --client NAME
-  olivine setup monitor-recovery-enrollment --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --client NAME --operation-id ID --receive-end N --change-end N [--approved-plan SHA256] --stdio-unlock-fifo ABS (--peer IP:PORT | --https-tip ABS_URL ... | --receive-directory ABS)
+  olivine setup monitor-recovery-enrollment --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --client NAME --operation-id ID --receive-end N --change-end N [--approved-plan SHA256 [--wait-for-proof-seconds N]] --stdio-unlock-fifo ABS (--peer IP:PORT | --https-tip ABS_URL ... | --receive-directory ABS)
   olivine setup monitor-review --directory ABS --client NAME --expected-connection HEX --review-preference ask|default|unavailable
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N

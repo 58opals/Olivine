@@ -179,6 +179,24 @@ pub(crate) fn pairing_delivery(
     )
 }
 
+/// Read one pairing record. An authenticated, empty HTTP 404 means it is absent.
+pub(crate) fn pairing_lookup(
+    endpoint: &Endpoint,
+    ca: Option<&[u8]>,
+    max_response: usize,
+    deadline: Instant,
+) -> io::Result<Option<Vec<u8>>> {
+    if !(1..=MAX_PAIRING_DELIVERY).contains(&max_response) {
+        return Err(invalid_input("invalid HTTPS pairing delivery limits"));
+    }
+    native::pairing_lookup(
+        endpoint,
+        ca,
+        max_response,
+        deadline.min(Instant::now() + MAX_TIMEOUT),
+    )
+}
+
 /// Read the Location of a single authenticated 301 without following it.
 pub(crate) fn get_header_redirect(
     endpoint: &Endpoint,

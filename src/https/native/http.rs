@@ -23,6 +23,7 @@ enum Frame {
 enum Status {
     Ok,
     Redirect(Option<String>),
+    PairingLookup { missing: bool },
 }
 
 pub(super) struct Response {
@@ -60,6 +61,20 @@ impl Response {
         }
     }
 
+    pub(super) fn pairing_lookup(max_body: usize) -> Self {
+        Self {
+            status: Status::PairingLookup { missing: false },
+            ..Self::new(max_body)
+        }
+    }
+
+    pub(super) fn into_pairing_record(self) -> Result<Option<Vec<u8>>> {
+        match (self.frame, self.status) {
+            (Frame::Done, Status::PairingLookup { missing }) => Ok((!missing).then_some(self.body)),
+            _ => Err("incomplete HTTP pairing lookup".into()),
+        }
+    }
+
     pub(super) fn push(&mut self, record: &[u8]) -> Result<bool> {
         self.pending.extend_from_slice(record);
         let mut input = self.pending.as_slice();
@@ -75,7 +90,7 @@ impl Response {
                     if end > HEADERS_LIMIT {
                         return Err("HTTP headers exceed the limit".into());
                     }
-                    let frame = headers(&input[..end], self.max_body, &mut self.status)?;
+                    let frame = headers(&input[..end], &mut self.max_body, &mut self.status)?;
                     input = &input[end + 4..];
                     frame
                 }
@@ -156,18 +171,27 @@ impl Response {
     }
 }
 
-fn headers(input: &[u8], max_body: usize, expected: &mut Status) -> Result<Frame> {
+fn headers(input: &[u8], max_body: &mut usize, expected: &mut Status) -> Result<Frame> {
     let mut lines = std::str::from_utf8(input)?.split("\r\n");
     let status = lines.next().ok_or("missing HTTP response status")?;
-    let prefix = match expected {
-        Status::Ok => "HTTP/1.1 200 ",
-        Status::Redirect(_) => "HTTP/1.1 301 ",
+    let status_is = |prefix| {
+        status.strip_prefix(prefix).is_some_and(|reason| {
+            reason
+                .bytes()
+                .all(|byte| matches!(byte, b'\t' | b' '..=b'~'))
+        })
     };
-    let valid_status = status.strip_prefix(prefix).is_some_and(|reason| {
-        reason
-            .bytes()
-            .all(|byte| matches!(byte, b'\t' | b' '..=b'~'))
-    });
+    let valid_status = match expected {
+        Status::Ok => status_is("HTTP/1.1 200 "),
+        Status::Redirect(_) => status_is("HTTP/1.1 301 "),
+        Status::PairingLookup { missing } => {
+            *missing = status_is("HTTP/1.1 404 ");
+            if *missing {
+                *max_body = 0;
+            }
+            *missing || status_is("HTTP/1.1 200 ")
+        }
+    };
     if !valid_status {
         return Err("unexpected HTTP response status".into());
     }
@@ -195,7 +219,7 @@ fn headers(input: &[u8], max_body: usize, expected: &mut Status) -> Result<Frame
                 return Err("invalid or duplicate HTTP Content-Length".into());
             }
             let value = value.parse::<usize>()?;
-            if value > max_body {
+            if value > *max_body {
                 return Err("HTTP body exceeds the limit".into());
             }
             length = Some(value);
@@ -270,6 +294,49 @@ mod tests {
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: trailer\r\n\r\n",
         ] {
             assert!(Response::new(32).push(input.as_bytes()).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn pairing_lookup_distinguishes_a_body_from_framed_empty_not_found() {
+        let mut found = Response::pairing_lookup(3);
+        assert!(
+            found
+                .push(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc")
+                .unwrap()
+        );
+        assert_eq!(
+            found.into_pairing_record().unwrap().as_deref(),
+            Some(&b"abc"[..])
+        );
+
+        for input in [
+            &b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"[..],
+            b"HTTP/1.1 404 Not Found\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+        ] {
+            let split = input.len() - 1;
+            let mut response = Response::pairing_lookup(3);
+            assert!(!response.push(&input[..split]).unwrap());
+            assert!(response.push(&input[split..]).unwrap());
+            assert!(response.into_pairing_record().unwrap().is_none());
+            assert!(Response::new(3).push(input).is_err());
+        }
+    }
+
+    #[test]
+    fn pairing_lookup_refuses_malformed_absence_and_other_statuses() {
+        for input in [
+            "HTTP/1.1 404 Not Found\r\n\r\n",
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 1\r\n\r\na",
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\na",
+            "HTTP/1.1 404 Not Found\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\n",
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 500 Error\r\nContent-Length: 0\r\n\r\n",
+        ] {
+            assert!(
+                Response::pairing_lookup(3).push(input.as_bytes()).is_err(),
+                "{input}"
+            );
         }
     }
 

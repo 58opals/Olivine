@@ -11,13 +11,15 @@ use crate::{
     wallet_scan::RECOVERY_BRANCH_LIMIT,
     wallet_state::{hex, unhex},
 };
-use std::{ffi::OsString, fs, io::ErrorKind, path::PathBuf};
+use std::{ffi::OsString, fs, io::ErrorKind, path::PathBuf, time::Duration};
 
 const BINDING: &str =
     "Could not authenticate the paired delivery service, wallet or original receive operation.";
 const APPROVAL: &str = "The approved plan does not match this recovery enrollment.";
 const STAGE: &str = "Could not retain the original recovery enrollment. Keep the existing files and retry the same approved plan.";
 const DELIVERY: &str = "Recovery delivery was not acknowledged. Keep the existing files and retry the same approved plan.";
+const PROOF: &str =
+    "Could not verify the paired owner's recovery reply. Keep the same approved enrollment.";
 
 pub(super) struct Enrollment {
     directory: OsString,
@@ -28,6 +30,7 @@ pub(super) struct Enrollment {
     operation: [u8; 16],
     bounds: (u32, u32),
     approval: Option<[u8; 32]>,
+    proof_wait: Option<Duration>,
     embedded: embedded::Options,
 }
 
@@ -50,6 +53,15 @@ impl Enrollment {
             .take("--approved-plan")
             .map(|value| unhex(value.to_str().ok_or(USAGE)?).map_err(|_| USAGE))
             .transpose()?;
+        let proof_wait = flags.parse_optional("--wait-for-proof-seconds", |value| {
+            value
+                .to_str()
+                .and_then(|value| value.parse::<u64>().ok())
+                .ok_or(USAGE)
+        })?;
+        if proof_wait.is_some_and(|seconds| approval.is_none() || !(1..=900).contains(&seconds)) {
+            return Err("Waiting for recovery requires --approved-plan and 1 to 900 seconds.");
+        }
         let embedded = embedded::Options::take(&mut flags)?.ok_or(USAGE)?;
         if !flags.is_empty()
             || operation == [0; 16]
@@ -68,6 +80,7 @@ impl Enrollment {
             operation,
             bounds,
             approval,
+            proof_wait: proof_wait.map(Duration::from_secs),
             embedded,
         })
     }
@@ -155,7 +168,7 @@ impl Enrollment {
         embedded::with_owner_unlock(&mut layout, &self.embedded, unlock, |layout| {
             self.stage(layout, &account, &delivery)
         })?;
-        delivery
+        let request = delivery
             .publish_monitor(&self.pairing, &offer)
             .map_err(|_| DELIVERY)?;
         delivery
@@ -177,7 +190,17 @@ impl Enrollment {
             connection,
         )
         .map_err(|_| "Could not enable monitor updates. Retry the same approved plan.")?;
-        response("monitorRecoveryDelivered", plan, [])
+        let Some(wait) = self.proof_wait else {
+            return response("monitorRecoveryDelivered", plan, []);
+        };
+        // The embedded authority has fully stopped before the owner uses Recovery.
+        match delivery
+            .wait_for_words_proof(&self.pairing, &request, wait)
+            .map_err(|_| PROOF)?
+        {
+            Some(proof) => response("wordsVerified", plan, [("proof", json::string(proof))]),
+            None => response("wordsProofPending", plan, []),
+        }
     }
 
     fn plan(
