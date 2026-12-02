@@ -325,9 +325,8 @@ impl Offer {
         })
     }
 
-    fn same_terms(&self, other: &Self) -> bool {
-        let permission_terms =
-            |report: Permissions| (report.policy, report.status, report.capabilities);
+    /// The fields that identify the paired account and its installation client.
+    pub(crate) fn same_account(&self, other: &Self) -> bool {
         self.source_pin == other.source_pin
             && self.profile == other.profile
             && self.wallet_id == other.wallet_id
@@ -336,15 +335,21 @@ impl Offer {
             && self.operation_id == other.operation_id
             && self.child_index == other.child_index
             && self.address_hash == other.address_hash
-            && self.receive_end == other.receive_end
-            && self.change_end == other.change_end
-            && self.history_start == other.history_start
             && self.path == other.path
             && self.account.public_key() == other.account.public_key()
             && self.account.chain_code() == other.account.chain_code()
             && self.installation == other.installation
             && self.client == other.client
             && self.principal == other.principal
+    }
+
+    fn same_terms(&self, other: &Self) -> bool {
+        let permission_terms =
+            |report: Permissions| (report.policy, report.status, report.capabilities);
+        self.same_account(other)
+            && self.receive_end == other.receive_end
+            && self.change_end == other.change_end
+            && self.history_start == other.history_start
             && self.permissions.map(permission_terms) == other.permissions.map(permission_terms)
     }
 }

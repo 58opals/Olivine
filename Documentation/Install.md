@@ -216,9 +216,11 @@ Olivine Wallet can accept a delivery that a configured private channel places in
 
 For deliberate import, choose **Import Monitor Offer…** and select the private offer and independently pinned pairing. Compare the full original receive CashAddr and network from the installation. A paired Mainnet delivery uses public peer discovery. For a manually imported monitor or a Chipnet monitor, set a permitted numeric BCH peer for that network. The Mac verifies chain data independently of the installation.
 
-Activity covers Olivine's supported receive and change indices from the bundled network checkpoint. It shows a last verified balance or subtotal when current coverage is unavailable. Coverage depends on verified headers and block bodies, supported network rules and the local history store limits. The Account tab shows the source and age of the last authenticated client grant report. An unavailable or stale report cannot establish present permission.
+Activity covers Olivine's supported receive and change indices from the bundled network checkpoint. On reopening, it displays the saved balance or subtotal and block while it checks the current chain. Coverage depends on verified headers and block bodies, supported network rules and the local history store limits.
 
-An outgoing transaction appears when the chain confirms it. For attribution, export a receipt using the original monitor offer and the named client's admitted payment operation. Deliver the private `monitor-receipt` file and choose **Import Payment Receipt…** in Activity. The Mac compares the authenticated transaction ID and payment values to its independent observation.
+Account shows the source and age of the last authenticated client grant report. An unavailable or stale report cannot establish present permission. To deliver a newer report, export another offer for the same account, first receive request and named client to a new outbox. The private channel places the signed offer at `.monitor-inbox/permissions`. The app adopts a newer matching report and retains it across restarts.
+
+An outgoing transaction appears when the chain confirms it. For attribution, export a receipt using the original monitor offer and the named client's admitted payment operation. A private channel can deliver the receipt at `.monitor-inbox/receipts/TXID`, using the full lowercase transaction ID displayed in Activity as its filename. For deliberate import, choose **Import Payment Receipt…**. The Mac compares the authenticated transaction ID and payment values to its independent observation.
 
 ```sh
 olivine setup monitor-receipt --directory "$WALLET_DIR" \

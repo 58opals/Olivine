@@ -1,6 +1,6 @@
 //! Run the independent chain reader off the private app pipe.
 
-use super::{RECEIPTS, Selected, number, parse_peer, publish_exact};
+use super::{Selected, cache, delivery, number, parse_peer, publish_exact};
 use crate::{
     bip32,
     cashaddr::{hash160, p2pkh_script},
@@ -8,13 +8,14 @@ use crate::{
     setup::{checkpoint_context, layout::PrivateDirectory, monitor_offer::Offer},
     wallet::fresh_client_nonce,
     wallet_disk::read_private_bounded,
-    wallet_scan::{RECOVERY_BRANCH_LIMIT, TransactionRecord},
+    wallet_scan::{ChainPoint, RECOVERY_BRANCH_LIMIT, TransactionRecord},
     wallet_state::hex,
     watch_only::{Monitor, MonitorActivity, MonitorObservation, MonitorStatus},
 };
 use std::{
+    cmp::Reverse,
     net::SocketAddr,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -23,31 +24,96 @@ use std::{
     time::Duration,
 };
 
-const DISPLAY_LIMIT: usize = 100;
+pub(super) const DISPLAY_LIMIT: usize = 100;
 const PAUSE: Duration = Duration::from_secs(8);
 const DISCOVERED_PEER: &str = "discovered-peer";
 
 pub(super) struct Activity {
     thread: JoinHandle<()>,
     stop: Arc<AtomicBool>,
-    snapshot: Arc<Mutex<MonitorActivity>>,
+    snapshot: Arc<Mutex<Snapshot>>,
+}
+
+#[derive(Clone)]
+struct Snapshot {
+    status: MonitorStatus,
+    last_verified: Option<Observation>,
+}
+
+#[derive(Clone)]
+pub(super) struct Observation {
+    pub(super) first: ChainPoint,
+    pub(super) selected_tip: ChainPoint,
+    pub(super) confirmed: u64,
+    pub(super) checked_utc: u64,
+    pub(super) history: Vec<TransactionRecord>,
+}
+
+impl From<&MonitorObservation> for Observation {
+    fn from(value: &MonitorObservation) -> Self {
+        let mut history = value.history.clone();
+        history.sort_unstable_by_key(|row| (Reverse(row.chain_point.height), row.txid));
+        history.truncate(DISPLAY_LIMIT);
+        Self {
+            first: value.first,
+            selected_tip: value.selected_tip,
+            confirmed: value.totals.confirmed_sat,
+            checked_utc: value.checked_utc,
+            history,
+        }
+    }
 }
 
 impl Activity {
-    pub(super) fn start(offer: &Offer, directory: &Path, peer: Option<SocketAddr>) -> Option<Self> {
+    pub(super) fn start(
+        offer: &Offer,
+        directory: &PrivateDirectory,
+        peer: Option<SocketAddr>,
+    ) -> Option<Self> {
         let offer = Offer::verify(offer.bytes(), &offer.source_pin).ok()?;
-        let directory = directory.to_owned();
+        let last_verified = cache::load(directory, &offer);
+        let mut saved = last_verified
+            .as_ref()
+            .map(|view| (view.selected_tip, view.checked_utc));
+        let status = if last_verified.is_some() {
+            MonitorStatus::Stale
+        } else {
+            MonitorStatus::Incomplete
+        };
+        let directory = directory.path().to_owned();
         let stop = Arc::new(AtomicBool::new(false));
-        let snapshot = Arc::new(Mutex::new(MonitorActivity {
-            status: MonitorStatus::Incomplete,
-            last_verified: None,
+        let snapshot = Arc::new(Mutex::new(Snapshot {
+            status,
+            last_verified,
         }));
         let signal = Arc::clone(&stop);
         let output = Arc::clone(&snapshot);
         let thread = thread::Builder::new()
             .name("olivine-monitor".into())
             .spawn(move || {
-                run(offer, directory, peer, &signal, &output);
+                run(&offer, &directory, peer, &signal, |next| {
+                    let observation = next.last_verified.as_ref().map(Observation::from);
+                    if let Some(view) = &observation
+                        && saved.is_none_or(|(tip, checked)| {
+                            tip != view.selected_tip
+                                || checked.saturating_add(60) <= view.checked_utc
+                        })
+                        && cache::save(&directory, &offer, view).is_ok()
+                    {
+                        saved = Some((view.selected_tip, view.checked_utc));
+                    }
+                    if let Ok(mut snapshot) = output.lock() {
+                        snapshot.status = next.status;
+                        if let Some(mut view) = observation {
+                            if let Some(previous) = &snapshot.last_verified
+                                && previous.selected_tip == view.selected_tip
+                            {
+                                view.checked_utc = view.checked_utc.max(previous.checked_utc);
+                            }
+                            snapshot.last_verified = Some(view);
+                        }
+                    }
+                });
             })
             .ok()?;
         Some(Self {
@@ -57,12 +123,8 @@ impl Activity {
         })
     }
 
-    fn snapshot(&self) -> Option<MonitorActivity> {
-        let view = self.snapshot.lock().ok()?;
-        Some(MonitorActivity {
-            status: view.status,
-            last_verified: view.last_verified.clone(),
-        })
+    fn snapshot(&self) -> Option<Snapshot> {
+        self.snapshot.lock().ok().map(|view| view.clone())
     }
 }
 
@@ -74,32 +136,27 @@ impl Drop for Activity {
 }
 
 fn run(
-    offer: Offer,
-    directory: PathBuf,
+    offer: &Offer,
+    directory: &Path,
     peer: Option<SocketAddr>,
     stop: &AtomicBool,
-    output: &Mutex<MonitorActivity>,
+    mut update: impl FnMut(MonitorActivity),
 ) {
-    let update = |next| {
-        if let Ok(mut view) = output.lock() {
-            *view = next;
-        }
-    };
-    let Ok(scripts) = scripts(&offer, stop) else {
+    let Ok(scripts) = scripts(offer, stop) else {
         update(MonitorActivity {
             status: MonitorStatus::Unavailable,
             last_verified: None,
         });
         return;
     };
-    let Some(peer) = peer.or_else(|| discovered_peer(&directory, stop)) else {
+    let Some(peer) = peer.or_else(|| discovered_peer(directory, stop)) else {
         update(MonitorActivity {
             status: MonitorStatus::Unavailable,
             last_verified: None,
         });
         return;
     };
-    let Ok(scratch) = Scratch::create(&directory) else {
+    let Ok(scratch) = Scratch::create(directory) else {
         update(MonitorActivity {
             status: MonitorStatus::Unavailable,
             last_verified: None,
@@ -107,7 +164,7 @@ fn run(
         return;
     };
     while !stop.load(Ordering::Relaxed) {
-        if let Ok(mut monitor) = open(&offer, &directory, scratch.0.path(), peer, scripts.clone()) {
+        if let Ok(mut monitor) = open(offer, directory, scratch.0.path(), peer, scripts.clone()) {
             if let Some(view) = monitor.last_verified().cloned() {
                 update(MonitorActivity {
                     status: MonitorStatus::Stale,
@@ -227,7 +284,11 @@ fn branch_scripts(offer: &Offer, change: bool, stop: &AtomicBool) -> Result<Vec<
 }
 
 impl Selected {
-    pub(super) fn activity_fields(&self, fields: &mut Vec<(&'static str, Value)>) {
+    pub(super) fn activity_fields(
+        &self,
+        root: &PrivateDirectory,
+        fields: &mut Vec<(&'static str, Value)>,
+    ) {
         let view = self.activity.as_ref().and_then(Activity::snapshot);
         let status = match view.as_ref().map(|view| view.status) {
             Some(MonitorStatus::Current) => "connected",
@@ -239,10 +300,9 @@ impl Selected {
             None => "unavailable",
         };
         fields.push(("status", string(status)));
-        let complete = status == "connected"
-            && view
-                .as_ref()
-                .is_some_and(|view| view.last_verified.is_some())
+        let last = view.as_ref().and_then(|view| view.last_verified.as_ref());
+        let complete = last.is_some()
+            && matches!(status, "connected" | "stale" | "disconnected")
             && self.offer.history_start.is_some();
         fields.push(("historyComplete", Value::Bool(complete)));
         let (receive_end, change_end) = if self.activity.is_some() {
@@ -252,7 +312,6 @@ impl Selected {
         };
         fields.push(("receiveEnd", number(receive_end)));
         fields.push(("changeEnd", number(change_end)));
-        let last = view.as_ref().and_then(|view| view.last_verified.as_ref());
         fields.push((
             "coverageStart",
             number(last.map_or(self.offer.profile.checkpoint_height(), |view| {
@@ -265,20 +324,18 @@ impl Selected {
                 "blockHash",
                 string(display_hash(verified.selected_tip.hash)),
             ));
-            fields.push(("confirmed", number(verified.totals.confirmed_sat)));
+            fields.push(("confirmed", number(verified.confirmed)));
             fields.push(("lastChecked", number(verified.checked_utc)));
         }
         fields.push((
             "transactions",
-            Value::Array(last.map_or_else(Vec::new, |view| self.transactions(view))),
+            Value::Array(last.map_or_else(Vec::new, |view| self.transactions(root, view))),
         ));
     }
 
-    fn transactions(&self, view: &MonitorObservation) -> Vec<Value> {
+    fn transactions(&self, root: &PrivateDirectory, view: &Observation) -> Vec<Value> {
         view.history
             .iter()
-            .rev()
-            .take(DISPLAY_LIMIT)
             .map(|row| {
                 let mut fields = vec![
                     ("id", string(display_hash(row.txid))),
@@ -289,26 +346,13 @@ impl Selected {
                 if let Some(fee) = row.fee_sat {
                     fields.push(("fee", number(fee)));
                 }
-                if let Some(paid) = self.verified_payment(row) {
+                if let Some(paid) = delivery::payment(root, self, row) {
                     fields.push(("confirmedBy", string(&self.offer.installation)));
                     fields.push(("paid", number(paid)));
                 }
                 object(fields)
             })
             .collect()
-    }
-
-    fn verified_payment(&self, row: &TransactionRecord) -> Option<u64> {
-        let fee = row.fee_sat.filter(|_| row.outgoing_sat > 0)?;
-        let file = hex(&row.txid);
-        let path = self.directory.child(RECEIPTS);
-        let bytes = read_private_bounded(&path, &file, 1024).ok()?;
-        let receipt = self.offer.verify_receipt(&bytes).ok()?;
-        (receipt.txid == row.txid
-            && receipt.fee_sat == fee
-            && receipt.amount_sat.checked_add(fee)
-                == row.outgoing_sat.checked_sub(row.incoming_sat))
-        .then_some(receipt.amount_sat)
     }
 }
 

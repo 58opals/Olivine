@@ -1,0 +1,203 @@
+//! Refresh a selected account from its authenticated private delivery inbox.
+
+use super::{MAX_PROFILE, PrivateDirectory, RECEIPTS, Selected, now, publish_exact};
+use crate::{
+    backup_handoff::monitor::{Offer, Receipt},
+    wallet::monitor::Permissions,
+    wallet_disk::{PrivateStateFile, read_private_bounded},
+    wallet_scan::TransactionRecord,
+    wallet_state::hex,
+};
+use std::{io::ErrorKind, path::Path};
+
+const INBOX: &str = ".monitor-inbox";
+const PERMISSIONS: &str = "permissions";
+const MAX_RECEIPT: usize = 1024;
+
+fn report(original: &Offer, bytes: &[u8]) -> Option<Permissions> {
+    let delivery = Offer::verify(bytes, &original.source_pin).ok()?;
+    if original.same_account(&delivery) {
+        delivery.permissions
+    } else {
+        None
+    }
+}
+
+pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Option<Permissions> {
+    selected.directory.verify().ok()?;
+    let read_current =
+        || match read_private_bounded(selected.directory.path(), PERMISSIONS, MAX_PROFILE) {
+            Ok(bytes) => Some(Some(report(&selected.offer, &bytes)?)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Some(selected.offer.permissions),
+            Err(_) => None,
+        };
+    let current = read_current()?;
+    let Some(bytes) = read_inbox(root, &root.child(INBOX), PERMISSIONS, MAX_PROFILE) else {
+        return current;
+    };
+    let Some(delivered) = report(&selected.offer, &bytes).filter(|delivered| {
+        current.is_none_or(|current| delivered.reported_at > current.reported_at)
+            && now().is_some_and(|now| delivered.reported_at <= now)
+    }) else {
+        return current;
+    };
+    let Ok(mut state) = PrivateStateFile::open(&selected.directory.child(PERMISSIONS)) else {
+        return read_current().unwrap_or(current);
+    };
+    let latest = match state.read_bounded(MAX_PROFILE).ok()? {
+        Some(bytes) => Some(report(&selected.offer, &bytes)?),
+        None => selected.offer.permissions,
+    };
+    if latest.is_none_or(|latest| delivered.reported_at > latest.reported_at)
+        && selected.directory.verify().is_ok()
+        && state.publish(&bytes).is_ok()
+    {
+        Some(delivered)
+    } else {
+        latest
+    }
+}
+
+fn read_inbox(root: &PrivateDirectory, path: &Path, name: &str, limit: usize) -> Option<Vec<u8>> {
+    root.verify().ok()?;
+    let bytes = read_private_bounded(path, name, limit).ok()?;
+    root.verify().ok()?;
+    Some(bytes)
+}
+
+fn match_payment(offer: &Offer, row: &TransactionRecord, bytes: &[u8]) -> Option<Receipt> {
+    let fee = row.fee_sat.filter(|_| row.outgoing_sat > 0)?;
+    let receipt = offer.verify_receipt(bytes).ok()?;
+    (receipt.txid == row.txid
+        && receipt.fee_sat == fee
+        && receipt.amount_sat.checked_add(fee) == row.outgoing_sat.checked_sub(row.incoming_sat))
+    .then_some(receipt)
+}
+
+pub(super) fn payment(
+    root: &PrivateDirectory,
+    selected: &Selected,
+    row: &TransactionRecord,
+) -> Option<u64> {
+    row.fee_sat.filter(|_| row.outgoing_sat > 0)?;
+    let name = hex(&row.txid);
+    let receipts = selected.directory.child(RECEIPTS);
+    if let Some(receipt) = read_private_bounded(&receipts, &name, MAX_RECEIPT)
+        .ok()
+        .and_then(|bytes| match_payment(&selected.offer, row, &bytes))
+    {
+        return Some(receipt.amount_sat);
+    }
+    let mut display_txid = row.txid;
+    display_txid.reverse();
+    let delivered = read_inbox(
+        root,
+        &root.child(INBOX).join(RECEIPTS),
+        &hex(&display_txid),
+        MAX_RECEIPT,
+    )?;
+    let receipt = match_payment(&selected.offer, row, &delivered)?;
+    selected.directory.verify().ok()?;
+    let receipts = PrivateDirectory::open_or_create(receipts).ok()?;
+    publish_exact(&receipts, &name, receipt.bytes(), MAX_RECEIPT).ok()?;
+    Some(receipt.amount_sat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        backup_handoff::{create_identity, monitor},
+        bip32::Seed,
+        contextual::Profile,
+        test_fixture::ScratchDirectory,
+        wallet::monitor::{Account, Payment},
+        wallet_scan::ChainPoint,
+        wallet_state::unhex,
+    };
+    use std::{fs, path::Path};
+
+    #[test]
+    fn paired_inbox_attributes_only_the_matching_observed_payment_and_retains_it() {
+        let scratch = ScratchDirectory::in_parent(Path::new("/tmp"), "olivine-receipt-inbox");
+        let root = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        let pairing = PrivateDirectory::create(scratch.path("pairing")).unwrap();
+        let outbox = PrivateDirectory::create(scratch.path("outbox")).unwrap();
+        let inbox = PrivateDirectory::create(root.child(INBOX)).unwrap();
+        let receipts = PrivateDirectory::create(inbox.child(RECEIPTS)).unwrap();
+        let catalog = PrivateDirectory::create(scratch.path("selected")).unwrap();
+        let profile = Profile::Chipnet;
+        let pin = create_identity(pairing.path()).unwrap();
+        let seed = Seed::Raw(std::array::from_fn(|i| i as u8));
+        let (path, key) = seed.public_account(true).unwrap();
+        monitor::export(
+            pairing.path(),
+            outbox.path(),
+            profile,
+            "Isolated installation",
+            Some("mcp"),
+            (3, 1),
+            &Account {
+                wallet_id: [1; 16],
+                account_id: [2; 16],
+                generation: [3; 16],
+                operation_id: [4; 16],
+                child_index: 0,
+                address_hash: unhex("a5ef72f023487561f3611a3e8d002689547e7c73").unwrap(),
+                path,
+                key,
+                history_start: Some(profile.checkpoint_height()),
+                principal: Some([5; 16]),
+                permissions: None,
+            },
+        )
+        .unwrap();
+        let offer =
+            Offer::verify(&fs::read(outbox.child(monitor::OFFER_FILE)).unwrap(), &pin).unwrap();
+        let txid =
+            unhex("3e6f3c73268f1d8c15cf4b0e5a7b5abc7307a6db33a9934595df65c65dde9b3d").unwrap();
+        monitor::export_receipt(
+            pairing.path(),
+            outbox.path(),
+            &offer,
+            [6; 16],
+            &Payment {
+                txid,
+                amount_sat: 1000,
+                fee_sat: 360,
+                recipient: "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap".into(),
+            },
+        )
+        .unwrap();
+        let selected = Selected::new("runner", catalog, offer, None).unwrap();
+        let mut row = TransactionRecord {
+            txid: [7; 32],
+            chain_point: ChainPoint {
+                height: profile.checkpoint_height() + 1,
+                hash: [8; 32],
+            },
+            incoming_sat: 10_000,
+            outgoing_sat: 11_360,
+            fee_sat: Some(360),
+        };
+        assert_eq!(payment(&root, &selected, &row), None);
+        let receipt = fs::read(outbox.child(monitor::RECEIPT_FILE)).unwrap();
+        receipts.publish(&hex(&row.txid), &receipt).unwrap();
+        assert_eq!(payment(&root, &selected, &row), None);
+
+        row.txid = txid;
+        let mut display_txid = txid;
+        display_txid.reverse();
+        receipts.publish(&hex(&display_txid), &receipt).unwrap();
+        row.fee_sat = Some(359);
+        assert_eq!(payment(&root, &selected, &row), None);
+        row.fee_sat = Some(360);
+        assert_eq!(payment(&root, &selected, &row), Some(1000));
+        assert_eq!(
+            fs::read(selected.directory.child(RECEIPTS).join(hex(&txid))).unwrap(),
+            receipt
+        );
+        fs::remove_dir_all(inbox.path()).unwrap();
+        assert_eq!(payment(&root, &selected, &row), Some(1000));
+    }
+}

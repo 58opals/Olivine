@@ -1,6 +1,8 @@
 //! Private public-account profiles for the native monitor.
 
 mod activity;
+mod cache;
+mod delivery;
 mod inbox;
 mod recovery;
 
@@ -143,7 +145,7 @@ impl Session {
             ));
         }
         if let Some(selected) = &self.selected {
-            fields.push(("monitor", selected.snapshot()?));
+            fields.push(("monitor", selected.snapshot(root)?));
         } else if let Some(pending) = inbox::Pending::read(root, self.use_default_pairing) {
             fields.push(("pairedMonitor", string(pending.offer.installation)));
         }
@@ -247,7 +249,7 @@ impl Selected {
         Ok(selected)
     }
 
-    fn snapshot(&self) -> Result<Value> {
+    fn snapshot(&self, root: &PrivateDirectory) -> Result<Value> {
         self.directory.verify().map_err(|_| PROFILE_ERROR)?;
         let mut fields = vec![
             ("name", string(&self.name)),
@@ -266,14 +268,14 @@ impl Selected {
                 Value::Bool(self.handoff.is_some()),
             ),
         ];
-        self.activity_fields(&mut fields);
+        self.activity_fields(root, &mut fields);
         if let Some(receive) = &self.receive_preview {
             fields.push(("receivePreview", string(receive)));
         }
         if let Some(change) = &self.change_preview {
             fields.push(("changePreview", string(change)));
         }
-        if let Some(report) = &self.offer.permissions {
+        if let Some(report) = delivery::permissions(root, self) {
             let mut permissions = vec![
                 ("observedAt", number(report.reported_at)),
                 (
@@ -342,8 +344,7 @@ impl Selected {
     fn start_activity(&mut self) {
         if self.peer.is_some() || (self.handoff.is_some() && self.offer.profile == Profile::Mainnet)
         {
-            self.activity =
-                activity::Activity::start(&self.offer, self.directory.path(), self.peer);
+            self.activity = activity::Activity::start(&self.offer, &self.directory, self.peer);
         }
     }
 }

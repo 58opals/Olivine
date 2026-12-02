@@ -102,6 +102,7 @@ fn export(
     outbox: &Path,
     operation_id: &[u8; 16],
     receive_end: &str,
+    client: &str,
 ) -> Output {
     let mut command = setup(source, "monitor-offer");
     command
@@ -119,7 +120,7 @@ fn export(
             "--change-end",
             "2",
             "--client",
-            "mcp",
+            client,
         ]);
     with_vault(command)
 }
@@ -164,11 +165,18 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
     cli_pin(&runner, &owner_public);
     cli_pin(&owner, &runner_public);
     for (operation, end) in [(&later.operation_id, "2"), (&first.operation_id, "1")] {
-        let refused = export(&source, &runner, &inbox, operation, end);
+        let refused = export(&source, &runner, &inbox, operation, end, "mcp");
         assert!(!refused.status.success() && refused.stdout.is_empty());
         assert!(!inbox.join("monitor-offer").exists());
     }
-    let saved = success(export(&source, &runner, &inbox, &first.operation_id, "2"));
+    let saved = success(export(
+        &source,
+        &runner,
+        &inbox,
+        &first.operation_id,
+        "2",
+        "mcp",
+    ));
     assert!(saved.starts_with("Saved the private monitor offer."));
     let offer = inbox.join("monitor-offer");
     assert_eq!(
@@ -176,7 +184,14 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
         0o600
     );
     let retained = fs::read(&offer).unwrap();
-    success(export(&source, &runner, &inbox, &first.operation_id, "2"));
+    success(export(
+        &source,
+        &runner,
+        &inbox,
+        &first.operation_id,
+        "2",
+        "mcp",
+    ));
     assert_eq!(fs::read(&offer).unwrap(), retained);
     assert_eq!(
         fs::read(wallet_path.join("wallet.oliv")).unwrap(),
@@ -197,6 +212,10 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
     let refused = with_vault(receipt);
     assert!(!refused.status.success() && refused.stdout.is_empty());
     assert!(!inbox.join("monitor-receipt").exists());
+    let prior = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let revoked = scratch.directory("revoked");
     success(
         setup(&source, "revoke")
@@ -204,7 +223,42 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
             .output()
             .unwrap(),
     );
-    success(export(&source, &runner, &revoked, &first.operation_id, "2"));
+    let another_client = scratch.directory("another-client");
+    success(
+        setup(&source, "connect")
+            .args(["--client", "checkout"])
+            .output()
+            .unwrap(),
+    );
+    success(export(
+        &source,
+        &runner,
+        &another_client,
+        &first.operation_id,
+        "2",
+        "checkout",
+    ));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        <= prior
+    {
+        assert!(
+            Instant::now() < deadline,
+            "permission fixture time did not advance"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    success(export(
+        &source,
+        &runner,
+        &revoked,
+        &first.operation_id,
+        "2",
+        "mcp",
+    ));
     runtime.stop(&source);
 
     #[cfg(target_os = "macos")]
@@ -217,6 +271,7 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
             &owner,
             &offer,
             &revoked.join("monitor-offer"),
+            &another_client.join("monitor-offer"),
             &first.address,
         );
     }
@@ -259,7 +314,14 @@ impl Drop for Runtime {
 }
 
 #[cfg(target_os = "macos")]
-fn check_native(scratch: &Scratch, pairing: &Path, offer: &Path, revoked: &Path, address: &str) {
+fn check_native(
+    scratch: &Scratch,
+    pairing: &Path,
+    offer: &Path,
+    revoked: &Path,
+    another_client: &Path,
+    address: &str,
+) {
     let catalog = scratch.0.join("mac");
     let request = |name, network, address: &str, pairing: &Path, offer: &Path| {
         format!(
@@ -299,12 +361,32 @@ fn check_native(scratch: &Scratch, pairing: &Path, offer: &Path, revoked: &Path,
     let forbidden = session.request(r#"{"action":"backup","vault":"synthetic"}"#);
     assert!(forbidden.contains(r#""error":"#));
     assert!(!forbidden.contains(r#""backup":"#));
-    session.request(r#"{"action":"monitor_close"}"#);
-    let revoked = session.request(&request("revoked", "chipnet", address, pairing, revoked));
-    assert_snapshot(&revoked, address);
-    assert_eq!(text_field(&revoked, "clientGrant"), "revoked");
-    assert_eq!(text_field(&revoked, "spending"), "Owner approval");
-    assert!(revoked.contains(r#""capabilityNames":[]"#), "{revoked}");
+    let delivery = catalog.join(".monitor-inbox");
+    fs::DirBuilder::new().mode(0o700).create(&delivery).unwrap();
+    let permissions = delivery.join("permissions");
+    fs::copy(another_client, &permissions).unwrap();
+    let snapshot = r#"{"action":"snapshot"}"#;
+    let mismatched = session.request(snapshot);
+    assert_eq!(text_field(&mismatched, "client"), "mcp");
+    assert_eq!(text_field(&mismatched, "clientGrant"), "active");
+
+    fs::copy(revoked, &permissions).unwrap();
+    let writing = fs::File::open(catalog.join(".monitors/runner")).unwrap();
+    writing.try_lock().unwrap();
+    let while_writing = session.request(snapshot);
+    assert_eq!(text_field(&while_writing, "clientGrant"), "active");
+    writing.unlock().unwrap();
+    let updated = session.request(snapshot);
+    assert_snapshot(&updated, address);
+    assert_eq!(text_field(&updated, "clientGrant"), "revoked");
+    assert_eq!(text_field(&updated, "spending"), "Owner approval");
+    assert!(updated.contains(r#""capabilityNames":[]"#), "{updated}");
+    fs::copy(offer, &permissions).unwrap();
+    assert_eq!(
+        text_field(&session.request(snapshot), "clientGrant"),
+        "revoked"
+    );
+    fs::remove_dir_all(delivery).unwrap();
     session.finish();
 
     // Reopen with both original transfer locations unavailable.
@@ -314,6 +396,7 @@ fn check_native(scratch: &Scratch, pairing: &Path, offer: &Path, revoked: &Path,
     let reopened = session.request(r#"{"action":"monitor_open","name":"runner"}"#);
     assert_snapshot(&reopened, address);
     assert_eq!(text_field(&reopened, "changePreview"), change);
+    assert_eq!(text_field(&reopened, "clientGrant"), "revoked");
     session.finish();
 }
 
