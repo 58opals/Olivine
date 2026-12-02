@@ -39,6 +39,7 @@ const QUEUE: &str = "automatic-monitor-update";
 const REVOCATION: &str = "automatic-monitor-revocation";
 const STAMP_LEN: usize = 15;
 const QUEUE_LIMIT: usize = 8 + STAMP_LEN + MONITOR_BUNDLE_LEN;
+const REVOCATION_LEN: usize = 8 + MONITOR_BUNDLE_LEN;
 const REFRESH_REPORT_SECONDS: u64 = 12 * 60 * 60;
 
 #[derive(Clone, Copy)]
@@ -209,6 +210,10 @@ struct Queue {
 }
 
 impl Queue {
+    fn report_time(&self) -> u64 {
+        u64::from_be_bytes(self.report[..8].try_into().unwrap())
+    }
+
     fn decode(bytes: &[u8]) -> Result<Self> {
         let (sequence, rest) = bytes.split_first_chunk::<8>().ok_or(Unavailable)?;
         let (report, rest) = rest.split_first_chunk::<STAMP_LEN>().ok_or(Unavailable)?;
@@ -285,27 +290,34 @@ impl MonitorUpdateSender {
         let file = PrivateStateFile::open(&self.pairing.join(QUEUE)).map_err(|_| Unavailable)?;
         let queue = match file.read_bounded(QUEUE_LIMIT).map_err(|_| Unavailable)? {
             Some(bytes) => Queue::decode(&bytes)?,
-            None => Queue {
-                completed: 0,
-                report: self
-                    .offer
-                    .permissions
-                    .map_or([0; STAMP_LEN], permission_stamp),
-                pending: None,
-            },
+            None => self.empty_queue(),
         };
         Ok((file, queue))
     }
 
-    pub(crate) fn has_pending(&self) -> bool {
-        let has_revocation = self.pairing.join(REVOCATION).exists();
-        match read_private_bounded(&self.pairing, QUEUE, QUEUE_LIMIT) {
-            Ok(bytes) => Queue::decode(&bytes).map_or(true, |queue| {
-                queue.pending.is_some()
-                    || (has_revocation && queue.report[8] != GrantStatus::Revoked as u8)
-            }),
-            Err(error) => has_revocation || error.kind() != ErrorKind::NotFound,
+    fn empty_queue(&self) -> Queue {
+        Queue {
+            completed: 0,
+            report: self
+                .offer
+                .permissions
+                .map_or([0; STAMP_LEN], permission_stamp),
+            pending: None,
         }
+    }
+
+    pub(crate) fn has_pending(&self) -> bool {
+        let queue = match read_private_bounded(&self.pairing, QUEUE, QUEUE_LIMIT) {
+            Ok(bytes) => Queue::decode(&bytes),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(self.empty_queue()),
+            Err(_) => Err(Unavailable),
+        };
+        queue.map_or(true, |queue| {
+            queue.pending.is_some()
+                || self
+                    .deliverable_revocation(&queue)
+                    .map_or(true, |item| item.is_some())
+        })
     }
 
     fn receipt_name(id: [u8; 16]) -> String {
@@ -347,7 +359,7 @@ impl MonitorUpdateSender {
     pub(crate) fn stage_permissions(&self, report: Permissions) -> Result<MonitorStage> {
         let (mut file, mut queue) = self.queue()?;
         let next = permission_stamp(report);
-        let last_time = u64::from_be_bytes(queue.report[..8].try_into().unwrap());
+        let last_time = queue.report_time();
         let revokes =
             report.status == GrantStatus::Revoked && queue.report[8] != GrantStatus::Revoked as u8;
         if report.reported_at < last_time
@@ -378,7 +390,9 @@ impl MonitorUpdateSender {
             let update =
                 MonitorUpdate::Permissions(self.offer.sign_permissions(&self.source, report)?)
                     .pack();
-            if publish_private_new(&self.pairing, REVOCATION, &update).is_err()
+            let mut bytes = report.reported_at.to_be_bytes().to_vec();
+            bytes.extend_from_slice(&update);
+            if publish_private_new(&self.pairing, REVOCATION, &bytes).is_err()
                 && self.revocation()?.is_none()
             {
                 return Err(Unavailable);
@@ -387,12 +401,25 @@ impl MonitorUpdateSender {
         Ok(())
     }
 
-    fn revocation(&self) -> Result<Option<[u8; MONITOR_BUNDLE_LEN]>> {
+    fn revocation(&self) -> Result<Option<[u8; REVOCATION_LEN]>> {
         match read_private_fixed(&self.pairing, REVOCATION) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(_) => Err(Unavailable),
         }
+    }
+
+    fn deliverable_revocation(&self, queue: &Queue) -> Result<Option<[u8; MONITOR_BUNDLE_LEN]>> {
+        if queue.report[8] == GrantStatus::Revoked as u8 {
+            return Ok(None);
+        }
+        // A restarted clock can trail the last signed observation while still
+        // meeting the wallet effect floor. Observe the terminal grant again
+        // once the authority's real clock catches up.
+        Ok(self.revocation()?.and_then(|bytes| {
+            let (time, bundle) = bytes.split_first_chunk::<8>().unwrap();
+            (u64::from_be_bytes(*time) >= queue.report_time()).then(|| bundle.try_into().unwrap())
+        }))
     }
 
     pub(crate) fn stage_receipt(&self, id: [u8; 16], payment: &Payment) -> Result<MonitorStage> {
@@ -436,8 +463,7 @@ impl MonitorUpdateSender {
         let (slot, bundle) = {
             let (mut file, mut queue) = self.queue()?;
             if queue.pending.is_none()
-                && queue.report[8] != GrantStatus::Revoked as u8
-                && let Some(bundle) = self.revocation()?
+                && let Some(bundle) = self.deliverable_revocation(&queue)?
             {
                 queue.pending = Some((self.next_slot(queue.completed)?, bundle));
                 queue.store(&mut file)?;
@@ -746,6 +772,7 @@ mod tests {
         let mut revoked = original.offer.permissions.unwrap();
         revoked.status = GrantStatus::Revoked;
         revoked.capabilities = 0;
+        revoked.reported_at -= 1;
         {
             let (_lock, _) = sender.queue().unwrap();
             sender.note_revocation(revoked).unwrap();
@@ -755,11 +782,20 @@ mod tests {
         second.acknowledge(&pairing, &sha256(&packet)).unwrap();
         assert!(sender.drain_one().unwrap());
         assert!(open().payment_seen([7; 16]));
+        assert!(!sender.has_pending());
+        assert!(!sender.drain_one().unwrap());
+        // The retained terminal intent predates the last signed report. Keep
+        // the slot unused until the authority can observe it at a valid time.
+        revoked.reported_at += 1;
+        assert!(matches!(
+            sender.stage_permissions(revoked),
+            Ok(MonitorStage::Staged)
+        ));
         assert!(sender.has_pending());
 
         // The absent service leaves slot three retained and ready to retry.
         assert!(sender.drain_one().is_err());
-        let terminal = sender.revocation().unwrap().unwrap();
+        let (_, terminal) = sender.queue().unwrap().1.pending.unwrap();
         let third = Slot::new(3).unwrap();
         let encrypted = sender.seal(third, &terminal).unwrap();
         third.acknowledge(&pairing, &sha256(&encrypted)).unwrap();

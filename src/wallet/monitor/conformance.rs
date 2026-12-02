@@ -230,6 +230,11 @@ fn receipt_cli_retains_real_client_provenance_after_rotation_and_rejects_mismatc
         assert_eq!(hex(&payment.txid), TXID);
         assert_eq!(payment.recipient, RECIPIENT);
         assert_eq!((payment.amount_sat, payment.fee_sat), (1000, 360));
+        let (report, newer_payment) = wallet
+            .monitor_observations(&report_client(0x11, 0x91, 1), clock, true, |_| false)
+            .unwrap();
+        assert_eq!(report.unwrap().status, GrantStatus::Unavailable);
+        assert!(newer_payment.is_none());
         let (report, remaining) = wallet
             .monitor_observations(&current, Clock::Unavailable, true, |id| id == operation_id)
             .unwrap();
@@ -313,5 +318,12 @@ fn receipt_cli_retains_real_client_provenance_after_rotation_and_rejects_mismatc
         .unwrap();
     altered[pos] ^= 1;
     assert!(read(&active).verify_receipt(&altered).is_err());
+
+    fs::rename(&receipt_file, root.path("current-receipt")).unwrap();
+    success(receipt(&old));
+    let bytes = fs::read(&receipt_file).unwrap();
+    let explicit = read(&old).verify_receipt(&bytes).unwrap();
+    assert_eq!(hex(&explicit.txid), TXID);
+    assert_eq!(hex(&explicit.operation_id), PAYMENT);
     check_expiry(&fixture, &header);
 }

@@ -310,11 +310,18 @@ impl Wallet {
         let principal = client.authenticated_principal(state)?;
         super::auth::runtime_commitment(self)?;
         let payment = if include_payment {
-            state.authority.operations.iter().find_map(|operation| {
-                let (preview, signed) = admitted_payment(state, principal, operation)?;
-                let id = operation.operation_id;
-                (!seen_payment(id)).then(|| (id, Payment::from_admitted(preview, signed)))
-            })
+            state
+                .authority
+                .operations
+                .iter()
+                .filter(|operation| {
+                    operation.origin_credential_generation == client.credential_generation
+                })
+                .find_map(|operation| {
+                    let (preview, signed) = admitted_payment(state, principal, operation)?;
+                    let id = operation.operation_id;
+                    (!seen_payment(id)).then(|| (id, Payment::from_admitted(preview, signed)))
+                })
         } else {
             None
         };
