@@ -6,6 +6,7 @@ mod delivery;
 mod inbox;
 mod recovery;
 mod relay;
+mod updates;
 
 use super::super::{FORM, ProtectedForm, Result, UNAVAILABLE, field};
 use crate::{
@@ -86,7 +87,7 @@ impl Session {
             "monitor_accept_paired" if form.has_only(&["action"]) && self.selected.is_none() => {
                 let pending = inbox::Pending::read(root, self.home.as_deref())
                     .ok_or("No authenticated monitor delivery matches this device pairing.")?;
-                self.selected = Some(pending.accept(root)?);
+                self.select(pending.accept(root)?);
             }
             "monitor_enroll"
                 if form.has_only(&[
@@ -122,7 +123,7 @@ impl Session {
             "monitor_open" if form.has_only(&["action", "name"]) && self.selected.is_none() => {
                 let name = name(form)?;
                 let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
-                self.selected = Some(Selected::load(&catalog, name)?);
+                self.select(Selected::load(&catalog, name)?);
             }
             "monitor_close" if form.has_only(&["action"]) => self.selected = None,
             "monitor_connect" if form.has_only(&["action", "peer"]) => {
@@ -179,6 +180,13 @@ impl Session {
 
     fn selected(&self) -> Result<&Selected> {
         self.selected.as_ref().ok_or(UNAVAILABLE)
+    }
+
+    fn select(&mut self, mut selected: Selected) {
+        if let Some(home) = self.home.as_deref() {
+            selected.updates = updates::Worker::start(&selected, home);
+        }
+        self.selected = Some(selected);
     }
 
     pub(super) fn snapshot(
@@ -247,6 +255,7 @@ struct Selected {
     change_preview: Option<String>,
     activity: Option<activity::Activity>,
     handoff: Option<inbox::Handoff>,
+    updates: Option<updates::Worker>,
 }
 
 impl Selected {
@@ -268,6 +277,7 @@ impl Selected {
             peer,
             activity: None,
             handoff: None,
+            updates: None,
         })
     }
 
@@ -409,10 +419,7 @@ impl Selected {
     fn import_receipt(&self, path: &Path) -> Result<()> {
         const ERROR: &str = "Could not authenticate or retain this monitor payment receipt.";
         let receipt = self.offer.load_receipt(path).map_err(|_| ERROR)?;
-        self.directory.verify().map_err(|_| ERROR)?;
-        let receipts =
-            PrivateDirectory::open_or_create(self.directory.child(RECEIPTS)).map_err(|_| ERROR)?;
-        publish_exact(&receipts, &hex(&receipt.txid), receipt.bytes(), 1024).map_err(|_| ERROR)
+        delivery::retain_receipt(&self.directory, &receipt).map_err(|_| ERROR)
     }
 
     fn connect(&mut self, peer: SocketAddr) -> Result<()> {

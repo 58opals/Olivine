@@ -37,7 +37,7 @@ const OFFER_LENGTH_LEN: usize = 2;
 const MAX_ENROLLMENT_OFFER: usize =
     envelope::MONITOR_BUNDLE_LEN - OFFER_LENGTH_LEN - WORDS_REQUEST_LEN;
 
-struct Service {
+pub(super) struct Service {
     offer: Endpoint,
     confirmation: Endpoint,
     base: String,
@@ -109,7 +109,7 @@ impl ServiceConfig {
 }
 
 impl Service {
-    fn load(pairing: &Path) -> Result<Self> {
+    pub(super) fn load(pairing: &Path) -> Result<Self> {
         let bytes = read_private_bounded(pairing, SERVICE, MAX_SERVICE).map_err(|_| Unavailable)?;
         let config = ServiceConfig::parse(&bytes)?;
         let ca = if let Some(pin) = config.ca_pin {
@@ -130,18 +130,18 @@ impl Service {
         })
     }
 
-    fn route(&self, record: &str) -> Result<Endpoint> {
+    pub(super) fn route(&self, record: &str) -> Result<Endpoint> {
         Endpoint::parse(&format!("{}/{record}", self.base)).map_err(|_| Unavailable)
     }
 
-    fn receive<const N: usize>(&self, endpoint: &Endpoint) -> Result<[u8; N]> {
+    pub(super) fn receive<const N: usize>(&self, endpoint: &Endpoint) -> Result<[u8; N]> {
         https::pairing_delivery(endpoint, self.ca.as_deref(), None, N)
             .map_err(|_| Unavailable)?
             .try_into()
             .map_err(|_| Unavailable)
     }
 
-    fn submit(&self, endpoint: &Endpoint, record: &[u8]) -> Result<()> {
+    pub(super) fn submit(&self, endpoint: &Endpoint, record: &[u8]) -> Result<()> {
         https::pairing_delivery(endpoint, self.ca.as_deref(), Some(record), 0)
             .map(|_| ())
             .map_err(|_| Unavailable)
@@ -179,18 +179,39 @@ pub fn publish_monitor_https(pairing: &Path, offer_file: &Path) -> Result<()> {
     let service = Service::load(pairing)?;
     let endpoint = service.route(MONITOR_ENROLLMENT)?;
     let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
+    let enrollment = monitor_enrollment(pairing, offer_file, &source.public, &owner)?;
+    let packet =
+        envelope::MONITOR.retain(pairing, &source, &owner, &recipient, &enrollment.bundle)?;
+    service.submit(&endpoint, &packet)
+}
+
+pub(super) struct MonitorEnrollment {
+    pub(super) offer: monitor::Offer,
+    pub(super) request: [u8; WORDS_REQUEST_LEN],
+    pub(super) bundle: [u8; envelope::MONITOR_BUNDLE_LEN],
+}
+
+pub(super) fn monitor_enrollment(
+    pairing: &Path,
+    offer_file: &Path,
+    source: &[u8; 33],
+    owner: &[u8; 33],
+) -> Result<MonitorEnrollment> {
     let offer_bytes = read_owner_selected(offer_file, MAX_ENROLLMENT_OFFER)?;
-    let offer = monitor::Offer::verify(&offer_bytes, &source.public)?;
+    let offer = monitor::Offer::verify(&offer_bytes, source)?;
     let request = retained_words_request(pairing)?;
-    match_monitor_request(&request, &source.public, &owner, &offer)?;
+    match_monitor_request(&request, source, owner, &offer)?;
 
     let mut bundle = [0; envelope::MONITOR_BUNDLE_LEN];
     let offer_end = OFFER_LENGTH_LEN + offer_bytes.len();
     bundle[..OFFER_LENGTH_LEN].copy_from_slice(&(offer_bytes.len() as u16).to_be_bytes());
     bundle[OFFER_LENGTH_LEN..offer_end].copy_from_slice(&offer_bytes);
     bundle[offer_end..][..WORDS_REQUEST_LEN].copy_from_slice(&request);
-    let packet = envelope::MONITOR.retain(pairing, &source, &owner, &recipient, &bundle)?;
-    service.submit(&endpoint, &packet)
+    Ok(MonitorEnrollment {
+        offer,
+        request,
+        bundle,
+    })
 }
 
 #[cfg(target_os = "macos")]

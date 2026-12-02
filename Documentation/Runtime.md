@@ -326,6 +326,16 @@ An explicit successful Recovery action still verifies the original receive reque
 
 The mailbox suffixes for this flow are `/monitor-enrollment` (4096 sealed bytes), `/recovery-backup` (8192 sealed bytes), and `/words-proof` (241 sealed bytes). They use the same immutable POST and GET contract. Repeated attempts use the same retained ciphertext. The relay receives only sealed bytes.
 
+#### Deliver later monitor updates
+
+Use `backup-handoff publish-monitor-update-https PAIRING_DIR ORIGINAL_OFFER SEQUENCE permissions|receipt RECORD` to send a signed report from `setup monitor-offer` or a signed receipt from `setup monitor-receipt`. Supply the exact offer from the original enrollment as `ORIGINAL_OFFER`. Export permission reports into fresh private outboxes so they carry the current signed observation. Export receipts against the original offer.
+
+Start the shared update sequence at decimal 1 and advance it after the command confirms delivery. Retry an interrupted publication with the same sequence and record. Each `/monitor-updates/<sequence>` suffix uses the same immutable POST and GET contract with one 4096-byte sealed record and a sequence rendered as 16 lowercase hexadecimal digits. Both the paired devices and exact enrollment are authenticated for every slot.
+
+The Mac reads updates while the paired monitor is open, including with Recovery locked. It durably applies each update before moving forward. Account preserves the existing report freshness and revocation rules. Activity names the installation only when the authenticated receipt matches its independently verified outgoing transaction.
+
+#### Save and verify a private backup file
+
 On the owner device, open the public invitation independently of the delivered files. Select the private request and encrypted file individually in owner-private directories. Olivine compares the invitation to the authenticated request before saving the files to a separate owner-private directory. End the save action. Select the same invitation and saved directory in a new invocation and supply the separately held recovery code from an owner-private file or through the protected input. Olivine authenticates the saved file, compares the wallet, account, network, raw index and address, and checks the exact file digest before recording an acknowledgment. The public acknowledgment is a text document with the opaque reference and an owner signature.
 
 The originating side accepts only a valid acknowledgment for its saved request and separately pinned owner key. Success records backup verification for that request. Delivery, owner interaction and any wallet funding decision belong to the calling interface. The command itself never returns a funding address or changes spending or recovery permissions. See `olivine backup-handoff --help` for the local commands.

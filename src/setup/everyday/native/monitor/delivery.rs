@@ -8,7 +8,10 @@ use crate::{
     wallet_scan::TransactionRecord,
     wallet_state::hex,
 };
-use std::{io::ErrorKind, path::Path};
+use std::{
+    io::{self, ErrorKind},
+    path::Path,
+};
 
 const INBOX: &str = ".monitor-inbox";
 const PERMISSIONS: &str = "permissions";
@@ -152,6 +155,41 @@ fn while_pending(
     Some(permission)
 }
 
+fn ready_report<'a>(original: &Offer, bytes: &'a [u8]) -> Option<SignedReport<'a>> {
+    SignedReport::read(original, bytes)
+        .filter(|candidate| now().is_some_and(|now| candidate.permission.reported_at <= now))
+}
+
+fn apply_report(
+    directory: &PrivateDirectory,
+    state: &mut PrivateStateFile,
+    latest: Option<RetainedReports<'_>>,
+    delivered: SignedReport<'_>,
+) -> io::Result<Option<Permissions>> {
+    let Some(updated) = RetainedReports::updated(latest, delivered) else {
+        return Ok(latest.map(RetainedReports::effective));
+    };
+    directory.verify()?;
+    state.publish(&updated.encode())?;
+    Ok(Some(updated.effective()))
+}
+
+pub(super) fn retain_permissions(
+    directory: &PrivateDirectory,
+    original: &Offer,
+    bytes: &[u8],
+) -> io::Result<()> {
+    let invalid = || io::Error::from(ErrorKind::InvalidData);
+    let delivered = ready_report(original, bytes).ok_or_else(invalid)?;
+    directory.verify()?;
+    let mut state = PrivateStateFile::open(&directory.child(PERMISSIONS))?;
+    let saved = state.read_bounded(MAX_SAVED_PERMISSIONS)?;
+    let latest = RetainedReports::read(original, saved.as_deref()).map_err(|_| invalid())?;
+    apply_report(directory, &mut state, latest, delivered)?;
+    // Also finish a previous publication if it became visible before its sync.
+    directory.sync()
+}
+
 pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Option<Permissions> {
     selected.directory.verify().ok()?;
     let read_current = || match read_private_bounded(
@@ -168,10 +206,9 @@ pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Optio
     let Some(bytes) = read_inbox(root, &root.child(INBOX), PERMISSIONS, MAX_PROFILE) else {
         return current.map(RetainedReports::effective);
     };
-    let Some(delivered) = SignedReport::read(&selected.offer, &bytes).filter(|delivered| {
-        now().is_some_and(|now| delivered.permission.reported_at <= now)
-            && RetainedReports::updated(current, *delivered).is_some()
-    }) else {
+    let Some(delivered) = ready_report(&selected.offer, &bytes)
+        .filter(|delivered| RetainedReports::updated(current, *delivered).is_some())
+    else {
         return current.map(RetainedReports::effective);
     };
     let Ok(mut state) = PrivateStateFile::open(&selected.directory.child(PERMISSIONS)) else {
@@ -184,14 +221,8 @@ pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Optio
     };
     let saved = state.read_bounded(MAX_SAVED_PERMISSIONS).ok()?;
     let latest = RetainedReports::read(&selected.offer, saved.as_deref()).ok()?;
-    let Some(updated) = RetainedReports::updated(latest, delivered) else {
-        return latest.map(RetainedReports::effective);
-    };
-    if selected.directory.verify().is_ok() && state.publish(&updated.encode()).is_ok() {
-        Some(updated.effective())
-    } else {
-        while_pending(latest, delivered)
-    }
+    apply_report(&selected.directory, &mut state, latest, delivered)
+        .unwrap_or_else(|_| while_pending(latest, delivered))
 }
 
 fn read_inbox(root: &PrivateDirectory, path: &Path, name: &str, limit: usize) -> Option<Vec<u8>> {
@@ -208,6 +239,12 @@ fn match_payment(offer: &Offer, row: &TransactionRecord, bytes: &[u8]) -> Option
         && receipt.fee_sat == fee
         && receipt.amount_sat.checked_add(fee) == row.outgoing_sat.checked_sub(row.incoming_sat))
     .then_some(receipt)
+}
+
+pub(super) fn retain_receipt(directory: &PrivateDirectory, receipt: &Receipt) -> io::Result<()> {
+    directory.verify()?;
+    let receipts = PrivateDirectory::open_or_create(directory.child(RECEIPTS))?;
+    publish_exact(&receipts, &hex(&receipt.txid), receipt.bytes(), MAX_RECEIPT)
 }
 
 pub(super) fn payment(
@@ -233,9 +270,7 @@ pub(super) fn payment(
         MAX_RECEIPT,
     )?;
     let receipt = match_payment(&selected.offer, row, &delivered)?;
-    selected.directory.verify().ok()?;
-    let receipts = PrivateDirectory::open_or_create(receipts).ok()?;
-    publish_exact(&receipts, &name, receipt.bytes(), MAX_RECEIPT).ok()?;
+    retain_receipt(&selected.directory, &receipt).ok()?;
     Some(receipt.amount_sat)
 }
 

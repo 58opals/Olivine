@@ -4,6 +4,7 @@
 mod delivery;
 mod envelope;
 mod provision;
+mod updates;
 
 use super::{Identity, Result, Unavailable, disjoint, hpke, pairing_keys, random, retain, shared};
 use crate::{
@@ -33,6 +34,9 @@ use std::{
     io::{self, ErrorKind},
     path::Path,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use updates::{MonitorUpdate, receive_monitor_update_https};
+pub use updates::{MonitorUpdateKind, publish_monitor_update_https};
 
 const VERSION: u8 = 1;
 const NONCE_END: usize = 33;

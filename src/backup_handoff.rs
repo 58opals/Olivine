@@ -17,8 +17,13 @@ mod verified_pairing;
 
 #[cfg(target_os = "macos")]
 pub(crate) use code_check::{
-    RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup, parse_monitor_delivery,
-    receive_monitor_https, receive_recovery_backup_https, submit_monitor_proof_https,
+    MonitorUpdate, RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup,
+    parse_monitor_delivery, receive_monitor_https, receive_monitor_update_https,
+    receive_recovery_backup_https, submit_monitor_proof_https,
+};
+pub use code_check::{
+    MonitorUpdateKind, publish_monitor_https, publish_monitor_update_https,
+    publish_recovery_backup_https, receive_words_proof_https,
 };
 pub use code_check::{
     accept_https_recovery_code_check, accept_recovery_code_check,
@@ -26,9 +31,6 @@ pub use code_check::{
     confirm_https_recovery_code_check, confirm_recovery_code_check,
     confirm_sealed_recovery_code_check, offer_https_recovery_code_check, offer_recovery_code_check,
     offer_sealed_recovery_code_check,
-};
-pub use code_check::{
-    publish_monitor_https, publish_recovery_backup_https, receive_words_proof_https,
 };
 pub(crate) use funding::{
     FundingTarget, retain_funding_evidence, verify_funding_evidence,

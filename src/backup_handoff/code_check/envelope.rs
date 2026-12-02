@@ -42,7 +42,7 @@ impl Kind {
         }
     }
 
-    fn packet(self) -> Packet<ENVELOPE_LEN, OFFER_LEN> {
+    fn packet(self) -> Packet<'static, ENVELOPE_LEN, OFFER_LEN> {
         let (direction, binding, cache_name) = match self {
             Self::Offer => (1, [0; 32], "sealed-code-check-offer"),
             Self::Confirmation(hash) => (2, hash, "sealed-code-check-confirmation"),
@@ -76,7 +76,7 @@ const MONITOR_DOMAINS: Domains = Domains {
     cache: b"olivine/backup-handoff/monitor-envelope/cache/v1\0",
 };
 
-pub(super) const MONITOR: Packet<MONITOR_LEN, MONITOR_BUNDLE_LEN> = Packet {
+pub(super) const MONITOR: Packet<'static, MONITOR_LEN, MONITOR_BUNDLE_LEN> = Packet {
     magic: b"OLIVMSE1",
     domains: &MONITOR_DOMAINS,
     direction: 1,
@@ -84,7 +84,7 @@ pub(super) const MONITOR: Packet<MONITOR_LEN, MONITOR_BUNDLE_LEN> = Packet {
     cache_name: "sealed-monitor-enrollment",
 };
 
-pub(super) fn words_proof(request_hash: [u8; 32]) -> Packet<PROOF_LEN, WORDS_PROOF_LEN> {
+pub(super) fn words_proof(request_hash: [u8; 32]) -> Packet<'static, PROOF_LEN, WORDS_PROOF_LEN> {
     Packet {
         magic: b"OLIVMSE1",
         domains: &MONITOR_DOMAINS,
@@ -96,7 +96,7 @@ pub(super) fn words_proof(request_hash: [u8; 32]) -> Packet<PROOF_LEN, WORDS_PRO
 
 pub(super) fn recovery_backup(
     request_hash: [u8; 32],
-) -> Packet<RECOVERY_BACKUP_LEN, RECOVERY_BACKUP_BUNDLE_LEN> {
+) -> Packet<'static, RECOVERY_BACKUP_LEN, RECOVERY_BACKUP_BUNDLE_LEN> {
     Packet {
         magic: b"OLIVMSE1",
         domains: &MONITOR_DOMAINS,
@@ -106,12 +106,25 @@ pub(super) fn recovery_backup(
     }
 }
 
-pub(super) struct Packet<const WIRE: usize, const PLAIN: usize> {
+pub(super) fn monitor_update(
+    binding: [u8; 32],
+    cache_name: &str,
+) -> Packet<'_, MONITOR_LEN, MONITOR_BUNDLE_LEN> {
+    Packet {
+        magic: b"OLIVMSE1",
+        domains: &MONITOR_DOMAINS,
+        direction: 4,
+        binding,
+        cache_name,
+    }
+}
+
+pub(super) struct Packet<'a, const WIRE: usize, const PLAIN: usize> {
     magic: &'static [u8; MAGIC_LEN],
     domains: &'static Domains,
     direction: u8,
     binding: [u8; 32],
-    cache_name: &'static str,
+    cache_name: &'a str,
 }
 
 fn digest(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
@@ -123,7 +136,7 @@ fn digest(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     hash.finalize()
 }
 
-impl<const WIRE: usize, const PLAIN: usize> Packet<WIRE, PLAIN> {
+impl<const WIRE: usize, const PLAIN: usize> Packet<'_, WIRE, PLAIN> {
     const SIGNED_LEN: usize = WIRE - 64;
 
     fn context(&self, sender: &[u8; 33], receiver: &[u8; 33], recipient: &[u8; 32]) -> [u8; 32] {
@@ -215,6 +228,22 @@ impl<const WIRE: usize, const PLAIN: usize> Packet<WIRE, PLAIN> {
         })
         .map_err(|_| Unavailable)?;
         Ok(envelope)
+    }
+
+    /// Authenticate the exact prepared enrollment without creating a new one.
+    pub(super) fn require_retained(
+        &self,
+        pairing: &Path,
+        sender: &[u8; 33],
+        peer: &[u8; 33],
+        recipient: &[u8; 32],
+        record: &[u8],
+    ) -> Result<()> {
+        let context = self.context(sender, peer, recipient);
+        let binding = digest(self.domains.cache, &[&context, record]);
+        self.cached(pairing, &binding, sender, &context)?
+            .map(|_| ())
+            .ok_or(Unavailable)
     }
 
     /// Persist one immutable ciphertext before attempting any delivery.

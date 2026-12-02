@@ -25,6 +25,7 @@ const HELP: &str = "Olivine backup handoff
   olivine backup-handoff confirm-code-check-https PAIRING_DIR
   olivine backup-handoff accept-code-check-https PAIRING_DIR
   olivine backup-handoff publish-monitor-https PAIRING_DIR MONITOR_OFFER
+  olivine backup-handoff publish-monitor-update-https PAIRING_DIR ORIGINAL_OFFER SEQUENCE permissions|receipt RECORD
   olivine backup-handoff publish-recovery-backup-https PAIRING_DIR BACKUP_OUTBOX
   olivine backup-handoff receive-words-proof-https PAIRING_DIR
   olivine backup-handoff save PAIRING_DIR INVITATION_HEX REQUEST_FILE BACKUP_FILE SAVED_DIR
@@ -46,8 +47,11 @@ Configure-pairing-https is for trusted setup. It reads the bounded delivery
 configuration over a protected pipe and uses the established device pins.
 
 Publish-monitor-https sends the signed monitor offer and the pairing's retained
-original words request together. Receive-words-proof-https prints a proof only
-after verifying it against that original request.
+original words request together. Publish-monitor-update-https sends one signed
+permissions report or payment receipt for that enrollment. Start SEQUENCE at 1
+and advance it after an acknowledgment. Retry with the same sequence and record.
+Receive-words-proof-https prints a proof only after verifying it against the
+original request.
 
 On the issuing installation, use 'olivine setup issue-backup-handoff' to print a
 public invitation and stage the request and backup.oliv files. Transfer those
@@ -249,6 +253,32 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             backup_handoff::publish_monitor_https(Path::new(pairing), Path::new(offer)),
             b"Sealed monitor enrollment delivered.\n",
         ),
+        (Some("publish-monitor-update-https"), [pairing, offer, sequence, kind, record]) => {
+            let Some(sequence) = sequence
+                .to_str()
+                .filter(|digits| {
+                    !digits.starts_with('0') && digits.bytes().all(|b| b.is_ascii_digit())
+                })
+                .and_then(|digits| digits.parse().ok())
+            else {
+                return usage();
+            };
+            let kind = match kind.to_str() {
+                Some("permissions") => backup_handoff::MonitorUpdateKind::Permissions,
+                Some("receipt") => backup_handoff::MonitorUpdateKind::Receipt,
+                _ => return usage(),
+            };
+            status(
+                backup_handoff::publish_monitor_update_https(
+                    Path::new(pairing),
+                    Path::new(offer),
+                    sequence,
+                    kind,
+                    Path::new(record),
+                ),
+                b"Sealed monitor update delivered.\n",
+            )
+        }
         (Some("publish-recovery-backup-https"), [pairing, outbox]) => status(
             backup_handoff::publish_recovery_backup_https(Path::new(pairing), Path::new(outbox)),
             b"Sealed recovery backup delivered.\n",
