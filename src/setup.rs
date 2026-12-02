@@ -40,6 +40,7 @@ mod layout;
 mod lifecycle;
 mod mode;
 mod monitor_offer;
+mod monitor_recovery;
 mod owner_browser;
 mod pairing;
 mod peer_discovery;
@@ -116,6 +117,7 @@ Usage:
   olivine setup monitor-offer --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --operation-id ID --receive-end N --change-end N [--client NAME [--review-preference ask|default]]
   olivine setup monitor-receipt --directory ABS --pairing-directory ABS --offer ABS_FILE --outbox ABS --operation-id ID
   olivine setup enable-monitor-delivery --directory ABS --pairing-directory ABS --offer ABS_FILE --client NAME
+  olivine setup monitor-recovery-enrollment --directory ABS --pairing-directory ABS --outbox ABS --installation NAME --client NAME --operation-id ID --receive-end N --change-end N [--approved-plan SHA256] --stdio-unlock-fifo ABS (--peer IP:PORT | --https-tip ABS_URL ... | --receive-directory ABS)
   olivine setup monitor-review --directory ABS --client NAME --expected-connection HEX --review-preference ask|default|unavailable
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N
@@ -218,6 +220,7 @@ enum Invocation {
     PairWallet(pairing::Action),
     Monitor(monitor_offer::Action),
     MonitorDelivery(monitor_offer::Delivery),
+    MonitorRecovery(monitor_recovery::Enrollment),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
 }
@@ -534,6 +537,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     }
     if let Some(action @ ("enable-monitor-delivery" | "monitor-review")) = action.to_str() {
         return monitor_offer::Delivery::parse(action, options).map(Invocation::MonitorDelivery);
+    }
+    if action == "monitor-recovery-enrollment" {
+        return monitor_recovery::Enrollment::parse(options).map(Invocation::MonitorRecovery);
     }
     if matches!(action.to_str(), Some("install" | "uninstall")) {
         let archive = checkpoint::absolute_file(options.take("--archive"))?;
@@ -1126,6 +1132,7 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         Invocation::PairWallet(action) => return action.run(),
         Invocation::Monitor(action) => return action.run(),
         Invocation::MonitorDelivery(action) => return action.run(),
+        Invocation::MonitorRecovery(action) => return action.run(),
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
             return install::install(&archive, digest, destination.as_deref(), text);
         }

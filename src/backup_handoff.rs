@@ -16,6 +16,7 @@ mod proof;
 mod shared;
 mod verified_pairing;
 
+pub(crate) use code_check::RecoveryDelivery;
 #[cfg(target_os = "macos")]
 pub(crate) use code_check::{
     MonitorUpdate, RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup,
@@ -451,6 +452,16 @@ pub(crate) fn issue_words_for_source_via(
     embedded: Option<&EmbeddedClient>,
 ) -> Result<([u8; 33], Vec<u8>)> {
     let (identity, owner) = pairing_keys(pairing)?;
+    issue_words_for_recipient_via(pairing, source, &identity, &owner, embedded)
+}
+
+fn issue_words_for_recipient_via(
+    pairing: &Path,
+    source: SourceReceive<'_>,
+    identity: &Identity,
+    owner: &[u8; 33],
+    embedded: Option<&EmbeddedClient>,
+) -> Result<([u8; 33], Vec<u8>)> {
     let reply = read_source_operation(
         &source,
         embedded,
@@ -475,7 +486,7 @@ pub(crate) fn issue_words_for_source_via(
     );
     let request = if let Some(request) = signed_words_request(pairing)? {
         if request
-            .verify(&identity.public, &owner)
+            .verify(&identity.public, owner)
             .map_err(|_| Unavailable)?
             .binding()
             != binding
@@ -490,7 +501,7 @@ pub(crate) fn issue_words_for_source_via(
             binding,
             identity.secret.as_bytes(),
             &identity.public,
-            &owner,
+            owner,
         )
         .map_err(|_| Unavailable)?;
         establish(pairing, WORDS_REQUEST, &request.encode())?;

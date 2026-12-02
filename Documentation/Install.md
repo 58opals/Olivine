@@ -203,6 +203,14 @@ Run the Mac presentation tests from the source root with `swift test --package-p
 
 ### Monitor an installation from Olivine Wallet
 
+An owner-authorized setup integration can deliver the initial monitor and encrypted recovery backup together. After independently pairing the devices and configuring [private HTTPS delivery](Runtime.md#deliver-a-monitor-and-its-recovery-proof), the integration retains the original receive operation and calls `setup monitor-recovery-enrollment` with the private setup, pairing and outbox directories, installation and enrolled client names, original operation ID, and exclusive receive and change bounds. It supplies the wallet unlock through `--stdio-unlock-fifo` with the existing embedded chain options.
+
+With `--approved-plan` omitted, the command returns a JSON preview with status `awaitingOwnerApproval` and does not issue records or contact the service. The trusted integration compares the preview to its independent owner authorization for this recovery enrollment. It checks the network, wallet, HD account and generation, original operation and receive index, enrolled client, paired signing and backup recipient keys, and service URL and certificate trust. The preview identifies keys and service settings by SHA-256. `service_ca_sha256` is `null` for system trust. The plan digest binds the approved details but does not establish consent. Keep it and the protected unlock inside trusted setup and require the separate recovery authorization before invoking the command with `--approved-plan`.
+
+Close the authenticated stdio session before running the same invocation with the internally retained approved digest so setup can briefly open the wallet authority. The command retains the original signed account offer and words request, exports the encrypted backup for the paired owner, and sends both deliveries over verified HTTPS. `monitorRecoveryDelivered` means both uploads were acknowledged and later monitor updates enabled. It carries the same `plan_sha256` and no funding address. After interruption, retry with the same approved digest, private directories and receive operation. The retained requests and sealed records are reused. The owner uses **Add Monitor** and verifies the delivered backup under the Mac's separately unlocked **Recovery** tab. The integration keeps any plan comparison and retry out of the owner's terminal and out of chat. The backup can still be exported separately for independent owner storage.
+
+#### Separate export and delivery
+
 Set up the [authenticated backup handoff pairing](Runtime.md#private-backup-handoff) and retain the original installation receive request. On the installation, use protected vault input to export a public HD offer into an existing private outbox. The bounds are exclusive and must cover addresses already issued on both branches. Use the actual named client to include its effective grant.
 
 ```sh

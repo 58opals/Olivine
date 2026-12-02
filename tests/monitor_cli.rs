@@ -4,11 +4,14 @@
 use olivine::cashaddr::{self, Network};
 use olivine::{
     contextual::{Clock, Profile},
+    hash::sha256,
     wallet::Wallet,
 };
 use std::{
+    collections::BTreeMap,
     fs, io,
     io::Write,
+    net::TcpListener,
     os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
@@ -20,13 +23,30 @@ const VAULT: &[u8] = b"private synthetic monitor wallet passphrase";
 const PROFILE: Profile = Profile::Chipnet;
 const ACCOUNT_PATH: &str = "m/11'/1/7'";
 
+// A synthetic P-256 root with CA and keyCertSign set, valid 2020–2049. Its
+// private key was discarded. The preview validates this anchor offline.
+const DELIVERY_CA: &str = concat!(
+    "308201493081f0a003020102020101300a06082a8648ce3d040302301c311a301806035504030c11",
+    "4f6c6976696e65205465737420526f6f74301e170d3230303130313030303030305a170d34393132",
+    "33313233353935395a301c311a301806035504030c114f6c6976696e65205465737420526f6f7430",
+    "59301306072a8648ce3d020106082a8648ce3d03010703420004ad9a592705ea8ba1ecca50f91c8a",
+    "2a8b0721d568a58b61e75a6ede22efcec074481ae816bcb0c0c8162ac5bf74146693a0a115211868",
+    "ed907d90bccc02994fa6a3233021300f0603551d130101ff040530030101ff300e0603551d0f0101",
+    "ff040403020204300a06082a8648ce3d040302034800304502202a9a6844f5c63443c5446785b08e",
+    "a404e4d0845d2900cf35d77539c0c5542bc4022100ac6b5e4dc214294c9251a59f2d13c97da1448e",
+    "3ab710f58e42088db296a08549",
+);
+
 struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
-        let path = PathBuf::from(format!("/tmp/olivine-monitor-cli-{}", std::process::id()));
+    fn new(label: &str) -> Self {
+        let path = PathBuf::from(format!(
+            "/tmp/olivine-monitor-cli-{label}-{}",
+            std::process::id()
+        ));
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        Self(path)
+        Self(path.canonicalize().unwrap())
     }
 
     fn directory(&self, name: &str) -> PathBuf {
@@ -52,11 +72,15 @@ fn setup(source: &Path, action: &str) -> Command {
     command
 }
 
-fn with_vault(mut command: Command) -> Output {
+fn protected_input(bytes: &[u8]) -> io::PipeReader {
     let (reader, mut writer) = io::pipe().unwrap();
-    writer.write_all(VAULT).unwrap();
+    writer.write_all(bytes).unwrap();
     drop(writer);
-    command.stdin(reader).output().unwrap()
+    reader
+}
+
+fn with_vault(mut command: Command) -> Output {
+    command.stdin(protected_input(VAULT)).output().unwrap()
 }
 
 fn success(result: Output) -> String {
@@ -193,7 +217,7 @@ fn same_second_offers(
 
 #[test]
 fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
-    let scratch = Scratch::new();
+    let scratch = Scratch::new("offer");
     let source = scratch.0.join("linux");
     let mut init = setup(&source, "init");
     init.args(["--profile", PROFILE.name(), "--account-path", ACCOUNT_PATH]);
@@ -376,6 +400,222 @@ fn monitor_offer_binds_first_request_and_reopens_a_watch_only_account() {
     }
 }
 
+#[test]
+fn recovery_enrollment_previews_its_binding_and_refuses_unapproved_scope() {
+    let scratch = Scratch::new("recovery-enrollment");
+    let source = scratch.0.join("installation");
+    let blocks = scratch.directory("blocks");
+    let fifo = scratch.0.join("unlock");
+    success(
+        Command::new("mkfifo")
+            .args(["-m", "600"])
+            .arg(&fifo)
+            .output()
+            .unwrap(),
+    );
+    let embedded = [
+        "--stdio-unlock-fifo",
+        fifo.to_str().unwrap(),
+        "--receive-directory",
+        blocks.to_str().unwrap(),
+    ];
+    let mut provision = setup(&source, "dedicated");
+    provision
+        .args(["--profile", PROFILE.name(), "--client", "mcp"])
+        .args(embedded);
+    success(with_vault(provision));
+
+    let wallet_path = source.join("wallet");
+    let mut wallet = Wallet::open(&wallet_path, PROFILE).unwrap();
+    wallet.unlock(VAULT).unwrap();
+    let info = wallet.info().unwrap();
+    assert_eq!(info.receive_next, 0);
+    let now = Clock::Healthy(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    );
+    let first = wallet
+        .receive(info.account_id, PROFILE, [3; 32], now)
+        .unwrap();
+    let later = wallet
+        .receive(info.account_id, PROFILE, [4; 32], now)
+        .unwrap();
+    drop(wallet);
+
+    let runner = scratch.directory("runner-pairing");
+    let owner = scratch.directory("owner-pairing");
+    let outbox = scratch.directory("outbox");
+    let runner_public = cli_identity(&runner);
+    let introduction = scratch.0.join("installation-public-key.txt");
+    fs::write(&introduction, format!("{runner_public}\n")).unwrap();
+    success(
+        binary()
+            .args(["backup-handoff", "pair-owner"])
+            .arg(&owner)
+            .arg(&introduction)
+            .output()
+            .unwrap(),
+    );
+    let owner_public = fs::read_to_string(owner.join("owner-public-key.txt")).unwrap();
+    cli_pin(&runner, owner_public.trim());
+    let card = fs::read_to_string(owner.join("owner-code-key.txt")).unwrap();
+    let service = format!("https://delivery.invalid/v1/pairing/{}", "ab".repeat(32));
+    let ca_pin = hex(&sha256(&unhex(DELIVERY_CA)));
+    let config = format!(
+        r#"{{"url":"{service}","caSha256":"{ca_pin}","caDerHex":"{DELIVERY_CA}","peerRecipientCard":"{}"}}"#,
+        card.trim()
+    );
+    success(
+        binary()
+            .args(["backup-handoff", "configure-pairing-https"])
+            .arg(&runner)
+            .stdin(protected_input(config.as_bytes()))
+            .output()
+            .unwrap(),
+    );
+    // Any attempted connection reaches this loopback listener before DNS for
+    // the configured relay. No external service is involved.
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let run = |operation, end, approval, phrase| {
+        let mut command = setup(&source, "monitor-recovery-enrollment");
+        command
+            .arg("--pairing-directory")
+            .arg(&runner)
+            .arg("--outbox")
+            .arg(&outbox)
+            .args([
+                "--installation",
+                "Disposable runner",
+                "--client",
+                "mcp",
+                "--operation-id",
+                operation,
+                "--receive-end",
+                end,
+                "--change-end",
+                "2",
+            ])
+            .args(embedded)
+            .env(
+                "https_proxy",
+                format!("http://{}", proxy.local_addr().unwrap()),
+            )
+            .env_remove("no_proxy")
+            .env_remove("NO_PROXY");
+        if let Some(approval) = approval {
+            command.args(["--approved-plan", approval]);
+        }
+        with_unlock_fifo(command, &fifo, phrase)
+    };
+    let pairing_files = || {
+        fs::read_dir(&runner)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), sha256(&fs::read(entry.path()).unwrap()))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let before = pairing_files();
+    let wallet_snapshot = sha256(&fs::read(wallet_path.join("wallet.oliv")).unwrap());
+    let original = hex(&first.operation_id);
+    let preview = success(run(&original, "2", None, VAULT));
+    assert!(preview.contains(r#""schema_version":1"#));
+    assert_eq!(text_field(&preview, "status"), "awaitingOwnerApproval");
+    assert_eq!(text_field(&preview, "network"), PROFILE.name());
+    assert_eq!(text_field(&preview, "wallet_id"), hex(&info.wallet_id));
+    assert_eq!(text_field(&preview, "account_id"), hex(&info.account_id));
+    assert_eq!(text_field(&preview, "operation_id"), original);
+    assert!(preview.contains(r#""child_index":0,"#));
+    for (field, bytes) in [
+        ("source_signing_sha256", unhex(&runner_public)),
+        ("owner_signing_sha256", unhex(owner_public.trim())),
+        ("owner_recipient_sha256", unhex(&card[2..66])),
+        ("service_url_sha256", service.into_bytes()),
+        ("service_ca_sha256", unhex(DELIVERY_CA)),
+    ] {
+        assert_eq!(text_field(&preview, field), hex(&sha256(&bytes)), "{field}");
+    }
+    assert!(!preview.contains(&first.address));
+    let approved = text_field(&preview, "plan_sha256");
+    assert_eq!(unhex(approved).len(), 32);
+    assert!(success(run(&original, "2", None, VAULT)) == preview);
+
+    let wrong_plan = "00".repeat(32);
+    let later = hex(&later.operation_id);
+    for (operation, end, approval, phrase, reason) in [
+        (
+            original.as_str(),
+            "2",
+            Some(wrong_plan.as_str()),
+            VAULT,
+            "approved plan",
+        ),
+        (
+            original.as_str(),
+            "3",
+            Some(approved),
+            VAULT,
+            "approved plan",
+        ),
+        (
+            later.as_str(),
+            "2",
+            Some(approved),
+            VAULT,
+            "original receive operation",
+        ),
+        (
+            original.as_str(),
+            "2",
+            None,
+            &b"altered synthetic unlock"[..],
+            "original receive operation",
+        ),
+    ] {
+        let result = run(operation, end, approval, phrase);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8(result.stderr).unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+    assert_eq!(pairing_files(), before);
+    assert!(fs::read_dir(&outbox).unwrap().next().is_none());
+    assert_eq!(
+        sha256(&fs::read(wallet_path.join("wallet.oliv")).unwrap()),
+        wallet_snapshot
+    );
+    assert!(matches!(proxy.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock));
+}
+
+fn unhex(value: &str) -> Vec<u8> {
+    assert_eq!(value.len() % 2, 0);
+    (0..value.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&value[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn with_unlock_fifo(mut command: Command, fifo: &Path, phrase: &[u8]) -> Output {
+    let mut feeder = Command::new("/bin/sh")
+        .args(["-c", r#"exec /bin/cat > "$1""#, "unlock-fifo"])
+        .arg(fifo)
+        .stdin(protected_input(phrase))
+        .spawn()
+        .unwrap();
+    let result = command.stdin(Stdio::null()).output();
+    // A failed command can exit before it opens the FIFO. Reap its feeder in
+    // either case instead of leaving a blocked writer behind.
+    if feeder.try_wait().unwrap().is_none() {
+        let _ = feeder.kill();
+    }
+    feeder.wait().unwrap();
+    result.unwrap()
+}
+
 struct Runtime(Child);
 
 impl Runtime {
@@ -533,7 +773,6 @@ fn assert_active_review(response: &str, preference: Option<&str>) {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn text_field<'a>(response: &'a str, field: &str) -> &'a str {
     response
         .split_once(&format!(r#""{field}":""#))

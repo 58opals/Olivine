@@ -18,6 +18,7 @@ use crate::{
     },
     wallet_state::{hex, unhex},
 };
+pub(crate) use delivery::RecoveryDelivery;
 #[cfg(target_os = "macos")]
 pub(crate) use delivery::{
     RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup, parse_monitor_delivery,

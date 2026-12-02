@@ -273,7 +273,7 @@ impl Action {
     }
 }
 
-fn bound(flags: &mut Flags, flag: &str) -> Result<u32> {
+pub(super) fn bound(flags: &mut Flags, flag: &str) -> Result<u32> {
     flags
         .required(flag)?
         .to_str()

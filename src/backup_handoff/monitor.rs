@@ -478,7 +478,43 @@ pub(crate) fn export(
     bounds: (u32, u32),
     account: &Account,
 ) -> Result<()> {
-    disjoint(pairing, outbox)?;
+    let offer = signed_offer(pairing, profile, installation, client, bounds, account)?;
+    retain_offer(pairing, outbox, &offer, Offer::same_terms)
+}
+
+pub(crate) fn export_enrollment(
+    pairing: &Path,
+    outbox: &Path,
+    profile: Profile,
+    installation: &str,
+    client: &str,
+    bounds: (u32, u32),
+    account: &Account,
+) -> Result<()> {
+    let offer = signed_offer(
+        pairing,
+        profile,
+        installation,
+        Some(client),
+        bounds,
+        account,
+    )?;
+    retain_offer(pairing, outbox, &offer, |retained, proposed| {
+        // Permissions and scan start can change while delivery is interrupted.
+        retained.same_account(proposed)
+            && retained.receive_end == proposed.receive_end
+            && retained.change_end == proposed.change_end
+    })
+}
+
+fn signed_offer(
+    pairing: &Path,
+    profile: Profile,
+    installation: &str,
+    client: Option<&str>,
+    bounds: (u32, u32),
+    account: &Account,
+) -> Result<Offer> {
     if !valid_installation(installation) {
         return Err(Unavailable);
     }
@@ -510,9 +546,18 @@ pub(crate) fn export(
     body.extend(client.as_bytes());
     body.extend(account.path.to_string().as_bytes());
     let bytes = signed(&source, offer_domain(version)?, body)?;
-    let offer = Offer::verify(&bytes, &source.public)?;
+    Offer::verify(&bytes, &source.public)
+}
+
+fn retain_offer(
+    pairing: &Path,
+    outbox: &Path,
+    offer: &Offer,
+    same_terms: impl FnOnce(&Offer, &Offer) -> bool,
+) -> Result<()> {
+    disjoint(pairing, outbox)?;
     match read_private_bounded(outbox, OFFER_FILE, MAX_OFFER) {
-        Ok(existing) if Offer::verify(&existing, &source.public)?.same_terms(&offer) => Ok(()),
+        Ok(existing) if same_terms(&Offer::verify(&existing, &offer.source_pin)?, offer) => Ok(()),
         Err(error) if error.kind() == ErrorKind::NotFound => {
             establish(outbox, OFFER_FILE, offer.bytes())
         }

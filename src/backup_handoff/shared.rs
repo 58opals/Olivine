@@ -198,15 +198,29 @@ pub(crate) fn issue_shared_for_source_via(
     outbox: &Path,
     embedded: Option<&EmbeddedClient>,
 ) -> Result<[u8; 33]> {
-    disjoint(pairing, outbox)?;
-    disjoint(source.directory, outbox)?;
     let (identity, owner) = pairing_keys(pairing)?;
     let recipient = card_recipient(owner_code_card, &identity.public, &owner)?;
     super::code_check::check_confirmed_recipient(pairing, &recipient)?;
+    issue_shared_for_recipient_via(
+        pairing, source, &identity, &owner, &recipient, outbox, embedded,
+    )
+}
+
+pub(super) fn issue_shared_for_recipient_via(
+    pairing: &Path,
+    source: SourceReceive<'_>,
+    identity: &Identity,
+    owner: &[u8; 33],
+    recipient: &[u8; 32],
+    outbox: &Path,
+    embedded: Option<&EmbeddedClient>,
+) -> Result<[u8; 33]> {
+    disjoint(pairing, outbox)?;
+    disjoint(source.directory, outbox)?;
     let previous = optional_signed_request(pairing)?;
     if let Some(request) = &previous
         && request
-            .verify(&identity.public, &owner)
+            .verify(&identity.public, owner)
             .map_err(|_| Unavailable)?
             .encapsulation()
             .is_none()
@@ -215,9 +229,9 @@ pub(crate) fn issue_shared_for_source_via(
     }
     let mut binding = source.binding(operation_address(&source, embedded)?, [0; 32]);
     let (invitation, ephemeral, info) = pending(pairing, &source.recovery_generation, |id| {
-        context(id, binding, &identity.public, &owner, &recipient)
+        context(id, binding, &identity.public, owner, recipient)
     })?;
-    let (enc, raw) = hpke::sender(ephemeral.as_bytes(), &recipient, &info, EXPORTER_CONTEXT)
+    let (enc, raw) = hpke::sender(ephemeral.as_bytes(), recipient, &info, EXPORTER_CONTEXT)
         .ok_or(Unavailable)?;
     let code = portable(raw);
     let filename = format!(
@@ -241,7 +255,7 @@ pub(crate) fn issue_shared_for_source_via(
     }
     let request = if let Some(request) = previous {
         let verified = request
-            .verify(&identity.public, &owner)
+            .verify(&identity.public, owner)
             .map_err(|_| Unavailable)?;
         if request.invitation() != invitation
             || verified.binding() != binding
@@ -257,7 +271,7 @@ pub(crate) fn issue_shared_for_source_via(
             enc,
             identity.secret.as_bytes(),
             &identity.public,
-            &owner,
+            owner,
         )
         .map_err(|_| Unavailable)?;
         establish(pairing, REQUEST, &request.encode())?;

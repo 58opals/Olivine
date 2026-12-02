@@ -242,6 +242,18 @@ pub(super) fn with_funding_owner<T>(
     run_owner(layout, options, Purpose::FundingView, action)
 }
 
+pub(super) fn with_owner_unlock<T>(
+    layout: &mut Layout,
+    options: &Options,
+    unlock: UnlockMaterial,
+    action: impl FnOnce(&Layout) -> Result<T>,
+) -> Result<T> {
+    run_authority(layout, options, Purpose::Setup, |layout| {
+        Owner::unlocked(layout, unlock_with(layout, unlock)?)?;
+        action(layout)
+    })
+}
+
 fn run_owner<T>(
     layout: &mut Layout,
     options: Option<&Options>,

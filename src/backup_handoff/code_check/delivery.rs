@@ -3,19 +3,20 @@
 #[cfg(target_os = "macos")]
 use super::super::monitor_binding;
 use super::super::{
-    BACKUP, Binding, MAX_SIGNED_REQUEST_LEN, REQUEST, SignedRequest, VerifiedRequest,
-    WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof, match_monitor_request, monitor,
-    read_owner_selected, shared,
+    BACKUP, Binding, Identity, MAX_SIGNED_REQUEST_LEN, REQUEST, SignedRequest, SourceReceive,
+    VerifiedRequest, WORDS_PROOF_LEN, WORDS_REQUEST, WORDS_REQUEST_LEN, WordsProof,
+    issue_words_for_recipient_via, match_monitor_request, monitor, read_owner_selected, shared,
 };
 use super::{
-    Result, Sealed, Unavailable, accept_sealed_confirmation, envelope, load_intent,
-    paired_identities, recipient_secret, sealed_confirmation, sealed_offer,
+    Result, Sealed, Unavailable, accept_sealed_confirmation, check_confirmed_recipient, digest,
+    envelope, load_intent, paired_identities, recipient_secret, sealed_confirmation, sealed_offer,
 };
 use crate::{
     custody::{Header, Kind},
     hash::sha256,
     https::{self, Endpoint},
     json::{self, Limits, Value},
+    runtime::EmbeddedClient,
     wallet_disk::{read_private_bounded, read_private_fixed},
     wallet_state::{hex, unhex},
 };
@@ -30,6 +31,7 @@ const MAILBOX_PATH: &str = "/v1/pairing/";
 const MONITOR_ENROLLMENT: &str = "monitor-enrollment";
 const WORDS_PROOF: &str = "words-proof";
 const RECOVERY_BACKUP: &str = "recovery-backup";
+const RECOVERY_DELIVERY_DOMAIN: &[u8] = b"olivine/backup-handoff/recovery-delivery/v1\0";
 pub(crate) const RECOVERY_BACKUP_BUNDLE_LEN: usize = envelope::RECOVERY_BACKUP_BUNDLE_LEN;
 const BACKUP_PREFIX_LEN: usize = MAX_SIGNED_REQUEST_LEN + 2;
 const MAX_RECOVERY_BACKUP: usize = RECOVERY_BACKUP_BUNDLE_LEN - BACKUP_PREFIX_LEN;
@@ -148,6 +150,151 @@ impl Service {
     }
 }
 
+/// The authenticated peer and configured HTTPS route for one recovery enrollment.
+pub(crate) struct RecoveryDelivery {
+    service: Service,
+    source: Identity,
+    owner: [u8; 33],
+    recipient: [u8; 32],
+}
+
+pub(crate) struct RecoveryDeliveryPins {
+    pub(crate) source_signing_sha256: [u8; 32],
+    pub(crate) owner_signing_sha256: [u8; 32],
+    pub(crate) owner_recipient_sha256: [u8; 32],
+    pub(crate) service_url_sha256: [u8; 32],
+    pub(crate) service_ca_sha256: Option<[u8; 32]>,
+}
+
+impl RecoveryDelivery {
+    pub(crate) fn load(pairing: &Path) -> Result<Self> {
+        let delivery = Self::for_publication(pairing)?;
+        check_confirmed_recipient(pairing, &delivery.recipient)?;
+        if https::x25519::shared_secret(&[42; 32], &delivery.recipient).is_none() {
+            return Err(Unavailable);
+        }
+        https::validate_pairing_configuration(
+            &delivery.service.offer,
+            delivery.service.ca.as_deref(),
+        )
+        .map_err(|_| Unavailable)?;
+        Ok(delivery)
+    }
+
+    fn for_publication(pairing: &Path) -> Result<Self> {
+        let (source, owner) = paired_identities(pairing)?;
+        let service = Service::load(pairing)?;
+        let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
+        Ok(Self {
+            service,
+            source,
+            owner,
+            recipient,
+        })
+    }
+
+    pub(crate) fn commitment(&self) -> [u8; 32] {
+        let ca = self.service.ca.as_deref().map(sha256);
+        digest(
+            RECOVERY_DELIVERY_DOMAIN,
+            &self.source.public,
+            &self.owner,
+            &[
+                &self.recipient,
+                &[u8::from(ca.is_some())],
+                &ca.unwrap_or_default(),
+                self.service.base.as_bytes(),
+            ],
+        )
+    }
+
+    pub(crate) fn pins(&self) -> RecoveryDeliveryPins {
+        RecoveryDeliveryPins {
+            source_signing_sha256: sha256(&self.source.public),
+            owner_signing_sha256: sha256(&self.owner),
+            owner_recipient_sha256: sha256(&self.recipient),
+            service_url_sha256: sha256(self.service.base.as_bytes()),
+            service_ca_sha256: self.service.ca.as_deref().map(sha256),
+        }
+    }
+
+    pub(crate) fn issue_words(
+        &self,
+        pairing: &Path,
+        source: SourceReceive<'_>,
+        embedded: Option<&EmbeddedClient>,
+    ) -> Result<()> {
+        issue_words_for_recipient_via(pairing, source, &self.source, &self.owner, embedded)?;
+        Ok(())
+    }
+
+    pub(crate) fn issue_backup(
+        &self,
+        pairing: &Path,
+        source: SourceReceive<'_>,
+        outbox: &Path,
+        embedded: Option<&EmbeddedClient>,
+    ) -> Result<()> {
+        shared::issue_shared_for_recipient_via(
+            pairing,
+            source,
+            &self.source,
+            &self.owner,
+            &self.recipient,
+            outbox,
+            embedded,
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn publish_monitor(&self, pairing: &Path, offer_file: &Path) -> Result<()> {
+        let endpoint = self.service.route(MONITOR_ENROLLMENT)?;
+        let enrollment = monitor_enrollment(pairing, offer_file, &self.source.public, &self.owner)?;
+        let packet = envelope::MONITOR.retain(
+            pairing,
+            &self.source,
+            &self.owner,
+            &self.recipient,
+            &enrollment.bundle,
+        )?;
+        self.service.submit(&endpoint, &packet)
+    }
+
+    pub(crate) fn publish_backup(&self, pairing: &Path, outbox: &Path) -> Result<()> {
+        let words_request = retained_words_request(pairing)?;
+        let original =
+            authenticate_words(&words_request, &self.source.public, &self.owner)?.binding();
+
+        let request = read_private_fixed::<MAX_SIGNED_REQUEST_LEN>(pairing, REQUEST)
+            .map_err(|_| Unavailable)?;
+        let exported = read_private_fixed::<MAX_SIGNED_REQUEST_LEN>(outbox, REQUEST)
+            .map_err(|_| Unavailable)?;
+        if request != exported {
+            return Err(Unavailable);
+        }
+        let package =
+            read_private_bounded(outbox, BACKUP, MAX_RECOVERY_BACKUP).map_err(|_| Unavailable)?;
+        authenticate_shared_backup(
+            &request,
+            &package,
+            original,
+            &self.source.public,
+            &self.owner,
+        )?;
+
+        let endpoint = self.service.route(RECOVERY_BACKUP)?;
+        let bundle = pack_recovery_backup(&request, &package)?;
+        let packet = envelope::recovery_backup(sha256(&words_request)).retain(
+            pairing,
+            &self.source,
+            &self.owner,
+            &self.recipient,
+            &bundle,
+        )?;
+        self.service.submit(&endpoint, &packet)
+    }
+}
+
 /// Upload the already-paired installation's retained encrypted offer.
 pub fn offer_https_recovery_code_check(pairing: &Path) -> Result<()> {
     let service = Service::load(pairing)?;
@@ -175,14 +322,7 @@ pub fn accept_https_recovery_code_check(pairing: &Path) -> Result<()> {
 
 /// Send the signed monitor offer together with this pairing's exact words request.
 pub fn publish_monitor_https(pairing: &Path, offer_file: &Path) -> Result<()> {
-    let (source, owner) = paired_identities(pairing)?;
-    let service = Service::load(pairing)?;
-    let endpoint = service.route(MONITOR_ENROLLMENT)?;
-    let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
-    let enrollment = monitor_enrollment(pairing, offer_file, &source.public, &owner)?;
-    let packet =
-        envelope::MONITOR.retain(pairing, &source, &owner, &recipient, &enrollment.bundle)?;
-    service.submit(&endpoint, &packet)
+    RecoveryDelivery::for_publication(pairing)?.publish_monitor(pairing, offer_file)
 }
 
 pub(super) struct MonitorEnrollment {
@@ -313,28 +453,7 @@ pub(crate) fn submit_monitor_proof_https(
 
 /// Publish the installation's exact retained shared backup for its original receive.
 pub fn publish_recovery_backup_https(pairing: &Path, outbox: &Path) -> Result<()> {
-    let (source, owner) = paired_identities(pairing)?;
-    let words_request = retained_words_request(pairing)?;
-    let original = authenticate_words(&words_request, &source.public, &owner)?.binding();
-
-    let request =
-        read_private_fixed::<MAX_SIGNED_REQUEST_LEN>(pairing, REQUEST).map_err(|_| Unavailable)?;
-    let exported =
-        read_private_fixed::<MAX_SIGNED_REQUEST_LEN>(outbox, REQUEST).map_err(|_| Unavailable)?;
-    if request != exported {
-        return Err(Unavailable);
-    }
-    let package =
-        read_private_bounded(outbox, BACKUP, MAX_RECOVERY_BACKUP).map_err(|_| Unavailable)?;
-    authenticate_shared_backup(&request, &package, original, &source.public, &owner)?;
-
-    let service = Service::load(pairing)?;
-    let endpoint = service.route(RECOVERY_BACKUP)?;
-    let recipient = shared::card_recipient(&pairing.join(PEER_CARD), &source.public, &owner)?;
-    let bundle = pack_recovery_backup(&request, &package)?;
-    let packet = envelope::recovery_backup(sha256(&words_request))
-        .retain(pairing, &source, &owner, &recipient, &bundle)?;
-    service.submit(&endpoint, &packet)
+    RecoveryDelivery::for_publication(pairing)?.publish_backup(pairing, outbox)
 }
 
 fn pack_recovery_backup(
