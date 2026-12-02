@@ -1,4 +1,4 @@
-//! The owner's ordinary wallet, served in a protected local browser session.
+//! The owner's ordinary wallet for the native app and local browser sessions.
 
 use super::{
     Layout, MnemonicOptions, Owner, Result, SeedSetup, Wallet, create_layout_with, first_run,
@@ -33,20 +33,24 @@ const UNAVAILABLE: &str = "The selected wallet is unavailable. Reopen it to conf
 const FORM: &str =
     "The wallet form could not be verified. Open the current wallet page and try again.";
 
-#[derive(PartialEq, Eq)]
 pub(super) enum Mode {
     PrintUrl,
+    #[cfg(target_os = "macos")]
     AppSession,
 }
 
 pub(super) fn open(directory: Option<OsString>, mode: Mode) -> Result<()> {
-    #[cfg(not(target_os = "macos"))]
-    if mode != Mode::PrintUrl || directory.is_none() {
-        return Err("On this platform, choose an explicit --directory and --print-url.");
+    match mode {
+        Mode::PrintUrl => open_browser(directory),
+        #[cfg(target_os = "macos")]
+        Mode::AppSession => native::open(directory),
     }
-    #[cfg(target_os = "macos")]
-    if mode == Mode::AppSession {
-        return native::open(directory);
+}
+
+fn open_browser(directory: Option<OsString>) -> Result<()> {
+    #[cfg(not(target_os = "macos"))]
+    if directory.is_none() {
+        return Err("On this platform, choose an explicit --directory and --print-url.");
     }
     let mut session = Session::open(directory)?;
     let server = Server::bind(nonce()?).map_err(|_| "Could not open a local wallet session.")?;

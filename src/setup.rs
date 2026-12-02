@@ -504,7 +504,8 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         }
         let mode = match flags {
             (true, false) => everyday::Mode::PrintUrl,
-            (false, true) if cfg!(target_os = "macos") => everyday::Mode::AppSession,
+            #[cfg(target_os = "macos")]
+            (false, true) => everyday::Mode::AppSession,
             (false, false) => {
                 return Err(if cfg!(target_os = "macos") {
                     "Open Olivine.app, or run 'olivine setup wallet --print-url' for a local browser session."

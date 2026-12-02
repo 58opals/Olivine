@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import Observation
 
-struct WalletReply: Decodable {
+private struct WalletReply: Decodable {
     let names: [String]
     let messages: [String]
     let wallet: WalletOverview?
@@ -92,16 +92,16 @@ final class WalletSession {
     private(set) var notices: [String] = []
     private(set) var error: String?
     private(set) var isBusy = false
-    private(set) var isOpen = false
     var backup: RecoveryBackup?
+    var isOpen: Bool { connection != nil }
 
     private let executable: URL?
     private let directory: URL?
-    private var child: Process?
+    @ObservationIgnored private var child: Process?
     private var connection: WalletConnection?
-    private var refreshing = false
-    private var actionVersion = 0
-    private var reopenRequested = false
+    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var actionVersion = 0
+    @ObservationIgnored private var reopenRequested = false
 
     init(executable: URL? = Bundle.main.url(forAuxiliaryExecutable: "olivine"), directory: URL? = nil) {
         self.executable = executable
@@ -145,7 +145,6 @@ final class WalletSession {
         }
         child = process
         connection = WalletConnection(requests: input.fileHandleForWriting, replies: output.fileHandleForReading)
-        isOpen = true
         send("snapshot")
     }
 
@@ -223,7 +222,6 @@ final class WalletSession {
         payment = nil
         backup = nil
         isBusy = false
-        isOpen = false
         refreshing = false
     }
 

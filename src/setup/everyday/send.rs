@@ -535,18 +535,18 @@ pub(super) fn render(session: &Session, selected: &Selected, html: &mut String) 
 pub(super) fn native_snapshot(selected: &Selected) -> Result<Value> {
     let owner = selected.owner()?;
     let journal = Journal::open(selected)?;
-    let Entry::Active(send) = &journal.entry else {
-        let Entry::Idle(ticket) = journal.entry else {
-            unreachable!()
-        };
-        return Ok(object([
-            ("ticket", string(hex(&ticket))),
-            ("canPrepare", Value::Bool(true)),
-            ("canReview", Value::Bool(false)),
-            ("canResume", Value::Bool(false)),
-            ("canClear", Value::Bool(false)),
-            ("notices", Value::Array(Vec::new())),
-        ]));
+    let send = match &journal.entry {
+        Entry::Active(send) => send,
+        Entry::Idle(ticket) => {
+            return Ok(object([
+                ("ticket", string(hex(ticket))),
+                ("canPrepare", Value::Bool(true)),
+                ("canReview", Value::Bool(false)),
+                ("canResume", Value::Bool(false)),
+                ("canClear", Value::Bool(false)),
+                ("notices", Value::Array(Vec::new())),
+            ]));
+        }
     };
     let adapter = EverydayPayment::open(&owner, selected.account_id, CLIENT)?;
     let mut notices = Vec::new();
@@ -601,18 +601,18 @@ fn native_payment(send: &Send, view: PaymentView, notices: Vec<String>) -> Value
 fn render_content(session: &Session, selected: &Selected, html: &mut String) -> Result<()> {
     let owner = selected.owner()?;
     let journal = Journal::open(selected)?;
-    let Entry::Active(send) = &journal.entry else {
-        let Entry::Idle(ticket) = journal.entry else {
-            unreachable!()
-        };
-        action_form(session, html, PREPARE, ticket);
-        html.push_str(concat!(
-            r#"<label>Recipient CashAddr <input name="recipient" spellcheck="false" required></label>"#,
-            r#"<label>Amount in satoshis <input name="amount_sat" inputmode="numeric" pattern="[0-9]+" required></label>"#,
-            r#"<label>Maximum fee in satoshis (optional) <input name="max_fee_sat" inputmode="numeric" pattern="[0-9]+"></label>"#,
-        ));
-        button(html, "Preview payment");
-        return Ok(());
+    let send = match &journal.entry {
+        Entry::Active(send) => send,
+        Entry::Idle(ticket) => {
+            action_form(session, html, PREPARE, *ticket);
+            html.push_str(concat!(
+                r#"<label>Recipient CashAddr <input name="recipient" spellcheck="false" required></label>"#,
+                r#"<label>Amount in satoshis <input name="amount_sat" inputmode="numeric" pattern="[0-9]+" required></label>"#,
+                r#"<label>Maximum fee in satoshis (optional) <input name="max_fee_sat" inputmode="numeric" pattern="[0-9]+"></label>"#,
+            ));
+            button(html, "Preview payment");
+            return Ok(());
+        }
     };
     paragraph(html, &format!("Recipient {}", send.recipient));
     paragraph(html, &format!("Amount {} sat", send.amount_sat));

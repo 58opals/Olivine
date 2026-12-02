@@ -33,7 +33,7 @@ struct WalletWindow: View {
                     .foregroundStyle(.red)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            ForEach(Array(session.notices.enumerated()), id: \.offset) { _, notice in
+            ForEach(session.notices.enumerated(), id: \.offset) { _, notice in
                 Text(notice).padding(.horizontal, 22)
             }
             if let wallet = session.wallet {
@@ -93,9 +93,7 @@ struct WalletWindow: View {
                         ForEach(session.names, id: \.self) { Text($0).tag($0) }
                     }
                     SecureField("Vault passphrase", text: $vault)
-                    DisclosureGroup("Vault Passphrase Format") {
-                        VaultFormatPicker(format: $vaultFormat)
-                    }
+                    VaultFormatControl(format: $vaultFormat)
                     Button("Unlock") {
                         session.send("open", ["name": selectedName, "vault": vault, "vault-format": vaultFormat])
                         vault = ""
@@ -191,7 +189,7 @@ private struct WalletDashboard: View {
     private var paymentSection: some View {
         Section("Send") {
             if let payment {
-                ForEach(Array((payment.notices ?? []).enumerated()), id: \.offset) { _, notice in
+                ForEach((payment.notices ?? []).enumerated(), id: \.offset) { _, notice in
                     Text(notice).foregroundStyle(.secondary)
                 }
                 if payment.canPrepare {
@@ -294,9 +292,7 @@ private struct AccountForm: View {
                     }
                     SecureField("Vault passphrase", text: $vault)
                     SecureField("Confirm vault passphrase", text: $confirmation)
-                    DisclosureGroup("Vault Passphrase Format") {
-                        VaultFormatPicker(format: $vaultFormat)
-                    }
+                    VaultFormatControl(format: $vaultFormat)
                 }
                 if mode == .pair {
                     Section("Private Handoff") {
@@ -379,18 +375,20 @@ private struct AccountForm: View {
     }
 }
 
-private struct VaultFormatPicker: View {
+private struct VaultFormatControl: View {
     @Binding var format: String
 
     var body: some View {
-        Picker("Format", selection: $format) {
-            Text("Single line").tag("single-line")
-            Text("Raw bytes hex").tag("raw-hex")
+        DisclosureGroup("Vault Passphrase Format") {
+            Picker("Format", selection: $format) {
+                Text("Single line").tag("single-line")
+                Text("Raw bytes hex").tag("raw-hex")
+            }
         }
     }
 }
 
-private enum ProtectedAction: String, Identifiable {
+private enum ProtectedAction: Identifiable {
     case backup, connect
 
     var id: Self { self }
@@ -410,7 +408,7 @@ private struct ProtectedForm: View {
         Form {
             Section(action.title) {
                 SecureField("Vault passphrase", text: $vault)
-                DisclosureGroup("Vault Passphrase Format") { VaultFormatPicker(format: $format) }
+                VaultFormatControl(format: $format)
             }
             HStack {
                 Spacer()
