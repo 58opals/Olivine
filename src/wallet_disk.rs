@@ -10,7 +10,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -21,9 +21,19 @@ pub(crate) const ENDPOINT_RECORD_LEN: usize = 168;
 pub(crate) struct Directory {
     pub path: PathBuf,
     owner: u32,
-    _lock: File,
+    lock: Arc<WriterLock>,
     directory: File,
     sources: Mutex<SourcePins>,
+}
+
+struct WriterLock(File);
+
+impl Drop for WriterLock {
+    fn drop(&mut self) {
+        // A child can briefly retain the descriptor before exec. Release the
+        // lock once the last wallet writer or listener lease has finished.
+        let _ = self.0.unlock();
+    }
 }
 
 #[derive(Default)]
@@ -64,7 +74,7 @@ pub(crate) struct WriterLease {
     path: PathBuf,
     owner: u32,
     directory: File,
-    lock: File,
+    lock: Arc<WriterLock>,
 }
 pub(crate) struct PublishError {
     pub error: io::Error,
@@ -177,7 +187,7 @@ impl WriterLease {
         self.owner
     }
     pub(crate) fn verify_current(&self) -> io::Result<()> {
-        verify_writer(&self.path, self.owner, &self.directory, &self.lock)
+        verify_writer(&self.path, self.owner, &self.directory, &self.lock.0)
     }
 
     #[cfg(target_os = "macos")]
@@ -187,22 +197,23 @@ impl WriterLease {
 
     pub(crate) fn endpoint_context(&self) -> io::Result<(fs::Metadata, fs::Metadata)> {
         self.verify_current()?;
-        let context = (self.directory.metadata()?, self.lock.metadata()?);
+        let context = (self.directory.metadata()?, self.lock.0.metadata()?);
         self.verify_current()?;
         Ok(context)
     }
 
     pub(crate) fn endpoint_record(&self) -> io::Result<[u8; ENDPOINT_RECORD_LEN]> {
         self.verify_current()?;
-        let before = self.lock.metadata()?;
+        let file = &self.lock.0;
+        let before = file.metadata()?;
         if before.len() != ENDPOINT_RECORD_LEN as u64 {
             return Err(invalid());
         }
         let mut record = [0; ENDPOINT_RECORD_LEN];
-        self.lock.read_exact_at(&mut record, 0)?;
+        file.read_exact_at(&mut record, 0)?;
         let mut extra = [0];
-        if self.lock.read_at(&mut extra, ENDPOINT_RECORD_LEN as u64)? != 0
-            || !same_read(&before, &self.lock.metadata()?)
+        if file.read_at(&mut extra, ENDPOINT_RECORD_LEN as u64)? != 0
+            || !same_read(&before, &file.metadata()?)
         {
             return Err(invalid());
         }
@@ -215,9 +226,9 @@ impl WriterLease {
         record: &[u8; ENDPOINT_RECORD_LEN],
     ) -> io::Result<()> {
         self.verify_current()?;
-        self.lock.write_all_at(record, 0)?;
-        self.lock.set_len(ENDPOINT_RECORD_LEN as u64)?;
-        self.lock.sync_all()?;
+        self.lock.0.write_all_at(record, 0)?;
+        self.lock.0.set_len(ENDPOINT_RECORD_LEN as u64)?;
+        self.lock.0.sync_all()?;
         self.directory.sync_all()?;
         if &self.endpoint_record()? != record {
             return Err(invalid());
@@ -238,8 +249,8 @@ impl WriterLease {
         if &self.endpoint_record()? != expected {
             return Err(invalid());
         }
-        self.lock.set_len(0)?;
-        self.lock.sync_all()?;
+        self.lock.0.set_len(0)?;
+        self.lock.0.sync_all()?;
         self.verify_current()
     }
 }
@@ -295,7 +306,7 @@ impl Directory {
         let result = Self {
             path: path.to_owned(),
             owner,
-            _lock: lock,
+            lock: Arc::new(WriterLock(lock)),
             directory,
             sources: Mutex::new(SourcePins::default()),
         };
@@ -309,7 +320,7 @@ impl Directory {
         Ok(result)
     }
     fn ensure_current(&self) -> io::Result<()> {
-        verify_writer(&self.path, self.owner, &self.directory, &self._lock)
+        verify_writer(&self.path, self.owner, &self.directory, &self.lock.0)
     }
     fn verify_destination(
         &self,
@@ -352,7 +363,7 @@ impl Directory {
             path: self.path.clone(),
             owner: self.owner,
             directory: self.directory.try_clone()?,
-            lock: self._lock.try_clone()?,
+            lock: Arc::clone(&self.lock),
         };
         lease.verify_current()?;
         Ok(lease)
@@ -426,7 +437,7 @@ impl Directory {
     pub(crate) fn seal_binding(&self) -> io::Result<SealBinding> {
         self.ensure_current()?;
         let root = self.directory.metadata()?;
-        let lock = self._lock.metadata()?;
+        let lock = self.lock.0.metadata()?;
         if lock.len() != 0 {
             return Err(invalid());
         }
@@ -854,6 +865,25 @@ mod conformance;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_wallet_writer_releases_lock_even_with_a_duplicate_descriptor() {
+        let scratch = crate::test_fixture::ScratchDirectory::new("wallet-writer");
+        let path = scratch.path("wallet");
+        let directory = Directory::create(&path).unwrap();
+        let lease = directory.writer_lease().unwrap();
+        // Model a child retaining the open file description before exec.
+        let inherited = directory.lock.0.try_clone().unwrap();
+        drop(directory);
+        assert!(matches!(
+            Directory::open(&path),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock
+        ));
+        drop(lease);
+        Directory::open(&path).unwrap();
+        drop(inherited);
+    }
+
     #[test]
     fn publication_is_create_only_and_durability_errors_distinguish_commit() {
         let path = std::env::temp_dir().join(format!(
@@ -932,9 +962,9 @@ mod tests {
         File::create(path.join("owner.sock")).unwrap();
         assert!(dir.seal_binding().is_err());
         fs::remove_file(path.join("owner.sock")).unwrap();
-        dir._lock.set_len(1).unwrap();
+        dir.lock.0.set_len(1).unwrap();
         assert!(dir.seal_binding().is_err());
-        dir._lock.set_len(0).unwrap();
+        dir.lock.0.set_len(0).unwrap();
         drop(dir);
         let dir = Directory::open_existing(&path).unwrap();
         assert!(dir.seal_binding().unwrap() == binding);
