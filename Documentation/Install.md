@@ -199,6 +199,42 @@ codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 ```
 
+For private Finder delivery, package the signed bundle from the same directory. The recipe stages only the app's signed files and required directories. It uses mode `0755` for directories and executables, mode `0644` for other files, and timestamps of 2000-01-01 00:00 UTC. Choose a new ZIP path for each run.
+
+```sh
+(
+  set -eu
+  umask 022
+  export LC_ALL=C TZ=UTC
+  unset ZIP ZIPOPT
+  app="$PWD/Olivine.app"
+  archive="$PWD/Olivine-macOS-arm64.zip"
+  test ! -e "$archive"
+  /usr/bin/codesign --verify --deep --strict "$app"
+  stage="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/olivine-package.XXXXXXXX")"
+  trap 'rm -rf -- "$stage"' EXIT
+
+  bundle="$stage/Olivine.app"
+  /usr/bin/install -d -m 0755 "$bundle/Contents/MacOS" \
+    "$bundle/Contents/Resources" "$bundle/Contents/_CodeSignature"
+  /usr/bin/install -m 0755 "$app/Contents/MacOS/OlivineApp" \
+    "$app/Contents/MacOS/olivine" "$bundle/Contents/MacOS/"
+  /usr/bin/install -m 0644 "$app/Contents/Info.plist" "$bundle/Contents/"
+  /usr/bin/install -m 0644 "$app/Contents/Resources/LICENSE" \
+    "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" "$bundle/Contents/Resources/"
+  /usr/bin/install -m 0644 "$app/Contents/_CodeSignature/CodeResources" \
+    "$bundle/Contents/_CodeSignature/"
+  /usr/bin/codesign --verify --deep --strict "$bundle"
+
+  cd "$stage"
+  /usr/bin/find Olivine.app -exec /usr/bin/touch -t 200001010000 {} +
+  /usr/bin/find Olivine.app -print | /usr/bin/sort | /usr/bin/zip -X -q "$archive" -@
+  /usr/bin/shasum -a 256 "$archive"
+)
+```
+
+In Finder, double-click the ZIP, then drag `Olivine.app` to Applications.
+
 Run the Mac presentation tests from the source root with `swift test --package-path Packaging/macOS --scratch-path "$PWD/target/mac-swift-tests"`.
 
 ### Monitor an installation from Olivine Wallet
