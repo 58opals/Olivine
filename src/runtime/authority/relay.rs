@@ -19,6 +19,41 @@ use crate::{
 };
 use std::time::Duration;
 
+/// Tests the configured relay's authenticated transport without sending HTTP.
+pub(super) struct RelayProbe {
+    pending: Option<Post>,
+    next: Instant,
+}
+
+impl RelayProbe {
+    pub(super) fn new() -> Self {
+        Self {
+            pending: None,
+            next: Instant::now(),
+        }
+    }
+
+    fn poll(&mut self, endpoint: &crate::https::Endpoint) -> Option<Option<Instant>> {
+        let now = Instant::now();
+        if self.pending.is_none() {
+            if now < self.next {
+                return None;
+            }
+            self.next = now + Duration::from_secs(10);
+            self.pending =
+                crate::https::prepare_post(endpoint, 0, now + Duration::from_secs(15)).ok();
+            if self.pending.is_none() {
+                return Some(None);
+            }
+        }
+        let outcome = self.pending.as_mut()?.poll_ready()?;
+        // Drop cancels the authenticated connection before any body handoff.
+        self.pending = None;
+        self.next = now + Duration::from_secs(10);
+        Some(outcome.ok().map(|()| now + Duration::from_secs(30)))
+    }
+}
+
 pub(super) enum RelaySlot {
     Preparing {
         candidate: RelayCandidate,
@@ -43,6 +78,18 @@ pub(super) enum RelaySlot {
 }
 
 impl Authority {
+    pub(super) fn observe_https_relay(&mut self) {
+        if self.phase != ProcessState::Unlocked {
+            self.relay_probe = None;
+            return;
+        }
+        if let (Some(probe), Some((_, Some(endpoint)))) = (&mut self.relay_probe, &self.https)
+            && let Some(reachable_until) = probe.poll(endpoint)
+        {
+            self.wallet.set_https_relay_reachability(reachable_until);
+        }
+    }
+
     /// Fatal sources cannot safely publish. Close the sender before clearing
     /// unlocked state; leave its conservative durable attempt for startup.
     pub(super) fn abandon_relay(&mut self) {

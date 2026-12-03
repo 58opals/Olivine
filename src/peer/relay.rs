@@ -76,11 +76,6 @@ impl TxFrame {
     /// handing any bytes to a helper. The opaque frame keeps the common
     /// admission identity for both transports.
     pub(crate) fn into_https_relay(self, endpoint: Endpoint) -> Result<Sender, AcquireError> {
-        if self.identity.profile != Profile::Chipnet {
-            return Err(AcquireError::Protocol(
-                "HTTPS transaction relay requires Chipnet",
-            ));
-        }
         let signed = &self.bytes[HEADER_BYTES..];
         let mut txid = sha256d(signed);
         txid.reverse();
@@ -393,13 +388,12 @@ mod https_tests {
 
     const TXID: &str = "f2cd878d53337b2028eedd4e10489e188697a35e95f4a074f2cab4cabd0a4eeb";
 
-    #[test]
-    fn https_preparation_preserves_the_raw_body_and_exact_admission_identity() {
+    fn check_https_preparation(profile: Profile) {
         let raw = [0x00, 0x12, 0xff];
         let endpoint = Endpoint::parse("https://relay.example/broadcast").unwrap();
-        let frame = TxFrame::new(Profile::Chipnet, &raw).unwrap();
+        let frame = TxFrame::new(profile, &raw).unwrap();
         let identity = frame.identity();
-        let mut sender = frame.into_https_relay(endpoint.clone()).unwrap();
+        let mut sender = frame.into_https_relay(endpoint).unwrap();
         let State::HttpsReady(request) = &sender.state else {
             panic!("prepared HTTPS transaction")
         };
@@ -412,12 +406,13 @@ mod https_tests {
             sender.write_once(),
             Step::Ended(TransportOutcome::NoHandoffProven, None)
         ));
-        assert!(matches!(
-            TxFrame::new(Profile::Mainnet, &raw)
-                .unwrap()
-                .into_https_relay(endpoint),
-            Err(AcquireError::Protocol(_))
-        ));
+    }
+
+    #[test]
+    fn https_preparation_preserves_the_raw_body_and_exact_admission_identity() {
+        for profile in [Profile::Chipnet, Profile::Mainnet] {
+            check_https_preparation(profile);
+        }
     }
 
     #[test]

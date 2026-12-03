@@ -73,7 +73,7 @@ Usage:
   olivine setup dedicated --directory ABS --profile mainnet|chipnet --client NAME --stdio-unlock-fifo ABS --peer IP:PORT [--scan-start current]
   olivine setup dedicated --directory ABS --profile mainnet --client NAME --stdio-unlock-fifo ABS --discover-peers [--scan-start current | --retry-discovered-peer IP:PORT]
   olivine setup corroborate-tip --directory ABS --peer IP:PORT --height N --hash HASH
-  olivine setup dedicated --directory ABS --profile mainnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--scan-start current]
+  olivine setup dedicated --directory ABS --profile mainnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--https-broadcast URL] [--scan-start current]
   olivine setup dedicated --directory ABS --profile chipnet --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL [--scan-start current]
   olivine setup start [--directory ABS] [--peer IP:PORT]
   olivine setup wallet --print-url [--directory ABS]
@@ -95,7 +95,7 @@ Usage:
   The socket-free MCP launcher accepts --follow-receipts to display incoming payments on stderr.
   olivine setup revoke [--directory ABS] [--client NAME]
   olivine setup revoke --directory ABS --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE [--https-broadcast URL]
-  Omit --https-broadcast for Mainnet HTTPS. Chipnet HTTPS requires it.
+  Mainnet HTTPS is receive-only unless --https-broadcast selects a permitted relay. Chipnet HTTPS requires --https-broadcast.
   For binary headers, replace --https-headers URL with --https-binary-headers HTTPS_ORIGIN.
   olivine setup stop [--directory ABS]
   olivine setup recover-endpoints [--directory ABS]
@@ -123,7 +123,9 @@ Usage:
   olivine setup prove-recovery-words --directory ABS --pairing-directory ABS --invitation HEX --signed-request HEX [--account-path PATH] [--seed-passphrase] [--passphrase-stdin]
   olivine setup issue-recovery-words --directory ABS --pairing-directory ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N
   olivine setup funding-address --directory ABS --client NAME [--stdio-unlock-fifo ABS [--peer IP:PORT]]
+  olivine setup funding-address --directory ABS --client NAME --stdio-unlock-fifo ABS --https-tip URL --https-headers URL --https-block URL_TEMPLATE --https-broadcast URL
   olivine setup funding-readiness --directory ABS --profile mainnet|chipnet --client NAME --pairing-directory ABS --operation-id ID [--retain-evidence yes]
+  For a socket-free Mainnet funding-readiness check, add the original --stdio-unlock-fifo and native peer or payment-capable HTTPS options.
   olivine setup issue-backup-handoff --directory ABS --pairing-directory ABS --outbox ABS --wallet-id ID --recovery-generation ID --account-id ID --operation-id ID --child-index N (--owner-code-key ABS | --recovery-package ABS)
   olivine setup restore --directory NEW_ABS --profile mainnet|chipnet --recovery-package PATH
   olivine setup recovery-sweep --directory ABS --peer IP:PORT (--destination ABS | --approve DIGEST | --operation-id ID) [--passphrase-stdin] [--format json]
@@ -366,17 +368,16 @@ fn take_https_routes(options: &mut Flags) -> Result<(ChainSource, Option<Endpoin
         value
             .to_str()
             .and_then(|url| Endpoint::parse(url).ok())
-            .ok_or("Choose a valid HTTPS route for Chipnet broadcast.")
+            .ok_or("Choose a valid HTTPS route for BCH broadcast.")
     })?;
     Ok((source, broadcast))
 }
 
 fn check_https_profile(profile: Profile, broadcast: bool) -> Result<()> {
-    match (profile, broadcast) {
-        (Profile::Mainnet, true) => Err("Mainnet HTTPS is receive-only. Omit --https-broadcast."),
-        (Profile::Chipnet, false) => Err("Chipnet HTTPS requires --https-broadcast."),
-        _ => Ok(()),
+    if profile == Profile::Chipnet && !broadcast {
+        return Err("Chipnet HTTPS requires --https-broadcast.");
     }
+    Ok(())
 }
 
 #[derive(Default)]

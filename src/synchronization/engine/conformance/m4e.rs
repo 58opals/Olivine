@@ -272,7 +272,7 @@ pub(crate) fn passive_history_on_loopback(
             );
         }
         assert!(matches!(run.phase, Phase::Evidence));
-        let (_, observed) = run.live_terminal(PROFILE).unwrap();
+        let (_, observed) = run.live_terminal().unwrap();
         let (utc, monotonic) = sample.elapsed_since(observed).unwrap();
         assert!(utc <= Duration::from_secs(60) && monotonic <= Duration::from_secs(60));
         let points = historical_points(store, wallet).unwrap();

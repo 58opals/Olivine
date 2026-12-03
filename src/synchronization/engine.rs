@@ -65,7 +65,7 @@ impl Work {
         let outcome = (|| {
             let mut timeout = if matches!(
                 (&self.source, &self.request),
-                (Source::Https(source), Request::Headers(_)) if source.uses_binary_headers()
+                (Source::Https(source, _), Request::Headers(_)) if source.uses_binary_headers()
             ) {
                 remaining(self.deadline)?.min(BINARY_HEADER_WORK_TIMEOUT)
             } else {
@@ -97,7 +97,7 @@ impl Work {
                             .map(Acquired::Block),
                     };
                 }
-                Source::Https(source) => {
+                Source::Https(source, _) => {
                     return match self.request {
                         Request::Headers(request) => source
                             .headers(&request, timeout, self.https_cancellation.as_deref())
@@ -352,7 +352,7 @@ impl SyncRun {
             return Err(Error::InvalidWork);
         }
         if matches!(self.phase, Phase::Start)
-            && self.source.receive_only(store.chain().profile())
+            && self.source.receive_only()
             && (self.purpose != RunPurpose::Receive
                 || self.evidence_cursor.is_some()
                 || self.relay_operation.is_some())
@@ -396,9 +396,9 @@ impl SyncRun {
                     {
                         return Err(Error::ProfileMismatch);
                     }
-                    if self.source.receive_only(store.chain().profile())
+                    if self.source.receive_only()
                         && wallet.scan_start_pending()?
-                        && !(matches!(self.source, Source::Https(_))
+                        && !(matches!(self.source, Source::Https(..))
                             && wallet.allows_mainnet_https_first_receive()?)
                     {
                         return Err(Error::InvalidView);
@@ -429,7 +429,7 @@ impl SyncRun {
                 Phase::Blocks => {
                     if self.body_requests == self.limits.max_blocks {
                         self.phase = match self.source {
-                            Source::Https(_) => Phase::Evidence,
+                            Source::Https(..) => Phase::Evidence,
                             _ => Phase::Finish,
                         };
                         continue;
@@ -452,7 +452,7 @@ impl SyncRun {
                     store.verify_current()?;
                     self.invalidate_old_terminal(store);
                     let view = wallet.scan_view()?;
-                    if matches!(self.source, Source::Https(_))
+                    if matches!(self.source, Source::Https(..))
                         && self.terminal.is_some()
                         && !self.https_terminal_rechecked
                         && view.scan_complete
@@ -563,7 +563,7 @@ impl SyncRun {
         store: &ChainStore,
         wallet: &Wallet,
     ) -> Result<Option<&'static chipnet_history::History>, Error> {
-        if matches!(self.source, Source::Https(_))
+        if matches!(self.source, Source::Https(..))
             && store.chain().header_count() == 0
             && wallet.permits_chipnet_header_bootstrap()?
         {
@@ -624,7 +624,7 @@ impl SyncRun {
         }
         let number = self.next_number;
         self.next_number = self.next_number.checked_add(1).ok_or(Error::InvalidWork)?;
-        let https_cancellation = matches!(self.source, Source::Https(_))
+        let https_cancellation = matches!(self.source, Source::Https(..))
             .then(|| Arc::new(crate::https::Cancellation::default()));
         let cache_recovery_body = matches!(expected, Expected::Block { .. })
             && !matches!(self.source, Source::Directory(_))
@@ -836,9 +836,7 @@ impl SyncRun {
                 {
                     body.check_faster_chipnet_coinbase()?;
                 }
-                let (_, observed) = self
-                    .live_terminal(chain.profile())
-                    .ok_or(Error::StaleWork)?;
+                let (_, observed) = self.live_terminal().ok_or(Error::StaleWork)?;
                 wallet.complete_sync_evidence(chain, &body, observed, now)?;
                 self.evidence_probe_needed = true;
                 self.phase = Phase::Evidence;
@@ -860,18 +858,17 @@ impl SyncRun {
         store.verify_current()?;
         self.invalidate_old_terminal(store);
         let view = wallet.scan_view()?;
-        let profile = store.chain().profile();
         let caught_up = self.terminal.is_some() && view.scan_complete && view.discovery_complete;
         if self.purpose == RunPurpose::RecoverySweep {
             // The caller uses a current terminal observation for this
             // restricted scan without installing ordinary spending proof.
             wallet.interrupt_sync(Availability::CatchingUp)?;
-        } else if let Some((_, observed)) = self.live_terminal(profile).filter(|_| caught_up) {
+        } else if let Some((_, observed)) = self.live_terminal().filter(|_| caught_up) {
             wallet.complete_sync(store.chain(), observed, now)?;
-        } else if self.source.receive_only(profile) && caught_up {
+        } else if self.source.receive_only() && caught_up {
             // Receive-only coverage can publish receipts without spending proof.
             wallet.interrupt_sync(Availability::Unavailable)?;
-            if matches!(self.source, Source::Https(_))
+            if matches!(self.source, Source::Https(..))
                 && self.https_terminal_rechecked
                 && let Some((point, observed)) = &self.terminal
             {
@@ -892,7 +889,7 @@ impl SyncRun {
                 .as_ref()
                 .is_none_or(|target| wallet.runtime_relay_run_target_current(target))
             && let (Some(started_at), Some((terminal_tip, original_terminal))) =
-                (self.started_at.as_ref(), self.live_terminal(profile))
+                (self.started_at.as_ref(), self.live_terminal())
         {
             self.reconciliation = Some(ReconciliationEvidence {
                 started_at: started_at.clone(),
@@ -950,25 +947,25 @@ impl SyncRun {
         }
     }
 
-    fn live_terminal(&self, profile: Profile) -> Option<&(ChainPoint, Sample)> {
-        if self.source.receive_only(profile) {
+    fn live_terminal(&self) -> Option<&(ChainPoint, Sample)> {
+        if self.source.receive_only() {
             return None;
         }
         match self.source {
             Source::Peer(_) => self.terminal.as_ref(),
-            Source::Https(_) if self.https_terminal_rechecked => self.terminal.as_ref(),
+            Source::Https(..) if self.https_terminal_rechecked => self.terminal.as_ref(),
             _ => None,
         }
     }
 
-    pub(super) fn recovery_tip(&self, profile: Profile) -> Option<super::RecoveryTip> {
+    pub(super) fn recovery_tip(&self) -> Option<super::RecoveryTip> {
         if self.purpose != RunPurpose::RecoverySweep
             || !matches!(self.phase, Phase::Done)
             || !matches!(self.source, Source::Peer(_))
         {
             return None;
         }
-        let (point, sample) = self.live_terminal(profile)?;
+        let (point, sample) = self.live_terminal()?;
         Some(super::RecoveryTip {
             point: *point,
             observed: sample.clone(),

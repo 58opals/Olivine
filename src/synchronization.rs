@@ -5,6 +5,7 @@ use std::{
     fmt,
     net::SocketAddr,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -12,13 +13,13 @@ use std::{
 pub(crate) enum Source {
     Peer(SocketAddr),
     Directory(PathBuf),
-    Https(crate::chain_https::ChainSource),
+    /// The relay flag comes from the authority's explicit configuration.
+    Https(Arc<crate::chain_https::ChainSource>, bool),
 }
 
 impl Source {
-    pub(crate) fn receive_only(&self, profile: contextual::Profile) -> bool {
-        matches!(self, Self::Directory(_))
-            || matches!(self, Self::Https(_)) && profile == contextual::Profile::Mainnet
+    pub(crate) fn receive_only(&self) -> bool {
+        matches!(self, Self::Directory(_) | Self::Https(_, false))
     }
 }
 
@@ -282,7 +283,7 @@ pub(crate) fn synchronize_recovery(
         )?;
         let progress = drive(&mut run, store, wallet, clock)?;
         if progress.view.scan_complete && !wallet.recovery_expansion_due()? {
-            return Ok(run.recovery_tip(store.chain().profile()));
+            return Ok(run.recovery_tip());
         }
         if progress.scanned_blocks == 0
             && progress.admitted_headers == 0

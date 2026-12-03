@@ -6,6 +6,7 @@ use super::*;
 pub(crate) struct ReceiptMonitor {
     pub peer: String,
     pub source: Option<String>,
+    pub relay_reachable: Option<bool>,
     pub catching_up: bool,
     pub rebuilding: bool,
     pub observation_gap: bool,
@@ -157,6 +158,10 @@ fn monitor(value: Value) -> Result<ReceiptMonitor> {
             }
             Some(_) => return Err(CodecError::InvalidArguments),
         },
+        relay_reachable: fields
+            .optional("relay_reachable")
+            .map(boolean)
+            .transpose()?,
         catching_up: boolean(fields.take("catching_up")?)?,
         rebuilding: boolean(fields.take("rebuilding")?)?,
         observation_gap: boolean(fields.take("observation_gap")?)?,
@@ -165,6 +170,9 @@ fn monitor(value: Value) -> Result<ReceiptMonitor> {
         scan_tip: optional(fields.take("scan_tip")?, point)?,
     };
     fields.finish()?;
+    if monitor.relay_reachable.is_some() && monitor.source.as_deref() != Some("https") {
+        return Err(CodecError::InvalidArguments);
+    }
     Ok(monitor)
 }
 

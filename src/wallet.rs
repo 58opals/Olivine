@@ -9,7 +9,7 @@ use std::{
     fs::File,
     io::{self, Read},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
@@ -276,6 +276,7 @@ struct Unlocked {
     key: Key,
     proof: Option<Proof>,
     https_receive_observation: Option<(ChainPoint, Sample)>,
+    https_relay: Option<HttpsRelayReachability>,
     live_preparation: Option<([u8; 16], Sample)>,
     relay_wait: Option<payments::RelayWait>,
     watch_cache: Option<WatchCache>,
@@ -283,6 +284,22 @@ struct Unlocked {
     receive_peer_status: crate::peer::observe::Status,
     receive_observation_gap: bool,
     receive_confirmed_source: Option<incoming::ConfirmedSourceStatus>,
+}
+
+enum HttpsRelayReachability {
+    Unavailable,
+    ReachableUntil(Instant),
+}
+
+impl Unlocked {
+    fn https_relay_reachable(&self) -> Option<bool> {
+        self.https_relay
+            .as_ref()
+            .map(|observation| match observation {
+                HttpsRelayReachability::Unavailable => false,
+                HttpsRelayReachability::ReachableUntil(until) => Instant::now() < *until,
+            })
+    }
 }
 
 /// Public scripts only. The containing unlocked owner supplies seed identity;
@@ -1774,6 +1791,7 @@ impl Wallet {
             key,
             proof: None,
             https_receive_observation: None,
+            https_relay: None,
             live_preparation: None,
             relay_wait: None,
             watch_cache: None,
@@ -3160,6 +3178,15 @@ impl Wallet {
         }
         Ok(())
     }
+    pub(crate) fn set_https_relay_reachability(&mut self, reachable_until: Option<Instant>) {
+        if let Some(unlocked) = &mut self.unlocked {
+            unlocked.https_relay = Some(match reachable_until {
+                Some(until) => HttpsRelayReachability::ReachableUntil(until),
+                None => HttpsRelayReachability::Unavailable,
+            });
+        }
+    }
+
     fn authority(&self) -> Result<&Unlocked> {
         self.available()?;
         self.unlocked.as_ref().ok_or(Error::Locked)

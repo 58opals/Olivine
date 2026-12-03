@@ -247,7 +247,12 @@ fn inspect(
 /// Owner-facing check of the first allocation held by the registered client.
 pub(super) struct AddressOptions {
     client: String,
-    embedded: Option<(PathBuf, Option<SocketAddr>)>,
+    embedded: Option<AddressSource>,
+}
+
+enum AddressSource {
+    Peer(PathBuf, Option<SocketAddr>),
+    Https(embedded::Options),
 }
 
 impl AddressOptions {
@@ -257,11 +262,20 @@ impl AddressOptions {
             .and_then(|name| name.into_string().ok())
             .ok_or(USAGE)?;
         CredentialName::new(client.clone()).map_err(|_| USAGE)?;
+        if let Some(https) = embedded::Options::take_https(values)? {
+            return Ok(Self {
+                client,
+                embedded: Some(AddressSource::Https(https)),
+            });
+        }
         let peer = values.parse_optional("--peer", |value| parse_peer(&value))?;
         let fifo = values.take("--stdio-unlock-fifo");
         let embedded = match (fifo, peer) {
             (None, None) => None,
-            (Some(fifo), peer) => Some((checkpoint::absolute_file(Some(fifo))?, peer)),
+            (Some(fifo), peer) => Some(AddressSource::Peer(
+                checkpoint::absolute_file(Some(fifo))?,
+                peer,
+            )),
             (None, Some(_)) => return Err("Use the existing protected unlock FIFO with --peer."),
         };
         Ok(Self { client, embedded })
@@ -272,8 +286,10 @@ impl AddressOptions {
     }
 
     fn selected_source(&self, layout: &Layout) -> Result<Option<embedded::Options>> {
-        let Some((unlock_fifo, requested)) = &self.embedded else {
-            return Ok(None);
+        let (unlock_fifo, requested) = match &self.embedded {
+            None => return Ok(None),
+            Some(AddressSource::Https(source)) => return Ok(Some(source.clone())),
+            Some(AddressSource::Peer(unlock_fifo, requested)) => (unlock_fifo, requested),
         };
         let saved = dedicated::saved_discovered_mainnet_peer(layout)?;
         if saved.is_some() && requested.is_some() && *requested != saved {
@@ -300,6 +316,12 @@ pub(super) fn show_first(layout: &mut Layout, options: &AddressOptions) -> Resul
         return show_pending("paymentGrantUnavailable");
     }
     let source = options.selected_source(layout)?;
+    if source
+        .as_ref()
+        .is_some_and(embedded::Options::is_receive_only_https)
+    {
+        return show_pending("paymentRouteUnavailable");
+    }
     let wait = source.as_ref().map_or(Duration::ZERO, |source| {
         Duration::from_secs(if source.allows_public_receipt_fallback(layout) {
             25
@@ -400,7 +422,7 @@ fn show_pending(reason: &str) -> Result<()> {
             "Complete recovery verification for this receive request with the paired owner device."
         }
         "paymentRouteUnavailable" => {
-            "The registered Mainnet payment connection is unavailable. Check the native BCH connection."
+            "The registered Mainnet payment connection is unavailable. Check the configured BCH peer or HTTPS relay."
         }
         "walletNotCurrent" => "Wait for Olivine to verify and scan the current Mainnet block.",
         "paymentGrantUnavailable" => "The selected client needs an active payment grant.",

@@ -19,11 +19,13 @@ const FIFO_ERROR: &str =
     "Use an owner-only unlock FIFO in an owner-private directory for the stdio launcher.";
 const INPUT_ERROR: &str = "Supply the wallet passphrase through the private unlock FIFO, using 16–1024 raw bytes followed by EOF.";
 
+#[derive(Clone)]
 pub(super) struct Options {
     pub(super) unlock_fifo: PathBuf,
     pub(super) source: Source,
 }
 
+#[derive(Clone)]
 pub(super) enum Source {
     Directory(PathBuf),
     Https(ChainSource, Option<Endpoint>),
@@ -72,7 +74,7 @@ impl Options {
         }
     }
 
-    fn take_https(options: &mut Flags) -> Result<Option<Self>> {
+    pub(super) fn take_https(options: &mut Flags) -> Result<Option<Self>> {
         if !options.has("--https-tip") {
             return Ok(None);
         }
@@ -188,8 +190,8 @@ fn run_authority<T>(
     action: impl FnOnce(&Layout) -> Result<T>,
 ) -> Result<T> {
     let funding_view = purpose == Purpose::FundingView;
-    if funding_view && !matches!(options.source, Source::Peer(_)) {
-        return Err("The embedded funding check requires a native BCH peer.");
+    if funding_view && !options.can_pay() {
+        return Err("The embedded funding check requires a payment-capable BCH route.");
     }
     options.check(layout.profile)?;
     layout.check_existing()?;
@@ -200,9 +202,12 @@ fn run_authority<T>(
     let config = authority_config(layout, peer)?;
     let runtime = match &options.source {
         Source::Directory(path) => EmbeddedRuntime::start(config, Some(path.clone())),
-        Source::Https(source, broadcast) => {
-            EmbeddedRuntime::start_https(config, source.clone(), broadcast.clone())
-        }
+        Source::Https(source, broadcast) => EmbeddedRuntime::start_https(
+            config,
+            source.clone(),
+            broadcast.clone(),
+            !funding_view && broadcast.is_some(),
+        ),
         Source::Peer(_) => {
             let public_receipt_fallback =
                 purpose != Purpose::Setup && options.allows_public_receipt_fallback(layout);

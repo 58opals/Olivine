@@ -993,15 +993,6 @@ fn dedicated_stdio_https_launcher_keeps_the_existing_read_receive_grant() {
         &[launcher_args.as_slice(), &directory].concat(),
         "Invalid setup arguments",
     );
-    let mainnet = state.with_file_name("mainnet");
-    init_wallet(&mainnet, Profile::Mainnet);
-    refuse(
-        &mainnet,
-        &launcher_args,
-        "Mainnet HTTPS is receive-only. Omit --https-broadcast.",
-    );
-    assert!(!mainnet.join("clients/checkout").exists());
-
     let entry = launcher_json(&state, &launcher_args);
     let argv = registration_args(&entry, &state, "checkout");
     assert_eq!(argv.len(), 18);
@@ -1090,21 +1081,6 @@ fn dedicated_mainnet_stdio_https_registers_receive_only() {
     let (state, fifo) = stdio_paths(&root);
     let source = [&checkout_binding(&fifo)[..], &HTTPS_READ_ROUTES].concat();
     let dedicated = dedicated_args("mainnet", &source);
-    let refused = invoke(
-        &state,
-        "dedicated",
-        &[dedicated.as_slice(), &HTTPS_BROADCAST_ROUTE].concat(),
-        None,
-    );
-    assert_eq!(refused.status.code(), Some(2));
-    assert!(refused.stdout.is_empty());
-    assert!(
-        String::from_utf8(refused.stderr)
-            .unwrap()
-            .contains("Mainnet HTTPS is receive-only. Omit --https-broadcast.")
-    );
-    assert!(!state.exists());
-
     let fast_start = [dedicated.as_slice(), &["--scan-start", "current"]].concat();
     let initial = object(&success(provision(&state, &fast_start)));
     assert_eq!(string(&initial, "network_profile"), "mainnet");
@@ -1117,6 +1093,20 @@ fn dedicated_mainnet_stdio_https_registers_receive_only() {
     let repeated = object(&success(provision(&state, &fast_start)));
     assert_same_registration(&initial, &repeated, "activeReadReceive");
     assert_eq!(&launcher_json(&state, &source), launcher);
+
+    let records = || {
+        client_files(
+            &state,
+            "checkout",
+            ["enrollment", "connection", "credential"],
+        )
+    };
+    let original_records = records();
+    let changed = [&fast_start[..], &HTTPS_BROADCAST_ROUTE].concat();
+    let refused = provision(&state, &changed);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(string(&object(&refused.stdout), "message").contains("different scope"));
+    assert!(records() == original_records);
 
     let pairing = state.with_file_name("unused-pairing");
     let funding = [
@@ -1177,8 +1167,28 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
         assert!(!state.exists());
     }
 
-    let args = dedicated_args("chipnet", &https);
-    let provision = || provision(&state, &args);
+    for (profile, network) in [("chipnet", "2"), ("mainnet", "1")] {
+        let root = Temporary::new();
+        let (state, fifo) = stdio_paths(&root);
+        let https = [
+            &checkout_binding(&fifo)[..],
+            &HTTPS_READ_ROUTES,
+            &HTTPS_BROADCAST_ROUTE,
+        ]
+        .concat();
+        check_dedicated_https_payment_registration(&state, &fifo, profile, network, &https);
+    }
+}
+
+fn check_dedicated_https_payment_registration(
+    state: &Path,
+    fifo: &Path,
+    profile: &'static str,
+    network: &str,
+    https: &[&str],
+) {
+    let args = dedicated_args(profile, https);
+    let provision = || provision(state, &args);
     let initial = object(&success(provision()));
     assert_eq!(string(&initial, "wallet_state"), "created");
     assert_eq!(string(&initial, "status"), "hostRegistrationRequired");
@@ -1186,15 +1196,15 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
     let identity = member(&initial, "expected_identity");
     let (wallet_id, account_id) = identity_ids(identity);
     let launcher = member(&initial, "host_launcher");
-    let argv = registration_args(launcher, &state, "checkout");
-    assert_registered_options(&argv, &https);
-    assert_no_shell_launcher(&state, "checkout");
+    let argv = registration_args(launcher, state, "checkout");
+    assert_registered_options(&argv, https);
+    assert_no_shell_launcher(state, "checkout");
 
     let clients = state.join("clients");
     let grant_record = || {
         assert_eq!(fs::read_dir(&clients).unwrap().count(), 1);
         client_files(
-            &state,
+            state,
             "checkout",
             ["enrollment", "connection", "credential"],
         )
@@ -1209,19 +1219,34 @@ fn dedicated_stdio_https_enrolls_once_and_reopens_the_original_grant() {
             assert!(grant_record() == original_grant, "original grant changed");
         }
         let mut bridge =
-            unlocked_bridge(launch_registered(string(launcher, "command"), &argv, &fifo));
+            unlocked_bridge(launch_registered(string(launcher, "command"), &argv, fifo));
         let accounts = list_accounts(&mut bridge, wallet_id);
-        let account = chipnet_account(&accounts, account_id);
+        let [account] = array(member(&accounts, "accounts")) else {
+            panic!("expected one authenticated account");
+        };
+        assert_eq!(string(account, "account_id"), account_id);
+        assert_eq!(member(account, "network"), &Value::Number(network.into()));
         assert_eq!(string(account, "wallet_id"), wallet_id);
         assert_eq!(string(account, "policy"), "autonomous");
         let balance = tool(&mut bridge, "get_balance", &balance_query);
         assert_eq!(member(&balance, "spendable_sat"), &Value::Null);
-        assert_no_socket_endpoints(&state);
+        assert_no_socket_endpoints(state);
         bridge.finish_cleanly();
     }
 
-    let writer = write_unlock_fifo(&fifo, PASS);
-    success(invoke(&state, "revoke", &https, None));
+    if profile == "mainnet" {
+        let writer = write_unlock_fifo(fifo, PASS);
+        let pending = success(invoke(state, "funding-address", https, None));
+        success(writer.finish());
+        assert_eq!(
+            pending,
+            b"Funding address pending. The registered client has yet to issue its first receive request.\n"
+        );
+        assert_no_socket_endpoints(state);
+    }
+
+    let writer = write_unlock_fifo(fifo, PASS);
+    success(invoke(state, "revoke", https, None));
     success(writer.finish());
     let refused = provision();
     assert_eq!(refused.status.code(), Some(1));

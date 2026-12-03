@@ -823,7 +823,8 @@ impl Wallet {
     ) -> Result<PrepareAdmission> {
         self.maintain_expiry_with(now, entropy, publish)?;
         auth::validate_integration(self, store, session, now, 8)?;
-        let state = &self.authority()?.state;
+        let unlocked = self.authority()?;
+        let state = &unlocked.state;
         if command.wallet_id != state.wallet_id
             || command.account_id != state.account
             || command.profile != state.profile
@@ -844,6 +845,9 @@ impl Wallet {
             &payload,
         )? {
             return Ok(PrepareAdmission::Retained(id));
+        }
+        if unlocked.https_relay_reachable() == Some(false) {
+            return Err(Error::PaymentBlocked(PublicErrorCode::NetworkUnavailable));
         }
         if !spending_gate_clear(state) {
             return Err(Error::Busy);
@@ -1404,7 +1408,11 @@ impl Wallet {
         store: &ChainStore,
         now: &Sample,
     ) -> Result<Option<SignWork>> {
-        let state = &self.authority()?.state;
+        let unlocked = self.authority()?;
+        if unlocked.https_relay_reachable() == Some(false) {
+            return Ok(None);
+        }
+        let state = &unlocked.state;
         let Some(id) = active_id(state) else {
             return Ok(None);
         };

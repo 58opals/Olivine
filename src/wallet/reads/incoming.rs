@@ -119,6 +119,11 @@ pub(super) fn payments(
             .as_deref()
             .map(|source| ("source", string(source))),
     )
+    .chain(
+        monitor
+            .relay_reachable
+            .map(|reachable| ("relay_reachable", Value::Bool(reachable))),
+    )
     .map(|(key, value)| (key.to_owned(), value))
     .collect();
     Ok(object([
@@ -148,7 +153,8 @@ pub(super) fn payments(
 pub(super) fn monitor(wallet: &Wallet, state: &State, chain: &Chain) -> Result<ReceiptMonitor> {
     let book = state.scan.receipts.as_ref();
     let selected = chain.selected_tip();
-    let confirmed_source = wallet.authority()?.receive_confirmed_source;
+    let unlocked = wallet.authority()?;
+    let confirmed_source = unlocked.receive_confirmed_source;
     let (source_status, last_checked) = match confirmed_source {
         Some(source) => (source.status, source.checked_at),
         None => (
@@ -175,6 +181,9 @@ pub(super) fn monitor(wallet: &Wallet, state: &State, chain: &Chain) -> Result<R
     Ok(ReceiptMonitor {
         peer: source_status.as_str().into(),
         source: confirmed_source.map(|status| status.source.as_str().into()),
+        relay_reachable: confirmed_source
+            .filter(|status| status.source.as_str() == "https")
+            .and_then(|_| unlocked.https_relay_reachable()),
         catching_up: rebuilding
             || !state.scan.complete()
             || state.scan.scan_tip != Some(verified_tip),

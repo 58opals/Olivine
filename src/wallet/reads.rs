@@ -893,14 +893,19 @@ fn evaluate(wallet: &Wallet, store: &ChainStore, context: &ReadContext) -> Resul
         0
     };
     let facts = freshness_context(state, eligible, unlocked.watch_cache.as_ref());
-    Ok(match context.sample.as_ref() {
+    let mut evaluation = match context.sample.as_ref() {
         Some(sample) => {
             wallet_freshness::evaluate_at(store.chain(), facts, unlocked.proof.as_ref(), sample)
         }
         None => {
             wallet_freshness::evaluate_unavailable(store.chain(), facts, unlocked.proof.as_ref())
         }
-    })
+    };
+    if unlocked.https_relay_reachable() == Some(false) && evaluation.spend_ready {
+        evaluation.spend_ready = false;
+        evaluation.blocker = Some(FreshnessBlocker::Unavailable);
+    }
+    Ok(evaluation)
 }
 
 fn operation_json(

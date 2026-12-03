@@ -25,13 +25,14 @@ use crate::{
 use std::{
     net::SocketAddr,
     path::PathBuf,
+    sync::Arc,
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
 pub(super) mod discovery;
 mod relay;
-use relay::RelaySlot;
+use relay::{RelayProbe, RelaySlot};
 
 type WalletResult<T> = std::result::Result<T, wallet::Error>;
 
@@ -143,6 +144,7 @@ pub(super) struct Authority {
     controller: Option<RetainedSynchronizer>,
     worker: Option<Acquisition>,
     relay: Option<RelaySlot>,
+    relay_probe: Option<RelayProbe>,
     monitor_delivery: Publisher,
     next_idle_source_check: Instant,
     phase: ProcessState,
@@ -194,7 +196,8 @@ impl Authority {
             return Err(Error);
         }
         if let Some((_, broadcast)) = &https
-            && broadcast.is_some() != (config.profile == Profile::Chipnet)
+            && config.profile == Profile::Chipnet
+            && broadcast.is_none()
         {
             return Err(Error);
         }
@@ -220,6 +223,7 @@ impl Authority {
             controller: None,
             worker: None,
             relay: None,
+            relay_probe: None,
             next_idle_source_check: Instant::now(),
             phase: ProcessState::Locked,
             failure: None,
@@ -1376,7 +1380,9 @@ impl Authority {
         let _ = self.sample();
         let source = match (&self.receive_directory, &self.https) {
             (Some(directory), _) => Source::Directory(directory.clone()),
-            (_, Some((source, _))) => Source::Https(source.clone()),
+            (_, Some((source, broadcast))) => {
+                Source::Https(Arc::new(source.clone()), broadcast.is_some())
+            }
             _ => Source::Peer(self.peer),
         };
         match RetainedSynchronizer::open_source(
@@ -1388,6 +1394,15 @@ impl Authority {
         ) {
             Ok(controller) => {
                 self.controller = Some(controller);
+                if self.profile() == Profile::Mainnet
+                    && self
+                        .https
+                        .as_ref()
+                        .is_some_and(|(_, relay)| relay.is_some())
+                {
+                    self.wallet.set_https_relay_reachability(None);
+                    self.relay_probe = Some(RelayProbe::new());
+                }
                 self.phase = ProcessState::Unlocked;
                 Ok(true)
             }
@@ -1427,6 +1442,7 @@ impl Authority {
     /// Never waits for acquisition or joins an unfinished worker. Stopping and
     /// failed authorities drain public results without source checks or apply.
     pub(super) fn background_step(&mut self, signing_allowed: bool) -> Result<bool> {
+        self.observe_https_relay();
         let payments_allowed = !self.receive_only();
         let signing_allowed = signing_allowed && payments_allowed;
         let mut progress = self.drain_retiring_relay()?;

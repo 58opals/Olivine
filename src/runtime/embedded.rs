@@ -76,8 +76,8 @@ impl EmbeddedRuntime {
         config: Config,
         source: ChainSource,
         broadcast: Option<Endpoint>,
+        start_background_payments: bool,
     ) -> Result<Self> {
-        let start_background_payments = broadcast.is_some();
         Self::start_authority(
             Authority::open_https(config, source, broadcast)?,
             start_background_payments,

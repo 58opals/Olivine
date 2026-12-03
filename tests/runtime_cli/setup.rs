@@ -330,7 +330,7 @@ fn dedicated_setup_refuses_an_existing_ordinary_wallet_before_starting_it() {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
-fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
+fn guided_mainnet_https_uses_one_source_and_optional_relay() {
     let parent = Temporary::new();
     let state = parent.0.join("mainnet");
     let common = [
@@ -371,34 +371,41 @@ fn guided_mainnet_https_requires_receive_only_and_a_single_source() {
     for headers in [json, binary] {
         let source = [&common[..], &headers].concat();
         refuse(
-            &[source.as_slice(), &broadcast].concat(),
-            "Omit --https-broadcast",
+            &[
+                source.as_slice(),
+                &["--https-broadcast", "http://127.0.0.1:1/relay"],
+            ]
+            .concat(),
+            "Choose a valid HTTPS route for BCH broadcast.",
         );
         refuse(
             &[source.as_slice(), &["--peer", "127.0.0.1:0"]].concat(),
             "Invalid setup arguments",
         );
 
-        let mut runtime = Process::spawn(setup(&state, "serve", &source));
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !fs::symlink_metadata(state.join("wallet/agent.sock"))
-            .is_ok_and(|meta| meta.file_type().is_socket())
-        {
-            assert!(
-                runtime.child.try_wait().unwrap().is_none() && Instant::now() < deadline,
-                "Mainnet HTTPS authority did not start with {}",
-                headers[0]
+        let with_relay = [source.as_slice(), &broadcast].concat();
+        for selected in [&source, &with_relay] {
+            let mut runtime = Process::spawn(setup(&state, "serve", selected));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !fs::symlink_metadata(state.join("wallet/agent.sock"))
+                .is_ok_and(|meta| meta.file_type().is_socket())
+            {
+                assert!(
+                    runtime.child.try_wait().unwrap().is_none() && Instant::now() < deadline,
+                    "Mainnet HTTPS authority did not start with {}",
+                    headers[0]
+                );
+                thread::sleep(Duration::from_millis(5));
+            }
+            success(invoke(&state, "stop", &[], None));
+            assert_output(
+                runtime.finish(),
+                0,
+                b"",
+                b"Olivine authority started locked. Use setup unlock in the owner Terminal.\n",
+                "Mainnet HTTPS authority",
             );
-            thread::sleep(Duration::from_millis(5));
         }
-        success(invoke(&state, "stop", &[], None));
-        assert_output(
-            runtime.finish(),
-            0,
-            b"",
-            b"Olivine authority started locked. Use setup unlock in the owner Terminal.\n",
-            "receive-only Mainnet HTTPS authority",
-        );
     }
 }
 

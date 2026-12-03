@@ -2,14 +2,17 @@ use super::*;
 use crate::chain_https::ChainSource;
 use crate::wallet::OwnerSession;
 
-fn mainnet_https_source() -> Source {
+fn mainnet_https_source(relay: bool) -> Source {
     Source::Https(
-        ChainSource::new(
-            "https://tip.example/info/",
-            "https://headers.example/headers/",
-            "https://bodies.example/block/{hash}/block.bin",
-        )
-        .unwrap(),
+        Arc::new(
+            ChainSource::new(
+                "https://tip.example/info/",
+                "https://headers.example/headers/",
+                "https://bodies.example/block/{hash}/block.bin",
+            )
+            .unwrap(),
+        ),
+        relay,
     )
 }
 
@@ -25,42 +28,47 @@ fn authenticate_owner(wallet: &mut Wallet, path: &Path) -> OwnerSession {
 }
 
 #[test]
-fn mainnet_https_check_completes_coverage_without_minting_spending_proof() {
-    let scratch = Scratch::new();
-    let (mut wallet, mut store, utc) = fixture(&scratch.0);
-    let instant = Instant::now();
-    let mut clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), instant).unwrap();
-    let now = clock
-        .sample_at(utc, Some(Duration::from_secs(utc)), instant)
+fn mainnet_https_requires_relay_and_a_post_scan_tip_check_for_spending_proof() {
+    for (relay, post_scan_check, expected_ready) in [
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let scratch = Scratch::new();
+        let (mut wallet, mut store, utc) = fixture(&scratch.0);
+        let instant = Instant::now();
+        let time = Some(Duration::from_secs(utc));
+        let mut clock = ClockMonitor::start_at(utc, time, instant).unwrap();
+        let now = clock.sample_at(utc, time, instant).unwrap();
+        let source = mainnet_https_source(relay);
+        if !relay {
+            let mut invalid = SyncRun::for_source(
+                source.clone(),
+                scratch.0.join("spool"),
+                SyncLimits::default(),
+                RunPurpose::Passive { resume: None },
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                invalid.next(&mut store, &mut wallet, &mut clock),
+                Err(Error::InvalidWork)
+            ));
+        }
+        let mut run = SyncRun::for_source(
+            source,
+            scratch.0.join("spool"),
+            SyncLimits::default(),
+            RunPurpose::Receive,
+            None,
+            None,
+        )
         .unwrap();
-    let source = mainnet_https_source();
-    let mut invalid = SyncRun::for_source(
-        source.clone(),
-        scratch.0.join("spool"),
-        SyncLimits::default(),
-        RunPurpose::Passive { resume: None },
-        None,
-        None,
-    )
-    .unwrap();
-    assert!(matches!(
-        invalid.next(&mut store, &mut wallet, &mut clock),
-        Err(Error::InvalidWork)
-    ));
-    let mut run = SyncRun::for_source(
-        source,
-        scratch.0.join("spool"),
-        SyncLimits::default(),
-        RunPurpose::Receive,
-        None,
-        None,
-    )
-    .unwrap();
-    run.start_sampled(&store, &mut wallet, &now).unwrap();
-    let cursor = store.download_tip().hash;
-    for expected in [Expected::Headers { cursor }, Expected::Probe { cursor }] {
+        run.start_sampled(&store, &mut wallet, &now).unwrap();
+        let cursor = store.download_tip().hash;
         run.apply_sampled(
-            expected,
+            Expected::Headers { cursor },
             Parsed::Headers(&[]),
             now.clone(),
             &now,
@@ -68,17 +76,23 @@ fn mainnet_https_check_completes_coverage_without_minting_spending_proof() {
             &mut wallet,
         )
         .unwrap();
+        if post_scan_check {
+            run.apply_sampled(
+                Expected::Probe { cursor },
+                Parsed::Headers(&[]),
+                now.clone(),
+                &now,
+                &mut store,
+                &mut wallet,
+            )
+            .unwrap();
+        }
+        let progress = run.finish_sampled(&store, &mut wallet, &now).unwrap();
+        assert!(progress.header_complete && progress.view.scan_complete);
+        assert_eq!(progress.view.observed_at_utc, expected_ready.then_some(utc));
+        assert_eq!(progress.view.spend_ready, expected_ready);
+        assert!(run.take_reconciliation().is_none());
     }
-    let progress = run.finish_sampled(&store, &mut wallet, &now).unwrap();
-    assert!(progress.header_complete && progress.view.scan_complete);
-    assert_eq!(progress.view.observed_at_utc, None);
-    assert!(!progress.view.spend_ready);
-    assert!(run.take_reconciliation().is_none());
-
-    // The accepted clock and eligible coins would support spend readiness if
-    // completion were allowed to publish a conventional spending proof.
-    wallet.complete_sync(store.chain(), &now, &now).unwrap();
-    assert!(wallet.sync_view_sampled(&store, &now).unwrap().spend_ready);
 }
 
 #[test]
@@ -144,7 +158,7 @@ fn mainnet_https_first_receive_requires_the_starting_body_and_a_new_tip_check() 
             &mut OsEntropy,
         )
     };
-    let source = mainnet_https_source();
+    let source = mainnet_https_source(false);
     let new_run = || {
         SyncRun::for_source(
             source.clone(),
@@ -274,7 +288,7 @@ fn mainnet_https_refuses_a_pending_scan_start_for_a_payment_wallet() {
         .unwrap();
 
     let mut run = SyncRun::for_source(
-        mainnet_https_source(),
+        mainnet_https_source(false),
         scratch.0.join("spool"),
         SyncLimits::default(),
         RunPurpose::Receive,
@@ -374,7 +388,7 @@ fn https_scan_needs_a_new_tip_check_even_when_the_body_budget_is_exactly_spent()
         wallet.unlock(PASS).unwrap();
         let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
         let mut run = SyncRun::for_source(
-            Source::Https(source.clone()),
+            Source::Https(Arc::new(source.clone()), true),
             scratch.0.join("spool"),
             SyncLimits {
                 max_header_batches,

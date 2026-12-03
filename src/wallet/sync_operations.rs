@@ -56,7 +56,7 @@ const DIRECTORY_SYNC_INTERVAL: Duration = Duration::from_secs(1);
 fn confirmed_source(source: &Source) -> Option<ConfirmedSource> {
     match source {
         Source::Directory(_) => Some(ConfirmedSource::Directory),
-        Source::Https(_) => Some(ConfirmedSource::Https),
+        Source::Https(..) => Some(ConfirmedSource::Https),
         Source::Peer(_) => None,
     }
 }
@@ -695,7 +695,7 @@ impl RetainedSynchronizer {
         }
         self.finish_receive_check(false);
         let failure = match (&self.source, &error) {
-            (Source::Https(_), synchronization::Error::Acquire(error)) => match error {
+            (Source::Https(..), synchronization::Error::Acquire(error)) => match error {
                 AcquireError::Network(error) => {
                     crate::https::Failure::from_io(error).map(PeerError::from)
                 }
@@ -771,7 +771,7 @@ impl RetainedSynchronizer {
 
     fn due_purpose(&self, wallet: &Wallet, now: Instant) -> SyncResult<Option<RunPurpose>> {
         let discovery_complete = wallet.authority()?.state.discovery_complete;
-        if self.source.receive_only(wallet.profile) {
+        if self.source.receive_only() {
             return Ok((now >= self.receive_start_due
                 && (discovery_complete || self.recovery_watch_scan))
                 .then_some(RunPurpose::Receive));
@@ -798,7 +798,7 @@ impl RetainedSynchronizer {
         if requested.is_none()
             && now >= self.receive_start_due
             && match self.source {
-                Source::Https(_) => discovery_complete || self.recovery_watch_scan,
+                Source::Https(..) => discovery_complete || self.recovery_watch_scan,
                 Source::Peer(peer) => self.recovery_watch_scan && peer.port() != 0,
                 Source::Directory(_) => false,
             }
@@ -1033,7 +1033,7 @@ impl RetainedSynchronizer {
                     && wallet.recovery_expansion_due()?),
         );
         if let Some(confirmed) = confirmed_source(&self.source) {
-            let checked = if self.source.receive_only(wallet.profile) {
+            let checked = if self.source.receive_only() {
                 (progress.header_complete && progress.view.scan_complete).then_some(after.utc())
             } else if progress.view.availability == ChainAvailability::Current {
                 progress.view.observed_at_utc
