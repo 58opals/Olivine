@@ -33,6 +33,18 @@ struct Provision {
 
 /// Install relay settings from one bounded JSON object on a protected FIFO.
 pub fn configure_pairing_https_stdin(pairing: &Path) -> Result<()> {
+    read_provision()?.apply(pairing)
+}
+
+/// Configure the Mac owner's verified, completed saved pairing from a protected pipe.
+#[cfg(target_os = "macos")]
+pub fn configure_saved_pairing_https_stdin(home: &Path) -> Result<()> {
+    let provision = read_provision()?;
+    let pairing = super::super::owner_location::verified_saved_pairing_path(home)?;
+    provision.apply(&pairing)
+}
+
+fn read_provision() -> Result<Provision> {
     let descriptor = io::stdin()
         .as_fd()
         .try_clone_to_owned()
@@ -50,7 +62,7 @@ pub fn configure_pairing_https_stdin(pairing: &Path) -> Result<()> {
     file.take(MAX_INPUT as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Unavailable)?;
-    Provision::parse(&bytes)?.apply(pairing)
+    Provision::parse(&bytes)
 }
 
 impl Provision {

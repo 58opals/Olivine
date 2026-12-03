@@ -542,7 +542,7 @@ fn pair_at(
     verify_directory(pairing, owner, &held).map_err(|_| Unavailable)
 }
 
-pub(super) fn pairing_ready_for_source(home: &Path, source: [u8; 33]) -> Result<()> {
+fn verified_saved_pairing(home: &Path) -> Result<Choice> {
     let paths = Paths::new(home)?;
     let Some(Selection {
         choice,
@@ -551,9 +551,6 @@ pub(super) fn pairing_ready_for_source(home: &Path, source: [u8; 33]) -> Result<
     else {
         return Err(Unavailable);
     };
-    if choice.source != source {
-        return Err(Unavailable);
-    }
     let (held, owner) = pairing_directory(&choice.pairing)?;
     let docs = documents(&choice)?;
     let public = choice.pairing.join(PUBLIC_DOCUMENTS);
@@ -566,7 +563,19 @@ pub(super) fn pairing_ready_for_source(home: &Path, source: [u8; 33]) -> Result<
         return Err(Unavailable);
     }
     verify_directory(&public, public_owner, &public_held).map_err(|_| Unavailable)?;
-    verify_directory(&choice.pairing, owner, &held).map_err(|_| Unavailable)
+    verify_directory(&choice.pairing, owner, &held).map_err(|_| Unavailable)?;
+    Ok(choice)
+}
+
+pub(super) fn pairing_ready_for_source(home: &Path, source: [u8; 33]) -> Result<()> {
+    (verified_saved_pairing(home)?.source == source)
+        .then_some(())
+        .ok_or(Unavailable)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn verified_saved_pairing_path(home: &Path) -> Result<PathBuf> {
+    Ok(verified_saved_pairing(home)?.pairing)
 }
 
 /// Pair at the chosen parent only on first use and retain the exact location.

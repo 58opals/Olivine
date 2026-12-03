@@ -13,7 +13,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     net::{SocketAddr, TcpListener},
-    os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -83,6 +83,117 @@ fn default_chooser_reopens_the_saved_legacy_pairing_with_a_new_private_catalog()
             original
         );
     }
+}
+
+#[test]
+fn saved_pairing_provisions_the_custom_directory_without_a_path() {
+    let scratch = Scratch::new();
+    let (home, app) = mac_home(&scratch);
+    let custom = home.join("Chosen Folder");
+    private_directory(&custom);
+    let pairing = custom.join("Olivine Pairing");
+    let runner = home.join("runner");
+    private_directory(&runner);
+    let runner_key = successful(
+        binary()
+            .args(["backup-handoff", "create-identity"])
+            .arg(&runner)
+            .output()
+            .unwrap(),
+    );
+    let installation_key = home.join("installation-public-key.txt");
+    private_write(&installation_key, runner_key.as_bytes());
+    pair_on_owner_device(&home, Some(&custom), &installation_key).unwrap();
+    let owner_key = pairing.join("owner-public-key.txt");
+    let owner_digest = hex(&sha256(&fs::read(&owner_key).unwrap()));
+    successful(
+        binary()
+            .args(["backup-handoff", "pair-owner-verified"])
+            .arg(&runner)
+            .arg(&owner_key)
+            .arg(pairing.join("owner-code-key.txt"))
+            .arg(owner_digest)
+            .output()
+            .unwrap(),
+    );
+    let runner_card = fs::read_to_string(runner.join("owner-code-key.txt")).unwrap();
+    let config = chooser_delivery_config(runner_card.trim(), [0xab; 32]);
+    let configure = |home: &Path, path: Option<&Path>, config: &str| {
+        let mut command = binary();
+        command
+            .args(["backup-handoff", "configure-pairing-https"])
+            .env("HOME", home);
+        command.args(path);
+        input(&mut command, config.as_bytes())
+    };
+    let refuse = |output: Output| {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+    };
+    let empty = Scratch::new();
+    let (unpaired_home, unpaired_app) = mac_home(&empty);
+    refuse(configure(&unpaired_home, None, &config));
+    assert_eq!(fs::read_dir(unpaired_app).unwrap().count(), 0);
+
+    let private = app.join("Private");
+    let state = private.join("Owner Handoff State");
+    let ready = state.join("pairing-ready");
+    let pending = home.join("held-ready");
+    fs::rename(&ready, &pending).unwrap();
+    refuse(configure(&home, None, &config));
+    fs::rename(&pending, &ready).unwrap();
+
+    let conflicting_state = app.join("Owner Handoff State");
+    private_directory(&conflicting_state);
+    refuse(configure(&home, None, &config));
+    fs::remove_dir(conflicting_state).unwrap();
+
+    let wrong_card = fs::read_to_string(pairing.join("owner-code-key.txt")).unwrap();
+    let mismatch = chooser_delivery_config(wrong_card.trim(), [0xab; 32]);
+    refuse(configure(&home, None, &mismatch));
+    let delivery = [
+        "pairing-service-ca.der",
+        "peer-code-key.txt",
+        "pairing-service",
+    ]
+    .map(|name| pairing.join(name));
+    assert!(delivery.iter().all(|file| !file.exists()));
+
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_addr = Some(proxy.local_addr().unwrap());
+    let mut chooser = Native::default_home(&home, proxy_addr);
+    assert_pairing_status(&mut chooser, Some(DELIVERY_SETUP));
+    chooser.finish();
+
+    let retained = [state.join("pairing-location"), ready, owner_key];
+    let snapshot = |file: &PathBuf| {
+        let meta = fs::symlink_metadata(file).unwrap();
+        assert!(meta.is_file());
+        assert_eq!(meta.permissions().mode() & 0o7777, 0o600);
+        (meta.ino(), fs::read(file).unwrap())
+    };
+    let saved_pairing = retained.each_ref().map(snapshot);
+    let configured = "Private pairing delivery configured.\n";
+    assert_eq!(successful(configure(&home, None, &config)), configured);
+    let saved_delivery = delivery.each_ref().map(snapshot);
+    assert_eq!(successful(configure(&home, None, &config)), configured);
+    assert_eq!(
+        successful(configure(&home, Some(&pairing), &config)),
+        configured
+    );
+    let other_service = chooser_delivery_config(runner_card.trim(), [0xcd; 32]);
+    refuse(configure(&home, None, &other_service));
+    assert_eq!(delivery.each_ref().map(snapshot), saved_delivery);
+    assert_eq!(retained.each_ref().map(snapshot), saved_pairing);
+
+    let mut reopened = Native::default_home(&home, proxy_addr);
+    assert_pairing_status(&mut reopened, Some(WAITING_FOR_ACCOUNT));
+    reopened.finish();
+    assert_directory_mode(&app, 0o755);
+    assert_directory_mode(&private.join("wallets"), 0o700);
+    assert_directory_mode(&pairing, 0o700);
+    assert!(!app.join("wallets").exists());
+    assert!(!private.join("Olivine Pairing").exists());
 }
 
 #[test]
@@ -653,20 +764,24 @@ fn configure_chooser_delivery(runner: &Path, owner: &Path) {
             .unwrap(),
     );
     let card = fs::read_to_string(runner.join("owner-code-key.txt")).unwrap();
-    let ca = include_bytes!("fixtures/pairing-test-ca.der");
-    let config = format!(
-        r#"{{"url":"https://delivery.invalid/v1/pairing/{}","peerRecipientCard":"{}","caSha256":"{}","caDerHex":"{}"}}"#,
-        "ab".repeat(32),
-        card.trim(),
-        hex(&sha256(ca)),
-        hex(ca),
-    );
+    let config = chooser_delivery_config(card.trim(), [0xab; 32]);
     successful(input(
         binary()
             .args(["backup-handoff", "configure-pairing-https"])
             .arg(owner),
         config.as_bytes(),
     ));
+}
+
+fn chooser_delivery_config(card: &str, mailbox: [u8; 32]) -> String {
+    let ca = include_bytes!("fixtures/pairing-test-ca.der");
+    format!(
+        r#"{{"url":"https://delivery.invalid/v1/pairing/{}","peerRecipientCard":"{}","caSha256":"{}","caDerHex":"{}"}}"#,
+        hex(&mailbox),
+        card,
+        hex(&sha256(ca)),
+        hex(ca),
+    )
 }
 
 fn confirm_introduction(owner: &mut Native, private: &Path, inbox: &Path, runner: &str) {

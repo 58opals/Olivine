@@ -306,7 +306,7 @@ The commands encrypt the two signed records for their recipients and bind the co
 
 #### Deliver the sealed code check over HTTPS
 
-After the independent device pairing is complete, a trusted local setup integration can run `olivine backup-handoff configure-pairing-https PAIRING_DIR` on the installation and `olivine-backup-handoff configure-pairing-https` on Mac. The Mac companion resolves its saved owner pairing. Both commands expect one JSON object of at most 20 KiB on a protected pipe to standard input, followed by EOF.
+After the independent device pairing is complete, a trusted local setup integration can run `olivine backup-handoff configure-pairing-https PAIRING_DIR` on the installation. On Mac, use `Olivine.app/Contents/MacOS/olivine backup-handoff configure-pairing-https` under the owner's account. The bundled command resolves and verifies the completed saved owner pairing, including a custom location. Both commands expect one JSON object of at most 20 KiB on a protected pipe to standard input, followed by EOF.
 
 The provider supplies `url`, a service URL of the form `https://<service>/v1/pairing/<mailbox>` with an assigned private 64-digit hexadecimal mailbox, and `peerRecipientCard`, the peer's 194 lowercase hexadecimal digits from its signed recipient document, without the final newline. For scoped certificate trust, also supply `caSha256` and `caDerHex`, the independently trusted SHA-256 digest and DER CA certificate encoded as lowercase hexadecimal. The Mac requires scoped trust. Supported Linux installations can omit both CA fields to use checked system trust. Both platforms check the certificate path and HTTPS hostname when connecting. [System trust requirements](Synchronization.md#https-reader-requirements)
 

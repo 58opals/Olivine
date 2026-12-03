@@ -32,6 +32,8 @@ pub use delivery::{
 };
 use envelope::{Kind, Sealed};
 pub use provision::configure_pairing_https_stdin;
+#[cfg(target_os = "macos")]
+pub use provision::configure_saved_pairing_https_stdin;
 use std::{
     io::{self, ErrorKind},
     path::Path,

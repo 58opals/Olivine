@@ -18,6 +18,8 @@ mod verified_pairing;
 
 pub(crate) use code_check::RecoveryDelivery;
 #[cfg(target_os = "macos")]
+pub use code_check::configure_saved_pairing_https_stdin;
+#[cfg(target_os = "macos")]
 pub(crate) use code_check::{
     MonitorUpdate, RECOVERY_BACKUP_BUNDLE_LEN, authenticate_recovery_backup,
     parse_monitor_delivery, receive_monitor_https, receive_monitor_update_https,

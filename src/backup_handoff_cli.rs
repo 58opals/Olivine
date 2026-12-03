@@ -155,7 +155,16 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         return usage();
     };
     match (command.to_str(), args) {
-        (Some("--help" | "-h"), []) => output(HELP.as_bytes()),
+        (Some("--help" | "-h"), []) => {
+            let help = HELP;
+            #[cfg(target_os = "macos")]
+            let mac_help = format!(
+                "{help}\nOn macOS, omit PAIRING_DIR for configure-pairing-https to use the verified saved owner pairing.\n"
+            );
+            #[cfg(target_os = "macos")]
+            let help = mac_help.as_str();
+            output(help.as_bytes())
+        }
         (Some("create-identity"), [pairing]) => {
             match backup_handoff::create_identity(Path::new(pairing)) {
                 Ok(key) => output(hex_line(key).as_bytes()),
@@ -237,6 +246,16 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             backup_handoff::configure_pairing_https_stdin(Path::new(pairing)),
             b"Private pairing delivery configured.\n",
         ),
+        #[cfg(target_os = "macos")]
+        (Some("configure-pairing-https"), []) => {
+            let Some(home) = std::env::home_dir() else {
+                return refused();
+            };
+            status(
+                backup_handoff::configure_saved_pairing_https_stdin(&home),
+                b"Private pairing delivery configured.\n",
+            )
+        }
         (Some("offer-code-check-https"), [pairing]) => status(
             backup_handoff::offer_https_recovery_code_check(Path::new(pairing)),
             b"Sealed recovery code offer delivered.\n",
