@@ -5,7 +5,10 @@ use super::{
     Error, Identity, KEY, PEER, Result, Unavailable, ensure_private_directory, hpke,
     prepare_pairing, read_installation_key, retain, shared,
 };
+#[cfg(target_os = "macos")]
+use crate::macos_paths::{check_no_acl, effective_uid};
 use crate::{
+    macos_paths::MacLocations,
     secp256k1,
     wallet::Secret,
     wallet_disk::{open_private_root, read_private_fixed, verify_directory},
@@ -25,60 +28,64 @@ const SIGNING_DOCUMENT: &str = "owner-public-key.txt";
 const RECIPIENT_DOCUMENT: &str = "owner-code-key.txt";
 const CHOICE: &str = "pairing-location";
 const READY: &str = "pairing-ready";
+const STATE: &str = "Owner Handoff State";
 const MAX_PATH: usize = 4096;
 const CHOICE_LEN: usize = 36 + MAX_PATH;
 const RECIPIENT_DOCUMENT_LEN: usize = RECIPIENT_CARD_LEN * 2 + 1;
 
 struct Paths {
-    home: PathBuf,
-    support: PathBuf,
+    locations: MacLocations,
+    state: PathBuf,
 }
 
 impl Paths {
     fn new(home: &Path) -> Result<Self> {
-        let home = real_directory(home)?;
-        let library = real_directory(&home.join("Library"))?;
-        let support = real_directory(&library.join("Application Support"))?;
-        Ok(Self { home, support })
+        path_bytes(home)?;
+        let locations = MacLocations::for_home(home).map_err(|_| Unavailable)?;
+        path_bytes(&locations.support)?;
+        let state = locations.private_location(STATE).map_err(|_| Unavailable)?;
+        Ok(Self { locations, state })
     }
 
-    fn app(&self) -> PathBuf {
-        self.support.join("Olivine")
+    fn app(&self) -> &Path {
+        &self.locations.support
     }
 
-    fn state(&self) -> PathBuf {
-        self.app().join("Owner Handoff State")
+    fn state(&self) -> &Path {
+        &self.state
     }
 
-    fn default_pairing(&self) -> PathBuf {
-        self.app().join(PAIRING)
-    }
-
-    fn existing_app(&self) -> Result<bool> {
-        let app = self.app();
-        let Some(metadata) = metadata(&app)? else {
-            return Ok(false);
-        };
-        if metadata.mode() & 0o022 != 0 || real_directory(&app)? != app {
-            return Err(Unavailable);
+    fn default_pairing(&self) -> Result<PathBuf> {
+        let legacy = self.app().join(PAIRING);
+        let private = self.locations.private_root().join(PAIRING);
+        match (metadata(&legacy)?.is_some(), metadata(&private)?.is_some()) {
+            (true, true) => Err(Unavailable),
+            (true, false) => Ok(legacy),
+            (false, _) => Ok(private),
         }
-        Ok(true)
     }
 
-    fn prepare_app(&self) -> Result<()> {
-        if !self.existing_app()? {
-            ensure_private_directory(&self.app())?;
+    fn is_default_pairing(&self, pairing: &Path) -> bool {
+        pairing == self.app().join(PAIRING)
+            || pairing == self.locations.private_root().join(PAIRING)
+    }
+
+    fn prepare_parents(&self, pairing: &Path) -> Result<()> {
+        let private = self.locations.private_root();
+        if self.state().starts_with(&private) || pairing.starts_with(&private) {
+            self.locations.ensure_private_root()
+        } else {
+            self.locations.ensure_support()
         }
-        Ok(())
+        .map_err(|_| Unavailable)
     }
 
-    fn historical_pairing(&self) -> Result<Option<PathBuf>> {
+    fn historical_pairing(&self, default: &Path) -> Result<Option<PathBuf>> {
         let mut selected = None;
-        let default = self.default_pairing();
         for path in [
-            default.clone(),
-            self.home.join(PAIRING),
-            self.support.join("Olivine Backup Handoff"),
+            default.to_owned(),
+            self.locations.home.join(PAIRING),
+            self.app().with_file_name("Olivine Backup Handoff"),
         ] {
             if metadata(&path)?.is_none() {
                 continue;
@@ -109,6 +116,11 @@ impl Paths {
         }
         Ok(selected)
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn state_directory(home: &Path) -> Result<PathBuf> {
+    Ok(Paths::new(home)?.state)
 }
 
 fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
@@ -227,52 +239,6 @@ fn stable_directory(path: &Path, held: &fs::File, before: &fs::Metadata) -> Resu
 }
 
 #[cfg(target_os = "macos")]
-fn check_no_acl(path: &Path) -> Result<()> {
-    // macOS numeric mode bits cannot distinguish a separate access-control list.
-    // Request one numeric, escaped metadata row plus any ACL entries. A file's
-    // extended attributes may be indicated by '@' even without ACL entries.
-    let output = std::process::Command::new("/bin/ls")
-        .args(["-ldbne", "--"])
-        .arg(path)
-        .env_clear()
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|_| Unavailable)?;
-    let row = output.stdout.strip_suffix(b"\n").ok_or(Unavailable)?;
-    if !output.status.success()
-        || !output.stderr.is_empty()
-        || !row.starts_with(b"d")
-        || !matches!(row.get(10), Some(b' ' | b'@'))
-        || row.contains(&b'\n')
-    {
-        return Err(Unavailable);
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn effective_uid() -> Result<u32> {
-    let output = std::process::Command::new("/usr/bin/id")
-        .arg("-u")
-        .env_clear()
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|_| Unavailable)?;
-    let uid = output.stdout.strip_suffix(b"\n").ok_or(Unavailable)?;
-    if !output.status.success()
-        || !output.stderr.is_empty()
-        || !(1..=10).contains(&uid.len())
-        || !uid.iter().all(u8::is_ascii_digit)
-    {
-        return Err(Unavailable);
-    }
-    std::str::from_utf8(uid)
-        .map_err(|_| Unavailable)?
-        .parse()
-        .map_err(|_| Unavailable)
-}
-
-#[cfg(target_os = "macos")]
 fn tighten_empty_pairing(path: &Path, before: &fs::Metadata, owner: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
@@ -292,8 +258,8 @@ fn tighten_empty_pairing(path: &Path, before: &fs::Metadata, owner: u32) -> Resu
     let held = fs::File::open(path).map_err(|_| Unavailable)?;
     stable_directory(parent, &parent_handle, &parent_before)?;
     stable_directory(path, &held, before)?;
-    check_no_acl(parent)?;
-    check_no_acl(path)?;
+    check_no_acl(parent).map_err(|_| Unavailable)?;
+    check_no_acl(path).map_err(|_| Unavailable)?;
     if fs::read_dir(path)
         .map_err(|_| Unavailable)?
         .next()
@@ -307,8 +273,8 @@ fn tighten_empty_pairing(path: &Path, before: &fs::Metadata, owner: u32) -> Resu
         .map_err(|_| Unavailable)?;
     verify_directory(path, owner, &held).map_err(|_| Unavailable)?;
     let after = held.metadata().map_err(|_| Unavailable)?;
-    check_no_acl(parent)?;
-    check_no_acl(path)?;
+    check_no_acl(parent).map_err(|_| Unavailable)?;
+    check_no_acl(path).map_err(|_| Unavailable)?;
     if fs::read_dir(path)
         .map_err(|_| Unavailable)?
         .next()
@@ -335,7 +301,7 @@ fn check_empty_pairing(path: &Path, before: &fs::Metadata) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     if mode == 0o755 {
-        tighten_empty_pairing(path, before, effective_uid()?)?;
+        tighten_empty_pairing(path, before, effective_uid().map_err(|_| Unavailable)?)?;
     }
     Ok(())
 }
@@ -354,13 +320,13 @@ struct Selection {
 }
 
 fn recorded(paths: &Paths) -> Result<Option<Selection>> {
-    if !paths.existing_app()? || metadata(&paths.state())?.is_none() {
+    let state = paths.state();
+    if metadata(state)?.is_none() {
         return Ok(None);
     }
-    let state = paths.state();
-    let (held, owner) = pairing_directory(&state)?;
-    let ready = optional_private(&state, READY)?;
-    let Some(bytes) = optional_private(&state, CHOICE)? else {
+    let (held, owner) = pairing_directory(state)?;
+    let ready = optional_private(state, READY)?;
+    let Some(bytes) = optional_private(state, CHOICE)? else {
         return if ready.is_none() {
             Ok(None)
         } else {
@@ -368,7 +334,7 @@ fn recorded(paths: &Paths) -> Result<Option<Selection>> {
         };
     };
     let choice = Choice::decode(&bytes)?;
-    verify_directory(&state, owner, &held).map_err(|_| Unavailable)?;
+    verify_directory(state, owner, &held).map_err(|_| Unavailable)?;
     Ok(Some(Selection { choice, ready }))
 }
 
@@ -457,17 +423,20 @@ pub(super) fn pair(home: &Path, parent: Option<&Path>, source: [u8; 33]) -> Resu
 #[cfg(any(test, target_os = "macos"))]
 pub(super) fn enrollment_key(home: &Path) -> Result<Option<[u8; 33]>> {
     let paths = Paths::new(home)?;
-    if recorded(&paths)?.is_some() || paths.historical_pairing()?.is_some() {
+    if recorded(&paths)?.is_some() {
         return Ok(None);
     }
-    let pairing = paths.default_pairing();
+    let pairing = paths.default_pairing()?;
+    if paths.historical_pairing(&pairing)?.is_some() {
+        return Ok(None);
+    }
     if let Some(key) = reserved_key(&pairing)? {
         return Ok(Some(key));
     }
-    paths.prepare_app()?;
     if let Some(before) = metadata(&pairing)? {
         check_empty_pairing(&pairing, &before)?;
     }
+    paths.prepare_parents(&pairing)?;
     ensure_private_directory(&pairing)?;
     Ok(Some(super::create_identity(&pairing)?))
 }
@@ -480,7 +449,7 @@ pub(super) fn pair_enrollment(home: &Path, owner: [u8; 33], source: [u8; 33]) ->
     }
     secp256k1::validate_public_key(&source).map_err(|_| Unavailable)?;
     let paths = Paths::new(home)?;
-    pair_at(&paths, Some(paths.default_pairing()), source, Some(owner))
+    pair_at(&paths, None, source, Some(owner))
 }
 
 fn pair_at(
@@ -491,12 +460,16 @@ fn pair_at(
 ) -> Result<()> {
     let selection = if let Some(selection) = recorded(paths)? {
         let choice = &selection.choice;
-        if choice.source != source || requested.is_some_and(|path| path != choice.pairing) {
+        if choice.source != source
+            || requested.is_some_and(|path| path != choice.pairing)
+            || enrollment_owner.is_some() && !paths.is_default_pairing(&choice.pairing)
+        {
             return Err(Unavailable);
         }
         selection
     } else {
-        let previous = paths.historical_pairing()?;
+        let default = paths.default_pairing()?;
+        let previous = paths.historical_pairing(&default)?;
         if enrollment_owner.is_some() && previous.is_some() {
             return Err(Unavailable);
         }
@@ -510,12 +483,12 @@ fn pair_at(
         let pairing = previous
             .clone()
             .or(requested)
-            .unwrap_or_else(|| paths.default_pairing());
+            .unwrap_or_else(|| default.clone());
         let state = paths.state();
-        if pairing.starts_with(&state) || state.starts_with(&pairing) {
+        if pairing.starts_with(state) || state.starts_with(&pairing) {
             return Err(Unavailable);
         }
-        let reserved = if pairing == paths.default_pairing() {
+        let reserved = if pairing == default {
             reserved_key(&pairing)?
         } else {
             None
@@ -529,11 +502,11 @@ fn pair_at(
         {
             check_empty_pairing(&pairing, &before)?;
         }
-        paths.prepare_app()?;
+        paths.prepare_parents(&pairing)?;
         let choice = Choice { pairing, source };
         check_partial(&choice)?;
-        ensure_private_directory(&state)?;
-        retain(&state, CHOICE, &choice.encode()?)?;
+        ensure_private_directory(state)?;
+        retain(state, CHOICE, &choice.encode()?)?;
         Selection {
             choice,
             ready: None,
@@ -561,7 +534,7 @@ fn pair_at(
         return Err(Unavailable);
     }
     verify_directory(pairing, owner, &held).map_err(|_| Unavailable)?;
-    retain(&paths.state(), READY, &material.keys)?;
+    retain(paths.state(), READY, &material.keys)?;
     let public = choice.pairing.join(PUBLIC_DOCUMENTS);
     ensure_private_directory(&public)?;
     retain(&public, SIGNING_DOCUMENT, &material.signing)?;
@@ -624,7 +597,7 @@ pub fn owner_device_pairing(home: &Path) -> Result<Option<PathBuf>> {
             }
             return Ok(Some(choice.pairing));
         }
-        paths.historical_pairing()
+        paths.historical_pairing(&paths.default_pairing()?)
     })()
     .map_err(|_| Error::PairingStorageUnavailable)
 }
@@ -727,7 +700,9 @@ mod tests {
             assert!(pair_enrollment(&home.0, wrong, source).is_err());
             assert!(!paths.app().exists());
 
-            let pairing = paths.default_pairing();
+            let pairing = paths.app().join("Private").join(PAIRING);
+            assert_eq!(paths.default_pairing().unwrap(), pairing);
+            assert_eq!(paths.state(), paths.app().join("Private").join(STATE));
             let owner = enrollment_key(&home.0).unwrap().unwrap();
             assert!(key_only(&pairing).unwrap());
             assert_eq!(enrollment_key(&home.0).unwrap(), Some(owner));
@@ -737,12 +712,12 @@ mod tests {
 
             if interrupted {
                 let state = paths.state();
-                ensure_private_directory(&state).unwrap();
+                ensure_private_directory(state).unwrap();
                 let choice = Choice {
                     pairing: pairing.clone(),
                     source,
                 };
-                retain(&state, CHOICE, &choice.encode().unwrap()).unwrap();
+                retain(state, CHOICE, &choice.encode().unwrap()).unwrap();
                 assert_eq!(enrollment_key(&home.0).unwrap(), None);
             }
             pair_enrollment(&home.0, owner, source).unwrap();
@@ -758,14 +733,16 @@ mod tests {
     }
 
     #[test]
-    fn default_pairing_reopens_and_refuses_switch_or_missing_private_key() {
+    fn existing_default_pairing_reopens_and_refuses_switch_or_missing_private_key() {
         let home = Home::new();
         let paths = Paths::new(&home.0).unwrap();
-        create_0755_directory(&paths.app());
-        let pairing = paths.default_pairing();
+        create_0755_directory(paths.app());
+        let pairing = paths.app().join(PAIRING);
         #[cfg(target_os = "macos")]
         create_0755_directory(&pairing);
-        let before = fs::metadata(&pairing).ok();
+        #[cfg(not(target_os = "macos"))]
+        ensure_private_directory(&pairing).unwrap();
+        let before = fs::metadata(&pairing).unwrap();
         assert_eq!(owner_device_pairing(&home.0).unwrap(), None);
         let (key, source) = home.installation_key(1);
         assert!(pairing_ready_for_source(&home.0, source).is_err());
@@ -773,10 +750,7 @@ mod tests {
         assert_eq!(fs::metadata(paths.app()).unwrap().mode() & 0o7777, 0o755);
         let after = fs::metadata(&pairing).unwrap();
         assert_eq!(after.mode() & 0o7777, 0o700);
-        if let Some(before) = before {
-            assert_eq!(before.mode() & 0o7777, 0o755);
-            assert_eq!((before.dev(), before.ino()), (after.dev(), after.ino()));
-        }
+        assert_eq!((before.dev(), before.ino()), (after.dev(), after.ino()));
         let initial = published(&pairing);
         pairing_ready_for_source(&home.0, source).unwrap();
         let (wrong, wrong_source) = home.installation_key(2);
@@ -884,13 +858,13 @@ mod tests {
         fs::remove_dir_all(&pairing).unwrap();
 
         // The choice was saved immediately before the first pairing write.
-        paths.prepare_app().unwrap();
-        ensure_private_directory(&paths.state()).unwrap();
+        paths.prepare_parents(&pairing).unwrap();
+        ensure_private_directory(paths.state()).unwrap();
         let pending = Choice {
             pairing: pairing.clone(),
             source,
         };
-        retain(&paths.state(), CHOICE, &pending.encode().unwrap()).unwrap();
+        retain(paths.state(), CHOICE, &pending.encode().unwrap()).unwrap();
         assert_eq!(enrollment_key(&home.0).unwrap(), None);
         assert_eq!(
             owner_device_pairing(&home.0).unwrap(),
@@ -906,7 +880,68 @@ mod tests {
             Some(pairing.clone())
         );
         assert_eq!(published(&pairing), initial);
-        assert!(!paths.default_pairing().exists());
+        assert!(!paths.default_pairing().unwrap().exists());
+    }
+
+    #[test]
+    fn reserved_legacy_key_and_saved_state_stay_with_the_original_pairing() {
+        let home = Home::new();
+        let paths = Paths::new(&home.0).unwrap();
+        let pairing = paths.app().join(PAIRING);
+        let state = paths.app().join(STATE);
+        let private = paths.app().join("Private");
+        create_0755_directory(paths.app());
+        ensure_private_directory(&pairing).unwrap();
+        ensure_private_directory(&state).unwrap();
+        let owner = super::super::create_identity(&pairing).unwrap();
+        let (key, source) = home.installation_key(6);
+        assert_eq!(enrollment_key(&home.0).unwrap(), Some(owner));
+        assert!(!private.exists());
+
+        ensure_private_directory(&private).unwrap();
+        ensure_private_directory(&private.join("wallets")).unwrap();
+        pair_enrollment(&home.0, owner, source).unwrap();
+        pairing_ready_for_source(&home.0, source).unwrap();
+        assert_eq!(
+            owner_device_pairing(&home.0).unwrap(),
+            Some(pairing.clone())
+        );
+        assert!(state.join(CHOICE).is_file() && state.join(READY).is_file());
+        assert!(!private.join(STATE).exists());
+        assert!(!private.join(PAIRING).exists());
+
+        let alternate = private.join(PAIRING);
+        ensure_private_directory(&alternate).unwrap();
+        let alternate_owner = super::super::create_identity(&alternate).unwrap();
+        assert_ne!(alternate_owner, owner);
+        pair_on_owner_device(&home.0, None, &key).unwrap();
+        pair_enrollment(&home.0, owner, source).unwrap();
+        assert_eq!(
+            owner_device_pairing(&home.0).unwrap(),
+            Some(pairing.clone())
+        );
+        assert_eq!(Identity::load(&pairing).unwrap().public, owner);
+        assert!(key_only(&alternate).unwrap());
+    }
+
+    #[test]
+    fn two_unbound_default_pairings_are_refused_in_place() {
+        let home = Home::new();
+        let paths = Paths::new(&home.0).unwrap();
+        let legacy = paths.app().join(PAIRING);
+        let private = paths.app().join("Private").join(PAIRING);
+        paths.locations.ensure_private_root().unwrap();
+        for directory in [&legacy, &private] {
+            ensure_private_directory(directory).unwrap();
+            super::super::create_identity(directory).unwrap();
+        }
+        let (key, _) = home.installation_key(7);
+        assert!(enrollment_key(&home.0).is_err());
+        assert!(owner_device_pairing(&home.0).is_err());
+        assert!(pair_on_owner_device(&home.0, None, &key).is_err());
+        assert!(!paths.state().exists());
+        assert!(key_only(&legacy).unwrap());
+        assert!(key_only(&private).unwrap());
     }
 
     #[test]

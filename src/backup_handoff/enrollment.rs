@@ -81,7 +81,7 @@ struct Enrollment {
 
 impl Enrollment {
     fn open(home: &Path) -> Result<Option<Self>> {
-        let state = home.join("Library/Application Support/Olivine/Owner Handoff State");
+        let state = owner_location::state_directory(home)?;
         match read_private_fixed::<65>(&state, INTRODUCER) {
             Ok(binding) => {
                 let introducer = binding[..33].try_into().expect("fixed introducer key");

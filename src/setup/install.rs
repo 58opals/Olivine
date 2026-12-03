@@ -1,14 +1,10 @@
 //! Install a pinned local USTAR archive without starting its executable.
 
-use super::{
-    Result,
-    connection::shell_quote,
-    layout::{MacLocations, PrivateDirectory},
-    output,
-};
+use super::{Result, connection::shell_quote, layout::PrivateDirectory, output};
 use crate::{
     hash::{Sha256, sha256},
     json::{self, Limits, Value},
+    macos_paths::MacLocations,
     wallet::fresh_client_nonce,
     wallet_state::hex,
 };
@@ -220,14 +216,9 @@ fn destination_path(
         )
     } else if MACOS {
         let locations = MacLocations::current()?;
-        let support = locations.support;
-        let platform =
-            fs::canonicalize(support.parent().ok_or(BAD_PATH)?).map_err(|_| BAD_DESTINATION)?;
-        absolute(&platform)?;
-        let support = PrivateDirectory::open_or_create(platform.join("Olivine"))
-            .map_err(|_| BAD_DESTINATION)?;
+        locations.ensure_support().map_err(|_| BAD_DESTINATION)?;
         (
-            PrivateDirectory::open_or_create(support.child("installs"))
+            PrivateDirectory::open_or_create(locations.support.join("installs"))
                 .map_err(|_| BAD_DESTINATION)?,
             format!("{VERSION}-{}", hex(digest)).into(),
         )

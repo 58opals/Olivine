@@ -2,6 +2,7 @@
 #![cfg(target_os = "macos")]
 
 use olivine::{
+    backup_handoff::pair_on_owner_device,
     contextual::{Clock, Profile},
     hash::sha256,
     schnorr, secp256k1,
@@ -39,6 +40,94 @@ fn paired_monitor_imports_saved_encrypted_backup_without_reading_words() {
     check_paired_recovery(BackupKind::Encrypted);
 }
 
+#[test]
+fn default_chooser_reopens_the_saved_legacy_pairing_with_a_new_private_catalog() {
+    let scratch = Scratch::new();
+    let (home, app) = mac_home(&scratch);
+    let pairing = app.join("Olivine Pairing");
+    let state = app.join("Owner Handoff State");
+    private_directory(&pairing);
+    private_directory(&state);
+    let installation_key = scratch.0.join("installation-public-key.txt");
+    let document = format!("{}\n", hex(&secp256k1::public_key(&[42; 32]).unwrap()));
+    private_write(&installation_key, document.as_bytes());
+    pair_on_owner_device(&home, Some(&app), &installation_key).unwrap();
+
+    let private = app.join("Private");
+    let legacy_catalog = app.join("wallets");
+    assert!(!private.exists() && !legacy_catalog.exists());
+    let retained = [
+        state.join("pairing-location"),
+        state.join("pairing-ready"),
+        pairing.join("owner-public-key.txt"),
+        pairing.join("owner-code-key.txt"),
+        pairing.join("peer.key"),
+    ];
+    let original = retained.each_ref().map(|file| fs::read(file).unwrap());
+
+    for _ in 0..2 {
+        let mut owner = Native::default_home(&home, None);
+        assert_pairing_status(&mut owner, Some(DELIVERY_SETUP));
+        owner.finish();
+
+        assert_directory_mode(&app, 0o755);
+        assert_directory_mode(&private, 0o700);
+        assert_directory_mode(&private.join("wallets"), 0o700);
+        assert_directory_mode(&pairing, 0o700);
+        assert_directory_mode(&state, 0o700);
+        assert!(!legacy_catalog.exists());
+        assert!(!private.join("Olivine Pairing").exists());
+        assert!(!private.join("Owner Handoff State").exists());
+        assert_eq!(
+            retained.each_ref().map(|file| fs::read(file).unwrap()),
+            original
+        );
+    }
+}
+
+#[test]
+fn default_cli_and_chooser_use_the_same_fresh_or_legacy_catalog() {
+    for relative in ["Private/wallets", "wallets"] {
+        let scratch = Scratch::new();
+        let (home, app) = mac_home(&scratch);
+        let catalog = app.join(relative);
+        if relative == "wallets" {
+            private_directory(&catalog);
+        }
+        let wallet = catalog.join("default");
+        let observed = if relative == "wallets" {
+            &catalog
+        } else {
+            &app
+        };
+        let before = fs::metadata(observed).unwrap().modified().unwrap();
+        let paths = successful(home_setup(&home, "paths").output().unwrap());
+        assert_eq!(string_field(&paths, "wallet_directory"), wallet.to_str());
+        assert_eq!(fs::metadata(observed).unwrap().modified().unwrap(), before);
+        assert!(!wallet.exists());
+
+        let mut init = home_setup(&home, "init");
+        init.args(["--profile", "chipnet"]);
+        successful(input(&mut init, SOURCE_VAULT.as_bytes()));
+        assert_directory_mode(&wallet, 0o700);
+        let status = successful(home_setup(&home, "status").output().unwrap());
+        assert!(status.contains("Wallet authority is offline."), "{status}");
+
+        let mut owner = Native::default_home(&home, None);
+        let snapshot = owner.request(SNAPSHOT);
+        assert!(snapshot.contains(r#""names":["default"]"#), "{snapshot}");
+        assert!(string_field(&snapshot, "error").is_none(), "{snapshot}");
+        owner.finish();
+
+        let other = if relative == "wallets" {
+            app.join("Private/wallets")
+        } else {
+            app.join("wallets")
+        };
+        assert!(!other.exists());
+    }
+}
+
 enum BackupKind {
     Words,
     Encrypted,
@@ -50,15 +139,12 @@ fn check_paired_recovery(kind: BackupKind) {
     let source = source_root.join("runner");
     private_directory(&source_root);
     let runner_pairing = scratch.0.join("runner-pairing");
-    let home = scratch.0.join("home");
     let native_enrollment = matches!(kind, BackupKind::Words);
-    let support = home.join("Library/Application Support");
-    let app = support.join("Olivine");
-    let (mac, owner_pairing) = if native_enrollment {
-        private_directory(&home);
-        fs::create_dir_all(&support).unwrap();
-        private_directory(&app);
-        (app.join("wallets"), app.join("Olivine Pairing"))
+    let native_home = native_enrollment.then(|| mac_home(&scratch));
+    let (mac, owner_pairing) = if let Some((_, app)) = &native_home {
+        let private = app.join("Private");
+        private_directory(&private);
+        (private.join("wallets"), private.join("Olivine Pairing"))
     } else {
         let mac = scratch.0.join("mac");
         let pairing = mac.join(".monitor-pairing");
@@ -68,8 +154,11 @@ fn check_paired_recovery(kind: BackupKind) {
     // loopback listener. The chooser must not need a response from it.
     let proxy = native_enrollment.then(|| TcpListener::bind("127.0.0.1:0").unwrap());
     let open_owner = || {
-        if let Some(proxy) = &proxy {
-            Native::default_home(&home, proxy.local_addr().unwrap())
+        if let Some((home, _)) = &native_home {
+            Native::default_home(
+                home,
+                proxy.as_ref().map(|proxy| proxy.local_addr().unwrap()),
+            )
         } else {
             Native::open(&mac)
         }
@@ -119,10 +208,10 @@ fn check_paired_recovery(kind: BackupKind) {
     );
     let installation_key = scratch.0.join("installation-public-key.txt");
     private_write(&installation_key, source_key.as_bytes());
-    if native_enrollment {
+    if let Some((_, app)) = &native_home {
         let mut owner = open_owner();
         assert_pairing_status(&mut owner, None);
-        confirm_introduction(&mut owner, &app, &inbox, source_key.trim());
+        confirm_introduction(&mut owner, &app.join("Private"), &inbox, source_key.trim());
         assert_pairing_status(&mut owner, Some(DELIVERY_SETUP));
         owner.finish();
     } else {
@@ -580,9 +669,9 @@ fn configure_chooser_delivery(runner: &Path, owner: &Path) {
     ));
 }
 
-fn confirm_introduction(owner: &mut Native, app: &Path, inbox: &Path, runner: &str) {
+fn confirm_introduction(owner: &mut Native, private: &Path, inbox: &Path, runner: &str) {
     let signer = [42; 32];
-    let state = app.join("Owner Handoff State");
+    let state = private.join("Owner Handoff State");
     private_directory(&state);
     let introducer = secp256k1::public_key(&signer).unwrap();
     private_write(
@@ -619,7 +708,7 @@ fn confirm_introduction(owner: &mut Native, app: &Path, inbox: &Path, runner: &s
     assert_eq!(string_field(&pending, "macKey"), Some(mac.trim()));
     assert!(string_field(&pending, "pairedMonitor").is_none());
     assert!(string_field(&pending, "pairingStatus").is_none());
-    assert!(!app.join("Olivine Pairing/peer.key").exists());
+    assert!(!private.join("Olivine Pairing/peer.key").exists());
     let confirmed = owner.request(&format!(
         r#"{{"action":"monitor_confirm_pairing","id":"{id}"}}"#
     ));
@@ -641,6 +730,12 @@ fn setup(directory: &Path, action: &str) -> Command {
     command
         .args(["setup", action, "--directory"])
         .arg(directory);
+    command
+}
+
+fn home_setup(home: &Path, action: &str) -> Command {
+    let mut command = binary();
+    command.args(["setup", action]).env("HOME", home);
     command
 }
 
@@ -688,6 +783,27 @@ fn hex(bytes: &[u8]) -> String {
 
 fn private_directory(path: &Path) {
     fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+}
+
+fn mac_home(scratch: &Scratch) -> (PathBuf, PathBuf) {
+    let home = scratch.0.canonicalize().unwrap();
+    let support = home.join("Library/Application Support");
+    fs::create_dir_all(&support).unwrap();
+    let app = support.join("Olivine");
+    fs::create_dir(&app).unwrap();
+    fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+    (home, app)
+}
+
+fn assert_directory_mode(path: &Path, mode: u32) {
+    let metadata = fs::symlink_metadata(path).unwrap();
+    assert!(metadata.is_dir(), "{}", path.display());
+    assert_eq!(
+        metadata.permissions().mode() & 0o7777,
+        mode,
+        "{}",
+        path.display()
+    );
 }
 
 fn private_write(path: &Path, bytes: &[u8]) {
@@ -772,14 +888,14 @@ impl Native {
         Self::start(setup(root, "wallet"))
     }
 
-    fn default_home(home: &Path, loopback_proxy: SocketAddr) -> Self {
-        let mut command = binary();
-        command
-            .args(["setup", "wallet"])
-            .env("HOME", home)
-            .env("https_proxy", format!("http://{loopback_proxy}"))
-            .env_remove("no_proxy")
-            .env_remove("NO_PROXY");
+    fn default_home(home: &Path, loopback_proxy: Option<SocketAddr>) -> Self {
+        let mut command = home_setup(home, "wallet");
+        if let Some(loopback_proxy) = loopback_proxy {
+            command
+                .env("https_proxy", format!("http://{loopback_proxy}"))
+                .env_remove("no_proxy")
+                .env_remove("NO_PROXY");
+        }
         Self::start(command)
     }
 

@@ -29,6 +29,7 @@ pub mod hkdf;
 pub mod hmac;
 mod https;
 mod json;
+mod macos_paths;
 pub mod payment_plan;
 mod peer;
 pub mod pow;

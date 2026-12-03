@@ -163,8 +163,9 @@ impl Session {
         let root = if let Some(directory) = directory {
             setup_path(&directory)?
         } else {
-            let default = super::MacLocations::current()?.default_directory()?;
-            super::layout::prepare_default_parent(&default)?;
+            let locations = super::MacLocations::current()?;
+            let default = locations.default_directory()?;
+            locations.prepare_catalog(&default)?;
             default.parent().ok_or(UNAVAILABLE)?.to_path_buf()
         };
         Ok(Self {

@@ -12,6 +12,7 @@ use crate::{
     local_protocol::{
         Command, CorrelationId, OwnerStatus, PeerError, ProcessState, Reply, Request, SetupAccount,
     },
+    macos_paths::MacLocations,
     runtime::{Config, Runtime},
     runtime_client::{self, CredentialName, OwnerContext},
     wallet::{MnemonicOptions, ReadRequest, RecoveryProjection, Wallet},
@@ -55,7 +56,7 @@ mod recovery_sweep;
 mod status;
 #[cfg(target_os = "linux")]
 mod terminal_linux;
-use layout::{Layout, MacLocations, PrivateDirectory, checkpoint_context, setup_path};
+use layout::{Layout, PrivateDirectory, checkpoint_context, setup_path};
 
 const MANAGED_SETUP_AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
@@ -131,7 +132,8 @@ Usage:
   olivine setup restore-checkpoint --directory NEW_ABS --profile mainnet|chipnet --package ABS_FILE --point HEX
   olivine setup activate-recovery [--directory ABS] --point HEX --confirm-exclusive yes
 
-On macOS, omitted --directory selects ~/Library/Application Support/Olivine/wallets/default.
+On macOS, omitted --directory selects the existing catalog or defaults to
+~/Library/Application Support/Olivine/Private/wallets/default.
 Use setup paths to display locations without creating files. Use --directory for another
 wallet or an existing custom layout; restore always requires an explicit fresh destination.
 Init creates only the private live-state parents it needs. Documents/Olivine is for explicitly
@@ -1290,7 +1292,7 @@ fn show_paths() -> Result<()> {
     let locations = MacLocations::current()?;
     let paths = Value::Object(
         [
-            ("wallet_directory", locations.wallet()),
+            ("wallet_directory", locations.default_directory()?),
             ("installation_parent", locations.support.join("installs")),
             ("documents_directory", locations.documents),
         ]
@@ -1399,7 +1401,7 @@ fn create_layout_with(
 ) -> Result<Layout> {
     let context = checkpoint_context(profile)?;
     if use_default {
-        layout::prepare_default_parent(&directory)?;
+        MacLocations::current()?.prepare_catalog(&directory)?;
     }
     let root = PrivateDirectory::create(directory).map_err(|_| {
         "Cannot create a fresh private setup directory. Keep any existing files and choose a new path if this setup is incomplete."

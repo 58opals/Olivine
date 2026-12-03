@@ -130,38 +130,44 @@ After stopping the authority and removing or disabling the host entry that names
 
 ## Choose where files live
 
-Use macOS Application Support for application-managed files on local APFS. Use Documents for files you explicitly save and manage. Create the installation and wallet parents once for the explicit-path examples below:
+Use macOS Application Support for application-managed files on local APFS. Use Documents for files you explicitly save and manage. Create the installation parent for the explicit-path examples below. The app or guided setup prepares the wallet catalog on first use.
 
 ```zsh
-(umask 077; mkdir -p "$HOME/Library/Application Support/Olivine/installs" \
-  "$HOME/Library/Application Support/Olivine/wallets")
+(umask 077; mkdir -p "$HOME/Library/Application Support/Olivine/installs")
 ```
 
 ```text
 ~/Library/Application Support/Olivine/
   installs/local-build/          executable, build identity and shipped documentation
-  wallets/default/              default guided wallet setup
-    profile                     selected network
-    headers.dat                 contextual header store
-    headers.dat.lock            header writer lock
-    wallet/
-      wallet.oliv               encrypted wallet state
-      owner.bootstrap           protected owner credential
-      wallet.lock               wallet writer lock and endpoint record
-      owner.sock, agent.sock    local endpoints while the authority runs
-    clients/mcp/                one named integration
-      enrollment                retained enrollment intention
-      connection                public connection binding
-      credential                protected integration credential
+  Private/                      owner-only live data for a fresh layout
+    wallets/                    catalog used by the app and guided setup
+      .monitor-inbox/           paired offers and updates
+      .monitor-outbox/          queued signed recovery proofs
+      .monitors/                monitor profiles and protected recovery vaults
+      default/                  default guided wallet setup
+        profile                 selected network
+        headers.dat             contextual header store
+        headers.dat.lock        header writer lock
+        wallet/
+          wallet.oliv           encrypted wallet state
+          owner.bootstrap       protected owner credential
+          wallet.lock           wallet writer lock and endpoint record
+          owner.sock, agent.sock  local endpoints while the authority runs
+        clients/mcp/            one named integration
+          enrollment            retained enrollment intention
+          connection            public connection binding
+          credential            protected integration credential
+    Olivine Pairing/            default pairing on first setup
+    Owner Handoff State/        pairing selection and enrollment records
 ~/Documents/Olivine/             owner-created, only when saving files
   checkpoints/                  explicitly exported encrypted recovery checkpoints
   exports/                      selected copies of encrypted recovery packages
   reports/                      reports you choose to retain
 ```
 
-On macOS, `setup init --profile mainnet` and the other single-wallet guided commands use `~/Library/Application Support/Olivine/wallets/default` when `--directory` is omitted. `Olivine.app` lists named wallets in its parent `wallets/` directory. For the compatibility command `setup wallet --print-url --directory ABS`, pass the parent of the named setup directories. `setup paths` prints the default wallet, installation parent and suggested Documents location without creating or opening wallet data. Start the authority and owner tools under the intended macOS account. Other platforms require explicit paths.
+On macOS, `setup init --profile mainnet` and the other single-wallet guided commands use `~/Library/Application Support/Olivine/Private/wallets/default` for fresh layouts when `--directory` is omitted. Olivine reuses an existing valid `Olivine/wallets` catalog in place. When both catalog paths exist, Olivine refuses to select one. `Olivine.app` lists named wallets in the selected catalog and keeps its monitor inbox, outbox, profiles and recovery vaults there. For `setup wallet --print-url --directory ABS`, pass the parent of the named setup directories. `setup paths` prints the effective wallet directory, installation parent and suggested Documents location without creating or opening wallet data. Start the authority and owner tools under the intended macOS account. Other platforms require explicit paths.
 
-Fresh default initialization creates the private `Olivine/` and `wallets/` parents when needed, then one setup with `wallet/` and `clients/` children. It requires the existing macOS `Library/Application Support` parent. Explicit custom paths still require an existing parent. `setup connect` adds one `clients/NAME/` directory for each explicitly named client and prints an absolute wallet path for the host, so a host's default location cannot select another wallet. Temporary publication and synchronization files stay within their owning stores; lock files can remain after shutdown. Existing directories with incompatible permissions or ambiguous contents are preserved and refused, not repaired automatically.
+The macOS account must own the outer `Olivine/` directory. Use a real directory without an ACL or group or other write permission. Mode `0755` is suitable for this container. Fresh default initialization creates the container if needed, then creates the owner-only `Private/` and `wallets/` directories with mode `0700` and one setup with `wallet/` and `clients/` children. It requires the existing macOS `Library/Application Support` parent. Explicit custom paths still require an existing parent. `setup connect` adds one `clients/NAME/` directory for each explicitly named client and prints the absolute wallet path for the host. Temporary publication and synchronization files stay within their owning stores. Lock files can remain after shutdown. Olivine preserves and refuses directories with unsuitable permissions or ambiguous contents.
 
 Documents is an optional destination for owner-saved files, never the live-state default. macOS can synchronize Documents through iCloud Drive. Keep the live wallet, headers, bootstrap and client credentials on local APFS outside cloud-synchronized folders. Olivine does not detect or qualify cloud synchronization. Creating or using a wallet does not create Documents folders or export anything there automatically. Final checkpoint export requires an explicit output path outside the setup; the older restricted recovery export first writes inside `wallet/`, from which you can retain a protected encrypted copy. [Checkpoint recovery](#recover-a-wallet-from-a-final-checkpoint) · [Restricted recovery packages](#export-and-restore-a-restricted-recovery-package)
 
@@ -502,10 +508,10 @@ Use a short absolute path in an existing owner-controlled directory. The wallet 
 
 ### Authority Terminal
 
-In the Terminal with the verified `OLIVINE` path, define the hidden-input helper and initialize the wallet. The shell starts the foreground authority only if initialization succeeds.
+In the Terminal with the verified `OLIVINE` path, define the hidden-input helper and initialize the wallet. The example uses the fresh Mac layout. Use the effective path from `setup paths` for a legacy default or substitute your selected custom path. Open the Mac app once if you need it to prepare the default catalog. The shell starts the foreground authority only if initialization succeeds.
 
 ```zsh
-WALLET_DIR="$HOME/Library/Application Support/Olivine/wallets/default"
+WALLET_DIR="$HOME/Library/Application Support/Olivine/Private/wallets/default"
 
 olivine_passphrase() {
   builtin setopt localoptions noxtrace
@@ -532,7 +538,7 @@ Open a second zsh Terminal. Set `OLIVINE` and `WALLET_DIR` to the same paths and
 
 ```zsh
 OLIVINE="$HOME/Library/Application Support/Olivine/installs/local-build/olivine"
-WALLET_DIR="$HOME/Library/Application Support/Olivine/wallets/default"
+WALLET_DIR="$HOME/Library/Application Support/Olivine/Private/wallets/default"
 "$OLIVINE" setup status --directory "$WALLET_DIR"
 ```
 
@@ -777,10 +783,10 @@ olivine_passphrase "Checkpoint recovery passphrase" |
   "$OLIVINE" setup resume-sealed-recovery --directory "$WALLET_DIR" --output "$CHECKPOINT"
 ```
 
-Use the owner Terminal for restore and define the two-phrase helper there. Set `CHECKPOINT` to the absolute path of the released artifact or verified copy, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
+Use the owner Terminal for restore and define the two-phrase helper there. Set `CHECKPOINT` to the absolute path of the released artifact or verified copy, `RECOVERY_POINT` to the recorded digits without the final period, and `RESTORED_DIR` to a new absent path under an existing private parent. To open the restored wallet in Olivine, use the selected wallet catalog as its parent. Select the original network. Wrong phrase, network or point prevents a restore. If publication is interrupted after creation begins, preserve the checkpoint and the destination files before choosing a different absent path.
 
 ```zsh
-RESTORED_DIR="$HOME/Library/Application Support/Olivine/wallets/restored"
+RESTORED_DIR="$HOME/Library/Application Support/Olivine/Private/wallets/restored"
 if (setopt pipefail; olivine_restore_input "Checkpoint recovery passphrase" "New wallet passphrase" |
     "$OLIVINE" setup restore-checkpoint --directory "$RESTORED_DIR" --profile mainnet \
       --package "$CHECKPOINT" --point "$RECOVERY_POINT"); then
@@ -932,11 +938,11 @@ Use [the offline file check](Runtime.md#verify-a-recovered-receive-address) to v
 
 ### Save and verify a backup on macOS
 
-Open **Olivine Backup Handoff** from a trusted local installation. Choose **Pair with Installation** and select the installation's separately authenticated public-key document. The default private folder is `~/Library/Application Support/Olivine/Olivine Pairing`. To use a different parent folder on first setup, choose **Choose another folder…**, select that folder, then select the installation key. Olivine creates an **Olivine Pairing** subfolder and remembers it. Reopening or retrying uses the existing location and pairing.
+Open **Olivine Backup Handoff** from a trusted local installation. Choose **Pair with Installation** and select the installation's separately authenticated public-key document. The fresh default is `~/Library/Application Support/Olivine/Private/Olivine Pairing`. To use a different parent folder on first setup, choose **Choose another folder…**, select that folder, then select the installation key. Olivine creates an **Olivine Pairing** subfolder and remembers it. Reopening or retrying reuses saved and recognized historical pairings in place.
 
 From **Public Pairing Documents** inside **Olivine Pairing**, return `owner-public-key.txt` and `owner-code-key.txt` through the independently authenticated pairing channel. Keep the other pairing files private.
 
-With an [authenticated setup introduction](Runtime.md#introduce-a-mac-from-an-authenticated-setup), the main Olivine app shows the install request and both public signing keys in its chooser. Select **Pair This Mac** to confirm that request. Olivine keeps the pairing in its default Application Support directory and reuses an existing pairing at its saved location. **Add Monitor** remains a separate action when the authenticated account delivery arrives. Pairing grants no spending permission.
+With an [authenticated setup introduction](Runtime.md#introduce-a-mac-from-an-authenticated-setup), the main Olivine app shows the install request and both public signing keys in its chooser. Select **Pair This Mac** to confirm that request. A fresh setup keeps its selection and enrollment records in `Private/Owner Handoff State` under `Olivine`. Olivine keeps existing handoff state in place and refuses to choose between two state directories. **Add Monitor** remains a separate action when the authenticated account delivery arrives. Pairing grants no spending permission.
 
 With [sealed HTTPS monitor delivery](Runtime.md#deliver-a-monitor-and-its-recovery-proof) configured for the pairing, open Olivine and select **Add Monitor** when the account appears. In **Recovery**, choose **Use Delivered Backup…**, set and confirm a local recovery vault passphrase, and select **Verify Delivered Backup**. Olivine opens the encrypted backup locally, verifies the original receive address, and sends the signed proof to the paired installation. Interrupted delivery resumes from the private outbox.
 
