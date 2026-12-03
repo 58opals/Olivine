@@ -162,9 +162,20 @@ fn spawn(layout: &Layout, peer: Option<SocketAddr>) -> Result<(Child, UnixStream
         .set_read_timeout(Some(timeout))
         .map_err(|_| CANNOT_LAUNCH)?;
     let mut command = Command::new(executable);
+    let work_dir = std::path::Path::new("/");
+    #[cfg(target_os = "macos")]
+    let work_dir =
+        if std::os::unix::net::SocketAddr::from_pathname(layout.wallet().join("owner.sock"))
+            .is_err()
+        {
+            layout.root.verify().map_err(|_| CANNOT_LAUNCH)?;
+            layout.root.path()
+        } else {
+            work_dir
+        };
     command
         .env_clear()
-        .current_dir("/")
+        .current_dir(work_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::from(OwnedFd::from(writer)))
         .stderr(Stdio::null())

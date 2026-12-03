@@ -534,6 +534,14 @@ fn connect_checked(directory: &Path, basename: &str) -> Result<FramedStream> {
     wallet_disk::verify_directory(directory, owner, &held).map_err(|_| ClientError)?;
     // std connect/backlog may block. The framing deadline begins immediately
     // after connect and includes every subsequent setup/check/auth operation.
+    #[cfg(target_os = "macos")]
+    let socket = crate::macos_socket::with_address(
+        &path,
+        |parent| wallet_disk::verify_directory(parent, owner, &held),
+        |address| UnixStream::connect(address),
+    )
+    .map_err(|_| ClientError)?;
+    #[cfg(not(target_os = "macos"))]
     let socket = UnixStream::connect(&path).map_err(|_| ClientError)?;
     let stream = FramedStream::new(socket).map_err(|_| ClientError)?;
     wallet_disk::verify_directory(directory, owner, &held).map_err(|_| ClientError)?;

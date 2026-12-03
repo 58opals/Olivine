@@ -180,6 +180,11 @@ impl WriterLease {
         verify_writer(&self.path, self.owner, &self.directory, &self.lock)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn verify_endpoint_directory(&self, path: &Path) -> io::Result<()> {
+        verify_directory(path, self.owner, &self.directory)
+    }
+
     pub(crate) fn endpoint_context(&self) -> io::Result<(fs::Metadata, fs::Metadata)> {
         self.verify_current()?;
         let context = (self.directory.metadata()?, self.lock.metadata()?);

@@ -10,10 +10,7 @@ use std::{
     ffi::OsStr,
     fs::{self, DirBuilder, File},
     io,
-    os::unix::{
-        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
-        net::SocketAddr,
-    },
+    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     path::{Component, Path, PathBuf},
 };
 
@@ -22,10 +19,14 @@ const MAGIC: [u8; 8] = *b"OLIVSET1";
 const INCOMPLETE: &str = "This directory is not a complete Olivine setup. Keep its files. Choose a new directory for fresh setup, or use the owner recovery procedure for existing wallet data.";
 
 pub(super) fn check_socket_path(path: &Path) -> Result<()> {
-    SocketAddr::from_pathname(path.join("wallet/owner.sock")).map_err(
+    let endpoint = path.join("wallet/owner.sock");
+    #[cfg(target_os = "macos")]
+    let address = crate::macos_socket::address(&endpoint).map(drop);
+    #[cfg(not(target_os = "macos"))]
+    let address = std::os::unix::net::SocketAddr::from_pathname(&endpoint).map(drop);
+    address.map_err(
         |_| "The setup path is too long for the local socket. Choose a shorter --directory path.",
-    )?;
-    Ok(())
+    )
 }
 
 pub(super) fn setup_path(value: &OsStr) -> Result<PathBuf> {
@@ -82,6 +83,14 @@ impl PrivateDirectory {
 
     pub(super) fn verify(&self) -> io::Result<()> {
         verify_directory(&self.path, self.owner, &self.file)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn use_as_working_directory(&self) -> io::Result<()> {
+        self.verify()?;
+        std::env::set_current_dir(&self.path)?;
+        verify_directory(Path::new("."), self.owner, &self.file)?;
+        self.verify()
     }
 
     pub(super) fn lock(&mut self) -> Result<()> {

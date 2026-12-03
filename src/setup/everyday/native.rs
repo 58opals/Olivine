@@ -28,6 +28,12 @@ pub(super) fn open(directory: Option<OsString>) -> Result<()> {
     let mut output = pipe(io::stdout().as_fd())?;
     let mut monitors = monitor::Session::new(directory.is_none());
     let mut session = Session::open(directory)?;
+    // The dedicated native pipe process keeps this catalog as its working
+    // directory before it starts a monitor worker or selects a wallet.
+    session
+        .root
+        .use_as_working_directory()
+        .map_err(|_| UNAVAILABLE)?;
     while let Some(frame) = read_frame(&mut input)? {
         let mut outcome = ActionResult::default();
         let error = apply(&mut session, &mut monitors, &frame.0, &mut outcome).err();

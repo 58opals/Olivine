@@ -680,6 +680,21 @@ fn check_paired_recovery(kind: BackupKind) {
     assert!(restored.contains(r#""names":["restored"]"#), "{restored}");
     assert!(string_field(&restored, "recoveryProof").is_none());
     assert_eq!(fs::read_dir(&issuer_outbox).unwrap().count(), 0);
+    if native_enrollment {
+        let long_name = "r".repeat(64);
+        let long_path = mac.join(&long_name);
+        assert!(
+            std::os::unix::net::SocketAddr::from_pathname(long_path.join("wallet/owner.sock"))
+                .is_err()
+        );
+        let restored = owner_app.request(&format!(
+            r#"{{"action":"monitor_recovery_restore","name":"{long_name}","vault":"{RECOVERY_VAULT}","new-vault":"{RESTORED_VAULT}","new-vault-confirm":"{RESTORED_VAULT}"}}"#
+        ));
+        public_snapshot(&restored, &first.address);
+        assert!(string_field(&restored, "recoveryProof").is_none());
+        assert_directory_mode(&long_path, 0o700);
+        assert!(!long_path.join("wallet/owner.sock").exists());
+    }
     owner_app.finish();
 
     if let Some(words) = &words {

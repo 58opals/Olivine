@@ -30,6 +30,8 @@ pub mod hmac;
 mod https;
 mod json;
 mod macos_paths;
+#[cfg(target_os = "macos")]
+mod macos_socket;
 pub mod payment_plan;
 mod peer;
 pub mod pow;

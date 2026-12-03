@@ -394,6 +394,13 @@ impl BoundEndpoint {
         lease.verify_current()?;
         let path = lease.path().join(basename);
         absent(&path)?;
+        #[cfg(target_os = "macos")]
+        let listener = crate::macos_socket::with_address(
+            &path,
+            |parent| lease.verify_endpoint_directory(parent),
+            |address| UnixListener::bind(address),
+        )?;
+        #[cfg(not(target_os = "macos"))]
         let listener = UnixListener::bind(&path)?;
         // A descriptor's socket inode is not the filesystem socket inode.
         // Record the owned pathname under the already checked private root.
