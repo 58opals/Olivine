@@ -3,27 +3,30 @@ import Testing
 @testable import OlivineApp
 
 @Test(arguments: [
-    ("connected", true, "Verified balance"),
-    ("connected", false, "Verified subtotal"),
-    ("disconnected", true, "Last verified balance"),
-    ("stale", false, "Last verified subtotal"),
-    ("syncing", false, "Last verified subtotal"),
-    ("offline", false, "Last verified subtotal"),
-    ("unavailable", false, "Last verified subtotal"),
+    ("connected", true, "Verified balance", "Connected"),
+    ("connected", false, "Verified subtotal", "Connected"),
+    ("disconnected", true, "Last verified balance", "Disconnected"),
+    ("stale", false, "Last verified subtotal", "Chain data is stale"),
+    ("syncing", false, "Last verified subtotal", "Waiting for chain data"),
+    ("offline", false, "Last verified subtotal", "Offline"),
+    ("unavailable", false, "Last verified subtotal", "Chain data unavailable"),
 ])
-func balanceLabelsDescribeFreshnessAndCoverage(status: String, complete: Bool, label: String) throws {
+func balanceLabelsDescribeFreshnessAndCoverage(
+    status: String, complete: Bool, label: String, statusTitle: String
+) throws {
     let reply = try monitorReply(status: status, complete: complete)
     let monitor = try #require(reply.monitor)
     #expect(monitor.balanceTitle == label)
+    #expect(monitor.activityStatusTitle == statusTitle)
 }
 
 @Test(arguments: [
-    ("syncing", false, true, "Last verified balance"),
-    ("disconnected", false, true, "Last verified balance"),
-    ("syncing", true, false, "Last verified subtotal"),
+    ("syncing", false, true, "Last verified balance", "Verifying blocks"),
+    ("disconnected", false, true, "Last verified balance", "Disconnected"),
+    ("syncing", true, false, "Last verified subtotal", "Verifying blocks"),
 ])
 func balanceUsesItsOwnCoverageDuringBranchChanges(
-    status: String, branchComplete: Bool, balanceComplete: Bool, label: String
+    status: String, branchComplete: Bool, balanceComplete: Bool, label: String, statusTitle: String
 ) throws {
     let reply = try monitorReply(status: status, complete: branchComplete, activityJSON: """
         \(verifiedActivityJSON),
@@ -47,6 +50,21 @@ func balanceUsesItsOwnCoverageDuringBranchChanges(
     #expect(monitor.confirmations(for: transaction) == 1)
     #expect(monitor.historyComplete == branchComplete)
     #expect(monitor.balanceTitle == label)
+    #expect(monitor.activityStatusTitle == statusTitle)
+}
+
+@Test(arguments: [false, true])
+func waitingForChainDataBeforeAHeaderIsSelected(recoveryConfigured: Bool) throws {
+    let reply = try monitorReply(
+        status: "syncing", complete: false,
+        activityJSON: #""transactions": []"#, recoveryConfigured: recoveryConfigured
+    )
+    let monitor = try #require(reply.monitor)
+
+    #expect(monitor.recoveryConfigured == recoveryConfigured)
+    #expect(monitor.chainProgress == nil)
+    #expect(monitor.confirmed == nil)
+    #expect(monitor.activityStatusTitle == "Waiting for chain data")
 }
 
 @Test(arguments: [false, true])
@@ -67,6 +85,7 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(monitor.confirmed == nil)
     #expect(monitor.transactions.isEmpty)
     #expect(monitor.balanceTitle == "Verified balance")
+    #expect(monitor.activityStatusTitle == "Verifying blocks")
 }
 
 @Test func confirmationsUseTheVerifiedTipAndAttributionComesFromTheReceiptField() throws {
@@ -178,7 +197,7 @@ private let verifiedActivityJSON = """
 
 private func monitorReply(
     status: String, complete: Bool, reviewJSON: String? = nil,
-    activityJSON: String = verifiedActivityJSON
+    activityJSON: String = verifiedActivityJSON, recoveryConfigured: Bool = false
 ) throws -> WalletReply {
     let review = reviewJSON.map { ", \"review\": \($0)" } ?? ""
     return try JSONDecoder().decode(WalletReply.self, from: Data("""
@@ -188,7 +207,7 @@ private func monitorReply(
             "name":"Example Monitor", "runnerName":"Example Runner", "network":"chipnet",
             "path":"m/44'/1'/0'", "identity":"example-identity", "receiveAddress":"example-address",
             "status":"\(status)", "receiveEnd":64, "changeEnd":64,
-            "historyComplete":\(complete), "recoveryConfigured":false,
+            "historyComplete":\(complete), "recoveryConfigured":\(recoveryConfigured),
             "permissions":{
               "observedAt":1800000000, "source":"Example Runner", "spending":"Owner approval",
               "clientGrant":"active", "capabilityNames":["read","receive"], "stale":true\(review)

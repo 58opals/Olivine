@@ -108,17 +108,6 @@ struct MonitorOverview: Decodable {
     enum ChainStatus: String, Decodable {
         case connected, disconnected, syncing, offline, stale, unavailable
 
-        var title: String {
-            switch self {
-            case .connected: "Connected"
-            case .disconnected: "Disconnected"
-            case .syncing: "Verifying blocks"
-            case .offline: "Offline"
-            case .stale: "Chain data is stale"
-            case .unavailable: "Chain data unavailable"
-            }
-        }
-
         var symbol: String {
             switch self {
             case .connected: "network"
@@ -150,6 +139,17 @@ struct MonitorOverview: Decodable {
                 default: label = nil
                 }
             }
+        }
+    }
+
+    var activityStatusTitle: String {
+        switch status {
+        case .connected: "Connected"
+        case .disconnected: "Disconnected"
+        case .syncing: chainProgress == nil ? "Waiting for chain data" : "Verifying blocks"
+        case .offline: "Offline"
+        case .stale: "Chain data is stale"
+        case .unavailable: "Chain data unavailable"
         }
     }
 

@@ -43,7 +43,7 @@ struct MonitorDashboard: View {
     private var activity: some View {
         Form {
             Section("Balance") {
-                Label(monitor.status.title, systemImage: monitor.status.symbol)
+                Label(monitor.activityStatusTitle, systemImage: monitor.status.symbol)
                 if let height = monitor.height {
                     LabeledContent(monitor.balanceTitle, value: monitor.confirmed.map(satoshis) ?? "Unavailable")
                     LabeledContent("Balance as of block", value: height.formatted())
