@@ -368,6 +368,115 @@ fn respond(
 }
 
 #[test]
+fn mainnet_https_publishes_history_only_with_a_valid_continuation() {
+    let scratch = Scratch::new();
+    let profile = Profile::Mainnet;
+    let context = context_headers(profile);
+    let headers_path = scratch.0.join("headers");
+    let wallet_path = scratch.0.join("wallet");
+    // BCH Mainnet block 980061 immediately follows the bundled header history.
+    let child: [u8; 80] = bytes(concat!(
+        "0020d423f4e9d7f7404db22ca855f66d099a1fd040206224ae646e010000000000000000",
+        "5922d0042f068448642d4845eec618d53d97f0d4a86a22900f5dd0b57e1812987",
+        "ae3106b36f30118072bd32f",
+    ))
+    .try_into()
+    .unwrap();
+    let tip = ChainPoint {
+        height: 980_061,
+        hash: crate::hash::sha256d(&child),
+    };
+    let hint = ChainPoint {
+        height: tip.height - 1,
+        hash: child[4..36].try_into().unwrap(),
+    };
+    Wallet::create_dedicated(&wallet_path, profile, PASS, true).unwrap();
+    let mut wallet = Wallet::open(&wallet_path, profile).unwrap();
+    wallet.unlock(PASS).unwrap();
+    let mut store = ChainStore::create(&headers_path, profile, &context).unwrap();
+    let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
+    let new_run = || {
+        SyncRun::for_source(
+            mainnet_https_source(false),
+            scratch.0.join("spool"),
+            SyncLimits {
+                max_header_batches: 1,
+                ..Default::default()
+            },
+            RunPurpose::Receive,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+
+    let original = fs::read(&headers_path).unwrap();
+    let mut rejected = new_run();
+    let Step::Acquire(work) = rejected.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("expected an HTTPS header request");
+    };
+    let Request::Headers(request) = &work.request else {
+        panic!("header bootstrap must not request a block body");
+    };
+    assert_eq!(request.historic_locator, Some(&hint));
+    assert_eq!(request.locators().first(), Some(&profile.checkpoint_hash()));
+    let mut bad_child = child;
+    bad_child[79] ^= 1;
+    let mut bad = completion(&work);
+    bad.outcome = Ok(Acquired::Headers(vec![bad_child]));
+    assert!(matches!(
+        rejected.accept(bad, &mut store, &mut wallet, &mut clock),
+        Err(Error::Store(chain_store::Error::Chain(
+            chain::Error::Validation(contextual::Error::ProofOfWork { height: 980_061 })
+        )))
+    ));
+    assert_eq!(fs::read(&headers_path).unwrap(), original);
+    assert_eq!(store.chain().header_count(), 0);
+    assert!(wallet.scan_start_pending().unwrap());
+    drop((rejected, work));
+
+    let mut run = new_run();
+    let Step::Acquire(work) = run.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("expected a fresh HTTPS header request");
+    };
+    respond(
+        &mut run,
+        work,
+        Acquired::Headers(vec![child]),
+        &mut store,
+        &mut wallet,
+        &mut clock,
+    );
+    let Step::Complete(progress) = run.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("an exhausted header budget must not dispatch a body");
+    };
+    assert_eq!(progress.view.selected_tip, tip);
+    assert!(!progress.header_complete && !progress.view.spend_ready);
+    assert_eq!(progress.view.scan_tip, None);
+    assert!(wallet.scan_start_pending().unwrap());
+    drop((store, wallet, run));
+
+    let mut store = ChainStore::open(&headers_path, profile, &context).unwrap();
+    let mut wallet = Wallet::open(&wallet_path, profile).unwrap();
+    wallet.unlock(PASS).unwrap();
+    assert_eq!(
+        store.chain().header_count(),
+        (tip.height - profile.checkpoint_height()) as usize
+    );
+    assert_eq!(wallet.scan_first_point().unwrap(), None);
+    let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
+    let mut resumed = new_run();
+    let Step::Acquire(work) = resumed.next(&mut store, &mut wallet, &mut clock).unwrap() else {
+        panic!("restart must recheck the durable header tip before scanning");
+    };
+    let Request::Headers(request) = &work.request else {
+        panic!("restart must recheck headers");
+    };
+    assert_eq!(request.historic_locator, None);
+    assert_eq!(request.locators().first(), Some(&tip.hash));
+}
+
+#[test]
 fn https_scan_needs_a_new_tip_check_even_when_the_body_budget_is_exactly_spent() {
     let context = context_headers(Profile::Chipnet);
     let header = context.last().unwrap();

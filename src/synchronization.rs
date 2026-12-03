@@ -176,8 +176,8 @@ impl From<block::Error> for Error {
     }
 }
 
-mod chipnet_history;
 mod engine;
+mod header_history;
 mod receive_directory;
 mod recovery_blocks;
 #[cfg(test)]

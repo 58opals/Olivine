@@ -1995,10 +1995,9 @@ impl Wallet {
         )
     }
 
-    pub(crate) fn permits_chipnet_header_bootstrap(&self) -> Result<bool> {
+    pub(crate) fn permits_https_header_bootstrap(&self) -> Result<bool> {
         let state = &self.authority()?.state;
-        Ok(state.profile == Profile::Chipnet
-            && state.seed.is_words()
+        Ok(state.seed.is_words()
             && !state.restricted
             && state.scan.start == wallet_scan::ScanStart::Pending)
     }

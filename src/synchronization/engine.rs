@@ -558,16 +558,16 @@ impl SyncRun {
         Ok(())
     }
 
-    fn chipnet_history(
+    fn header_history(
         &self,
         store: &ChainStore,
         wallet: &Wallet,
-    ) -> Result<Option<&'static chipnet_history::History>, Error> {
+    ) -> Result<Option<&'static header_history::History>, Error> {
         if matches!(self.source, Source::Https(..))
             && store.chain().header_count() == 0
-            && wallet.permits_chipnet_header_bootstrap()?
+            && wallet.permits_https_header_bootstrap()?
         {
-            Ok(chipnet_history::checked())
+            Ok(header_history::checked(store.chain().profile()))
         } else {
             Ok(None)
         }
@@ -585,7 +585,7 @@ impl SyncRun {
                 let mut request = header_download::Request::prepare(store.chain(), &cursor)?;
                 if matches!(expected, Expected::Headers { .. }) {
                     request.historic_locator = self
-                        .chipnet_history(store, wallet)?
+                        .header_history(store, wallet)?
                         .map(|history| &history.tip);
                 }
                 Request::Headers(request)
@@ -770,7 +770,7 @@ impl SyncRun {
                 let history = if probe {
                     None
                 } else {
-                    self.chipnet_history(store, wallet)?.filter(|history| {
+                    self.header_history(store, wallet)?.filter(|history| {
                         headers
                             .first()
                             .is_some_and(|header| header[4..36] == history.tip.hash)
