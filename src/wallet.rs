@@ -415,6 +415,7 @@ enum Initialization<'a> {
         bip32::Seed,
         wallet_state::paired_allocation::PairedAllocation,
     ),
+    Delegated(bip32::DelegatedAccount, [[u8; 16]; 3], authority::Policy),
     #[cfg(test)]
     LegacyFixture,
 }
@@ -1525,6 +1526,25 @@ impl Wallet {
         .map(|(_, wallet_id, generation)| (wallet_id, generation))
     }
 
+    pub(crate) fn create_delegated(
+        path: &Path,
+        profile: Profile,
+        phrase: &[u8],
+        account: bip32::DelegatedAccount,
+        ids: [[u8; 16]; 3],
+        policy: authority::Policy,
+    ) -> Result<Self> {
+        Self::initialize_new(
+            || Ok(path),
+            profile,
+            phrase,
+            Initialization::Delegated(account, ids, policy),
+            &mut OsEntropy,
+            system_clock(),
+        )
+        .map(|result| result.wallet)
+    }
+
     fn create_with_policy(
         path: &Path,
         profile: Profile,
@@ -1566,12 +1586,20 @@ impl Wallet {
             Initialization::Fresh {
                 policy, fast_start, ..
             } => (*policy, *fast_start),
+            Initialization::Delegated(_, _, policy) => (*policy, false),
             _ => (authority::Policy::ApprovalRequired, false),
         };
         let now = effect_time(clock, 0)?;
+        let delegated_ids = match &initialization {
+            Initialization::Delegated(_, ids, _) => Some(*ids),
+            _ => None,
+        };
         let (seed, restricted, expected_receive, pairing) = match initialization {
             Initialization::RecoveryWords(seed, expected) => (seed, true, expected, None),
             Initialization::PairedOwner(seed, pairing) => (seed, false, None, Some(pairing)),
+            Initialization::Delegated(account, _, _) => {
+                (bip32::Seed::Delegated(Box::new(account)), false, None, None)
+            }
             Initialization::Fresh { account, .. } => {
                 let generated = random::<32>(entropy)?;
                 let seed = if let Some(options) = account {
@@ -1591,9 +1619,17 @@ impl Wallet {
                 None,
             ),
         };
-        let wallet_id = identity(entropy, |_| false)?;
-        let generation = identity(entropy, |id| *id == wallet_id)?;
-        let account = identity(entropy, |id| *id == wallet_id || *id == generation)?;
+        let [wallet_id, generation, account] = if let Some(ids) = delegated_ids {
+            if ids.contains(&[0; 16]) || ids[0] == ids[1] || ids[0] == ids[2] || ids[1] == ids[2] {
+                return Err(Error::AccountMismatch);
+            }
+            ids
+        } else {
+            let wallet_id = identity(entropy, |_| false)?;
+            let generation = identity(entropy, |id| *id == wallet_id)?;
+            let account = identity(entropy, |id| *id == wallet_id || *id == generation)?;
+            [wallet_id, generation, account]
+        };
         let owner = random::<32>(entropy)?;
         let header = Header {
             profile,

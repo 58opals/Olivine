@@ -1,7 +1,7 @@
 //! Canonical, chain-derived wallet accounting. The owner publishes candidates;
 //! this module does not own disk state, admission, synchronization or authority.
 
-use std::{cmp::Ordering, fmt};
+use std::{cmp::Ordering, collections::BTreeMap, fmt};
 
 use crate::{
     block::{Block, ParsedTransaction},
@@ -50,6 +50,26 @@ pub struct TransactionRecord {
     pub incoming_sat: u64,
     pub outgoing_sat: u64,
     pub fee_sat: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OwnedOutpoint {
+    pub(crate) outpoint: Outpoint,
+    pub(crate) satoshis: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TransactionOwnership {
+    pub(crate) inputs: Vec<OwnedOutpoint>,
+    pub(crate) outputs: Vec<OwnedOutpoint>,
+    pub(crate) input_count: usize,
+    pub(crate) output_total: u64,
+}
+
+impl TransactionOwnership {
+    fn record_count(&self) -> usize {
+        self.inputs.len() + self.outputs.len()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +206,9 @@ pub(crate) struct ScanState {
     pub(crate) transaction_history: Vec<TransactionRecord>,
     pub(crate) undo: Vec<Undo>,
     pub(crate) receipts: Option<ReceiptBook>,
+    // Only immutable monitors retain this projection, reconstructed from the
+    // verified block journal alongside ordinary history.
+    pub(crate) ownership: Option<BTreeMap<[u8; 32], TransactionOwnership>>,
 }
 
 /// Transient index for a sequence of applications on one admitted path.
@@ -308,6 +331,7 @@ impl ScanState {
             transaction_history: Vec::new(),
             undo: Vec::new(),
             receipts: None,
+            ownership: None,
         }
     }
 
@@ -324,6 +348,9 @@ impl ScanState {
         self.utxos.clear();
         self.transaction_history.clear();
         self.undo.clear();
+        if let Some(ownership) = &mut self.ownership {
+            ownership.clear();
+        }
         if let Some(receipts) = &mut self.receipts {
             receipts.rebuilding = true;
             receipts.replay_pending = false;
@@ -545,6 +572,15 @@ impl ScanState {
             .retain(|coin| row.created_outpoints.binary_search(&coin.outpoint).is_err());
         self.utxos.extend(row.spent_utxos);
         self.utxos.sort_unstable_by_key(|coin| coin.outpoint);
+        if let Some(ownership) = &mut self.ownership {
+            for tx in self
+                .transaction_history
+                .iter()
+                .take_while(|tx| tx.chain_point == row.block)
+            {
+                ownership.remove(&tx.txid);
+            }
+        }
         self.transaction_history
             .retain(|tx| tx.chain_point != row.block);
         self.scan_tip = self.undo.last().map(|row| row.block);
@@ -740,6 +776,21 @@ impl ScanState {
             // A contiguous next block precedes every earlier height in the
             // canonical descending-height history. Account sorted its new rows.
             self.transaction_history.splice(..0, changes.history);
+        }
+        if let Some(ownership) = &mut self.ownership
+            && !changes.ownership.is_empty()
+        {
+            let records = ownership
+                .values()
+                .chain(changes.ownership.iter().map(|(_, row)| row))
+                .try_fold(0_usize, |total, row| total.checked_add(row.record_count()));
+            if records.is_some_and(|count| count <= 4 * MAX_RETAINED_RECORDS) {
+                ownership.extend(changes.ownership);
+            } else {
+                // Keep the established per-account scan usable even when
+                // exact multi-account activity exceeds its projection limit.
+                self.ownership = None;
+            }
         }
         self.undo.push(Undo {
             block: point,
@@ -946,6 +997,7 @@ struct Changes {
     deposits: Vec<receipts::Deposit>,
     wallet_transfers: Vec<[u8; 32]>,
     spends: Vec<(Outpoint, usize)>,
+    ownership: Vec<([u8; 32], TransactionOwnership)>,
 }
 
 struct Creation<'a> {
@@ -966,6 +1018,15 @@ struct Effect {
     unknown_input: bool,
     relevant: bool,
     owned_input: bool,
+    ownership: Option<TransactionOwnership>,
+}
+
+fn remember_owned(coins: &mut Vec<OwnedOutpoint>, outpoint: Outpoint, satoshis: u64) -> Result<()> {
+    coins
+        .try_reserve(1)
+        .map_err(|_| Error::ResourceUnavailable)?;
+    coins.push(OwnedOutpoint { outpoint, satoshis });
+    Ok(())
 }
 
 fn account(
@@ -1020,6 +1081,17 @@ fn account(
         if duplicate {
             return Err(Error::DuplicateOutpoint);
         }
+        let effect = &mut effects[tx_index];
+        if state.ownership.is_some() {
+            effect.ownership = Some(TransactionOwnership {
+                input_count: if tx.is_coinbase() {
+                    0
+                } else {
+                    tx.inputs().len()
+                },
+                ..TransactionOwnership::default()
+            });
+        }
         for (index, output) in tx.outputs().iter().enumerate() {
             let outpoint = Outpoint {
                 txid: tx.txid(),
@@ -1043,12 +1115,13 @@ fn account(
                     .ok()
                     .map(|index| watched[index])
             };
-            effects[tx_index].output_total =
-                amount_add(effects[tx_index].output_total, output.amount_sat)?;
+            effect.output_total = amount_add(effect.output_total, output.amount_sat)?;
             if watch.is_some() {
-                effects[tx_index].incoming =
-                    amount_add(effects[tx_index].incoming, output.amount_sat)?;
-                effects[tx_index].relevant = true;
+                effect.incoming = amount_add(effect.incoming, output.amount_sat)?;
+                effect.relevant = true;
+                if let Some(ownership) = &mut effect.ownership {
+                    remember_owned(&mut ownership.outputs, outpoint, output.amount_sat)?;
+                }
             }
             creations.push(Creation {
                 outpoint,
@@ -1086,6 +1159,9 @@ fn account(
                 effect.outgoing = amount_add(effect.outgoing, creation.amount)?;
                 effect.relevant = true;
                 effect.owned_input = true;
+                if let Some(ownership) = &mut effect.ownership {
+                    remember_owned(&mut ownership.inputs, *outpoint, creation.amount)?;
+                }
             }
         } else if let Ok(index) = state
             .utxos
@@ -1096,6 +1172,9 @@ fn account(
             effect.outgoing = amount_add(effect.outgoing, coin.amount_sat)?;
             effect.relevant = true;
             effect.owned_input = true;
+            if let Some(ownership) = &mut effect.ownership {
+                remember_owned(&mut ownership.inputs, *outpoint, coin.amount_sat)?;
+            }
             spent_utxos.push(clone_utxo(coin)?);
         } else {
             effect.unknown_input = true;
@@ -1157,6 +1236,7 @@ fn account(
         }
     }
     let mut history = Vec::new();
+    let mut ownership = Vec::new();
     let mut wallet_transfers = Vec::new();
     reserve(
         &mut history,
@@ -1187,6 +1267,13 @@ fn account(
                 outgoing_sat: effect.outgoing,
                 fee_sat: fee,
             });
+            if let Some(mut detail) = effect.ownership {
+                detail.output_total = effect.output_total;
+                ownership
+                    .try_reserve(1)
+                    .map_err(|_| Error::ResourceUnavailable)?;
+                ownership.push((tx.txid(), detail));
+            }
         }
     }
     history.sort_unstable_by(history_order);
@@ -1220,6 +1307,7 @@ fn account(
         deposits,
         wallet_transfers,
         spends,
+        ownership,
     })
 }
 

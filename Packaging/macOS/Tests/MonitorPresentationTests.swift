@@ -120,8 +120,55 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(wallet.transactions.first?.incoming == 10_000)
     #expect(reply.pairingConfirmation == nil)
     #expect(reply.pairingStatus == nil)
-    #expect(reply.monitors == nil)
     #expect(reply.monitor == nil)
+}
+
+@Test func combinedActivityRetainsLocalNamesAndUnknownCoverage() throws {
+    let reply = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {
+          "names": [], "messages": [], "allActivity": {
+            "accounts": [{"name":"agent-01","displayName":"Research Assistant 연구","platform":"Linux","status":"stale"}],
+            "networks": [{"network":"chipnet","complete":false,"current":false}],
+            "transactions": [{"id":"tx", "network":"chipnet", "conflictingBlocks":true,
+              "accounts":[{"name":"agent-01","displayName":"Research Assistant 연구","incoming":4000,"outgoing":0,"delta":4000}]}]
+          }
+        }
+        """.utf8))
+    let activity = try #require(reply.allActivity)
+    let account = try #require(activity.accounts.first)
+    let network = try #require(activity.networks.first)
+    let transaction = try #require(activity.transactions.first)
+    #expect(account.id == "agent-01")
+    #expect(account.title == "Research Assistant 연구")
+    #expect(account.status == .stale)
+    #expect(network.confirmed == nil)
+    #expect(transaction.delta == nil)
+    #expect(transaction.confirmations == nil)
+    #expect(transaction.accounts.first?.confirmedBy == nil)
+}
+
+@Test(arguments: [(true, ActivationCopyStatus.copied), (false, ActivationCopyStatus.failed)])
+func activationCopyUsesTheWriteResult(written: Bool, status: ActivationCopyStatus) {
+    #expect(ActivationCopyStatus(written: written) == status)
+}
+
+@Test(arguments: ["Sending Account", "Combined change", "Authenticated receipt for Sending Account"])
+func transferPopoverKeepsStableDetailIdentities(recipientName: String) throws {
+    let data = Data("""
+        {"id":"tx","network":"chipnet","conflictingBlocks":false,"delta":-219,"fee":219,"transfer":4000,
+         "accounts":[{"name":"sender","displayName":"Sending Account","incoming":5781,"outgoing":10000,"delta":-4219},
+                     {"name":"receiver","displayName":"\(recipientName)","incoming":4000,"outgoing":0,"delta":4000}]}
+        """.utf8)
+    let row = ActivityRow(try JSONDecoder().decode(AllMonitorActivity.Transaction.self, from: data))
+    #expect(row.details.count == 4)
+    #expect(Set(row.details.map(\.id)).count == 4)
+    #expect(row.amount == "−219 sat")
+    #expect(row.transferred == 4_000)
+    #expect(row.fee == 219)
+    if recipientName == "Sending Account" {
+        #expect(row.title.contains("sender"))
+        #expect(row.title.contains("receiver"))
+    }
 }
 
 @Test func pairingSnapshotPreservesTheRequestAndBothSigningKeys() throws {
@@ -142,6 +189,118 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(confirmation.runnerKey == runnerKey)
     #expect(confirmation.macKey == macKey)
     #expect(reply.pairedMonitor == nil)
+}
+
+@Test(arguments: [
+    ("chipnet", false, 104, true, true),
+    ("chipnet", false, 104, true, false),
+    ("chipnet", false, 104, false, true),
+    ("mainnet", false, 104, true, true),
+    ("chipnet", true, 104, true, true),
+    ("chipnet", false, 103, true, true),
+])
+func transferUsesOwnSignedChangesAndOnlyJoinsMatchingProjection(
+    network: String, conflicting: Bool, height: UInt64, matchesInputs: Bool, hasFee: Bool
+) throws {
+    let sender = try monitorReply(status: "connected", complete: true, activityJSON: """
+        "height":104, "transactions":[{"id":"transfer","height":104,"incoming":5781,"outgoing":10000,"delta":-4219}]
+        """, name: "sender")
+    let receiver = try monitorReply(status: "connected", complete: true, activityJSON: """
+        "height":104, "transactions":[{"id":"transfer","height":104,"incoming":4000,"outgoing":0,"delta":4000}]
+        """, name: "receiver")
+    let fee = hasFee ? #", "fee":219"# : ""
+    let combined = try JSONDecoder().decode(AllMonitorActivity.Transaction.self, from: Data("""
+        {"id":"transfer","network":"\(network)","conflictingBlocks":\(conflicting),"height":\(height),
+         "delta":-219,"transfer":4000\(fee),
+         "accounts":[{"name":"sender","incoming":\(matchesInputs ? 5781 : 4781),"outgoing":10000,"delta":-4219},
+                     {"name":"receiver","incoming":4000,"outgoing":0,"delta":4000}]}
+        """.utf8))
+    let combinedRow = ActivityRow(combined)
+    #expect(combinedRow.amount == "−219 sat")
+    #expect(combinedRow.transferred == 4_000)
+    #expect(combinedRow.fee == (hasFee ? 219 : nil))
+
+    let senderOverview = try #require(sender.monitor)
+    let receiverOverview = try #require(receiver.monitor)
+    let from = ActivityRow(try #require(senderOverview.transactions.first), monitor: senderOverview, combined: combined)
+    let to = ActivityRow(try #require(receiverOverview.transactions.first), monitor: receiverOverview, combined: combined)
+    let compatibleBlock = network == "chipnet" && !conflicting && height == 104
+    #expect(from.amount == "−\(satoshis(4_219))")
+    #expect(to.amount == "+\(satoshis(4_000))")
+    #expect(from.kind == (compatibleBlock && matchesInputs ? .transfers : .sent))
+    #expect(to.kind == (compatibleBlock ? .transfers : .received))
+    #expect(from.transferred == (compatibleBlock && matchesInputs ? 4_000 : nil))
+    #expect(to.transferred == (compatibleBlock ? 4_000 : nil))
+    #expect(from.fee == (compatibleBlock && matchesInputs && hasFee ? 219 : nil))
+    #expect(to.fee == (compatibleBlock && hasFee ? 219 : nil))
+    #expect(!from.details.contains { $0.name == "Reported account payment" })
+}
+
+@Test func automaticSymbolColorsRetainExplicitAndInactiveChoicesOnReopen() throws {
+    let ids = Set((0..<8).map { "account-\($0)" })
+    var colors = MonitorSymbolPreferences(accountIDs: ids)
+    #expect(Set(colors.assignments.values.map(\.color)).count == 8)
+    colors.choose(.green, for: "account-0")
+    colors.choose(.green, for: "account-1")
+    let encoded = try #require(colors.encoded())
+    var reopened = MonitorSymbolPreferences(accountIDs: ids.union(["account-8"]), saved: encoded)
+    #expect(reopened.assignment(for: "account-8").choice == nil)
+    #expect(reopened.assignment(for: "account-8").color == .red)
+    for id in ids { #expect(reopened.assignment(for: id) == colors.assignment(for: id)) }
+    reopened.choose(nil, for: "account-0")
+    #expect(reopened.assignment(for: "account-0").color == .orange)
+    #expect(reopened.assignment(for: "account-0").choice == nil)
+    #expect(reopened.assignment(for: "account-1").choice == .green)
+    let saved = try #require(reopened.encoded())
+    let unavailable = MonitorSymbolPreferences(accountIDs: [], saved: saved)
+    #expect(!unavailable.needsSaving)
+    #expect(unavailable.assignment(for: "account-1").choice == .green)
+}
+
+@Test func openingOneTransactionDismissesThePreviousOneAndFilteringClearsIt() {
+    var browsing = ActivityBrowsing()
+    browsing.setTransactionDetails(for: "mainnet/tx", presented: true)
+    browsing.setTransactionDetails(for: "chipnet/tx", presented: true)
+    browsing.setTransactionDetails(for: "mainnet/tx", presented: false)
+    #expect(browsing.transactionDetails == "chipnet/tx")
+    browsing.filter = .transfers
+    #expect(browsing.transactionDetails == nil)
+    browsing.setTransactionDetails(for: "chipnet/tx", presented: true)
+    browsing.query = "payment"
+    #expect(browsing.transactionDetails == nil)
+}
+
+@Test func activityDatesShareOneZoneAcrossMidnight() throws {
+    let calendar = Calendar(identifier: .gregorian)
+    let locale = Locale(identifier: "en_US")
+    let utc = ActivityDates(calendar: calendar, locale: locale, timeZone: .gmt)
+    let seoul = ActivityDates(calendar: calendar, locale: locale, timeZone: try #require(TimeZone(identifier: "Asia/Seoul")))
+    let transfer = Date(timeIntervalSince1970: 1_796_481_120)
+    let nextLocalDay = Date(timeIntervalSince1970: 1_796_483_100)
+    #expect(utc.day(containing: transfer) == utc.day(containing: nextLocalDay))
+    #expect(utc.heading(for: utc.day(containing: transfer), now: transfer) == "Saturday, December 5")
+    #expect(utc.clockTime(for: transfer).contains("2:32"))
+    #expect(utc.detailsTime(for: transfer).contains(utc.clockTime(for: transfer)))
+    #expect(seoul.day(containing: transfer) != seoul.day(containing: nextLocalDay))
+    #expect(seoul.heading(for: seoul.day(containing: nextLocalDay), now: nextLocalDay) == "Sunday, December 6")
+    #expect(seoul.clockTime(for: nextLocalDay).contains("12:05"))
+    #expect(seoul.detailsTime(for: nextLocalDay).contains(seoul.clockTime(for: nextLocalDay)))
+}
+
+@Test func automaticColorBreaksLeastUsedTiesToDistinguishMatchingSymbols() throws {
+    let initialIDs = Set((0..<8).map { "monitor-\($0)" })
+    let initial = MonitorSymbolPreferences(accountIDs: initialIDs)
+    #expect(Set(initial.assignments.values.map(\.color)).count == 8)
+
+    let newID = "monitor-93"
+    #expect(MonitorBadge(accountID: newID).symbol == MonitorBadge(accountID: "monitor-0").symbol)
+    let ids = initialIDs.union([newID])
+    var colors = MonitorSymbolPreferences(accountIDs: ids, saved: try #require(initial.encoded()))
+    #expect(initialIDs.allSatisfy { colors.assignment(for: $0) == initial.assignment(for: $0) })
+    let badges = Set(ids.map { "\(MonitorBadge(accountID: $0).symbol)/\(colors.assignment(for: $0).color.rawValue)" })
+    #expect(badges.count == ids.count)
+    colors.choose(initial.assignment(for: "monitor-0").color, for: newID)
+    #expect(colors.assignment(for: newID).choice == initial.assignment(for: "monitor-0").color)
 }
 
 @Test(arguments: [nil, "Private delivery needs setup.", "Waiting for the installation’s account."] as [String?])
@@ -184,6 +343,107 @@ func chatReviewPreferenceKeepsTheAuthenticatedReport(reviewJSON: String?, label:
     #expect(report.clientGrant == "active")
 }
 
+@MainActor
+@Test(arguments: ["Could not open the private monitor profile.", nil] as [String?])
+func missingActivitySnapshotRetainsPendingEnrollmentAndRecovers(error: String?) throws {
+    let session = WalletSession(executable: nil)
+    session.start()
+    let unrelated = try #require(session.error)
+    let healthy = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot),
+         "enrollment":{"stage":"access","name":"Cedar","network":"chipnet","defaultPath":"m/44'/1'/0'"}}
+        """.utf8))
+    session.applyBackgroundSnapshot(healthy)
+    #expect(session.allActivity != nil)
+    #expect(session.enrollment?.stage == .access)
+
+    var fields: [String: Any] = ["names": [], "messages": []]
+    fields["error"] = error.map { $0 as Any }
+    let failure = try JSONSerialization.data(withJSONObject: fields)
+    session.applyBackgroundSnapshot(try JSONDecoder().decode(WalletReply.self, from: failure))
+    #expect(session.allActivity == nil)
+    #expect(session.monitorError == (error ?? "Could not load the monitor activity."))
+    #expect(session.enrollment?.stage == .access)
+
+    session.applyBackgroundSnapshot(healthy)
+    #expect(session.allActivity?.accounts.isEmpty == true)
+    #expect(session.monitorError == nil)
+    #expect(session.error == unrelated)
+    #expect(session.enrollment?.stage == .access)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func missingActivitySnapshotHidesTheSelectionUntilItsIdentityReturns(sameMonitor: Bool) throws {
+    let session = WalletSession(executable: nil)
+    let first = try monitorReply(status: "connected", complete: true, snapshotJSON: """
+        , \(emptyActivitySnapshot),
+        "enrollment":{"stage":"ready","name":"Cedar","network":"chipnet","defaultPath":"m/44'/1'/0'"}
+        """)
+    #expect(session.applyReply(first, action: "monitor_open", fields: ["name": "Example Monitor"]))
+    #expect(session.monitor?.confirmed == 6_800)
+    session.recoveryProof = "Verified fixture"
+
+    let failed = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[],"messages":[],"error":"Could not open the private monitor profile."}
+        """.utf8))
+    session.applyBackgroundSnapshot(failed)
+    #expect(session.monitor == nil)
+    #expect(session.allActivity == nil)
+    #expect(session.recoveryProof == nil)
+
+    let restored = try monitorReply(status: "disconnected", complete: true,
+        snapshotJSON: ", \(emptyActivitySnapshot)",
+        name: sameMonitor ? "Example Monitor" : "Different Monitor")
+    session.applyBackgroundSnapshot(restored)
+    #expect(session.monitor?.name == (sameMonitor ? "Example Monitor" : nil))
+    #expect((session.allActivity != nil) == sameMonitor)
+    #expect(session.recoveryProof == nil)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func earlierDeliveryOnlySelectsTheInstallationTheOwnerAccepted(matches: Bool) throws {
+    let session = WalletSession(executable: nil)
+    let waiting = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot),
+         "pairedMonitor":"Example Runner",
+         "pairingConfirmation":{"id":"request-id","owner":"owner","request":"public-request",
+                                "runnerKey":"runner-public","macKey":"mac-public"}}
+        """.utf8))
+    session.applyBackgroundSnapshot(waiting)
+    #expect(session.monitor == nil)
+    #expect(session.pairingConfirmation?.id == "request-id")
+    #expect(session.pairedMonitor == "Example Runner")
+
+    let reply = try monitorReply(status: "offline", complete: false, snapshotJSON: ", \(emptyActivitySnapshot)")
+    #expect(session.applyReply(reply, action: "monitor_accept_paired",
+                               accepting: matches ? "Example Runner" : "Different Runner") == matches)
+    #expect(session.monitor?.runnerName == (matches ? "Example Runner" : nil))
+}
+
+@MainActor
+@Test
+func theMonitorRejectsAnUnsolicitedSelectionEvenWithAReadyFlag() throws {
+    let session = WalletSession(executable: nil)
+    session.applyBackgroundSnapshot(try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot)}
+        """.utf8)))
+    let reply = try monitorReply(status: "connected", complete: true, snapshotJSON: """
+        , \(emptyActivitySnapshot),
+        "enrollment":{"stage":"ready","name":"Example Monitor","network":"chipnet",
+                      "defaultPath":"m/44'/1'/0'","monitorId":"Example Monitor"}
+        """)
+    session.applyBackgroundSnapshot(reply)
+    #expect(session.monitor == nil)
+    #expect(session.allActivity == nil)
+    #expect(session.error != nil)
+}
+
+private let emptyActivitySnapshot = """
+    "allActivity":{"accounts":[],"networks":[],"transactions":[]}
+    """
+
 private let verifiedActivityJSON = """
     "height":104, "blockHash":"balance-block", "lastChecked":1799999999, "confirmed":6800,
     "transactions":[
@@ -197,14 +457,15 @@ private let verifiedActivityJSON = """
 
 private func monitorReply(
     status: String, complete: Bool, reviewJSON: String? = nil,
-    activityJSON: String = verifiedActivityJSON, recoveryConfigured: Bool = false
+    activityJSON: String = verifiedActivityJSON, recoveryConfigured: Bool = false,
+    snapshotJSON: String = "", name: String = "Example Monitor"
 ) throws -> WalletReply {
     let review = reviewJSON.map { ", \"review\": \($0)" } ?? ""
     return try JSONDecoder().decode(WalletReply.self, from: Data("""
         {
-          "names":[], "messages":[], "monitors":["Example Monitor"],
+          "names":[], "messages":[], "monitors":["\(name)"],
           "monitor":{
-            "name":"Example Monitor", "runnerName":"Example Runner", "network":"chipnet",
+            "name":"\(name)", "runnerName":"Example Runner", "network":"chipnet",
             "path":"m/44'/1'/0'", "identity":"example-identity", "receiveAddress":"example-address",
             "status":"\(status)", "receiveEnd":64, "changeEnd":64,
             "historyComplete":\(complete), "recoveryConfigured":\(recoveryConfigured),
@@ -213,7 +474,7 @@ private func monitorReply(
               "clientGrant":"active", "capabilityNames":["read","receive"], "stale":true\(review)
             },
             \(activityJSON)
-          }
+          }\(snapshotJSON)
         }
         """.utf8))
 }

@@ -1,6 +1,7 @@
 //! Private public-account profiles for the native monitor.
 
 mod activity;
+mod all;
 mod cache;
 mod delivery;
 mod inbox;
@@ -14,11 +15,12 @@ use crate::{
     contextual::Profile,
     json::{self, Limits, Value, object, string},
     runtime_client::CredentialName,
-    setup::{layout::PrivateDirectory, monitor_offer::Offer, setup_path},
+    setup::{agent_enrollment::owner, layout::PrivateDirectory, monitor_offer::Offer, setup_path},
     wallet_disk::{read_private_bounded, verify_private_published},
     wallet_state::{hex, unhex},
 };
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs, io,
     net::SocketAddr,
@@ -28,6 +30,7 @@ use std::{
 const DIRECTORY: &str = ".monitors";
 const PROFILE: &str = "profile";
 const PEER: &str = "peer";
+const PLATFORM: &str = "platform";
 const RECEIPTS: &str = "receipts";
 const MAX_PROFILE: usize = 8 * 1024;
 const PROFILE_ERROR: &str = "Could not open the private monitor profile.";
@@ -36,6 +39,10 @@ const PAIRING_ERROR: &str = "Could not confirm the authenticated installation re
 
 pub(super) struct Session {
     selected: Option<Selected>,
+    others: BTreeMap<String, Result<Selected>>,
+    watching_all: bool,
+    enrollment: owner::Session,
+    enrollment_watch: Option<Selected>,
     recovery_proof: Option<String>,
     notice: Option<&'static str>,
     home: Option<PathBuf>,
@@ -51,6 +58,10 @@ impl Session {
         };
         Self {
             selected: None,
+            others: BTreeMap::new(),
+            watching_all: false,
+            enrollment: owner::Session::default(),
+            enrollment_watch: None,
             recovery_proof: None,
             notice: None,
             home,
@@ -70,7 +81,14 @@ impl Session {
     ) -> Result<()> {
         self.recovery_proof = None;
         self.notice = None;
+        if action.starts_with("monitor_enrollment_") {
+            if !self.watching_all {
+                return Err(FORM);
+            }
+            return self.enrollment.apply(root, action, form);
+        }
         match action {
+            "monitor_watch_all" if form.has_only(&["action"]) => self.watching_all = true,
             "monitor_confirm_pairing"
                 if self.selected.is_none() && form.has_only(&["action", "id"]) =>
             {
@@ -118,14 +136,40 @@ impl Session {
                 let mut selected = Selected::new(name, directory, offer, peer)?;
                 selected.persist()?;
                 selected.start_activity();
-                self.selected = Some(selected);
+                self.select(selected);
             }
-            "monitor_open" if form.has_only(&["action", "name"]) && self.selected.is_none() => {
+            "monitor_open"
+                if form.has_only(&["action", "name"])
+                    && (self.selected.is_none() || self.watching_all) =>
+            {
                 let name = name(form)?;
-                let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
-                self.select(Selected::load(&catalog, name)?);
+                if self
+                    .selected
+                    .as_ref()
+                    .is_none_or(|selected| selected.name != name)
+                {
+                    let selected = match self.others.remove(name) {
+                        Some(Ok(selected)) => selected,
+                        _ => {
+                            let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
+                            Selected::load(&catalog, name)?
+                        }
+                    };
+                    self.select(selected);
+                }
             }
-            "monitor_close" if form.has_only(&["action"]) => self.selected = None,
+            "monitor_close" if form.has_only(&["action"]) => self.clear_selection(),
+            "monitor_platform" if form.has_only(&["action", "platform"]) => {
+                let label = required(form, "platform")?.trim();
+                if label.len() > 96 || label.chars().any(char::is_control) {
+                    return Err("Use a platform label of up to 96 bytes on one line.");
+                }
+                let selected = self.selected()?;
+                selected.directory.verify().map_err(|_| PROFILE_ERROR)?;
+                crate::wallet_disk::PrivateStateFile::open(&selected.directory.child(PLATFORM))
+                    .and_then(|mut state| state.publish(label.as_bytes()))
+                    .map_err(|_| PROFILE_ERROR)?;
+            }
             "monitor_connect" if form.has_only(&["action", "peer"]) => {
                 let peer = parse_peer(required(form, "peer")?)
                     .ok_or("Use a numeric BCH peer address and port.")?;
@@ -173,6 +217,19 @@ impl Session {
                 let path = setup_path(OsStr::new(required(form, "receipt")?))?;
                 selected.import_receipt(&path)?;
             }
+            "monitor_report_paste" if form.has_only(&["action", "record"]) => {
+                let selected = self.selected()?;
+                let error = "The signed report does not match this monitored account.";
+                let bytes =
+                    crate::setup::agent_enrollment::read_public_record(required(form, "record")?)?;
+                if let Ok(receipt) = selected.offer.verify_receipt(&bytes) {
+                    delivery::retain_receipt(&selected.directory, &receipt).map_err(|_| error)?;
+                } else {
+                    delivery::retain_permissions(&selected.directory, &selected.offer, &bytes)
+                        .map_err(|_| error)?;
+                }
+                self.notice = Some("Authenticated report saved.");
+            }
             _ => return Err(FORM),
         }
         Ok(())
@@ -183,10 +240,21 @@ impl Session {
     }
 
     fn select(&mut self, mut selected: Selected) {
-        if let Some(home) = self.home.as_deref() {
+        self.clear_selection();
+        if selected.updates.is_none()
+            && let Some(home) = self.home.as_deref()
+        {
             selected.updates = updates::Worker::start(&selected, home);
         }
         self.selected = Some(selected);
+    }
+
+    fn clear_selection(&mut self) {
+        if let Some(previous) = self.selected.take()
+            && self.watching_all
+        {
+            self.others.insert(previous.name.clone(), Ok(previous));
+        }
     }
 
     pub(super) fn snapshot(
@@ -194,15 +262,46 @@ impl Session {
         root: &PrivateDirectory,
         fields: &mut Vec<(&'static str, Value)>,
     ) -> Result<()> {
+        if self.watching_all {
+            self.advance_enrollment(root)?;
+            self.enrollment.snapshot(root, fields)?;
+        }
         if self.relay.is_none()
             && let Some(home) = self.home.as_deref()
         {
             self.relay = relay::Worker::start(root, home);
         }
-        let names = match catalog(root, false)? {
-            Some(catalog) => names(&catalog)?,
+        let catalog = catalog(root, false)?;
+        let names = match &catalog {
+            Some(catalog) => names(catalog)?,
             None => Vec::new(),
         };
+        if self.watching_all {
+            self.others
+                .retain(|name, _| names.binary_search(name).is_ok());
+            if let Some(catalog) = &catalog {
+                for name in &names {
+                    if self
+                        .selected
+                        .as_ref()
+                        .is_some_and(|selected| &selected.name == name)
+                    {
+                        continue;
+                    }
+                    self.others.entry(name.clone()).or_insert_with(|| {
+                        let mut selected = Selected::load(catalog, name)?;
+                        if let Some(home) = self.home.as_deref() {
+                            selected.updates = updates::Worker::start(&selected, home);
+                        }
+                        Ok(selected)
+                    });
+                }
+            }
+            fields.push((
+                "allActivity",
+                all::snapshot(root, &self.others, self.selected.as_ref()),
+            ));
+        }
         let has_monitors = !names.is_empty();
         if has_monitors {
             fields.push((
@@ -257,10 +356,68 @@ impl Session {
     pub(super) fn take_notice(&mut self) -> Option<&'static str> {
         self.notice.take()
     }
+
+    fn advance_enrollment(&mut self, root: &PrivateDirectory) -> Result<()> {
+        let Some(candidate) = self.enrollment.candidate(root)? else {
+            self.enrollment_watch = None;
+            return Ok(());
+        };
+        let catalog = catalog(root, true)?.ok_or(PROFILE_ERROR)?;
+        let path = catalog.child(&candidate.id);
+        if path.join(PROFILE).is_file() {
+            return Ok(());
+        }
+        if self
+            .enrollment_watch
+            .as_ref()
+            .is_none_or(|current| current.name != candidate.id)
+        {
+            let directory = PrivateDirectory::open_or_create(path).map_err(|_| PROFILE_ERROR)?;
+            let offer = Offer::verify(candidate.offer.bytes(), &candidate.offer.source_pin)
+                .map_err(|_| PROFILE_ERROR)?;
+            let mut selected =
+                Selected::new(&candidate.id, directory, offer, Some(candidate.peer))?;
+            selected.label = Some(candidate.name.clone());
+            selected.start_activity();
+            self.enrollment_watch = Some(selected);
+        }
+        let watch = self.enrollment_watch.as_ref().ok_or(PROFILE_ERROR)?;
+        let verified = watch
+            .activity
+            .as_ref()
+            .and_then(activity::Activity::snapshot)
+            .is_some_and(|view| {
+                view.last_verified.as_ref().is_some_and(|last| {
+                    watch.verification_status(Some(&view)) == "connected"
+                        && watch.complete_at(&view, last)
+                        && last.selected_tip == candidate.point
+                })
+            });
+        if !verified {
+            return Ok(());
+        }
+        owner::install_backup(&candidate.directory, &watch.directory)?;
+        if !candidate.platform.is_empty() {
+            publish_exact(
+                &watch.directory,
+                PLATFORM,
+                candidate.platform.as_bytes(),
+                96,
+            )
+            .map_err(|_| PROFILE_ERROR)?;
+        }
+        self.enrollment.complete(&candidate)?;
+        let mut selected = self.enrollment_watch.take().ok_or(PROFILE_ERROR)?;
+        selected.offer = candidate.offer;
+        selected.persist()?;
+        self.select(selected);
+        Ok(())
+    }
 }
 
 struct Selected {
     name: String,
+    label: Option<String>,
     directory: PrivateDirectory,
     offer: Offer,
     peer: Option<SocketAddr>,
@@ -281,6 +438,7 @@ impl Selected {
     ) -> Result<Self> {
         Ok(Self {
             name: name.into(),
+            label: None,
             directory,
             receive: offer
                 .address(false, offer.child_index)
@@ -306,6 +464,9 @@ impl Selected {
         ];
         if let Some(handoff) = &self.handoff {
             fields.push(("handoff", handoff.encode()?));
+        }
+        if let Some(label) = &self.label {
+            fields.push(("displayName", string(label)));
         }
         let encoded = json::encode(&object(fields), Limits::WIRE).map_err(|_| PROFILE_ERROR)?;
         if encoded.len() > MAX_PROFILE {
@@ -343,6 +504,9 @@ impl Selected {
         let wire = decode_hex(text("offer")?).ok_or(PROFILE_ERROR)?;
         let offer = Offer::verify(&wire, &source).map_err(|_| PROFILE_ERROR)?;
         let mut selected = Self::new(name, directory, offer, peer)?;
+        if let Some(Value::String(label)) = field(&value, "displayName") {
+            selected.label = Some(owner::label(label, false)?);
+        }
         selected.handoff = field(&value, "handoff")
             .map(inbox::Handoff::decode)
             .transpose()?;
@@ -375,6 +539,12 @@ impl Selected {
             fields.push(("deliveredBackupAvailable", Value::Bool(true)));
         }
         self.activity_fields(root, &mut fields);
+        if let Some(platform) = self.platform() {
+            fields.push(("platform", string(platform)));
+        }
+        if let Some(label) = &self.label {
+            fields.push(("displayName", string(label)));
+        }
         if let Some(receive) = &self.receive_preview {
             fields.push(("receivePreview", string(receive)));
         }
@@ -428,6 +598,16 @@ impl Selected {
             fields.push(("reportedHistoryStart", number(start)));
         }
         Ok(object(fields))
+    }
+
+    fn platform(&self) -> Option<String> {
+        let bytes = read_private_bounded(self.directory.path(), PLATFORM, 96).ok()?;
+        let label = String::from_utf8(bytes).ok()?;
+        (!label.is_empty() && !label.chars().any(char::is_control)).then_some(label)
+    }
+
+    fn display_name(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
     }
 
     fn import_receipt(&self, path: &Path) -> Result<()> {

@@ -59,9 +59,14 @@ impl AccountPath {
     pub(crate) fn for_network(chipnet: bool) -> Self {
         Self(default_account_indices(chipnet).into())
     }
+
+    pub(crate) fn isolates_account(&self) -> bool {
+        self.0.last().is_some_and(|index| index & EXHAUSTED != 0)
+    }
 }
 
 pub(crate) const CONFIGURED_PROFILE: &str = "bip32-bip39-english-v1";
+pub(crate) const DELEGATED_PROFILE: &str = "bip32-delegated-account-v1";
 
 /// Seed material has meaning only under its recorded derivation profile.
 #[derive(Clone, PartialEq, Eq)]
@@ -69,6 +74,49 @@ pub(crate) enum Seed {
     Raw([u8; 32]),
     Words([u8; 32]),
     Configured(Box<ConfiguredSeed>),
+    Delegated(Box<DelegatedAccount>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct DelegatedAccount {
+    pub(crate) path: AccountPath,
+    material: [u8; 64],
+}
+
+impl DelegatedAccount {
+    pub(crate) fn new(path: AccountPath, material: &[u8; 64]) -> Result<Self, Error> {
+        if !path.isolates_account() {
+            return Err(Error::InvalidChild);
+        }
+        secp256k1::public_key(material[..32].try_into().expect("scalar length"))
+            .map_err(|_| Error::InvalidChild)?;
+        Ok(Self {
+            path,
+            material: *material,
+        })
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8; 64] {
+        &self.material
+    }
+
+    fn node(&self) -> Key {
+        Key {
+            secret: self.material[..32].try_into().expect("scalar length"),
+            chain_code: self.material[32..].try_into().expect("chain code length"),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.material.fill(0);
+        black_box(&mut self.material);
+    }
+}
+
+impl Drop for DelegatedAccount {
+    fn drop(&mut self) {
+        self.clear();
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -121,6 +169,7 @@ impl Seed {
             Self::Raw(_) => "bip44-v1",
             Self::Words(_) => "bip44-bip39-english-24-v1",
             Self::Configured(_) => CONFIGURED_PROFILE,
+            Self::Delegated(_) => DELEGATED_PROFILE,
         }
     }
 
@@ -136,16 +185,17 @@ impl Seed {
         match self {
             Self::Raw(bytes) | Self::Words(bytes) => bytes,
             Self::Configured(configured) => configured.entropy.as_bytes(),
+            Self::Delegated(account) => account.bytes(),
         }
     }
 
     pub(crate) fn is_words(&self) -> bool {
-        !matches!(self, Self::Raw(_))
+        matches!(self, Self::Words(_) | Self::Configured(_))
     }
 
     pub(crate) fn mnemonic(&self) -> Option<bip39::Mnemonic> {
         match self {
-            Self::Raw(_) => None,
+            Self::Raw(_) | Self::Delegated(_) => None,
             Self::Words(entropy) => Some(bip39::mnemonic(entropy)),
             Self::Configured(configured) => Some(bip39::mnemonic_from_entropy(&configured.entropy)),
         }
@@ -155,6 +205,7 @@ impl Seed {
         let bytes = match self {
             Self::Raw(bytes) | Self::Words(bytes) => bytes,
             Self::Configured(configured) => return configured.clear(),
+            Self::Delegated(account) => return account.clear(),
         };
         bytes.fill(0);
         black_box(bytes);
@@ -175,16 +226,31 @@ impl Seed {
                 result
             }
             Self::Configured(configured) => derive_path(&configured.derived, &configured.path.0),
+            Self::Delegated(account) => Ok(account.node()),
         }
     }
 
     pub(crate) fn public_account(&self, chipnet: bool) -> Result<(AccountPath, PublicKey), Error> {
         let path = match self {
             Self::Configured(configured) => configured.path.clone(),
+            Self::Delegated(account) => account.path.clone(),
             _ => AccountPath::for_network(chipnet),
         };
         let node = self.account_node(chipnet)?;
         Ok((path, PublicKey::new(node.public_key(), node.chain_code)?))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn delegate(&self, chipnet: bool) -> Result<DelegatedAccount, Error> {
+        let (path, _) = self.public_account(chipnet)?;
+        if !self.is_words() || !path.isolates_account() {
+            return Err(Error::InvalidChild);
+        }
+        let node = self.account_node(chipnet)?;
+        let mut material = Secret::from_bytes([0; 64]);
+        material.as_mut_bytes()[..32].copy_from_slice(&node.secret);
+        material.as_mut_bytes()[32..].copy_from_slice(&node.chain_code);
+        DelegatedAccount::new(path, material.as_bytes())
     }
 }
 

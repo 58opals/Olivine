@@ -1,9 +1,21 @@
 //! Read-only account monitoring over the independently verified chain reader.
 
 use super::{ChainPoint, Profile, State, Status, Totals, TransactionRecord, Watch};
+#[cfg(target_os = "macos")]
+use crate::wallet_scan::{OwnedOutpoint, TransactionOwnership};
 use crate::{runtime_clock::Sample, wallet_freshness::header_observation_current};
 
+#[cfg(target_os = "macos")]
+use std::{collections::BTreeMap, sync::Arc};
 use std::{net::SocketAddr, path::PathBuf, rc::Rc};
+
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub(crate) struct MonitorLedger {
+    pub(crate) unspent: Vec<OwnedOutpoint>,
+    pub(crate) activity: Option<BTreeMap<[u8; 32], TransactionOwnership>>,
+    pub(crate) block_times: BTreeMap<ChainPoint, u32>,
+}
 
 #[derive(Clone, Debug)]
 pub struct MonitorObservation {
@@ -41,6 +53,8 @@ pub(super) struct Scope {
     pub(super) watches: Rc<[Watch]>,
     observation: Option<MonitorObservation>,
     checked: Option<Sample>,
+    #[cfg(target_os = "macos")]
+    ledger: Option<Arc<MonitorLedger>>,
 }
 
 pub struct Monitor(State);
@@ -84,11 +98,17 @@ impl Monitor {
         }
         let mut state =
             State::open(profile, peer, context, spool).map_err(super::super::startup_failure)?;
+        #[cfg(target_os = "macos")]
+        {
+            state.scan.ownership = Some(BTreeMap::new());
+        }
         state.scripts = scripts;
         state.monitor = Some(Scope {
             watches: Rc::from(state.watches()),
             observation: None,
             checked: None,
+            #[cfg(target_os = "macos")]
+            ledger: None,
         });
         state
             .enable_store(store, create)
@@ -98,6 +118,11 @@ impl Monitor {
 
     pub fn last_verified(&self) -> Option<&MonitorObservation> {
         self.0.monitor.as_ref()?.observation.as_ref()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn ledger(&self) -> Option<Arc<MonitorLedger>> {
+        self.0.monitor.as_ref()?.ledger.clone()
     }
 
     /// Committed progress on the locally selected branch, including after replay.
@@ -168,6 +193,31 @@ impl State {
                 history: self.scan.transaction_history.clone(),
                 checked_utc: stamp,
             });
+            #[cfg(target_os = "macos")]
+            {
+                monitor.ledger = Some(Arc::new(MonitorLedger {
+                    unspent: self
+                        .scan
+                        .utxos
+                        .iter()
+                        .map(|coin| OwnedOutpoint {
+                            outpoint: coin.outpoint,
+                            satoshis: coin.amount_sat,
+                        })
+                        .collect(),
+                    activity: self.scan.ownership.clone(),
+                    block_times: self
+                        .scan
+                        .transaction_history
+                        .iter()
+                        .filter_map(|row| {
+                            let header = self.chain.header(&row.chain_point.hash)?;
+                            let time = u32::from_le_bytes(header[68..72].try_into().ok()?);
+                            Some((row.chain_point, time))
+                        })
+                        .collect(),
+                }));
+            }
         }
         Ok(())
     }

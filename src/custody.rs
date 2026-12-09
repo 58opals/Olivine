@@ -93,6 +93,40 @@ mod tests {
         assert_eq!(key.seal(&header, payload), Err(Error::Format));
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn monitor_recovery_formats_authenticate_their_own_schema() {
+        let mut header = Header {
+            profile: Profile::Chipnet,
+            wallet_id: [1; 16],
+            recovery_generation: [2; 16],
+            salt: [3; 16],
+            nonce: [4; 24],
+            sequence: 1,
+            kind: Kind::MonitorRecovery,
+            plaintext_schema: 3,
+        };
+        let key = Key {
+            root: [5; 32],
+            salt: header.salt,
+        };
+        let payload = b"encrypted monitor backup fixture";
+        for schema in 1..=3 {
+            header.plaintext_schema = schema;
+            let mut cipher = key.seal(&header, payload).unwrap();
+            let parsed = Header::parse(&cipher, header.profile, header.kind).unwrap();
+            assert_eq!(parsed.plaintext_schema, schema);
+            assert_eq!(key.open(&parsed, &cipher).unwrap(), payload);
+            header.plaintext_schema = (schema % 3) + 1;
+            cipher[..HEADER_LEN].copy_from_slice(&header.encode(payload.len()).unwrap());
+            assert_eq!(key.open(&header, &cipher), Err(Error::Authentication));
+        }
+        for invalid in [0, 4, u32::MAX] {
+            header.plaintext_schema = invalid;
+            assert_eq!(key.seal(&header, payload), Err(Error::Format));
+        }
+    }
+
     #[test]
     fn independently_generated_complete_production_envelopes_and_epoch_binding() {
         let mut count = 0;
@@ -335,7 +369,7 @@ impl Header {
     fn supports_schema(&self) -> bool {
         #[cfg(target_os = "macos")]
         if self.kind == Kind::MonitorRecovery {
-            return matches!(self.plaintext_schema, 1..=2);
+            return matches!(self.plaintext_schema, 1..=3);
         }
         matches!(
             (self.kind, self.plaintext_schema),

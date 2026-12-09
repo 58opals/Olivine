@@ -27,6 +27,8 @@ use std::{
     process::ExitCode,
 };
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod agent_enrollment;
 mod checkpoint;
 mod connection;
 mod dedicated;
@@ -63,6 +65,13 @@ const MANAGED_SETUP_AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = 
 const HELP: &str = "Olivine guided setup
 Usage:
   olivine setup paths
+  olivine setup agent-enrollment-request --directory ABS
+  olivine setup agent-enrollment-activate --directory ABS
+  olivine setup agent-enrollment-resume --directory ABS
+  olivine setup agent-enrollment-funding --directory ABS
+  olivine setup agent-enrollment-review --directory ABS
+  olivine setup agent-enrollment-report --directory ABS [--operation-id ID]
+  olivine setup agent-enrollment-mcp --directory ABS
   olivine setup install --archive ABS --sha256 HEX [--destination ABS] [--format text]
   olivine setup uninstall --archive ABS --sha256 HEX [--destination ABS]
   olivine setup onboard [--directory ABS] [--client NAME] [--passphrase-stdin] [--discover-peers | --offline | --peer IP:PORT]
@@ -225,6 +234,8 @@ enum Invocation {
     Monitor(monitor_offer::Action),
     MonitorDelivery(monitor_offer::Delivery),
     MonitorRecovery(monitor_recovery::Enrollment),
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    AgentEnrollment(String, OsString, Option<[u8; 16]>),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
 }
@@ -505,6 +516,34 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     }
     if action == "paths" && options.is_empty() {
         return Ok(Invocation::Paths);
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if matches!(
+        action.to_str(),
+        Some(
+            "agent-enrollment-request"
+                | "agent-enrollment-activate"
+                | "agent-enrollment-resume"
+                | "agent-enrollment-mcp"
+                | "agent-enrollment-funding"
+                | "agent-enrollment-review"
+                | "agent-enrollment-report"
+        )
+    ) {
+        let directory = options.required("--directory")?;
+        let operation = if action == "agent-enrollment-report" {
+            options.parse_optional("--operation-id", payment::operation_id)?
+        } else {
+            None
+        };
+        if !options.is_empty() {
+            return Err(USAGE);
+        }
+        return Ok(Invocation::AgentEnrollment(
+            action.into_string().map_err(|_| USAGE)?,
+            directory,
+            operation,
+        ));
     }
     if action == "wallet" {
         let directory = options.take("--directory");
@@ -1136,6 +1175,10 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         Invocation::Monitor(action) => return action.run(),
         Invocation::MonitorDelivery(action) => return action.run(),
         Invocation::MonitorRecovery(action) => return action.run(),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Invocation::AgentEnrollment(action, directory, operation) => {
+            return agent_enrollment::run(&action, directory, operation);
+        }
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
             return install::install(&archive, digest, destination.as_deref(), text);
         }

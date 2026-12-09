@@ -8,12 +8,12 @@ const HPKE_SUITE: &[u8] = b"HPKE\x00\x20\x00\x01\xff\xff";
 const VERSION: &[u8] = b"HPKE-v1";
 const MAX_CONTEXT: usize = 64;
 
-pub(super) fn public_key(secret: &[u8; 32]) -> [u8; 32] {
+pub(crate) fn public_key(secret: &[u8; 32]) -> [u8; 32] {
     x25519::public_key(secret)
 }
 
 /// The caller supplies a fresh ephemeral secret for each new request.
-pub(super) fn sender(
+pub(crate) fn sender(
     ephemeral: &[u8; 32],
     recipient: &[u8; 32],
     info: &[u8],
@@ -28,7 +28,7 @@ pub(super) fn sender(
     Some((enc, export(exporter_secret.as_bytes(), exporter_context)))
 }
 
-pub(super) fn recipient(
+pub(crate) fn recipient(
     secret: &[u8; 32],
     enc: &[u8; 32],
     info: &[u8],

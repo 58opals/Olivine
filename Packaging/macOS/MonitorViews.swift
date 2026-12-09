@@ -1,37 +1,625 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct MonitorDashboard: View {
-    let monitor: MonitorOverview
-    let proof: String?
-    let send: (String, [String: String]) -> Void
-    let dismissProof: () -> Void
+enum MonitorPane: String, CaseIterable {
+    case activity = "Activity", account = "Account", recovery = "Recovery"
+}
 
-    @State private var section = Pane.activity
-    @State private var recoveryForm: RecoveryFormMode?
-    @State private var choosingReceipt = false
-    @State private var settingPeer = false
+enum MonitorSheet: Hashable, Identifiable {
+    case addAgent
+    case management(MonitorManagementRoute)
 
-    private enum Pane: Hashable {
-        case activity, account, recovery
+    var id: Self { self }
+}
+
+struct MonitorWindowNavigation {
+    var sheet: MonitorSheet?
+    var pane = MonitorPane.activity
+    var browsing = ActivityBrowsing()
+}
+
+struct MonitorBadge {
+    private static let symbols = [
+        "paperplane.fill", "eyeglasses", "books.vertical.fill", "music.note",
+        "sun.max.fill", "person.crop.circle", "moon.stars.fill", "leaf.fill",
+        "sparkles", "bolt.fill", "flag.fill", "star.fill", "umbrella.fill",
+        "mountain.2.fill", "globe", "ferry.fill",
+    ]
+
+    let symbol: String
+
+    init(accountID: String) {
+        let hash = accountID.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+        symbol = Self.symbols[Int(hash % UInt64(Self.symbols.count))]
+    }
+}
+
+enum MonitorSymbolColor: String, CaseIterable, Codable, Identifiable {
+    case red, orange, green, teal, blue, indigo, purple, pink
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    var color: Color {
+        switch self {
+        case .red: .red
+        case .orange: .orange
+        case .green: .green
+        case .teal: .teal
+        case .blue: .blue
+        case .indigo: .indigo
+        case .purple: .purple
+        case .pink: .pink
+        }
+    }
+}
+
+struct MonitorSymbolAssignment: Codable, Equatable {
+    let color: MonitorSymbolColor
+    let automatic: Bool
+
+    var choice: MonitorSymbolColor? { automatic ? nil : color }
+    var title: String { automatic ? "Automatic (\(color.title))" : color.title }
+}
+
+struct MonitorSymbolPreferences {
+    private let accountIDs: Set<String>
+    private(set) var assignments: [String: MonitorSymbolAssignment]
+    let needsSaving: Bool
+
+    init(accountIDs: Set<String>, saved: Data = Data()) {
+        self.accountIDs = accountIDs
+        assignments = (try? JSONDecoder().decode([String: MonitorSymbolAssignment].self, from: saved)) ?? [:]
+        let newIDs = accountIDs.subtracting(assignments.keys).sorted()
+        needsSaving = !newIDs.isEmpty
+        for id in newIDs { choose(nil, for: id) }
+    }
+
+    mutating func choose(_ color: MonitorSymbolColor?, for id: String) {
+        guard accountIDs.contains(id) else { return }
+        let others = accountIDs.subtracting([id])
+        let uses = Dictionary(grouping: others.compactMap { assignments[$0]?.color }, by: { $0 }).mapValues(\.count)
+        let symbol = MonitorBadge(accountID: id).symbol
+        let matchingSymbolColors = Set(others.filter { MonitorBadge(accountID: $0).symbol == symbol }
+            .compactMap { assignments[$0]?.color })
+        let automatic = MonitorSymbolColor.allCases.min { left, right in
+            let leftCount = uses[left] ?? 0
+            let rightCount = uses[right] ?? 0
+            if leftCount != rightCount { return leftCount < rightCount }
+            return !matchingSymbolColors.contains(left) && matchingSymbolColors.contains(right)
+        } ?? .red
+        assignments[id] = MonitorSymbolAssignment(color: color ?? automatic, automatic: color == nil)
+    }
+
+    func assignment(for id: String) -> MonitorSymbolAssignment {
+        assignments[id] ?? MonitorSymbolAssignment(color: .red, automatic: true)
+    }
+
+    func encoded() -> Data? {
+        try? JSONEncoder().encode(assignments)
+    }
+}
+
+private struct MonitorSidebarSymbol: View {
+    let id: String
+    let color: MonitorSymbolColor
+    let selected: Bool
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        let image = Image(systemName: MonitorBadge(accountID: id).symbol)
+        if selected && prominence == .increased {
+            image
+        } else {
+            image.foregroundStyle(color.color)
+        }
+    }
+}
+
+private struct MonitorSymbolMenu: View {
+    let assignment: MonitorSymbolAssignment
+    let choose: @MainActor @Sendable (MonitorSymbolColor?) -> Void
+
+    var body: some View {
+        Menu {
+            Picker("Symbol Color", selection: Binding(get: { assignment.choice }, set: choose)) {
+                Label("Automatic", systemImage: "circle.lefthalf.filled")
+                    .tint(assignment.color.color)
+                    .tag(nil as MonitorSymbolColor?)
+                ForEach(MonitorSymbolColor.allCases) { color in
+                    Label(color.title, systemImage: "circle.fill")
+                        .tint(color.color)
+                        .tag(Optional(color))
+                }
+            }
+            .pickerStyle(.palette)
+        } label: {
+            Label {
+                Text(assignment.title)
+            } icon: {
+                Image(systemName: "circle.fill").foregroundStyle(assignment.color.color)
+            }
+            .labelStyle(.titleAndIcon)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel("Symbol Color")
+        .accessibilityValue(assignment.title)
+    }
+}
+
+struct MonitorHeader<Subtitle: View, Accessory: View>: View {
+    let title: String
+    let systemImage: String
+    let tint: Color
+    let subtitle: Subtitle
+    let accessory: Accessory
+
+    init(
+        _ title: String, systemImage: String, tint: Color = .primary,
+        @ViewBuilder subtitle: () -> Subtitle, @ViewBuilder accessory: () -> Accessory
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.tint = tint
+        self.subtitle = subtitle()
+        self.accessory = accessory()
     }
 
     var body: some View {
-        TabView(selection: $section) {
-            Tab("Activity", systemImage: "list.bullet", value: Pane.activity) { activity }
-            Tab("Account", systemImage: "person.crop.circle", value: Pane.account) { account }
-            Tab("Recovery", systemImage: "lock.shield", value: Pane.recovery) { recovery }
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                heading
+                Spacer()
+                accessory
+            }
+            VStack(alignment: .leading) {
+                heading
+                accessory
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-        .onChange(of: section) {
-            if section != .recovery { dismissProof() }
+        .padding()
+        .accessibilityHeading(.h1)
+    }
+
+    private var heading: some View {
+        HStack {
+            Image(systemName: systemImage)
+                .font(.largeTitle.weight(.medium))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading) {
+                Text(verbatim: title).font(.largeTitle.bold())
+                subtitle.foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct PlatformMarker: View {
+    let platform: String
+
+    var body: some View {
+        Text(verbatim: "[\(platform)]")
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .accessibilityLabel(Text("Platform \(platform)"))
+    }
+}
+
+private enum MonitorDestination: Hashable {
+    case allActivity, account(String)
+}
+
+struct MonitorWindow: View {
+    @Bindable var session: WalletSession
+    @Binding var navigation: MonitorWindowNavigation
+    @AppStorage("lastMonitor") private var lastMonitor = ""
+    @AppStorage("monitorSymbolColors") private var savedSymbolColors = Data()
+    @State private var restoredSelection = false
+    @State private var showsPaneTabs = false
+    @State private var activationCopy: ActivationCopyStatus?
+
+    // Below this detail width macOS can move the Activity controls into toolbar overflow.
+    private nonisolated static let paneTabsMinimumDetailWidth: CGFloat = 512
+    nonisolated static let minimumDetailWidth: CGFloat = 440
+
+    var body: some View {
+        let accounts = session.allActivity?.accounts ?? []
+        let ids = Set(accounts.map(\.id)).union(session.monitor.map { [$0.name] } ?? [])
+        let colors = MonitorSymbolPreferences(accountIDs: ids, saved: savedSymbolColors)
+        NavigationSplitView {
+            sidebar(accounts, colors: colors)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+        } detail: {
+            VStack(alignment: .leading, spacing: 0) {
+                if navigation.sheet != .addAgent, session.monitor != nil || session.allActivity != nil,
+                   let error = session.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .padding()
+                }
+                ForEach(session.notices, id: \.self) { notice in
+                    Text(notice).padding()
+                }
+                detail(colors: colors)
+            }
+            .frame(minWidth: Self.minimumDetailWidth, maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: Bool.self) { geometry in
+                geometry.size.width >= Self.paneTabsMinimumDetailWidth
+            } action: { showsPaneTabs = $0 }
+            .navigationTitle(session.monitor?.title ?? "All Activity")
+            .navigationSubtitle(subtitle)
+            .toolbar {
+                if session.monitor != nil, showsPaneTabs {
+                    ToolbarItem(id: "account-view-tabs", placement: .principal) {
+                        Picker("Account View", selection: $navigation.pane) { paneChoices }
+                            .pickerStyle(.tabs)
+                    }
+                    .visibilityPriority(.high)
+                } else if session.monitor != nil {
+                    ToolbarItem(id: "account-view", placement: .principal) { paneMenu }
+                        .visibilityPriority(.high)
+                }
+            }
+        }
+        .sheet(item: $navigation.sheet, content: sheet)
+        .onChange(of: ids, initial: true) {
+            if colors.needsSaving, let encoded = colors.encoded() { savedSymbolColors = encoded }
+        }
+        .onChange(of: navigation.sheet) {
+            if navigation.sheet != nil {
+                navigation.browsing.endSearch()
+                navigation.browsing.dismissTransactionDetails()
+                session.lockRecovery()
+            }
+            if navigation.sheet == .addAgent {
+                activationCopy = nil
+                session.send("monitor_enrollment_start")
+            }
+        }
+        .onChange(of: navigation.pane) {
+            navigation.browsing.endSearch()
+            navigation.browsing.dismissTransactionDetails()
+            if navigation.pane != .recovery { session.lockRecovery() }
+        }
+        .onChange(of: session.enrollmentCopy) {
+            guard let record = session.enrollmentCopy else { return }
+            activationCopy = copyActivationMessage(record)
+            session.enrollmentCopy = nil
+        }
+        .onChange(of: session.enrollment?.stage) {
+            if session.enrollment?.stage == .ready && navigation.sheet == .addAgent {
+                navigation.sheet = nil
+            }
+        }
+        .onChange(of: session.allActivity != nil && !session.isBusy, initial: true) {
+            guard !session.isBusy, !restoredSelection, let activity = session.allActivity else { return }
+            restoredSelection = true
+            if session.monitor == nil && activity.accounts.contains(where: { $0.id == lastMonitor }) {
+                session.send("monitor_open", ["name": lastMonitor])
+            }
+        }
+        .onChange(of: session.monitor?.name, initial: true) {
+            navigation.pane = .activity
+            navigation.browsing = ActivityBrowsing()
+            session.lockRecovery()
+            if let name = session.monitor?.name { lastMonitor = name }
+        }
+        .onChange(of: session.isOpen) {
+            if !session.isOpen { restoredSelection = false }
+        }
+        .task(id: session.isOpen) { await session.followSession() }
+    }
+
+    private var subtitle: String {
+        if let monitor = session.monitor { return networkTitle(monitor.network) }
+        guard let activity = session.allActivity else { return "" }
+        let count = activity.accounts.count
+        let label = count == 1 ? "1 account" : "\(count.formatted()) accounts"
+        return activity.networks.count == 1 && count > 0
+            ? "\(label) · \(networkTitle(activity.networks[0].network))" : label
+    }
+
+    private var selection: Binding<MonitorDestination?> {
+        Binding {
+            session.monitor.map { .account($0.name) } ?? .allActivity
+        } set: { destination in
+            if let destination { select(destination) }
+        }
+    }
+
+    private func sidebar(_ accounts: [AllMonitorActivity.Account], colors: MonitorSymbolPreferences) -> some View {
+        let duplicates = Dictionary(grouping: accounts, by: \.title)
+        return List(selection: selection) {
+            Section {
+                NavigationLink(value: MonitorDestination.allActivity) {
+                    Label("All Activity", systemImage: "list.bullet")
+                }
+            }
+            .listSectionSeparator(accounts.isEmpty ? .hidden : .visible, edges: .bottom)
+            if !accounts.isEmpty {
+                Section {
+                    ForEach(accounts) { account in
+                        let duplicate = (duplicates[account.title]?.count ?? 0) > 1
+                        NavigationLink(value: MonitorDestination.account(account.id)) {
+                            Label {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack {
+                                        accountName(account, duplicate: duplicate)
+                                        if let platform = account.platform { PlatformMarker(platform: platform) }
+                                    }
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    accountName(account, duplicate: duplicate)
+                                }
+                            } icon: {
+                                MonitorSidebarSymbol(id: account.id, color: colors.assignment(for: account.id).color,
+                                                     selected: session.monitor?.name == account.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .accessibilityLabel("Monitored Accounts")
+        .navigationTitle("Olivine")
+        .toolbar {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+            ToolbarItemGroup(placement: .primaryAction) {
+                let pending = session.enrollment != nil && session.enrollment?.stage != .ready
+                Button(pending ? "Resume Add Agent" : "Add Agent", systemImage: "plus") {
+                    navigation.sheet = .addAgent
+                }
+                .help(pending ? "Resume Add Agent" : "Add Agent")
+                .disabled(navigation.sheet != nil || !session.isOpen || session.isBusy)
+            }
+        }
+    }
+
+    private func accountName(_ account: AllMonitorActivity.Account, duplicate: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(verbatim: account.title)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+            if duplicate {
+                Text(verbatim: account.id).font(.caption).foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+    }
+
+    private var paneMenu: some View {
+        Menu(navigation.pane.rawValue) {
+            Picker("Account View", selection: $navigation.pane) { paneChoices }
+                .pickerStyle(.inline)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .help("Switch Account View")
+        .accessibilityLabel("Account View")
+        .accessibilityValue(navigation.pane.rawValue)
+    }
+
+    private var paneChoices: some View {
+        ForEach(MonitorPane.allCases, id: \.self) { pane in
+            Text(pane.rawValue).tag(pane)
+        }
+    }
+
+    @ViewBuilder
+    private func detail(colors: MonitorSymbolPreferences) -> some View {
+        if let monitor = session.monitor {
+            MonitorAccountView(
+                monitor: monitor, proof: session.recoveryProof, navigation: $navigation,
+                symbolColor: colors.assignment(for: monitor.name),
+                chooseSymbolColor: { choice in
+                    guard session.monitor?.name == monitor.name else { return }
+                    var updated = MonitorSymbolPreferences(
+                        accountIDs: Set(session.allActivity?.accounts.map(\.id) ?? []).union([monitor.name]),
+                        saved: savedSymbolColors
+                    )
+                    updated.choose(choice, for: monitor.name)
+                    if let encoded = updated.encoded() { savedSymbolColors = encoded }
+                },
+                combined: session.allActivity,
+                readyToReceive: session.enrollment?.stage == .ready && session.enrollment?.monitorId == monitor.name,
+                send: { action, fields in
+                    guard session.monitor?.name == monitor.name else { return }
+                    session.send(action, fields)
+                },
+                lockRecovery: session.lockRecovery
+            )
+            .id(monitor.name)
+        } else if let activity = session.allActivity {
+            if activity.accounts.isEmpty {
+                ContentUnavailableView {
+                    Label("No Agents", systemImage: "person.crop.circle.badge.plus")
+                } description: {
+                    Text("Add an agent to follow its Bitcoin Cash activity.")
+                } actions: {
+                    Button("Review Earlier Pairing…") { navigation.sheet = .management(.earlierMonitors) }
+                    Button("Restore a Restricted Wallet…") { navigation.sheet = .management(.restoreWallet) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                AllActivityPane(activity: activity, browsing: $navigation.browsing)
+                    .modifier(ActivityToolbar(browsing: $navigation.browsing))
+            }
+        } else if let problem = session.monitorError ?? session.error {
+            ContentUnavailableView {
+                Label("Monitor Unavailable", systemImage: "network.slash")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button(session.isOpen ? "Retry" : "Reconnect", action: session.retryMonitor)
+                    .disabled(session.isBusy)
+            }
+        } else {
+            ProgressView("Opening Olivine…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func sheet(_ route: MonitorSheet) -> some View {
+        switch route {
+        case .addAgent:
+            VStack(alignment: .leading) {
+                if let problem = session.monitorError ?? (session.isOpen ? nil : session.error) {
+                    HStack {
+                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        Button("Retry Monitor", action: session.retryMonitor)
+                            .disabled(session.isBusy)
+                    }
+                    .padding()
+                }
+                AddAgentView(session: session, copyStatus: activationCopy, finish: { navigation.sheet = nil })
+            }
+            .presentationSizing(.form)
+        case .management(let route):
+            switch route {
+            case .earlierMonitors, .importMonitor:
+                MonitorAdmissionsView(route: route, session: session, showAllActivity: { select(.allActivity) })
+            case .manageWallet, .restoreWallet, .pairWallet:
+                OwnerWalletForm(route: route, session: session)
+            }
+        }
+    }
+
+    private func select(_ destination: MonitorDestination) {
+        guard !session.isBusy else { return }
+        switch destination {
+        case .allActivity:
+            lastMonitor = ""
+            if session.monitor != nil { session.send("monitor_close") }
+        case .account(let id):
+            if session.monitor?.name != id { session.send("monitor_open", ["name": id]) }
+        }
+    }
+}
+
+private struct ActivityToolbar: ViewModifier {
+    @Binding var browsing: ActivityBrowsing
+    @FocusState private var searchFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .searchable(text: $browsing.query, isPresented: $browsing.isSearching, placement: .toolbar,
+                        prompt: "Search Activity")
+            .searchFocused($searchFocused)
+            .onChange(of: browsing.isSearching) { _, showing in
+                searchFocused = showing
+                if !showing { browsing.query = "" }
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { filter }
+                DefaultToolbarItem(kind: .search, placement: .primaryAction)
+            }
+    }
+
+    private var filter: some View {
+        Menu {
+            Picker("Filter Activity", selection: $browsing.filter) {
+                ForEach(ActivityFilter.allCases, id: \.self) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label(browsing.filter == .all ? "Filter Activity" : browsing.filter.rawValue,
+                  systemImage: "line.3.horizontal.decrease.circle")
+        }
+        .help("Filter Activity")
+        .accessibilityLabel("Filter Activity")
+        .accessibilityValue(browsing.filter.rawValue)
+    }
+}
+
+private struct AllActivityPane: View {
+    let activity: AllMonitorActivity
+    @Binding var browsing: ActivityBrowsing
+
+    var body: some View {
+        ActivityPane(rows: activity.transactions.map(ActivityRow.init),
+                     emptyTitle: activity.networks.contains(where: \.complete) ? "No Verified Activity" : "Waiting for Chain Data",
+                     browsing: $browsing) {
+            ForEach(activity.networks) { network in
+                let label = network.current ? "Combined balance" : "Last combined verified balance"
+                let title = activity.networks.count == 1 ? label : "\(networkTitle(network.network)) · \(label)"
+                ActivityBalance(title: title, amount: network.complete ? network.confirmed : nil)
+            }
+        } coverage: {
+            ForEach(activity.networks) { network in
+                if let height = network.height {
+                    ActivityVerification(title: verification(for: network, height: height),
+                                         symbol: network.current ? "checkmark.seal" : "clock",
+                                         freshness: checkedAt(network.checkedAt))
+                }
+                if !network.complete {
+                    Text(activity.networks.count == 1 ? "Awaiting common verified coverage"
+                         : "\(networkTitle(network.network)) · Awaiting common verified coverage")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            let inactive = activity.accounts.filter { $0.status != .connected }
+            if let account = inactive.first, inactive.count == 1 {
+                Label("\(account.title) · \(account.status.title)", systemImage: account.status.symbol)
+                    .foregroundStyle(.secondary)
+            } else if !inactive.isEmpty {
+                Menu("\(inactive.count.formatted()) accounts need attention") {
+                    ForEach(inactive) { account in
+                        Label("\(account.title) · \(account.status.title)", systemImage: account.status.symbol)
+                    }
+                }
+            }
+        }
+    }
+
+    private func verification(for network: AllMonitorActivity.Network, height: UInt64) -> String {
+        let prefix = activity.networks.count > 1 ? "\(networkTitle(network.network)) " : ""
+        return "\(prefix)\(network.current ? "Verified" : "Last verified") through block \(height.formatted())"
+    }
+}
+
+private struct MonitorAccountView: View {
+    let monitor: MonitorOverview
+    let proof: String?
+    @Binding var navigation: MonitorWindowNavigation
+    let symbolColor: MonitorSymbolAssignment
+    let chooseSymbolColor: @MainActor @Sendable (MonitorSymbolColor?) -> Void
+    let combined: AllMonitorActivity?
+    let readyToReceive: Bool
+    let send: (String, [String: String]) -> Void
+    let lockRecovery: () -> Void
+
+    @State private var recoveryForm: RecoveryFormMode?
+    @State private var choosingReceipt = false
+    @State private var settingPeer = false
+    @State private var editingPlatform = false
+    @State private var platform = ""
+
+    var body: some View {
+        Group {
+            switch navigation.pane {
+            case .activity:
+                activity.modifier(ActivityToolbar(browsing: $navigation.browsing))
+            case .account:
+                account
+            case .recovery:
+                recovery
+            }
         }
         .sheet(item: $recoveryForm) { mode in
             MonitorRecoveryForm(mode: mode, monitor: monitor, send: send)
         }
         .sheet(isPresented: $settingPeer) {
             MonitorPeerForm(send: send)
+        }
+        .alert("Platform Label", isPresented: $editingPlatform) {
+            TextField("Optional local label", text: $platform)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { send("monitor_platform", ["platform": platform]) }
         }
         .fileImporter(isPresented: $choosingReceipt, allowedContentTypes: [.data]) { result in
             if case let .success(url) = result {
@@ -41,165 +629,195 @@ struct MonitorDashboard: View {
     }
 
     private var activity: some View {
-        Form {
-            Section("Balance") {
-                Label(monitor.activityStatusTitle, systemImage: monitor.status.symbol)
+        let sameNetwork = (combined?.transactions ?? []).filter { $0.network == monitor.network }
+        let rows = monitor.transactions.map { transaction in
+            ActivityRow(transaction, monitor: monitor, combined: sameNetwork.first { $0.id == transaction.id })
+        }
+        let ready = rows.isEmpty && readyToReceive && monitor.status == .connected
+        let title = ready ? "Ready to Receive" : (monitor.height == nil ? monitor.activityStatusTitle : "No Verified Activity")
+        return ActivityPane(rows: rows, emptyTitle: title,
+                            emptyMessage: ready ? "Ask for the original receive address in the private chat." : nil,
+                            browsing: $navigation.browsing) {
+            ActivityBalance(title: monitor.balanceTitle, amount: monitor.confirmed)
+            if monitor.status != .connected {
+                Label("Current balance unavailable", systemImage: monitor.status.symbol)
+                    .foregroundStyle(.secondary)
+            }
+        } coverage: {
+            chainCoverage
+        }
+    }
+
+    private var chainCoverage: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading) {
                 if let height = monitor.height {
-                    LabeledContent(monitor.balanceTitle, value: monitor.confirmed.map(satoshis) ?? "Unavailable")
-                    LabeledContent("Balance as of block", value: height.formatted())
-                    if let checked = monitor.lastChecked {
-                        LabeledContent("Balance last checked", value: date(checked).formatted(date: .abbreviated, time: .standard))
-                    }
-                } else {
-                    LabeledContent(monitor.balanceTitle, value: "Unavailable")
+                    ActivityVerification(
+                        title: monitor.status == .connected ? "Verified through block \(height.formatted())"
+                            : "Last verified through block \(height.formatted())",
+                        symbol: monitor.status == .connected ? "checkmark.seal" : "clock",
+                        freshness: checkedAt(monitor.lastChecked)
+                    )
                 }
-                if let progress = monitor.chainProgress {
-                    LabeledContent("Selected header height", value: progress.selectedTip.height.formatted())
-                    LabeledContent("Last scanned block", value: progress.scannedTip?.height.formatted() ?? "Unavailable")
-                }
-                DisclosureGroup("Scan Coverage") {
-                    if let start = monitor.coverageStart {
-                        LabeledContent("Scan start block", value: start.formatted())
-                    }
-                    LabeledContent("Receive indices", value: indices(endingBefore: monitor.receiveEnd))
-                    LabeledContent("Change indices", value: indices(endingBefore: monitor.changeEnd))
-                    if let progress = monitor.chainProgress {
-                        LabeledContent("Selected header ID") { selectable(progress.selectedTip.blockHash) }
-                        if let scanned = progress.scannedTip {
-                            LabeledContent("Last scanned block ID") { selectable(scanned.blockHash) }
-                        }
-                    }
-                    if let hash = monitor.blockHash {
-                        LabeledContent("Balance block ID") { selectable(hash) }
-                    }
-                }
-                if !monitor.historyComplete {
-                    Text(monitor.chainProgress == nil
-                         ? "Current transaction coverage is unavailable."
-                         : "Transaction history for the selected branch is incomplete.")
+                if monitor.status != .connected || monitor.height == nil {
+                    Label(monitor.activityStatusTitle, systemImage: monitor.status.symbol)
                         .foregroundStyle(.secondary)
+                }
+                let coverage = monitor.status == .connected
+                    ? "Receive and change coverage complete" : "Last verified receive and change coverage complete"
+                Text(monitor.historyComplete ? coverage : "Chain coverage is incomplete.")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Menu {
+                if let start = monitor.coverageStart {
+                    Text("Scan start block \(start.formatted())")
+                }
+                Text("Receive indices \(indices(endingBefore: monitor.receiveEnd))")
+                Text("Change indices \(indices(endingBefore: monitor.changeEnd))")
+                if let progress = monitor.chainProgress {
+                    Text("Selected header \(progress.selectedTip.height.formatted())")
+                    if let scanned = progress.scannedTip {
+                        Text("Last scanned block \(scanned.height.formatted())")
+                    }
                 }
                 if monitor.canSetPeer == true && monitor.status != .connected {
                     Button("Set BCH Peer…") { settingPeer = true }
                 }
-            }
-            Section(monitor.height != nil && monitor.status != .connected ? "Last Verified Transactions" : "Recent Transactions") {
-                if monitor.height == nil {
-                    Text("Transactions unavailable until the first scan finishes.")
-                        .foregroundStyle(.secondary)
-                } else if monitor.transactions.isEmpty {
-                    Text("No transactions in the last verified view.").foregroundStyle(.secondary)
-                } else {
-                    ForEach(monitor.transactions) { transaction in
-                        transactionRow(transaction)
-                    }
-                }
                 Button("Import Payment Receipt…") { choosingReceipt = true }
+            } label: {
+                Label("Chain Coverage", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func transactionRow(_ transaction: WalletTransaction) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(transaction.outgoing > 0 ? "Outgoing transaction" : "Incoming transaction")
-                .font(.headline)
-            LabeledContent("Balance change", value: transaction.balanceChange())
-            if transaction.outgoing > 0 {
-                LabeledContent("Account inputs", value: satoshis(transaction.outgoing))
-                LabeledContent("Account outputs", value: satoshis(transaction.incoming))
-            }
-            if let paid = transaction.paid {
-                LabeledContent("Payment amount", value: satoshis(paid))
-            }
-            if let fee = transaction.fee {
-                LabeledContent("Miner fee", value: satoshis(fee))
-            }
-            LabeledContent("Confirmed in block", value: transaction.height.formatted())
-            if let confirmations = monitor.confirmations(for: transaction) {
-                LabeledContent(
-                    monitor.status == .connected ? "Confirmations" : "Confirmations at balance block",
-                    value: confirmations.formatted()
-                )
-            }
-            if let runner = transaction.attributedInstallation {
-                LabeledContent("Paid by", value: runner)
-            } else if transaction.outgoing > 0 {
-                Text("No matching authenticated payment receipt.").foregroundStyle(.secondary)
-            }
-            selectable(transaction.id)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Chain Coverage")
         }
     }
 
     private var account: some View {
         Form {
-            Section("Installation") {
-                LabeledContent("Name", value: monitor.runnerName)
-                LabeledContent("Network", value: monitor.network.capitalized)
-                LabeledContent("Public identity") { selectable(monitor.identity) }
-                LabeledContent("BIP32 account path") { selectable(monitor.path) }
-                LabeledContent("Verified original receive address") { selectable(monitor.receiveAddress) }
-                if let receive = monitor.receivePreview, receive != monitor.receiveAddress {
-                    LabeledContent("First receive address") { selectable(receive) }
+            Section("Identity") {
+                LabeledContent("Name", value: monitor.title)
+                LabeledContent("Installation", value: monitor.runnerName)
+                LabeledContent("Local platform label") {
+                    Button(monitor.platform ?? "Add Label…") {
+                        platform = monitor.platform ?? ""
+                        editingPlatform = true
+                    }
                 }
-                if let change = monitor.changePreview {
-                    LabeledContent("First change address") { selectable(change) }
+                LabeledContent("Public identity") { selectable(monitor.identity) }
+                LabeledContent("Symbol Color") {
+                    MonitorSymbolMenu(assignment: symbolColor, choose: chooseSymbolColor)
                 }
             }
-            Section("Spending Permissions") {
+            Section("Wallet") {
+                LabeledContent("Network", value: networkTitle(monitor.network))
+                LabeledContent("Derivation path") { selectable(monitor.path) }
+                if !monitor.receiveAddress.isEmpty {
+                    DisclosureGroup("Original Receive Request") {
+                        LabeledContent("Verified address") { selectable(monitor.receiveAddress) }
+                        if let receive = monitor.receivePreview, receive != monitor.receiveAddress {
+                            LabeledContent("First receive address") { selectable(receive) }
+                        }
+                        if let change = monitor.changePreview {
+                            LabeledContent("First change address") { selectable(change) }
+                        }
+                    }
+                }
+            }
+            Section {
+                LabeledContent("Access on this Mac", value: "Watch-only")
                 if let report = monitor.permissions {
-                    LabeledContent("Source", value: report.source)
-                    LabeledContent("Reported wallet policy", value: report.spending)
-                    LabeledContent("Reported client grant", value: report.clientGrant?.capitalized ?? "Unavailable")
-                    if let capabilities = report.capabilityNames, !capabilities.isEmpty {
-                        LabeledContent("Reported capabilities", value: capabilities.joined(separator: ", "))
-                    }
-                    LabeledContent("Chat review preference", value: report.chatReviewLabel)
-                    LabeledContent("Report age") {
-                        Text(date(report.observedAt), style: .relative)
-                    }
-                    if report.stale {
-                        Label("The last authenticated report is stale.", systemImage: "clock")
-                            .foregroundStyle(.secondary)
+                    LabeledContent("Last reported spending access", value: report.clientGrant?.capitalized ?? "Unknown")
+                    LabeledContent("Last reported chat review", value: report.chatReviewLabel)
+                    DisclosureGroup("Reported Wallet Policy") {
+                        LabeledContent("Reported wallet policy", value: report.spending)
+                        if let capabilities = report.capabilityNames, !capabilities.isEmpty {
+                            LabeledContent("Reported capabilities", value: capabilities.joined(separator: ", "))
+                        }
                     }
                 } else {
-                    Text("No authenticated permission report is available.").foregroundStyle(.secondary)
+                    LabeledContent("Spending access", value: "Unknown")
+                    LabeledContent("Review in chat", value: "Unknown")
                 }
+            } header: {
+                Text("Permissions")
+            } footer: {
+                VStack(alignment: .leading) {
+                    if let report = monitor.permissions {
+                        Label(
+                            "Authenticated report from \(report.source) · \(date(report.observedAt), format: .relative(presentation: .named))",
+                            systemImage: "checkmark.seal"
+                        )
+                        if report.stale {
+                            Label("Current spending access and chat review are unknown.", systemImage: "clock")
+                        }
+                    } else {
+                        Text("No authenticated report is available.")
+                    }
+                    PasteButton(payloadType: String.self) { records in
+                        guard records.count == 1, let report = records.first else { return }
+                        send("monitor_report_paste", ["record": report])
+                    }
+                    .accessibilityLabel("Paste Signed Report")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
     }
 
+    @ViewBuilder
     private var recovery: some View {
-        Form {
-            Section("Owner Backup") {
-                if monitor.recoveryConfigured {
-                    Label("Recovery backup locked", systemImage: "lock")
-                    Button("Unlock and Verify Backup…") { recoveryForm = .verify }
-                    Button("Restore Restricted Wallet…") { recoveryForm = .restore }
-                    if monitor.deliveredBackupAvailable == true {
-                        Button("Export Owner Backup…") { recoveryForm = .export }
+        if monitor.recoveryConfigured && proof == nil {
+            ContentUnavailableView {
+                Label("Recovery Is Locked", systemImage: "lock.fill")
+            } description: {
+                Text("Use your vault passphrase to verify the backup or restore \(monitor.title)’s wallet on this Mac.")
+            } actions: {
+                Button("Unlock Recovery…") { recoveryForm = .verify }
+                    .buttonStyle(.borderedProminent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Form {
+                if let proof {
+                    Section("Backup Verification") {
+                        LabeledContent("Encrypted backup", value: "Saved on this Mac")
+                        LabeledContent("Original receive address") {
+                            Label("Matches the backup", systemImage: "checkmark.circle.fill")
+                        }
+                        Button("Verify Again…") { recoveryForm = .verify }
+                        DisclosureGroup("Recovery Proof") {
+                            selectable(proof).privacySensitive()
+                        }
+                        Button("Lock Recovery", systemImage: "lock", action: lockRecovery)
                     }
-                } else {
-                    Text("Verify the owner’s backup before funding this account.")
-                    if monitor.deliveredBackupAvailable == true {
-                        Button("Use Delivered Backup…") { recoveryForm = .delivered }
+                }
+                Section(monitor.recoveryConfigured ? "Restore Wallet" : "Owner Backup") {
+                    if monitor.recoveryConfigured {
+                        Button("Restore Restricted Wallet…") { recoveryForm = .restore }
+                        if monitor.deliveredBackupAvailable == true {
+                            Button("Export Owner Backup…") { recoveryForm = .export }
+                        }
+                        Text("Keys already delivered to the installation can still spend from this account.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Verify the owner’s backup before funding this account.")
+                        if monitor.deliveredBackupAvailable == true {
+                            Button("Use Delivered Backup…") { recoveryForm = .delivered }
+                        }
+                        if monitor.recoveryHandoffAvailable == true {
+                            Button("Use Saved Encrypted Backup…") { recoveryForm = .importBackup }
+                        }
+                        Button("Use Recovery Words…") { recoveryForm = .save }
                     }
-                    if monitor.recoveryHandoffAvailable == true {
-                        Button("Use Saved Encrypted Backup…") { recoveryForm = .importBackup }
-                    }
-                    Button("Use Recovery Words…") { recoveryForm = .save }
                 }
             }
-            if let proof {
-                Section("Recovery Proof") {
-                    Label("The backup reproduced the original receive address.", systemImage: "checkmark.shield")
-                    selectable(proof).privacySensitive()
-                    Button("Hide Proof", action: dismissProof)
-                }
-            }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
     }
 
     private func indices(endingBefore end: UInt32) -> String {
@@ -208,52 +826,18 @@ struct MonitorDashboard: View {
     }
 }
 
-struct MonitorEnrollmentForm: View {
-    let send: (String, [String: String]) -> Void
+private func checkedAt(_ seconds: UInt64?) -> String? {
+    seconds.map { "Checked \(date($0).formatted(.relative(presentation: .named)))" }
+}
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var network = "mainnet"
-    @State private var pairing = ""
-    @State private var offer = ""
-    @State private var expected = ""
-    @State private var peer = ""
+struct MonitorSectionTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
 
     var body: some View {
-        Form {
-            Section("Import Monitor Offer") {
-                TextField("Monitor name", text: $name)
-                Picker("Network", selection: $network) {
-                    Text("Mainnet").tag("mainnet")
-                    Text("Chipnet").tag("chipnet")
-                }
-            }
-            Section("Private Handoff") {
-                MonitorPathField("Owner pairing directory", path: $pairing, kind: .folder)
-                MonitorPathField("Signed monitor offer", path: $offer)
-                TextField("Original receive CashAddr", text: $expected)
-            }
-            Section("Chain Connection") {
-                TextField("BCH peer IP:port (optional)", text: $peer, prompt: Text("Leave blank to work offline"))
-            }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                Button("Pair Monitor", action: submit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.isEmpty || pairing.isEmpty || offer.isEmpty || expected.isEmpty)
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 580, height: 470)
-    }
-
-    private func submit() {
-        send("monitor_enroll", [
-            "name": name, "network": network, "pairing": pairing, "offer": offer,
-            "expected": expected, "peer": peer
-        ])
-        dismiss()
+        Text(title).font(.title2.weight(.semibold)).foregroundStyle(.primary)
+            .accessibilityHeading(.h2)
     }
 }
 
@@ -280,7 +864,7 @@ private struct MonitorPeerForm: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440)
+        .presentationSizing(.form)
     }
 }
 
@@ -297,17 +881,6 @@ private enum RecoveryFormMode: String, Identifiable {
         case .importBackup: "Import and Verify Backup"
         case .delivered: "Verify Delivered Backup"
         case .export: "Export Owner Backup"
-        }
-    }
-
-    var height: CGFloat {
-        switch self {
-        case .save: 600
-        case .verify: 300
-        case .restore: 490
-        case .importBackup: 470
-        case .delivered: 330
-        case .export: 420
         }
     }
 
@@ -402,16 +975,23 @@ private struct MonitorRecoveryForm: View {
                     }
                 }
             }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                Button(mode.title, action: submit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSubmit)
-            }
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: mode.height)
+        .safeAreaInset(edge: .bottom) {
+            VStack {
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { dismiss() }
+                    Button(mode.title, action: submit)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canSubmit)
+                }
+                .padding([.horizontal, .bottom])
+            }
+            .background(.background)
+        }
+        .presentationSizing(.form)
     }
 
     private var canSubmit: Bool {
@@ -477,7 +1057,7 @@ private struct MonitorRecoveryForm: View {
     }
 }
 
-private struct MonitorPathField: View {
+struct MonitorPathField: View {
     let title: String
     @Binding var path: String
     let kind: UTType
@@ -502,15 +1082,15 @@ private struct MonitorPathField: View {
     }
 }
 
-private func date(_ seconds: UInt64) -> Date {
+func date(_ seconds: UInt64) -> Date {
     Date(timeIntervalSince1970: TimeInterval(seconds))
 }
 
-private func satoshis(_ amount: UInt64) -> String {
+func satoshis(_ amount: UInt64) -> String {
     "\(amount.formatted()) sat"
 }
 
-private func selectable(_ text: String) -> some View {
+func selectable(_ text: String) -> some View {
     Text(text)
         .font(.system(.caption, design: .monospaced))
         .textSelection(.enabled)

@@ -334,6 +334,11 @@ impl Offer {
         self.principal.ok_or(Unavailable)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn public_account_parts(&self) -> ([u8; 33], [u8; 32]) {
+        (self.account.public_key(), self.account.chain_code())
+    }
+
     /// Replace only the permission report on the exact authenticated account.
     pub(super) fn sign_permissions(
         &self,
@@ -515,10 +520,50 @@ fn signed_offer(
     bounds: (u32, u32),
     account: &Account,
 ) -> Result<Offer> {
+    let source = Identity::load(pairing)?;
+    make_offer(&source, profile, installation, client, bounds, account)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn delegated_offer(
+    signing: crate::wallet::Secret<32>,
+    profile: Profile,
+    installation: &str,
+    client: &str,
+    account: &Account,
+) -> Result<Offer> {
+    let source = Identity::from_secret(signing)?;
+    make_offer(
+        &source,
+        profile,
+        installation,
+        Some(client),
+        (RECOVERY_BRANCH_LIMIT, RECOVERY_BRANCH_LIMIT),
+        account,
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn delegated_receipt(
+    signing: crate::wallet::Secret<32>,
+    offer: &Offer,
+    operation: [u8; 16],
+    payment: &Payment,
+) -> Result<Receipt> {
+    offer.sign_receipt(&Identity::from_secret(signing)?, operation, payment)
+}
+
+fn make_offer(
+    source: &Identity,
+    profile: Profile,
+    installation: &str,
+    client: Option<&str>,
+    bounds: (u32, u32),
+    account: &Account,
+) -> Result<Offer> {
     if !valid_installation(installation) {
         return Err(Unavailable);
     }
-    let source = Identity::load(pairing)?;
     let profile_byte = match profile {
         Profile::Mainnet => 1,
         Profile::Chipnet => 2,
@@ -545,7 +590,7 @@ fn signed_offer(
     body.push(client.len().try_into().map_err(|_| Unavailable)?);
     body.extend(client.as_bytes());
     body.extend(account.path.to_string().as_bytes());
-    let bytes = signed(&source, offer_domain(version)?, body)?;
+    let bytes = signed(source, offer_domain(version)?, body)?;
     Offer::verify(&bytes, &source.public)
 }
 

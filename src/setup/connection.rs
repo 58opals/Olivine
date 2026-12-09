@@ -33,7 +33,7 @@ pub(super) enum Scope {
 }
 
 impl Scope {
-    fn capabilities(self) -> u32 {
+    pub(super) fn capabilities(self) -> u32 {
         const READ_RECEIVE: u32 = 1 | 4;
         match self {
             Self::Receive => READ_RECEIVE,
@@ -777,4 +777,29 @@ pub(super) fn serve_stdio(
             result
         })
     })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn serve_enrollment_mcp(
+    layout: &Layout,
+    owner: &Owner<'_>,
+    name: &str,
+    expected: [u8; 32],
+) -> Result<()> {
+    let client = enrolled_client(layout, name)?;
+    let (intent, binding) = connection_records(&client)?;
+    intent.check_owner(owner)?;
+    require_active(binding, owner)?;
+    if intent.scope != Scope::Payments || connection_pin(name, intent, binding) != expected {
+        return Err(BAD_RECORD);
+    }
+    mcp::run_stdio_with_credential_file_via(
+        layout.wallet(),
+        layout.profile,
+        intent.wallet_id,
+        intent.recovery_generation,
+        credential_file(&client, binding)?,
+        layout.embedded.clone(),
+    )
+    .map_err(|_| "The dedicated local client session ended.")
 }

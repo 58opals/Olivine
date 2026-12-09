@@ -3,7 +3,7 @@
 use super::{
     PrivateDirectory, Selected, decode_hex, hex,
     inbox::{Handoff, INBOX},
-    publish_exact, relay, required,
+    owner, publish_exact, relay, required,
 };
 use crate::{
     backup_handoff::{self, RECOVERY_BACKUP_BUNDLE_LEN, SourceReceive},
@@ -61,6 +61,9 @@ impl<'a> Request<'a> {
 
 impl Selected {
     pub(super) fn recovery_configured(&self) -> Result<bool> {
+        if self.directory.present(owner::BACKUP).map_err(|_| UNLOCK)? {
+            return Ok(true);
+        }
         match fs::symlink_metadata(self.directory.child(FILE)) {
             Ok(metadata) if metadata.is_file() => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -262,7 +265,7 @@ impl Selected {
                 derivation.0.push(u8::from(configured.uses_passphrase));
                 derivation.0.extend_from_slice(&configured.derived);
             }
-            Seed::Raw(_) => {
+            Seed::Raw(_) | Seed::Delegated(_) => {
                 seed.clear();
                 return Err(BACKUP);
             }
@@ -356,6 +359,13 @@ impl Selected {
             return Err(FORM);
         }
         let phrase = vault(form)?;
+        if self.directory.present(owner::BACKUP).map_err(|_| UNLOCK)? {
+            owner::reopen_backup(&self.directory, &self.offer, phrase.as_bytes())?.clear();
+            return Ok(
+                "The local encrypted backup reproduced this account and both address branches."
+                    .into(),
+            );
+        }
         let (schema, data) = self.unlock(phrase.as_bytes())?;
         self.prove(schema, &data.0)
     }
@@ -410,8 +420,12 @@ impl Selected {
         if new.as_bytes() != confirmation.as_bytes() {
             return Err("The new wallet passphrases did not match.");
         }
-        let (schema, data) = self.unlock(phrase.as_bytes())?;
-        let (seed, _) = self.recovered_seed(schema, &data.0)?;
+        let seed = if self.directory.present(owner::BACKUP).map_err(|_| UNLOCK)? {
+            owner::reopen_backup(&self.directory, &self.offer, phrase.as_bytes())?
+        } else {
+            let (schema, data) = self.unlock(phrase.as_bytes())?;
+            self.recovered_seed(schema, &data.0)?.0
+        };
         // The signed original receive child can differ from raw index zero.
         // recovered_seed checked the entire account and the offer checked the child.
         create_words_wallet(path, self.offer.profile, seed, new.as_bytes(), None)?;

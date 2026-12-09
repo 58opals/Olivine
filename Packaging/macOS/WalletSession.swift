@@ -6,14 +6,17 @@ struct WalletReply: Decodable {
     let names: [String]
     let messages: [String]
     let wallet: WalletOverview?
-    let payment: WalletPayment?
+    let payment: PendingWalletOperation?
     let error: String?
     let backup: RecoveryBackup?
-    let monitors: [String]?
     let pairingConfirmation: PairingConfirmation?
     let pairedMonitor: String?
     let pairingStatus: String?
     let monitor: MonitorOverview?
+    let allActivity: AllMonitorActivity?
+    let enrollment: AgentEnrollment?
+    let enrollmentCopy: String?
+    let enrollmentWords: RecoveryBackup?
     let recoveryProof: String?
 }
 
@@ -33,10 +36,8 @@ struct WalletOverview: Decodable {
     let restricted: Bool
     let height: UInt64?
     let confirmed: UInt64?
-    let spendable: UInt64?
     let lastVerified: Bool
     let historyComplete: Bool
-    let receiveAddress: String?
     let transactions: [WalletTransaction]
     let blocker: String?
 }
@@ -48,6 +49,8 @@ struct WalletTransaction: Decodable, Identifiable {
     let outgoing: UInt64
     let fee: UInt64?
     let paid: UInt64?
+    let delta: Int64?
+    let blockTime: UInt64?
     private let confirmedBy: String?
 
     var attributedInstallation: String? {
@@ -70,9 +73,11 @@ struct WalletTransaction: Decodable, Identifiable {
 
 struct MonitorOverview: Decodable {
     let name: String
+    let displayName: String?
     let runnerName: String
     let network: String
     let path: String
+    let platform: String?
     let identity: String
     let receiveAddress: String
     let canSetPeer: Bool?
@@ -94,6 +99,7 @@ struct MonitorOverview: Decodable {
     let recoveryConfigured: Bool
     let recoveryHandoffAvailable: Bool?
     let deliveredBackupAvailable: Bool?
+    var title: String { displayName ?? name }
 
     struct ChainProgress: Decodable {
         struct Tip: Decodable {
@@ -107,6 +113,17 @@ struct MonitorOverview: Decodable {
 
     enum ChainStatus: String, Decodable {
         case connected, disconnected, syncing, offline, stale, unavailable
+
+        var title: String {
+            switch self {
+            case .connected: "Connected"
+            case .disconnected: "Disconnected"
+            case .syncing: "Syncing"
+            case .offline: "Offline"
+            case .stale: "Chain data is stale"
+            case .unavailable: "Chain data unavailable"
+            }
+        }
 
         var symbol: String {
             switch self {
@@ -170,30 +187,80 @@ struct MonitorOverview: Decodable {
     }
 }
 
-struct WalletPayment: Decodable {
-    let ticket: String
-    let canPrepare: Bool
-    let canReview: Bool
-    let canResume: Bool
-    let canClear: Bool
-    let recipient: String?
-    let amount: UInt64?
-    let fee: UInt64?
-    let total: UInt64?
-    let change: UInt64?
-    let maxFee: UInt64?
-    let operationId: String?
-    let digest: String?
-    let state: String?
-    let transactionId: String?
-    let notices: [String]?
+struct AllMonitorActivity: Decodable {
+    let accounts: [Account]
+    let networks: [Network]
+    let transactions: [Transaction]
 
-    var reviewFields: [String: String]? {
-        guard canReview, let operationId, let digest, let recipient, let amount, let fee else { return nil }
-        return [
-            "send_ticket": ticket, "operation_id": operationId, "preview_digest": digest,
-            "recipient": recipient, "amount_sat": String(amount), "fee_sat": String(fee)
-        ]
+    struct Account: Decodable, Identifiable {
+        let name: String
+        let displayName: String?
+        let network: String?
+        let platform: String?
+        let status: MonitorOverview.ChainStatus
+        var id: String { name }
+        var title: String { displayName ?? name }
+    }
+
+    struct Network: Decodable, Identifiable {
+        let network: String
+        let complete: Bool
+        let current: Bool
+        let height: UInt64?
+        let blockHash: String?
+        let confirmed: UInt64?
+        let checkedAt: UInt64?
+        var id: String { network }
+    }
+
+    struct Transaction: Decodable {
+        let id: String
+        let network: String
+        let accounts: [Observation]
+        let conflictingBlocks: Bool
+        let height: UInt64?
+        let blockTime: UInt64?
+        let confirmations: UInt64?
+        let delta: Int64?
+        let fee: UInt64?
+        let transfer: UInt64?
+
+        struct Observation: Decodable, Identifiable {
+            let name: String
+            let displayName: String?
+            let incoming: UInt64
+            let outgoing: UInt64
+            let delta: Int64?
+            let confirmedBy: String?
+            let paid: UInt64?
+            var id: String { name }
+            var title: String { displayName ?? name }
+        }
+    }
+}
+
+struct AgentEnrollment: Decodable {
+    enum Stage: String, Decodable {
+        case wallet, recovery, access, reply, checkingChain, ready
+    }
+
+    let stage: Stage
+    let name: String
+    let network: String
+    let defaultPath: String
+    let path: String?
+    let platform: String?
+    let canReview: Bool?
+    let needsRenewal: Bool?
+    let monitorId: String?
+}
+
+struct PendingWalletOperation: Decodable {
+    let state: String?
+    let canPrepare: Bool?
+
+    var summary: String? {
+        state ?? (canPrepare == false ? "Saved payment needs review" : nil)
     }
 }
 
@@ -209,30 +276,19 @@ struct RecoveryBackup: Decodable, Identifiable {
 @Observable
 final class WalletSession {
     private(set) var names: [String] = []
-    private(set) var wallet: WalletOverview?
-    private(set) var monitors: [String] = []
     private(set) var pairingConfirmation: PairingConfirmation?
     private(set) var pairedMonitor: String?
     private(set) var pairingStatus: String?
     private(set) var monitor: MonitorOverview?
-    private(set) var payment: WalletPayment?
+    private(set) var allActivity: AllMonitorActivity?
+    private(set) var enrollment: AgentEnrollment?
+    var enrollmentCopy: String?
     private(set) var notices: [String] = []
     private(set) var error: String?
+    private(set) var monitorError: String?
     private(set) var isBusy = false
-    var backup: RecoveryBackup?
     var recoveryProof: String?
     var isOpen: Bool { connection != nil }
-
-    enum Selection: Equatable {
-        case wallet(String)
-        case monitor(String)
-    }
-
-    var selection: Selection? {
-        if let wallet { return .wallet(wallet.name) }
-        if let monitor { return .monitor(monitor.name) }
-        return nil
-    }
 
     private let executable: URL?
     private let directory: URL?
@@ -240,55 +296,64 @@ final class WalletSession {
     private var connection: WalletConnection?
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var actionVersion = 0
+    @ObservationIgnored private var recoveryContext = 0
     @ObservationIgnored private var reopenRequested = false
+    @ObservationIgnored private var unavailableMonitor: String?
 
     init(executable: URL? = Bundle.main.url(forAuxiliaryExecutable: "olivine"), directory: URL? = nil) {
         self.executable = executable
         self.directory = directory
     }
 
+    var ownerAccess: OwnerWalletAccess { OwnerWalletAccess(executable: executable, directory: directory) }
+
     func start() {
         if child != nil {
             if !isOpen { reopenRequested = true }
             return
         }
-        guard let executable else {
-            error = "The Olivine wallet executable is missing."
-            return
-        }
-        let input = Pipe()
-        let output = Pipe()
-        guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-            error = "Could not prepare the local wallet connection."
-            return
-        }
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = ["setup", "wallet", "--app-session"]
-        if let directory {
-            process.arguments? += ["--directory", directory.path]
-        }
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { [weak self] finished in
-            Task { @MainActor in
-                self?.didExit(finished)
-            }
-        }
         do {
-            try process.run()
+            let transport = try WalletAppProcess.start(executable: executable, directory: directory) { [weak self] process in
+                Task { @MainActor in self?.didExit(process) }
+            }
+            child = transport.process
+            connection = transport.connection
+            send("monitor_watch_all")
         } catch {
-            self.error = "Could not start the local wallet."
-            return
+            self.error = "Could not start the local monitor."
         }
-        child = process
-        connection = WalletConnection(requests: input.fileHandleForWriting, replies: output.fileHandleForReading)
-        send("snapshot")
     }
 
     func send(_ action: String, _ fields: [String: String] = [:]) {
-        guard !isBusy, let child, let connection else { return }
+        send(action, fields, accepting: nil, showWords: nil)
+    }
+
+    func confirmEarlierPairing(_ id: String) {
+        guard monitor == nil, allActivity != nil, pairingConfirmation?.id == id else { return }
+        send("monitor_confirm_pairing", ["id": id])
+    }
+
+    func acceptEarlierMonitor(_ installation: String) {
+        guard monitor == nil, allActivity != nil, pairedMonitor == installation else { return }
+        send("monitor_accept_paired", [:], accepting: installation, showWords: nil)
+    }
+
+    func showEnrollmentWords(vault: String, present: @escaping @MainActor (RecoveryBackup) -> Void) {
+        send("monitor_enrollment_words", ["vault": vault], accepting: nil, showWords: present)
+    }
+
+    func lockRecovery() {
+        recoveryProof = nil
+        recoveryContext &+= 1
+    }
+
+    private func send(
+        _ action: String, _ fields: [String: String],
+        accepting installation: String?,
+        showWords: (@MainActor (RecoveryBackup) -> Void)?
+    ) {
+        guard action == "snapshot" || action.hasPrefix("monitor_"), !isBusy,
+              let child, let connection else { return }
         var request = fields
         request["action"] = action
         let arguments = request
@@ -296,36 +361,46 @@ final class WalletSession {
         actionVersion &+= 1
         error = nil
         notices = []
-        backup = nil
-        if action != "snapshot" { recoveryProof = nil }
+        enrollmentCopy = nil
+        if action != "snapshot" { lockRecovery() }
+        let recoveryContextAtRequest = recoveryContext
         Task {
             do {
                 let reply = try await connection.exchange(arguments)
                 guard self.child === child, isOpen else { return }
-                let deselected = reply.error == nil && ["lock", "close", "monitor_close"].contains(action)
-                if let selection, selection != reply.selection && !deselected {
-                    endSelection(reply.error)
+                let applied = applyReply(reply, action: action, fields: fields, accepting: installation)
+                isBusy = false
+                if (applied || monitorError != nil)
+                    && (action == "monitor_enrollment_allow" || action == "monitor_enrollment_copy") {
+                    enrollmentCopy = reply.enrollmentCopy
+                }
+                guard applied else {
+                    if monitorError != nil && action != "snapshot" && action != "monitor_watch_all" {
+                        error = reply.error
+                        notices = reply.messages
+                    }
                     return
                 }
-                names = reply.names
-                wallet = reply.wallet
-                monitors = reply.monitors ?? []
-                pairingConfirmation = reply.pairingConfirmation
-                pairedMonitor = reply.pairedMonitor
-                pairingStatus = reply.pairingStatus
-                monitor = reply.monitor
-                payment = reply.payment
-                notices = reply.messages
                 error = reply.error
-                backup = reply.backup
-                if action != "snapshot" { recoveryProof = reply.recoveryProof }
-                isBusy = false
+                notices = reply.messages
+                if reply.error == nil {
+                    if action != "snapshot", recoveryContext == recoveryContextAtRequest {
+                        recoveryProof = reply.recoveryProof
+                    }
+                    if action == "monitor_enrollment_words", let words = reply.enrollmentWords { showWords?(words) }
+                }
             } catch {
                 guard self.child === child, isOpen else { return }
-                let detail = connectionError
-                stop()
-                self.error = detail
+                endSelection("The local monitor session ended. Reconnect to continue verifying activity.")
             }
+        }
+    }
+
+    func retryMonitor() {
+        if isOpen {
+            refresh()
+        } else {
+            start()
         }
     }
 
@@ -341,10 +416,7 @@ final class WalletSession {
     }
 
     private func refresh() {
-        guard !isBusy, !refreshing, let child, let connection else {
-            return
-        }
-        let selected = selection
+        guard !isBusy, !refreshing, let child, let connection else { return }
         refreshing = true
         let version = actionVersion
         Task {
@@ -353,61 +425,107 @@ final class WalletSession {
             refreshing = false
             guard actionVersion == version else { return }
             guard let reply else {
-                pairingConfirmation = nil
-                pairingStatus = nil
-                if monitor != nil { endSelection(connectionError) }
+                endSelection("The local monitor session ended. Reconnect to continue verifying activity.")
                 return
             }
-            guard reply.selection == selected else {
-                endSelection(reply.error)
-                return
-            }
-            wallet = reply.wallet
-            monitor = reply.monitor
-            names = reply.names
-            monitors = reply.monitors ?? []
-            pairingConfirmation = reply.pairingConfirmation
-            pairedMonitor = reply.pairedMonitor
-            pairingStatus = reply.pairingStatus
-            payment = reply.payment
+            applyBackgroundSnapshot(reply)
         }
+    }
+
+    func applyBackgroundSnapshot(_ reply: WalletReply) {
+        _ = applyReply(reply, action: "snapshot")
+    }
+
+    @discardableResult
+    func applyReply(
+        _ reply: WalletReply, action: String, fields: [String: String] = [:], accepting installation: String? = nil
+    ) -> Bool {
+        guard reply.wallet == nil, reply.backup == nil else {
+            endSelection("The monitor received a reply from a wallet operation.")
+            return false
+        }
+        guard let activity = reply.allActivity else {
+            monitorError = reply.error ?? "Could not load the monitor activity."
+            unavailableMonitor = monitor?.name ?? unavailableMonitor
+            monitor = nil
+            allActivity = nil
+            pairingConfirmation = nil
+            pairedMonitor = nil
+            pairingStatus = nil
+            lockRecovery()
+            if let pending = reply.enrollment, pending.stage != .ready { enrollment = pending }
+            return false
+        }
+        guard acceptsSelection(in: reply, action: action, fields: fields, installation: installation) else {
+            endSelection("The monitor selection could not be confirmed. Reconnect to verify the account.")
+            return false
+        }
+        unavailableMonitor = nil
+        monitorError = nil
+        monitor = reply.monitor
+        allActivity = activity
+        enrollment = reply.enrollment
+        names = reply.names
+        pairingConfirmation = reply.pairingConfirmation
+        pairedMonitor = reply.pairedMonitor
+        pairingStatus = reply.pairingStatus
+        return true
+    }
+
+    private func acceptsSelection(
+        in reply: WalletReply, action: String, fields: [String: String], installation: String?
+    ) -> Bool {
+        let previous = monitor?.name ?? unavailableMonitor
+        let selected = reply.monitor?.name
+        if reply.error == nil {
+            switch action {
+            case "monitor_close": return selected == nil
+            case "monitor_open": return selected != nil && selected == fields["name"]
+            case "monitor_enroll": return previous == nil && selected != nil && selected == fields["name"]
+            case "monitor_accept_paired":
+                return previous == nil && selected != nil && installation != nil
+                    && reply.monitor?.runnerName == installation
+            default: break
+            }
+        }
+        if previous == selected { return true }
+        // Rust selects a newly verified enrollment when the pending activation completes.
+        guard reply.error == nil, let ready = reply.enrollment, ready.stage == .ready,
+              let selected, let opened = reply.monitor, ready.monitorId == selected,
+              opened.title == ready.name, opened.network == ready.network else { return false }
+        if action == "monitor_watch_all" && previous == nil { return true }
+        guard action == "snapshot" || action.hasPrefix("monitor_enrollment_"),
+              let pending = enrollment, pending.stage == .reply || pending.stage == .checkingChain else { return false }
+        return pending.name == ready.name && pending.network == ready.network
     }
 
     func stop() {
         reopenRequested = false
         try? connection?.requests.close()
         connection = nil
-        wallet = nil
+        names = []
         monitor = nil
+        monitorError = nil
+        allActivity = nil
+        enrollment = nil
+        enrollmentCopy = nil
         pairingConfirmation = nil
         pairedMonitor = nil
         pairingStatus = nil
-        payment = nil
-        backup = nil
-        recoveryProof = nil
+        lockRecovery()
         isBusy = false
         refreshing = false
+        unavailableMonitor = nil
     }
 
-    private func endSelection(_ detail: String?) {
-        let unavailable = monitor != nil
-            ? "The selected monitor is unavailable. Reopen it to confirm its identity."
-            : "The selected wallet is unavailable. Reopen it to confirm its identity."
+    private func endSelection(_ detail: String) {
         stop()
-        error = detail ?? unavailable
-    }
-
-    private var connectionError: String {
-        monitor != nil
-            ? "The local monitor session ended. Reopen the monitor to continue verifying activity."
-            : "The local wallet connection ended. Reopen the wallet to check any interrupted payment."
+        error = detail
     }
 
     private func didExit(_ process: Process) {
         guard child === process else { return }
-        if isOpen {
-            error = connectionError
-        }
+        if isOpen { error = "The local monitor session ended. Reconnect to continue verifying activity." }
         let reopen = reopenRequested
         child = nil
         stop()
@@ -415,15 +533,37 @@ final class WalletSession {
     }
 }
 
-private extension WalletReply {
-    var selection: WalletSession.Selection? {
-        if let wallet { return .wallet(wallet.name) }
-        if let monitor { return .monitor(monitor.name) }
-        return nil
+struct WalletAppProcess {
+    let process: Process
+    let connection: WalletConnection
+
+    enum LaunchError: Error { case missingExecutable, pipeUnavailable }
+
+    static func start(
+        executable: URL?, directory: URL?, terminated: (@Sendable (Process) -> Void)? = nil
+    ) throws -> Self {
+        guard let executable else { throw LaunchError.missingExecutable }
+        let input = Pipe()
+        let output = Pipe()
+        guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
+            throw LaunchError.pipeUnavailable
+        }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["setup", "wallet", "--app-session"]
+        if let directory { process.arguments? += ["--directory", directory.path] }
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = terminated
+        try process.run()
+        return Self(process: process, connection: WalletConnection(
+            requests: input.fileHandleForWriting, replies: output.fileHandleForReading
+        ))
     }
 }
 
-private actor WalletConnection {
+actor WalletConnection {
     let requests: FileHandle
     private let replies: FileHandle
 

@@ -64,7 +64,8 @@ pub(super) fn load(directory: &PrivateDirectory, offer: &Offer) -> Option<Observ
         selected_tip,
         confirmed,
         checked_utc,
-        history,
+        history: history.into(),
+        ledger: None,
     })
 }
 
@@ -75,7 +76,11 @@ pub(super) fn save(path: &Path, offer: &Offer, observation: &Observation) -> io:
     append_point(&mut bytes, observation.selected_tip);
     bytes.extend_from_slice(&observation.confirmed.to_be_bytes());
     bytes.extend_from_slice(&observation.checked_utc.to_be_bytes());
-    for row in &observation.history {
+    for row in observation
+        .history
+        .iter()
+        .take(super::activity::DISPLAY_LIMIT)
+    {
         bytes.extend_from_slice(&row.txid);
         append_point(&mut bytes, row.chain_point);
         bytes.extend_from_slice(&row.incoming_sat.to_be_bytes());

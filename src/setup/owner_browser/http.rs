@@ -67,7 +67,12 @@ impl ProtectedForm {
             };
             if !valid_field_name(name.as_bytes())
                 || name == "csrf"
-                || text.len() > MAX_FIELD_VALUE
+                || text.len()
+                    > if name == "record" {
+                        12_320
+                    } else {
+                        MAX_FIELD_VALUE
+                    }
                 || out.iter().any(|(key, _)| key.0 == name.as_bytes())
             {
                 return Err(());

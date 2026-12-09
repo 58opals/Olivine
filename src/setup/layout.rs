@@ -132,6 +132,20 @@ impl PrivateDirectory {
         self.verify()
     }
 
+    pub(super) fn replace(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.verify()?;
+        let path = self.child(name);
+        let mut record = if self.locked {
+            crate::wallet_disk::PrivateStateFile::under_directory_lock(
+                &path, &self.file, self.owner,
+            )?
+        } else {
+            crate::wallet_disk::PrivateStateFile::open(&path)?
+        };
+        record.publish(bytes)?;
+        self.verify()
+    }
+
     pub(super) fn sync(&self) -> io::Result<()> {
         self.file.sync_all()?;
         self.verify()

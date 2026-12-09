@@ -181,6 +181,7 @@ enum Purpose {
     Setup,
     Monitor,
     FundingView,
+    Enrollment,
 }
 
 fn run_authority<T>(
@@ -193,7 +194,11 @@ fn run_authority<T>(
     if funding_view && !options.can_pay() {
         return Err("The embedded funding check requires a payment-capable BCH route.");
     }
-    options.check(layout.profile)?;
+    if matches!(purpose, Purpose::Enrollment) {
+        options.check_profile(layout.profile)?;
+    } else {
+        options.check(layout.profile)?;
+    }
     layout.check_existing()?;
     let peer = match options.source {
         Source::Peer(peer) => peer,
@@ -256,6 +261,23 @@ pub(super) fn with_owner_unlock<T>(
     run_authority(layout, options, Purpose::Setup, |layout| {
         Owner::unlocked(layout, unlock_with(layout, unlock)?)?;
         action(layout)
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn with_enrollment_owner<T>(
+    layout: &mut Layout,
+    peer: SocketAddr,
+    unlock: UnlockMaterial,
+    action: impl FnOnce(&Layout, Owner<'_>) -> Result<T>,
+) -> Result<T> {
+    let options = Options {
+        unlock_fifo: PathBuf::new(),
+        source: Source::Peer(peer),
+    };
+    run_authority(layout, &options, Purpose::Enrollment, |layout| {
+        let owner = Owner::unlocked(layout, unlock_with(layout, unlock)?)?;
+        action(layout, owner)
     })
 }
 

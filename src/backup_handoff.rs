@@ -4,7 +4,7 @@ mod code_check;
 #[cfg(target_os = "macos")]
 pub(crate) mod enrollment;
 mod funding;
-mod hpke;
+pub(crate) mod hpke;
 pub(crate) mod monitor;
 #[cfg(target_os = "macos")]
 mod monitor_backup;

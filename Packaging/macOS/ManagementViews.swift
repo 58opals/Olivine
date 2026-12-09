@@ -1,0 +1,395 @@
+import SwiftUI
+
+enum MonitorManagementRoute: String, CaseIterable, Identifiable {
+    case earlierMonitors, importMonitor, manageWallet, restoreWallet, pairWallet
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .earlierMonitors: "Review Earlier Pairing"
+        case .importMonitor: "Import Monitor Offer"
+        case .manageWallet: "Manage a Named Wallet"
+        case .restoreWallet: "Restore a Restricted Wallet"
+        case .pairWallet: "Pair an Earlier Runner Wallet"
+        }
+    }
+}
+
+struct MonitorAdmissionsView: View {
+    let route: MonitorManagementRoute
+    let session: WalletSession
+    let showAllActivity: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var network = "mainnet"
+    @State private var pairing = ""
+    @State private var offer = ""
+    @State private var expected = ""
+    @State private var peer = ""
+    @State private var submittedName: String?
+    @State private var acceptedInstallation: String?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Form {
+                if let error = session.monitorError ?? session.error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                }
+                ForEach(session.notices, id: \.self) { notice in Text(notice) }
+                if let selected = session.monitor {
+                    if selected.name == submittedName || selected.runnerName == acceptedInstallation {
+                        Section("Monitor Added") {
+                            Label(selected.title, systemImage: "checkmark.circle")
+                        }
+                    } else {
+                        Section("All Activity") {
+                            Text("Review earlier pairings and offers from All Activity.")
+                            Button("Show All Activity", action: showAllActivity)
+                        }
+                    }
+                } else if !session.isOpen || session.allActivity == nil {
+                    Section("Monitor Unavailable") {
+                        Button("Retry Monitor", action: session.retryMonitor)
+                    }
+                } else if route == .importMonitor {
+                    importFields
+                } else {
+                    earlierPairings
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(session.isBusy)
+            Divider()
+            HStack {
+                if session.isBusy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Done") { dismiss() }
+                    .disabled(session.isBusy)
+            }
+            .padding([.horizontal, .bottom])
+        }
+        .presentationSizing(.form)
+        .interactiveDismissDisabled(session.isBusy)
+    }
+
+    @ViewBuilder
+    private var earlierPairings: some View {
+        if let confirmation = session.pairingConfirmation {
+            Section("Pairing Request") {
+                Text("Compare both public signing keys with the independently authenticated pairing before confirming.")
+                    .foregroundStyle(.secondary)
+                pairingDetail("Runner public signing key", value: confirmation.runnerKey)
+                pairingDetail("Mac public signing key", value: confirmation.macKey)
+                pairingDetail("Request reference", value: confirmation.request)
+                Button("Pair This Mac") { session.confirmEarlierPairing(confirmation.id) }
+            }
+        }
+        if let installation = session.pairedMonitor {
+            Section("Paired Installation") {
+                LabeledContent("Installation", value: installation)
+                Button("Add Monitor") {
+                    acceptedInstallation = installation
+                    session.acceptEarlierMonitor(installation)
+                }
+            }
+        } else if let status = session.pairingStatus {
+            Section("Paired Installation") { Text(verbatim: status) }
+        } else if session.pairingConfirmation == nil {
+            Section("Earlier Pairings") {
+                Text("No authenticated pairing request or monitor delivery is waiting.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var importFields: some View {
+        Section("Monitor Offer") {
+            TextField("Monitor name", text: $name)
+            Picker("Network", selection: $network) {
+                Text("Mainnet").tag("mainnet")
+                Text("Chipnet").tag("chipnet")
+            }
+        }
+        Section("Private Handoff") {
+            MonitorPathField("Owner pairing directory", path: $pairing, kind: .folder)
+            MonitorPathField("Signed monitor offer", path: $offer)
+            TextField("Original receive CashAddr", text: $expected)
+        }
+        Section("Chain Connection") {
+            TextField("BCH peer IP:port (optional)", text: $peer, prompt: Text("Leave blank to work offline"))
+            Button("Import Monitor") {
+                submittedName = name
+                session.send("monitor_enroll", [
+                    "name": name, "network": network, "pairing": pairing, "offer": offer,
+                    "expected": expected, "peer": peer
+                ])
+            }
+            .disabled(name.isEmpty || pairing.isEmpty || offer.isEmpty || expected.isEmpty)
+        }
+    }
+
+    private func pairingDetail(_ label: LocalizedStringKey, value: String) -> some View {
+        LabeledContent(label) {
+            Text(verbatim: value).font(.body.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct OwnerWalletForm: View {
+    let route: MonitorManagementRoute
+    let session: WalletSession
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var purpose = OwnerWalletRequest.Purpose.status
+    @State private var name = ""
+    @State private var network = "mainnet"
+    @State private var vault = ""
+    @State private var confirmation = ""
+    @State private var vaultFormat = "single-line"
+    @State private var words = ""
+    @State private var seed = ""
+    @State private var seedFormat = "single-line"
+    @State private var path = ""
+    @State private var expected = ""
+    @State private var connection = "offline"
+    @State private var peer = ""
+    @State private var pairing = ""
+    @State private var inbox = ""
+    @State private var acknowledgments = ""
+    @State private var operation: Task<Void, Never>?
+    @State private var leaving = false
+    @State private var visible = false
+    @State private var result: OwnerWalletOutcome?
+    @State private var failure: String?
+
+    private var existing: Bool { route == .manageWallet }
+    private var requestedPurpose: OwnerWalletRequest.Purpose {
+        if route == .restoreWallet { return .restore }
+        if route == .pairWallet { return .pair }
+        return purpose
+    }
+
+    var body: some View {
+        VStack {
+            if let backup = result?.backup {
+                RecoveryWordsView(backup: backup)
+            } else {
+                VStack(alignment: .leading) {
+                    Form {
+                        if let failure {
+                            Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        }
+                        if let result {
+                            outcome(result)
+                        } else {
+                            requestFields
+                        }
+                    }
+                    .formStyle(.grouped)
+                    .disabled(operation != nil)
+                    Divider()
+                    HStack {
+                        if operation != nil {
+                            ProgressView(leaving ? "Waiting for the wallet to lock…" : "Working…")
+                                .controlSize(.small)
+                        }
+                        Spacer()
+                        Button(result == nil ? "Cancel" : "Done", role: .cancel, action: leave)
+                            .disabled(leaving)
+                        if result == nil {
+                            Button(requestedPurpose.title, action: submit)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(operation != nil || !canSubmit)
+                        } else {
+                            Button("Another Operation") {
+                                result = nil
+                                failure = nil
+                            }
+                        }
+                    }
+                    .padding([.horizontal, .bottom])
+                }
+                .presentationSizing(.form)
+            }
+        }
+        .interactiveDismissDisabled(operation != nil)
+        .onAppear { visible = true }
+        .onChange(of: session.names, initial: true) {
+            if existing && !name.isEmpty && !session.names.contains(name) {
+                changeTarget("")
+            }
+        }
+        .onDisappear {
+            visible = false
+            operation?.cancel()
+            clearSecrets()
+            result = nil
+        }
+    }
+
+    @ViewBuilder
+    private var requestFields: some View {
+        Section(route.title) {
+            if existing {
+                if session.names.isEmpty {
+                    Text("No named wallets are available in the current catalog.").foregroundStyle(.secondary)
+                } else {
+                    Picker("Wallet", selection: walletTarget) {
+                        Text("Choose a wallet").tag("")
+                        ForEach(session.names, id: \.self) { value in Text(verbatim: value).tag(value) }
+                    }
+                    Picker("Operation", selection: $purpose) {
+                        ForEach([OwnerWalletRequest.Purpose.status, .backup, .connect]) { use in
+                            Text(use.title).tag(use)
+                        }
+                    }
+                    .disabled(name.isEmpty)
+                }
+            } else {
+                TextField("New wallet name", text: walletTarget)
+                if route == .restoreWallet {
+                    Picker("Network", selection: $network) {
+                        Text("Mainnet").tag("mainnet")
+                        Text("Chipnet").tag("chipnet")
+                    }
+                }
+            }
+            if !existing || !session.names.isEmpty {
+                SecureField("Vault passphrase", text: $vault)
+                    .privacySensitive()
+                    .disabled(existing && name.isEmpty)
+                if !existing { SecureField("Confirm vault passphrase", text: $confirmation).privacySensitive() }
+                VaultFormatControl(format: $vaultFormat)
+                Text("Olivine temporarily opens this wallet and locks it before showing the result.").foregroundStyle(.secondary)
+            }
+        }
+        if route == .restoreWallet {
+            Section("Recovery") {
+                SecureField("English BIP39 recovery words", text: $words).privacySensitive()
+                TextField("Known first receive CashAddr (optional)", text: $expected)
+                DisclosureGroup("Advanced Account Options") {
+                    TextField("BIP32 account path", text: $path, prompt: Text("Network default"))
+                    Picker("Seed passphrase format", selection: $seedFormat) {
+                        Text("Single line").tag("single-line")
+                        Text("Exact UTF-8 hex").tag("utf8-hex")
+                    }
+                    SecureField("BIP39 seed passphrase (optional)", text: $seed).privacySensitive()
+                }
+                Text("The restored wallet is restricted and has no inherited installation grants.")
+                    .foregroundStyle(.secondary)
+            }
+        } else if route == .pairWallet {
+            Section("Authenticated Handoff") {
+                MonitorPathField("Owner pairing directory", path: $pairing, kind: .folder)
+                MonitorPathField("Private inbox directory", path: $inbox, kind: .folder)
+                MonitorPathField("Acknowledgment directory", path: $acknowledgments, kind: .folder)
+                TextField("First receive CashAddr", text: $expected)
+                Text("This imports account keys into the owner’s wallet under the authenticated pairing.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        if !existing {
+            Section("Chain Connection") {
+                Picker("Connection", selection: $connection) {
+                    Text("Work offline").tag("offline")
+                    Text("Connect to public BCH Mainnet").tag("discover")
+                    Text("Use a specific BCH peer").tag("peer")
+                }
+                if connection == "peer" { TextField("BCH peer IP:port", text: $peer) }
+            }
+        }
+    }
+
+    private func outcome(_ result: OwnerWalletOutcome) -> some View {
+        Section("Wallet Locked") {
+            LabeledContent("Wallet", value: result.wallet.name)
+            LabeledContent("Network", value: networkTitle(result.wallet.network))
+            LabeledContent("Connection", value: result.wallet.isOffline ? "Offline" : "Peer configured")
+            if let height = result.wallet.height {
+                LabeledContent(result.wallet.lastVerified ? "Last verified block" : "Scanned block", value: height.formatted())
+            }
+            LabeledContent("Confirmed at check", value: result.wallet.confirmed.map(satoshis) ?? "Unavailable")
+            if !result.wallet.historyComplete { Text("Transaction history is incomplete.").foregroundStyle(.secondary) }
+            if result.wallet.restricted {
+                Label("Restricted recovery wallet", systemImage: "lock.shield")
+            }
+            if let pending = result.pendingOperation {
+                LabeledContent("Saved payment", value: pending)
+            }
+            ForEach(Array(result.messages.enumerated()), id: \.offset) { _, message in
+                Text(verbatim: message).textSelection(.enabled)
+            }
+        }
+    }
+
+    private var canSubmit: Bool {
+        guard !name.isEmpty && !vault.isEmpty else { return false }
+        if existing { return session.names.contains(name) }
+        guard vault == confirmation, connection != "peer" || !peer.isEmpty else { return false }
+        if route == .restoreWallet { return !words.isEmpty }
+        return !pairing.isEmpty && !inbox.isEmpty && !acknowledgments.isEmpty && !expected.isEmpty
+    }
+
+    private var walletTarget: Binding<String> {
+        Binding(get: { name }, set: changeTarget)
+    }
+
+    private func changeTarget(_ selection: String) {
+        guard selection != name else { return }
+        clearSecrets()
+        name = selection
+    }
+
+    private func submit() {
+        guard canSubmit, operation == nil else { return }
+        var fields = ["name": name, "vault": vault, "vault-format": vaultFormat]
+        if !existing {
+            fields.merge(["vault-confirm": confirmation, "connection": connection, "expected": expected]) { _, new in new }
+            if connection == "peer" { fields["peer"] = peer }
+            if route == .restoreWallet {
+                fields.merge(["network": network, "path": path, "seed": seed, "seed-format": seedFormat, "words": words]) { _, new in new }
+            } else {
+                fields.merge(["pairing": pairing, "inbox": inbox, "ack-directory": acknowledgments]) { _, new in new }
+            }
+        }
+        let request = OwnerWalletRequest(purpose: requestedPurpose, fields: fields)
+        clearSecrets()
+        failure = nil
+        operation = Task {
+            do {
+                let reply = try await session.ownerAccess.perform(request)
+                if visible && !leaving { result = reply }
+            } catch is CancellationError {
+                if visible { dismiss() }
+            } catch {
+                if visible { failure = error.localizedDescription }
+            }
+            operation = nil
+            leaving = false
+            if visible { session.retryMonitor() }
+        }
+    }
+
+    private func leave() {
+        clearSecrets()
+        if let operation {
+            leaving = true
+            operation.cancel()
+        } else {
+            result = nil
+            dismiss()
+        }
+    }
+
+    private func clearSecrets() {
+        vault = ""
+        confirmation = ""
+        words = ""
+        seed = ""
+    }
+}

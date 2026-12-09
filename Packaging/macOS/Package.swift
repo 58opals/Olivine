@@ -9,7 +9,10 @@ let package = Package(
             name: "OlivineApp",
             path: ".",
             exclude: ["BackupHandoff-Info.plist", "BackupHandoff-Workflows", "Olivine-Info.plist", "Tests"],
-            sources: ["OlivineApp.swift", "WalletSession.swift", "MonitorViews.swift"]
+            sources: [
+                "OlivineApp.swift", "WalletSession.swift", "MonitorViews.swift", "ActivityViews.swift",
+                "AgentEnrollmentViews.swift", "OwnerWalletAccess.swift", "ManagementViews.swift"
+            ]
         ),
         .testTarget(
             name: "OlivineAppTests",

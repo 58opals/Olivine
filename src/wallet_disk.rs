@@ -598,23 +598,62 @@ impl Directory {
 /// The directory lock stays on the same inode when the state file is replaced.
 pub(crate) struct PrivateStateFile {
     path: PathBuf,
-    directory: File,
+    directory: StateFileDirectory,
     owner: u32,
     installed: Option<(File, fs::Metadata)>,
 }
 
+enum StateFileDirectory {
+    Owned(WriterLock),
+    Borrowed(File),
+}
+
+impl StateFileDirectory {
+    fn file(&self) -> &File {
+        match self {
+            Self::Owned(lock) => &lock.0,
+            Self::Borrowed(file) => file,
+        }
+    }
+}
+
 impl PrivateStateFile {
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
+        let parent = Self::parent(path)?;
+        let (directory, owner) = open_private_root(parent)?;
+        directory.try_lock().map_err(io::Error::other)?;
+        Self::with_directory(
+            path,
+            StateFileDirectory::Owned(WriterLock(directory)),
+            owner,
+        )
+    }
+
+    pub(crate) fn under_directory_lock(
+        path: &Path,
+        directory: &File,
+        owner: u32,
+    ) -> io::Result<Self> {
+        Self::with_directory(
+            path,
+            StateFileDirectory::Borrowed(directory.try_clone()?),
+            owner,
+        )
+    }
+
+    fn parent(path: &Path) -> io::Result<&Path> {
         use std::path::Component;
         if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
             return Err(invalid());
         }
-        let parent = path.parent().ok_or_else(invalid)?;
+        path.parent().ok_or_else(invalid)
+    }
+
+    fn with_directory(path: &Path, directory: StateFileDirectory, owner: u32) -> io::Result<Self> {
+        let parent = Self::parent(path)?;
         let name = path.file_name().ok_or_else(invalid)?;
         let path = parent.join(name);
-        let (directory, owner) = open_private_root(parent)?;
-        directory.try_lock().map_err(io::Error::other)?;
-        verify_directory(parent, owner, &directory)?;
+        verify_directory(parent, owner, directory.file())?;
         let installed = pin_existing(&path, owner)?
             .map(|file| {
                 let metadata = check_named_leaf(&path, owner, &file)?;
@@ -630,7 +669,11 @@ impl PrivateStateFile {
     }
 
     fn verify(&self) -> io::Result<()> {
-        verify_directory(self.path.parent().unwrap(), self.owner, &self.directory)?;
+        verify_directory(
+            self.path.parent().unwrap(),
+            self.owner,
+            self.directory.file(),
+        )?;
         match &self.installed {
             Some((file, metadata)) => {
                 if same_read(metadata, &check_named_leaf(&self.path, self.owner, file)?) {
@@ -680,11 +723,43 @@ impl PrivateStateFile {
             fs::hard_link(&stage.path, &self.path)?;
             stage.remove()?;
         }
-        self.directory.sync_all()?;
-        verify_directory(parent, self.owner, &self.directory)?;
+        self.directory.file().sync_all()?;
+        verify_directory(parent, self.owner, self.directory.file())?;
         let metadata = check_named_leaf(&self.path, self.owner, &installed)?;
         self.installed = Some((installed, metadata));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod private_state_file_tests {
+    use super::*;
+    use crate::test_fixture::ScratchDirectory;
+
+    #[test]
+    fn state_file_releases_its_lock_but_preserves_a_callers_lock() {
+        let scratch = ScratchDirectory::new("state-file-lock");
+        let path = scratch.path("record");
+        let independent = File::open(&scratch.0).unwrap();
+        let owned = PrivateStateFile::open(&path).unwrap();
+        let inherited = owned.directory.file().try_clone().unwrap();
+        assert!(independent.try_lock().is_err());
+        drop(owned);
+        independent.try_lock().unwrap();
+
+        let mut borrowed = PrivateStateFile::under_directory_lock(
+            &path,
+            &independent,
+            independent.metadata().unwrap().uid(),
+        )
+        .unwrap();
+        borrowed.publish(b"state").unwrap();
+        drop(borrowed);
+        let contender = File::open(&scratch.0).unwrap();
+        assert!(contender.try_lock().is_err());
+        independent.unlock().unwrap();
+        contender.try_lock().unwrap();
+        drop(inherited);
     }
 }
 

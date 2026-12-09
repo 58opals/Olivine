@@ -10,10 +10,11 @@ use crate::{
     wallet_disk::{PrivateStateFile, read_private_bounded},
     wallet_scan::{ChainPoint, RECOVERY_BRANCH_LIMIT, TransactionRecord},
     wallet_state::hex,
-    watch_only::{Monitor, MonitorActivity, MonitorObservation, MonitorProgress, MonitorStatus},
+    watch_only::{
+        Monitor, MonitorActivity, MonitorLedger, MonitorObservation, MonitorProgress, MonitorStatus,
+    },
 };
 use std::{
-    cmp::Reverse,
     net::SocketAddr,
     path::Path,
     sync::{
@@ -35,10 +36,10 @@ pub(super) struct Activity {
 }
 
 #[derive(Clone)]
-struct Snapshot {
-    status: MonitorStatus,
-    last_verified: Option<Observation>,
-    progress: Option<MonitorProgress>,
+pub(super) struct Snapshot {
+    pub(super) status: MonitorStatus,
+    pub(super) last_verified: Option<Observation>,
+    pub(super) progress: Option<MonitorProgress>,
 }
 
 #[derive(Clone)]
@@ -47,21 +48,24 @@ pub(super) struct Observation {
     pub(super) selected_tip: ChainPoint,
     pub(super) confirmed: u64,
     pub(super) checked_utc: u64,
-    pub(super) history: Vec<TransactionRecord>,
+    pub(super) history: Arc<[TransactionRecord]>,
+    pub(super) ledger: Option<Arc<MonitorLedger>>,
 }
 
-impl From<&MonitorObservation> for Observation {
-    fn from(value: &MonitorObservation) -> Self {
-        let mut history = value.history.clone();
-        history.sort_unstable_by_key(|row| (Reverse(row.chain_point.height), row.txid));
-        history.truncate(DISPLAY_LIMIT);
+impl Observation {
+    fn from_verified(value: &MonitorObservation, ledger: Option<Arc<MonitorLedger>>) -> Self {
         Self {
             first: value.first,
             selected_tip: value.selected_tip,
             confirmed: value.totals.confirmed_sat,
             checked_utc: value.checked_utc,
-            history,
+            history: Arc::from(value.history.as_slice()),
+            ledger,
         }
+    }
+
+    pub(super) fn block_time(&self, point: ChainPoint) -> Option<u32> {
+        self.ledger.as_ref()?.block_times.get(&point).copied()
     }
 }
 
@@ -93,8 +97,11 @@ impl Activity {
         let thread = thread::Builder::new()
             .name("olivine-monitor".into())
             .spawn(move || {
-                run(&offer, &directory, peer, &signal, |next| {
-                    let observation = next.last_verified.as_ref().map(Observation::from);
+                run(&offer, &directory, peer, &signal, |next, ledger| {
+                    let observation = next
+                        .last_verified
+                        .as_ref()
+                        .map(|view| Observation::from_verified(view, ledger));
                     if let Some(view) = &observation
                         && saved.is_none_or(|(tip, checked)| {
                             tip != view.selected_tip
@@ -131,7 +138,7 @@ impl Activity {
         })
     }
 
-    fn snapshot(&self) -> Option<Snapshot> {
+    pub(super) fn snapshot(&self) -> Option<Snapshot> {
         self.snapshot.lock().ok().map(|view| view.clone())
     }
 }
@@ -148,7 +155,7 @@ fn run(
     directory: &Path,
     pinned_peer: Option<SocketAddr>,
     stop: &AtomicBool,
-    mut update: impl FnMut(MonitorActivity),
+    mut update: impl FnMut(MonitorActivity, Option<Arc<MonitorLedger>>),
 ) {
     let unavailable = || MonitorActivity {
         status: MonitorStatus::Unavailable,
@@ -157,11 +164,11 @@ fn run(
         made_progress: false,
     };
     let Ok(scripts) = scripts(offer, stop) else {
-        update(unavailable());
+        update(unavailable(), None);
         return;
     };
     let Ok(scratch) = Scratch::create(directory) else {
-        update(unavailable());
+        update(unavailable(), None);
         return;
     };
 
@@ -185,7 +192,7 @@ fn run(
                 } else {
                     MonitorStatus::Incomplete
                 };
-                update(monitor.activity(status));
+                update(monitor.activity(status), monitor.ledger());
             }
         }
         let next = if let Some(monitor) = &mut monitor {
@@ -225,7 +232,7 @@ fn run(
                 cached = Some(address);
             }
         }
-        update(next);
+        update(next, monitor.as_ref().and_then(Monitor::ledger));
         if !stop.load(Ordering::Relaxed) {
             thread::park_timeout(PAUSE);
         }
@@ -317,13 +324,8 @@ fn branch_scripts(offer: &Offer, change: bool, stop: &AtomicBool) -> Result<Vec<
 }
 
 impl Selected {
-    pub(super) fn activity_fields(
-        &self,
-        root: &PrivateDirectory,
-        fields: &mut Vec<(&'static str, Value)>,
-    ) {
-        let view = self.activity.as_ref().and_then(Activity::snapshot);
-        let status = match view.as_ref().map(|view| view.status) {
+    pub(super) fn verification_status(&self, view: Option<&Snapshot>) -> &'static str {
+        match view.map(|view| view.status) {
             Some(MonitorStatus::Current) => "connected",
             Some(MonitorStatus::Stale) => "stale",
             Some(MonitorStatus::Incomplete) => "syncing",
@@ -331,7 +333,26 @@ impl Selected {
             Some(MonitorStatus::Unavailable) => "unavailable",
             None if self.peer.is_none() => "offline",
             None => "unavailable",
-        };
+        }
+    }
+
+    pub(super) fn complete_at(&self, view: &Snapshot, observation: &Observation) -> bool {
+        view.progress.is_some_and(|progress| {
+            progress.selected_tip == observation.selected_tip
+                && progress.scanned_tip == Some(progress.selected_tip)
+        }) && matches!(
+            view.status,
+            MonitorStatus::Current | MonitorStatus::Stale | MonitorStatus::Disconnected
+        ) && self.offer.history_start.is_some()
+    }
+
+    pub(super) fn activity_fields(
+        &self,
+        root: &PrivateDirectory,
+        fields: &mut Vec<(&'static str, Value)>,
+    ) {
+        let view = self.activity.as_ref().and_then(Activity::snapshot);
+        let status = self.verification_status(view.as_ref());
         fields.push(("status", string(status)));
         let last = view.as_ref().and_then(|view| view.last_verified.as_ref());
         let progress = view.as_ref().and_then(|view| view.progress);
@@ -342,13 +363,10 @@ impl Selected {
             }
             fields.push(("chainProgress", object(fields_at_tip)));
         }
-        let complete = last.is_some_and(|last| {
-            progress.is_some_and(|progress| {
-                progress.selected_tip == last.selected_tip
-                    && progress.scanned_tip == Some(progress.selected_tip)
-            })
-        }) && matches!(status, "connected" | "stale" | "disconnected")
-            && self.offer.history_start.is_some();
+        let complete = view
+            .as_ref()
+            .zip(last)
+            .is_some_and(|(view, last)| self.complete_at(view, last));
         fields.push(("historyComplete", Value::Bool(complete)));
         let (receive_end, change_end) = if self.activity.is_some() {
             (RECOVERY_BRANCH_LIMIT, RECOVERY_BRANCH_LIMIT)
@@ -385,15 +403,23 @@ impl Selected {
     fn transactions(&self, root: &PrivateDirectory, view: &Observation) -> Vec<Value> {
         view.history
             .iter()
+            .take(DISPLAY_LIMIT)
             .map(|row| {
                 let mut fields = vec![
                     ("id", string(display_hash(row.txid))),
                     ("height", number(row.chain_point.height)),
                     ("incoming", number(row.incoming_sat)),
                     ("outgoing", number(row.outgoing_sat)),
+                    (
+                        "delta",
+                        number(i128::from(row.incoming_sat) - i128::from(row.outgoing_sat)),
+                    ),
                 ];
                 if let Some(fee) = row.fee_sat {
                     fields.push(("fee", number(fee)));
+                }
+                if let Some(time) = view.block_time(row.chain_point) {
+                    fields.push(("blockTime", number(time)));
                 }
                 if let Some(paid) = delivery::payment(root, self, row) {
                     fields.push(("confirmedBy", string(&self.offer.installation)));
@@ -412,7 +438,7 @@ fn point(point: ChainPoint) -> Value {
     ])
 }
 
-fn display_hash(mut bytes: [u8; 32]) -> String {
+pub(super) fn display_hash(mut bytes: [u8; 32]) -> String {
     bytes.reverse();
     hex(&bytes)
 }

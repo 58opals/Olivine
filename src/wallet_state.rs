@@ -1349,6 +1349,7 @@ fn decode_scan(
         transaction_history,
         undo,
         receipts,
+        ownership: None,
     };
     if complete != scan.complete() {
         return Err(());
@@ -1585,6 +1586,9 @@ fn append_account_fields(
             ]),
         ));
     }
+    if let bip32::Seed::Delegated(account) = seed {
+        rows.push(("delegated_path", string(account.path.to_string())));
+    }
     if let Some(watch) = receive_watch {
         rows.push(("receive_watch_next", watch));
     }
@@ -1692,6 +1696,20 @@ impl Object {
     }
     fn seed(&mut self) -> Result<bip32::Seed> {
         let profile = self.text("derivation_profile")?;
+        if profile == bip32::DELEGATED_PROFILE {
+            let path_text = self.text("delegated_path")?;
+            let path: bip32::AccountPath = path_text.parse().map_err(|_| ())?;
+            if path.to_string() != path_text {
+                return Err(());
+            }
+            let mut text = self.text("seed")?.into_bytes();
+            let material = std::str::from_utf8(&text).map_err(|_| ()).and_then(unhex);
+            text.fill(0);
+            let material = Secret::from_bytes(material?);
+            let account =
+                bip32::DelegatedAccount::new(path, material.as_bytes()).map_err(|_| ())?;
+            return Ok(bip32::Seed::Delegated(Box::new(account)));
+        }
         if profile != bip32::CONFIGURED_PROFILE {
             return bip32::Seed::from_profile(&profile, self.id("seed")?).ok_or(());
         }

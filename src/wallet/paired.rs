@@ -107,7 +107,7 @@ impl Wallet {
         let key = match &state.seed {
             bip32::Seed::Configured(configured) => &configured.derived[..],
             bip32::Seed::Words(entropy) => entropy,
-            bip32::Seed::Raw(_) => return Err(Error::UnsupportedData),
+            bip32::Seed::Raw(_) | bip32::Seed::Delegated(_) => return Err(Error::UnsupportedData),
         };
         let mut hmac = crate::hmac::HmacSha256::new(key);
         hmac.update(b"olivine/paired-wallet/sender-ephemeral/v1\0");

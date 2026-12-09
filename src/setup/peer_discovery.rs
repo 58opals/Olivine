@@ -105,6 +105,25 @@ pub(super) fn corroborate(
     find_current_peer(primary, Some(expected))
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn verify_pinned_tip(
+    profile: Profile,
+    witness: SocketAddr,
+    expected: ChainPoint,
+) -> std::result::Result<(), WitnessError> {
+    let context = checkpoint_context(profile).map_err(|_| WitnessError::Context)?;
+    let checkpoint = Chain::new(profile, &context).map_err(|_| WitnessError::Context)?;
+    let mut clock = ClockMonitor::new(0).map_err(|_| WitnessError::Clock)?;
+    observe_candidate(
+        witness,
+        checkpoint,
+        Some(expected),
+        Instant::now() + WITNESS_PEER_TIMEOUT,
+        &mut clock,
+    )
+    .map(|_| ())
+}
+
 pub(super) fn select_replacement(primary: SocketAddr) -> Result<SocketAddr> {
     find_current_peer(primary, None)
         .map(|observation| observation.peer)

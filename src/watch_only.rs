@@ -23,6 +23,8 @@ use crate::{
     wallet_scan::{ChainPoint, Totals, TransactionRecord, Utxo},
 };
 
+#[cfg(target_os = "macos")]
+pub(crate) use state::monitor::MonitorLedger;
 pub use state::monitor::{
     Monitor, MonitorActivity, MonitorObservation, MonitorProgress, MonitorStatus,
 };
