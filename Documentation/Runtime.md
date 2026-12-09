@@ -372,7 +372,7 @@ On first open without an existing pairing, Olivine reserves its default signing 
 4. An eight-byte unsigned expiration time in Unix seconds, big-endian.
 5. A 64-byte Schnorr signature of SHA-256 over `olivine/native-owner-enrollment/v1` followed by a NUL byte and the preceding 139 bytes.
 
-The chooser displays only a current introduction from the separately trusted signer for the configured owner and this Mac. The confirmation binds the full signed record. A changed introduction requires fresh review. After approval, Olivine retains the approved record and can complete the same pairing after an interruption. The integration uses the existing paired public documents for its return path. A signed account and its original receive request are checked independently before **Add Monitor** becomes available.
+In All Activity, **Management → Review Earlier Pairing…** displays only a current introduction from the separately trusted signer for the configured owner and this Mac. The confirmation binds the full signed record. A changed introduction requires fresh review. After approval, Olivine retains the approved record and can complete the same pairing after an interruption. The integration uses the existing paired public documents for its return path. A signed account and its original receive request are checked independently before **Add Monitor** becomes available.
 
 ## Owner recovery discovery
 
