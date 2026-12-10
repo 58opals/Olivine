@@ -168,7 +168,7 @@ fn prepare_reattachment(
     Connection::Discover.prepare_with(layout.profile, discover)
 }
 
-fn wait_until_stopped(layout: &Layout) -> Result<()> {
+pub(super) fn wait_until_stopped(layout: &Layout) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if layout.endpoints_absent() && layout.require_idle_writers().is_ok() {

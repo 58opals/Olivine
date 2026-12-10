@@ -190,7 +190,7 @@ pub(crate) fn check_no_acl(path: &Path) -> io::Result<()> {
         .ok_or(ErrorKind::InvalidData)?;
     if !output.status.success()
         || !output.stderr.is_empty()
-        || !row.starts_with(b"d")
+        || !matches!(row.first(), Some(b'd' | b'-'))
         || !matches!(row.get(10), Some(b' ' | b'@'))
         || row.contains(&b'\n')
     {

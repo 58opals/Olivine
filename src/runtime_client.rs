@@ -252,6 +252,10 @@ pub(crate) enum BridgeExchangeError {
 pub(crate) struct VerifiedIntegrationReply(Reply);
 
 impl VerifiedIntegrationReply {
+    pub(crate) fn reply(&self) -> &Reply {
+        &self.0
+    }
+
     pub(crate) fn into_reply(self) -> Reply {
         self.0
     }

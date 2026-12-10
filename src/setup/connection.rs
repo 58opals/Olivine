@@ -395,6 +395,26 @@ pub(super) fn ensure_grant(
     expected_mode: Option<Policy>,
     expected_request_key: Option<[u8; 32]>,
 ) -> Result<Binding> {
+    ensure_grant_until(
+        owner,
+        account_id,
+        name,
+        scope,
+        expected_mode,
+        expected_request_key,
+        None,
+    )
+}
+
+pub(super) fn ensure_grant_until(
+    owner: &Owner<'_>,
+    account_id: [u8; 16],
+    name: &str,
+    scope: Option<Scope>,
+    expected_mode: Option<Policy>,
+    expected_request_key: Option<[u8; 32]>,
+    expires_at: Option<u64>,
+) -> Result<Binding> {
     let layout = owner.layout;
     let mut client = layout.client(name, true)?.ok_or(BAD_RECORD)?;
     client.lock()?;
@@ -462,7 +482,7 @@ pub(super) fn ensure_grant(
         profile: layout.profile,
         request_key: intent.request_key,
         capabilities: intent.scope.capabilities(),
-        expires_at: None,
+        expires_at,
     }))?;
     let issue = reply
         .into_credential_issue()
@@ -802,4 +822,36 @@ pub(super) fn serve_enrollment_mcp(
         layout.embedded.clone(),
     )
     .map_err(|_| "The dedicated local client session ended.")
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn serve_platform_mcp(
+    layout: &Layout,
+    name: &str,
+    expected: [u8; 32],
+    ids: [[u8; 16]; 3],
+    authorize: Box<mcp::AuthorizeFrame>,
+) -> Result<()> {
+    let client = enrolled_client(layout, name)?;
+    let (intent, binding) = connection_records(&client)?;
+    if [
+        intent.wallet_id,
+        intent.recovery_generation,
+        intent.account_id,
+    ] != ids
+        || intent.scope != Scope::Payments
+        || connection_pin(name, intent, binding) != expected
+    {
+        return Err(BAD_RECORD);
+    }
+    mcp::run_stdio_bound(
+        layout.wallet(),
+        layout.profile,
+        intent.wallet_id,
+        intent.recovery_generation,
+        credential_file(&client, binding)?,
+        None,
+        Some(authorize),
+    )
+    .map_err(|_| "The shared local client session ended.")
 }

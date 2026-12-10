@@ -195,7 +195,7 @@ pub fn synchronize(
     limits: SyncLimits,
 ) -> Result<SyncProgress, Error> {
     let mut run = SyncRun::new(peer, spool_directory.to_owned(), limits)?;
-    drive(&mut run, store, wallet, clock)
+    drive(&mut run, store, wallet, clock, &|| false)
 }
 
 fn drive(
@@ -203,10 +203,20 @@ fn drive(
     store: &mut ChainStore,
     wallet: &mut Wallet,
     clock: &mut ClockMonitor,
+    cancelled: &impl Fn() -> bool,
 ) -> Result<SyncProgress, Error> {
     loop {
+        if cancelled() {
+            return Err(Error::StaleWork);
+        }
         match run.next(store, wallet, clock)? {
-            Step::Acquire(work) => run.accept(work.execute(), store, wallet, clock)?,
+            Step::Acquire(work) => {
+                let completion = work.execute();
+                if cancelled() {
+                    return Err(Error::StaleWork);
+                }
+                run.accept(completion, store, wallet, clock)?;
+            }
             Step::Waiting => return Err(Error::InvalidWork),
             Step::Complete(progress) => return Ok(progress),
         }
@@ -245,10 +255,14 @@ pub(crate) fn synchronize_recovery(
     wallet: &mut Wallet,
     spool_directory: &Path,
     clock: &mut ClockMonitor,
+    cancelled: impl Fn() -> bool,
 ) -> Result<Option<RecoveryTip>, Error> {
     let limits = SyncLimits::default();
     let mut deadline = Instant::now() + limits.timeout;
     loop {
+        if cancelled() {
+            return Err(Error::StaleWork);
+        }
         remaining(deadline)?;
         if wallet.recovery_expansion_due()?
             || (wallet.recovery_cache_pending()? && !wallet.scan_view()?.scan_complete)
@@ -257,7 +271,11 @@ pub(crate) fn synchronize_recovery(
             // recovery range. Give acquisition its own deadline afterwards.
             let started = Instant::now();
             let floor = wallet.effect_floor()?;
-            while !wallet.prepare_recovery_watches(store.chain(), &clock.sample(floor)?)? {}
+            while !wallet.prepare_recovery_watches(store.chain(), &clock.sample(floor)?)? {
+                if cancelled() {
+                    return Err(Error::StaleWork);
+                }
+            }
             deadline = deadline
                 .checked_add(started.elapsed())
                 .ok_or(Error::InvalidLimits)?;
@@ -281,7 +299,7 @@ pub(crate) fn synchronize_recovery(
             None,
             None,
         )?;
-        let progress = drive(&mut run, store, wallet, clock)?;
+        let progress = drive(&mut run, store, wallet, clock, &cancelled)?;
         if progress.view.scan_complete && !wallet.recovery_expansion_due()? {
             return Ok(run.recovery_tip());
         }

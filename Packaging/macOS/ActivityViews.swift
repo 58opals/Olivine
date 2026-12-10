@@ -164,7 +164,6 @@ struct ActivityBrowsing {
 struct ActivityPane<Balance: View, Coverage: View>: View {
     let rows: [ActivityRow]
     let emptyTitle: String
-    var emptyMessage: String? = nil
     @Binding var browsing: ActivityBrowsing
     @ViewBuilder let balance: Balance
     @ViewBuilder let coverage: Coverage
@@ -173,7 +172,7 @@ struct ActivityPane<Balance: View, Coverage: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading) {
                 balance.padding([.top, .horizontal])
-                ActivityTimeline(rows: rows, emptyTitle: emptyTitle, emptyMessage: emptyMessage, browsing: $browsing)
+                ActivityTimeline(rows: rows, emptyTitle: emptyTitle, browsing: $browsing)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 0) {
@@ -253,7 +252,6 @@ struct ActivityDates {
 private struct ActivityTimeline: View {
     let rows: [ActivityRow]
     let emptyTitle: String
-    let emptyMessage: String?
     @Binding var browsing: ActivityBrowsing
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -275,7 +273,7 @@ private struct ActivityTimeline: View {
         Group {
             if shown.isEmpty {
                 if rows.isEmpty {
-                    ContentUnavailableView(emptyTitle, systemImage: "list.bullet", description: emptyMessage.map { Text($0) })
+                    ContentUnavailableView(emptyTitle, systemImage: "list.bullet")
                 } else {
                     ContentUnavailableView("No Matching Activity", systemImage: "magnifyingglass",
                                            description: Text("Try a different search or filter."))

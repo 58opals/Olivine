@@ -369,8 +369,8 @@
   "current_reference_metadata": [
     {
       "path": "Documentation/References/interfaces.json",
-      "bytes": 84757,
-      "sha256": "ca27f0587a54b5825e2360909650192adc2e3eb438da8305f7e8b1f6d5d819ee"
+      "bytes": 88097,
+      "sha256": "237864570c8ce07377792b759d920f6491a4a565bfba96531e753a529401361b"
     },
     {
       "path": "Documentation/References/cryptography.json",
@@ -379,73 +379,73 @@
     },
     {
       "path": "Documentation/References/README.md",
-      "bytes": 68937,
-      "sha256": "b7b75b27737f6034a569ce375e06186f64adf7f791a4b4744bf1cc820bd942c0"
+      "bytes": 68990,
+      "sha256": "365a975e4ccf4e7680eaec31cc3f4f40ecbed20409591e0f8290aa6e8ac2bd3c"
     },
     {
       "path": "Documentation/WalletFormat.md",
-      "bytes": 43481,
-      "sha256": "12ba6d0cd462d97bc4251cd4b001272302c6c6f79dbe4b772aaa996f6d1708b1"
+      "bytes": 48368,
+      "sha256": "99a8d0e047651d4025574a167bc65ef59f0c26592e96ad1c0667e75a4952a56b"
     },
     {
       "path": "Documentation/Payments.md",
-      "bytes": 41982,
-      "sha256": "c8e1c10aaed5048f72a0492eaf05be75b3199ed449b808896f58a763ae8f8aea"
+      "bytes": 46908,
+      "sha256": "17fd7a617e854f8b0d232c3cfccb174cadc1339f7c91409e6d4e498b21058646"
     },
     {
       "path": "Documentation/Scanning.md",
-      "bytes": 14188,
-      "sha256": "b06e6cc74361dafc3dc8a523251dceb05021db938428dc84d388d089973984a9"
+      "bytes": 14323,
+      "sha256": "8a10fd3e804838408b557973f7368dde5d1917c181ecebe24ff96adcc689a7c6"
     },
     {
       "path": "Documentation/Synchronization.md",
-      "bytes": 16012,
-      "sha256": "4fe3ca0dd80084b8c5aa02ce3c441a53bece7fdf4b8574995fc8f2daeed3ecc4"
+      "bytes": 27319,
+      "sha256": "dd21ca8e7bc9912caa8137c0650fe541c46c19330d04f41c6643a052710cd7e8"
     },
     {
       "path": "Documentation/ChainProfile.md",
-      "bytes": 30155,
-      "sha256": "c0d9a608538770df00b800ed8353dadb0e697a5897f9b87e13aedaf6350d5269"
+      "bytes": 29815,
+      "sha256": "f947d1e55aeb9f85806240cb4a390551fad0db6bb489e555fe86a2914ef9cfd1"
     },
     {
       "path": "Documentation/Wallet.md",
-      "bytes": 29088,
-      "sha256": "8d050288fbc192787e4a9928df7604f3dd5dabf6f981557ba9b19f74289fa8f8"
+      "bytes": 29569,
+      "sha256": "6a3a80db8bdbb11326b69d46c9bddf7a0fb33e8084bacfa1b9729b067799a7df"
     },
     {
       "path": "Documentation/ProtocolRecords.md",
-      "bytes": 39274,
-      "sha256": "fa02d2443ed90e69881f8f860416f15cb1d147f3e651050b135e95c1e8760f21"
+      "bytes": 41152,
+      "sha256": "96ac4568c5656602bda3c0ff9e4cce87541b91b774b8ae5d76040bc9ceda0190"
     },
     {
       "path": "Documentation/Authority.md",
-      "bytes": 12733,
-      "sha256": "3862f27f2e88367082b5114610d676db5a05cc55e813086263f91cd6ae54b13e"
+      "bytes": 12817,
+      "sha256": "d3600d2c75611766e323ad6637f88b08c6d87279c0384bf848db01a08c3bcb1a"
     },
     {
       "path": "Documentation/LocalProtocol.md",
-      "bytes": 75210,
-      "sha256": "4018d19d5218a1a29fae1533ba41964488f5d74f6671c9a52a1abacaf21c2ff5"
+      "bytes": 81840,
+      "sha256": "8da78a1ea3ebb325a3d447a998d75d555849e0204c85f6a0bd6a3ab5d9582cc9"
     },
     {
       "path": "Documentation/ReadsAndSync.md",
-      "bytes": 12478,
-      "sha256": "87032876826225db320e3127453aa0dfe6a2038c66e5da80374cba18376926db"
+      "bytes": 15816,
+      "sha256": "04f28cd1d9384dceed6925a82ec2f6a48bb8065d28d9a899cbf05bee7514253b"
     },
     {
       "path": "Documentation/Runtime.md",
-      "bytes": 89352,
-      "sha256": "d1862467b9f20d232d40d3b99699fdd2d578bde60828bee6e981e90f56610cf6"
+      "bytes": 111433,
+      "sha256": "91bd303fdc76d9015b53a639560be1453c4512f1d1135dec1a216f056394a682"
     },
     {
       "path": "Documentation/AgentRuntime.md",
-      "bytes": 19056,
-      "sha256": "5b104dfd735209d864ed089b45f8df7bd8594136c5453deb4a33cf7f4149b4f2"
+      "bytes": 46923,
+      "sha256": "a124036b2ed6000900ae2b2a788f74b899febb567d5e5c3320a29aa1517ac44a"
     },
     {
       "path": "README.md",
-      "bytes": 16409,
-      "sha256": "b5b238aae8c2570cb526f3b8add7f29b08240c2b6f97d7be71d84415122cab95"
+      "bytes": 19230,
+      "sha256": "3ca4aeee8a3eb2f88bdcbe58f0d0b27ec5f4ecdfc31006b21ed10460ca9683d1"
     },
     {
       "path": "tests/fixtures/README.md",
@@ -569,18 +569,18 @@
     },
     {
       "path": "src/runtime_client.rs",
-      "bytes": 18899,
-      "sha256": "ae96437a73b9806191413e2b1514a4fb817841a3be16f7e8832665212679cfca"
+      "bytes": 21614,
+      "sha256": "7e44e40e03ba202073ca775bde748f7fadf4f3df3ccf37c6e1e4795d2cf1a0dd"
     },
     {
       "path": "src/runtime_cli.rs",
-      "bytes": 27765,
-      "sha256": "ed03492fac965abbbaf69e25ceb7a76622d4dc78f73ed96c77579901f6fdaca4"
+      "bytes": 31501,
+      "sha256": "24678fca5b33d42998936ebca1ce823f50d2d7cc9732efc956e537d58e110f63"
     },
     {
       "path": "src/wallet_disk/credential_output.rs",
-      "bytes": 9277,
-      "sha256": "fbb38f25101cd1bc231f16e5c153a0b83b1d664f5dec1b1f97c3fbaf8bc4fa05"
+      "bytes": 9845,
+      "sha256": "56d5e302bf719f4734ed6deebe793d0f9e20842f7c8365a97c8c48ac27abc659"
     },
     {
       "path": "tests/fixtures/runtime-cli-credential-contract-support-v1.json",
@@ -649,8 +649,8 @@
     },
     {
       "path": "tests/runtime_cli/initialize.rs",
-      "bytes": 30108,
-      "sha256": "a94b024d1c85e4ef7eaea7a1aeac02aed4303220f28348f2177fb8b39c41d809"
+      "bytes": 27229,
+      "sha256": "0b62a97d41bc019286a0ed7cbbb4ac9529291e7aaa769411845e6ed38c422f40"
     },
     {
       "path": "tests/fixtures/runtime-cli-initialize-filename-qualification-v1.json",
@@ -659,38 +659,38 @@
     },
     {
       "path": "src/runtime/authority/conformance.rs",
-      "bytes": 54322,
-      "sha256": "7cc933f64934c41f5558463efc0850650da5c3d66aba7de2964326e801f23f65"
+      "bytes": 60762,
+      "sha256": "a5c181836990c7de332043447b57353405bd549f171714f522022af8601ff7ad"
     },
     {
       "path": "src/runtime/authority/conformance/payments/approval/owner.rs",
-      "bytes": 10278,
-      "sha256": "b11584a33363a8bce5f9ebcc75bb810f1154390c747d3a5a24e283de47c9215e"
+      "bytes": 8717,
+      "sha256": "d6d029286c50ad2f6659a37653c1f507cd599bcc5ad85190f685cd23b618e3b5"
     },
     {
       "path": "src/local_protocol.rs",
-      "bytes": 5775,
-      "sha256": "d2c11ea7281818e0883b3bde966e9cf05367e2da256f57e26b55578aa8879cd6"
+      "bytes": 8085,
+      "sha256": "2c92fdb01cdb26012e483e2a7bc71d712f80c927fb961d34db507e2a7cc69049"
     },
     {
       "path": "src/local_protocol/reply.rs",
-      "bytes": 31187,
-      "sha256": "5b31c0b5c722cd7c8e59eae4d5fa2e9c7e9724c4d227a769a236dfe3c03b52fd"
+      "bytes": 39141,
+      "sha256": "25d56fa9f21cae33b2559d3283edbc14db152e59ae58dd89e1c4b5e53b2ad8dd"
     },
     {
       "path": "src/local_protocol/reply/conformance.rs",
-      "bytes": 17773,
-      "sha256": "7ba13ce51b93aaff8c3c3cac3d6dcd9d7962949a18c9c73aec56500a486d96f2"
+      "bytes": 23777,
+      "sha256": "c212f3c98755e6bf0d1d8048bcca1ccf3ad0da1c6bc094a18bbeb0dd0f43fb8d"
     },
     {
       "path": "src/local_protocol/request.rs",
-      "bytes": 27553,
-      "sha256": "c9fddadd8c384fb52bd9209eb4a94bec9b480869c262d0dd6ab7990c5f5924f2"
+      "bytes": 32988,
+      "sha256": "99783f927d265c4503cdf6c8de598b70aaa4c039bb485a657d2ee35959259078"
     },
     {
       "path": "src/local_protocol/request_encode.rs",
-      "bytes": 12301,
-      "sha256": "c342caf2b8cc84b30871270e23f2f598237885326b8eca8149e41999a2e57722"
+      "bytes": 12138,
+      "sha256": "8ddcf9992a9b141a5a04827cf7989b5962c3bb975f56501ce5daf2b68d7bf462"
     },
     {
       "path": "src/local_protocol/request_encode/conformance.rs",
@@ -699,13 +699,13 @@
     },
     {
       "path": "src/runtime/authority.rs",
-      "bytes": 60084,
-      "sha256": "bfeb4e80f2e3afb2fb246bb52f06f5ee04bf170f5b082002758a867bb7d3356e"
+      "bytes": 67020,
+      "sha256": "1e925e14695a43e5345444a537368cb6d0a697db62729b48dd759c4422eca964"
     },
     {
       "path": "src/runtime/authority/conformance/export_recovery.rs",
-      "bytes": 17086,
-      "sha256": "014724bda94614474a58e3fe9ba5531d0c28edb988ff64d95f2ddd610e45b745"
+      "bytes": 12957,
+      "sha256": "addd0038c708e4080d26644391a6cdf3408a7d40a8a06683faecac0df742ce45"
     },
     {
       "path": "src/runtime_cli/conformance.rs",
@@ -719,28 +719,28 @@
     },
     {
       "path": "src/wallet.rs",
-      "bytes": 169026,
-      "sha256": "601a3a6a67107d760696adf96d4d7235d61d3fa5bc3f73eff256d62777f58370"
+      "bytes": 218523,
+      "sha256": "d033aeafbf230554f59ab63219c5198867140d14167f5ee0409c917845f99390"
     },
     {
       "path": "src/wallet/runtime_bridge.rs",
-      "bytes": 31541,
-      "sha256": "e99f44e8bc94c890eb279c870183357af67c417b3b1d3626cf7e0588ace2d421"
+      "bytes": 31624,
+      "sha256": "a117460ca07f4847830533e9965d9f6aee1933b489c9f5969e65bab58d4d878b"
     },
     {
       "path": "tests/runtime_cli.rs",
-      "bytes": 55039,
-      "sha256": "279be13c26afd7e20709ea6b3bf5c96e0847ef4a8bf733ba269c283b14a57dce"
+      "bytes": 55578,
+      "sha256": "7a46f4ce451300875be6f5ebdb52c778f9af65b41f2a5af86e7aafae6066e6c1"
     },
     {
       "path": "tests/runtime_cli/export.rs",
-      "bytes": 6030,
-      "sha256": "d2af88a6c9fa4c5f5b0201c3633244c960d89f6b016885717c7daf821b9b8eab"
+      "bytes": 4709,
+      "sha256": "369928f2b12a64f6ee7b4e28f6fe6511e1bfac44dc1115c45bebefb661fd9a40"
     },
     {
       "path": "tests/runtime_cli/export_cases.rs",
-      "bytes": 8762,
-      "sha256": "2e6604fe49756c6457e4835c9d26a0be634d64d1b713177b00574b45790ca281"
+      "bytes": 7316,
+      "sha256": "000ce171d05548d4358416f2ba8c40c91528fe8b74a1f571083ef08895e08bdf"
     },
     {
       "path": "tests/fixtures/runtime-owner-export-argv-v1.json",
@@ -789,13 +789,13 @@
     },
     {
       "path": "src/runtime/authority/conformance/payments/relay.rs",
-      "bytes": 21455,
-      "sha256": "5c594748c1576c0cb84d8d23826ad109d4a24722f92de383e1c8f0613fcba544"
+      "bytes": 24373,
+      "sha256": "cf164d8aa6c6c7ebc8419594f99a5241095239d27daf98ede781cfe5679fcd88"
     },
     {
       "path": "src/runtime/authority/conformance/payments/approval.rs",
-      "bytes": 31266,
-      "sha256": "825acdb2f7ffe7649c1f9c6c644c7229e0cfd80d182d6cbc9deaca39564f2eb7"
+      "bytes": 26758,
+      "sha256": "a63cf33251f8761ec2e28cbcdf44eb9acdbdfceb6f89cd2154f6982a7d0bf6a2"
     },
     {
       "path": "src/local_protocol/request_encode/passphrase_conformance.rs",
@@ -804,13 +804,13 @@
     },
     {
       "path": "src/runtime/authority/conformance/payments.rs",
-      "bytes": 26313,
-      "sha256": "c1dc7a5953c2955df1af8751ef330d18a9c1f27d9c0a2c02022a91e9b8043781"
+      "bytes": 26927,
+      "sha256": "2f3d3fdaed48ba180f7eab11f72724db82338d386fe4cd735330113bb83316f4"
     },
     {
       "path": "src/runtime/authority/conformance/rotate_passphrase.rs",
-      "bytes": 17052,
-      "sha256": "5d0a0457cd4f93b794041b1d9aa3df06734203cf7e814b88c6a1046355e8cb2c"
+      "bytes": 12928,
+      "sha256": "361b35064d97790aeb10ab7a907045bd0292f38a10d4f3d00fb8a35c55642ffc"
     },
     {
       "path": "src/runtime_cli/passphrase_conformance.rs",
@@ -819,8 +819,8 @@
     },
     {
       "path": "src/runtime_client/passphrase_conformance.rs",
-      "bytes": 3778,
-      "sha256": "de47bc6868e40721bc9f0c0738b6c193326cd95ef14db6e2bb874feedc205649"
+      "bytes": 3608,
+      "sha256": "23586890d3dba19066a9bbfeec473b4e8b8a995dfceca884f164ed33f3d6e609"
     },
     {
       "path": "tests/fixtures/runtime-owner-passphrase-argv-v1.json",
@@ -874,8 +874,8 @@
     },
     {
       "path": "tests/runtime_cli/passphrase.rs",
-      "bytes": 5163,
-      "sha256": "d306c2d10f0bb9d8502d8dade363279ab3ad6a27d8fb27e6f76b6ec001270b30"
+      "bytes": 3377,
+      "sha256": "79930e783f3b595bae2680c7d55e8686bc56e8e99efb13b121279085eb948af9"
     },
     {
       "path": "tests/runtime_cli/passphrase_cases.rs",
@@ -914,18 +914,18 @@
     },
     {
       "path": "src/local_client.rs",
-      "bytes": 11252,
-      "sha256": "3aab67c4030b51939fcbe958c10bf6a6043377f4a865d9110f26079a6ab7b059"
+      "bytes": 16304,
+      "sha256": "589647208b4d178a1384c98c846c264961c4f6c9a336c4b184e72c28adf687ac"
     },
     {
       "path": "src/local_client/recovery_conformance.rs",
-      "bytes": 23541,
-      "sha256": "8a5d4483abcc0e793f4d8019a35c2fd241199d18cf3e634b76b1caafd366a5ba"
+      "bytes": 22278,
+      "sha256": "6ef2582bb094f22ece152ca293425784621f3ac5b1fed8ca2e3f12ac48ee467c"
     },
     {
       "path": "src/runtime_cli/recovery.rs",
-      "bytes": 1380,
-      "sha256": "6b673d6f6c65000eb49e709778f934df83822dfa9725c17b8520cc990d7529d2"
+      "bytes": 2959,
+      "sha256": "c45b7fa437ad48ba2290436dd1b439b3ea3104db3dd955bf301856f7ff6d4ee2"
     },
     {
       "path": "src/runtime_cli/recovery/conformance.rs",
@@ -939,18 +939,18 @@
     },
     {
       "path": "tests/runtime_cli/recover.rs",
-      "bytes": 15426,
-      "sha256": "a1b1f82b1d18dc42d594017f2031a89490211aa5ba5e8afa5babb550e30bdc3a"
+      "bytes": 13959,
+      "sha256": "ab294f2429a8d93a0f767b48f4ac711549176b4725eaab15a50d8a1cd32bfb33"
     },
     {
       "path": "tests/runtime_cli/recover_cases.rs",
-      "bytes": 16098,
-      "sha256": "f6b155eb6114b1e91b01807e3506d8ef78a9c561e999cbc61af8797fda9ac887"
+      "bytes": 14667,
+      "sha256": "7ef46781b6ecd7852e88d8dc419f3ef29f1bb38309db4ced209955791d6c3246"
     },
     {
       "path": "src/local_client/inspection_conformance.rs",
-      "bytes": 4171,
-      "sha256": "23b026a18d4bdd393b60e09c01f128fbcc6444f1872c1c8f9ba46002ffc5e216"
+      "bytes": 4052,
+      "sha256": "c922e5c9dba63f16c555849fb0bea7405770a9ff8c5d879672e1fdaa2b218912"
     },
     {
       "path": "src/local_protocol/client_auth.rs",
@@ -969,13 +969,13 @@
     },
     {
       "path": "src/runtime_client/conformance.rs",
-      "bytes": 19283,
-      "sha256": "8069192e06248fbe02c38631ad2465a42a31440a8743c13ad813dc5a51793899"
+      "bytes": 19309,
+      "sha256": "20d45d6c1aa737c3cd983db73d7250a791443e9a0be3071bf8191b6bd35f111c"
     },
     {
       "path": "src/runtime_client/inspection_conformance.rs",
-      "bytes": 14776,
-      "sha256": "e6fc4336154da68b32c57c9c00be9a7d790c3ec52338346112b6e290473191c8"
+      "bytes": 14477,
+      "sha256": "1b4262393982e2246512d058d151b3703c8f20cfd2d0e319900070ff8144786b"
     },
     {
       "path": "tests/fixtures/runtime-owner-inspect-argv-v1.json",
@@ -1009,13 +1009,13 @@
     },
     {
       "path": "tests/runtime_cli/inspect.rs",
-      "bytes": 7756,
-      "sha256": "0dc3373b610fc3c1bbefb89bc34c2baf149b97a657e109124b8be9688c468c99"
+      "bytes": 7006,
+      "sha256": "03c0b262f03d862f54de7c2c5fcbe54085e62ebec5fa43ba9e9c4816c6a62e44"
     },
     {
       "path": "tests/runtime_cli/inspect_cases.rs",
-      "bytes": 10505,
-      "sha256": "55f171ee53e89ab1b62baf66d6d6ca961c133ef19ce63d007ee36fc0ff4ec410"
+      "bytes": 8753,
+      "sha256": "b7e2e0f19ba3f6410044ccd94b0503cfc85635154f69e8a13ea9a6b02791da97"
     },
     {
       "path": "Documentation/LocalWire.md",
@@ -1024,23 +1024,23 @@
     },
     {
       "path": "src/local_protocol/conformance.rs",
-      "bytes": 20167,
-      "sha256": "da2b018ac721547e83f32e627b5e2e714f7a415f24b1819dfbdae3f61f974818"
+      "bytes": 25510,
+      "sha256": "bcda458cf9a975db12cf28dc501513249d07c5998ad66fae9a3ef1a492b2fa96"
     },
     {
       "path": "src/runtime/authority/conformance/enable.rs",
-      "bytes": 15347,
-      "sha256": "ec2b4483e11c453682d71768338def47671c07ad497ace6ef3582708d95dbbdb"
+      "bytes": 15070,
+      "sha256": "e01a73f748a6fecc12ad7c5d35c39ea53b95609a3c2f55175fa813598960eb20"
     },
     {
       "path": "src/wallet/coverage_conformance.rs",
-      "bytes": 36630,
-      "sha256": "268a9fae6dd8132d940b721e562a696b775d12d75a79bf582cc3f0a4bbd208ea"
+      "bytes": 38617,
+      "sha256": "e0cef73cbaee61a8bf28675673edfd569d7b9d0abc7c21877f7acaff6f4855e2"
     },
     {
       "path": "src/wallet/reads.rs",
-      "bytes": 50313,
-      "sha256": "a9a94abea3ddfd1d7a0fe377e694400762a7cfc99fb030d7b4a1b706d4ee68ed"
+      "bytes": 59685,
+      "sha256": "93314abbc2d8a3ad55d194db12acceab275c24157c5ef076f7eb0b43df1c1347"
     },
     {
       "path": "tests/fixtures/runtime-owner-frontiers-cli-v1.tsv",
@@ -1059,13 +1059,13 @@
     },
     {
       "path": "src/wallet/discovery.rs",
-      "bytes": 10333,
-      "sha256": "f3a725311feeac9b3312c80d24682b39968de4b301a1ad731371de3fae914c50"
+      "bytes": 12842,
+      "sha256": "e061756a8fa740fe37a572e27e81fad913e61b1cadd195cb9869316bb1d1be9d"
     },
     {
       "path": "src/wallet/discovery/conformance.rs",
-      "bytes": 8875,
-      "sha256": "189e7b9a960dd3ae7e564bc534d5649e645f2823b2867271673b732da4df2e7f"
+      "bytes": 10091,
+      "sha256": "00f5deb3c2ab2af74ba80581520659e4eb58509b1846c6b92d5974adf691fac3"
     },
     {
       "path": "src/wallet/discovery/custody_conformance.rs",
@@ -1074,8 +1074,8 @@
     },
     {
       "path": "src/wallet_scan.rs",
-      "bytes": 34346,
-      "sha256": "744e3d3d3b5bd44632eceb451d060a649de727c260b00185bd51e9699d95673b"
+      "bytes": 46845,
+      "sha256": "15a7a87f054a38bd88c523c83d5f1b5dd0c1796ca05df8a0f3e406467661f109"
     },
     {
       "path": "tests/fixtures/recovery-discovery-block-v1.json",
@@ -1084,8 +1084,8 @@
     },
     {
       "path": "src/wallet/discovery/window_conformance.rs",
-      "bytes": 12887,
-      "sha256": "a0314c261743bed9bbef59e870d20314e93a5443410e016e34253df32035c8b6"
+      "bytes": 12957,
+      "sha256": "e0e0af9aa8f0c4b22c5772097b2bc3bd6513a1ea43a634221dc7c995b790937d"
     },
     {
       "path": "tests/fixtures/recovery-discovery-window-v1.json",
@@ -1164,8 +1164,8 @@
     },
     {
       "path": "tests/synchronization.rs",
-      "bytes": 28649,
-      "sha256": "3c14e23abe33dc37c03d44327042b4fc6ca51cb08221ca87c488b779795f5943"
+      "bytes": 23888,
+      "sha256": "737d74be77edae9342b171f66f83b53b14ec6d2b5a8acd0d0b39c84ee672c689"
     },
     {
       "path": "tests/synchronization/chipnet_reorg.rs",
@@ -1174,53 +1174,53 @@
     },
     {
       "path": "src/runtime/authority/conformance/payments/m4e.rs",
-      "bytes": 35296,
-      "sha256": "b3ef2bfd27584ae69fa17a36094df0b001348b09af3497ab3baf414aac888f0e"
+      "bytes": 42789,
+      "sha256": "351223f2c9db271198b07b042f8942be42462e21fc3fb6104fb3f66271fe7da3"
     },
     {
       "path": "src/synchronization/engine/conformance.rs",
-      "bytes": 18870,
-      "sha256": "697b1407a0683ccd31da2a025f75481fa6071c2424fdc74e5ce00c9d74dc9b14"
+      "bytes": 21684,
+      "sha256": "1b7e6d2c160a8f5ba245cbbc27eacbc14fbd02d29b05ae22516295615ccbfaf6"
     },
     {
       "path": "src/synchronization/engine/conformance/m4e.rs",
-      "bytes": 8841,
-      "sha256": "5ecf09ca8d4fde1946a7d197ba93f202649e0212fa094fe4da12624320f3eaa2"
+      "bytes": 13089,
+      "sha256": "b9b44031297df8893129a4a83350ef30a0ceb666995ad8bb7ae81ed9cfa4e43d"
     },
     {
       "path": "src/wallet/payments/conformance.rs",
-      "bytes": 29346,
-      "sha256": "60f90f3f0510d0854ee719cb403a9a418881590ab58bb1484deddde1d90cf134"
+      "bytes": 27424,
+      "sha256": "8a1e9d744a2fcf526ae6243cf1bc51324f053109f3ad61d63ea733f7996a8a12"
     },
     {
       "path": "src/local_protocol/discovery.rs",
-      "bytes": 7844,
-      "sha256": "fef67d50808c4440662472b37efee5b3758fc9a6351423c69fdf669a283d482a"
+      "bytes": 12761,
+      "sha256": "e0db2aced05e7882fae367934415bc4cd9a7e19b3f0b088ccdd7918fea79af37"
     },
     {
       "path": "src/local_protocol/discovery/conformance.rs",
-      "bytes": 11255,
-      "sha256": "59532455fad3f30102d9bbe7cb124e8378c6b08e84ec5dfbaf44e27b6fb33e97"
+      "bytes": 16978,
+      "sha256": "c960797df882c89cabcf2c97a9c6600b0b3c12a73831f069e98fbcc24ccb2651"
     },
     {
       "path": "src/local_protocol/stream.rs",
-      "bytes": 15188,
-      "sha256": "bd8542c668c725f344d7bdcf29ae6b7b660829a16ef152d48193b916c259563c"
+      "bytes": 21945,
+      "sha256": "56bca18065c557b73f8d4782f6d21de54fdb77c842b730731a9fb857f5f0b46f"
     },
     {
       "path": "src/runtime/authority/discovery.rs",
-      "bytes": 9283,
-      "sha256": "26008285df596c8923312dc16bc5830db00a32606e6c5c82888a2de124eb3506"
+      "bytes": 11267,
+      "sha256": "0f8cd36f017fe0c5f9558a59045624ffc66a02e1fa4c6165ce35662c67b5b31f"
     },
     {
       "path": "src/runtime/authority/discovery/conformance.rs",
-      "bytes": 16438,
-      "sha256": "abcc3475a9bdac8d688fc6c6e5a2b66c0a75b052a4456e9e03a99a1db7bd3144"
+      "bytes": 15898,
+      "sha256": "1085bd18bf6095f0c31098838d574acb333fb7e4b5e0cd079a7257f4b036fbc4"
     },
     {
       "path": "src/runtime/connection.rs",
-      "bytes": 15039,
-      "sha256": "76cfb4cbf42cfd6d89c076c86fd68605ae7beaf39d94a43e4cef3d776e08d0f3"
+      "bytes": 15206,
+      "sha256": "6b927d3b2245a2a62d282652ba44a540b16db41955cd71648e0f429704c541d8"
     },
     {
       "path": "src/runtime_client/discovery_conformance.rs",
@@ -1234,8 +1234,8 @@
     },
     {
       "path": "tests/runtime_cli/discovery.rs",
-      "bytes": 21951,
-      "sha256": "2afeba8224103a86070e5ff77641f32038b14d605f2d52f70ec0aa5a16ab2788"
+      "bytes": 21971,
+      "sha256": "da41b8cbd7ecd165b359cffe4deb87ca99444395424a43a47c01e6fb40e2ef45"
     },
     {
       "path": "Documentation/BlockDownload.md",
@@ -1259,68 +1259,68 @@
     },
     {
       "path": "examples/foundation_bench.rs",
-      "bytes": 22632,
-      "sha256": "49120808ab9e40db73b6b25963dfc506ea1e33495c6d9e35367240eb94c8f255"
+      "bytes": 20036,
+      "sha256": "c40044bf8b686ed4b350d57dd905ba2a4ea9ac31ec241c8f48d0b37623026c52"
     },
     {
       "path": "examples/payment_gate_bench.rs",
-      "bytes": 10107,
-      "sha256": "1937268fb2926f560fb26bae439e2225c82cd806fef0dfb16dc2ef521fb9e8cf"
+      "bytes": 7503,
+      "sha256": "eb494647a0aeeda2812348324fb1383b2dad893194d9e06649e37b96e7a93b5a"
     },
     {
       "path": "src/chain_store.rs",
-      "bytes": 42324,
-      "sha256": "adbd779be7674ebae3f0d4f6381b9c0eaa8163aa66d1c6d2d5bd861a979da001"
+      "bytes": 43264,
+      "sha256": "b3c9b52ed0c80a8f796bf33106f0acf5d1c34a114fc265a3653202d3e38a0c72"
     },
     {
       "path": "src/wallet_disk.rs",
-      "bytes": 29809,
-      "sha256": "53a00ab71a1ad895d71625e3108375c965b1ab473e6c3f5a9b4bbf62531b42b1"
+      "bytes": 37107,
+      "sha256": "0d4e9eacd69bd58b615c62fbcd119eedc4102aea9a0c705cf34ba8046a3f1f88"
     },
     {
       "path": "src/wallet_state.rs",
-      "bytes": 72751,
-      "sha256": "972349973a2b55b5f77d1c96c12328b1734da0af64557c3ca45c429da9909349"
+      "bytes": 93926,
+      "sha256": "21f22270f12eea70cc6ad25651030b809ceac12e03e39ee24050fcb797a92f5b"
     },
     {
       "path": "src/custody.rs",
-      "bytes": 16258,
-      "sha256": "0fdccdddaa58bdb9465478c9af4d0ec0406fb1f8d5a4030d2956875ea2269678"
+      "bytes": 19688,
+      "sha256": "da122a4f734ca8f273d1676c00cce535edc16cb19f3492ff91b2b5627d66b8a0"
     },
     {
       "path": "src/wallet/local_endpoints.rs",
-      "bytes": 15779,
-      "sha256": "85d93098b4927b8da98fd7d8754f20c00ff5ae082dd8d4094fa13289b96c6485"
+      "bytes": 16749,
+      "sha256": "a7e8c23113e947524e785d5f658bcc53a1123bd67a91138d36d4ac9beec8c30f"
     },
     {
       "path": "src/wallet/payments.rs",
-      "bytes": 67988,
-      "sha256": "0c63aa9b9fac7a336b6f070012d59c71e23c3ad9c7cd50bbc0b746406d46d331"
+      "bytes": 66948,
+      "sha256": "9230790b3b4b28aa7da7adf82b9f23580a2d68bc4bb4bb96a760bc9c974da3b6"
     },
     {
       "path": "src/wallet_freshness.rs",
-      "bytes": 15267,
-      "sha256": "ec27437fb8deba666d1ab71fc1880502358bf2300a302601f3eedd950bb2ae10"
+      "bytes": 18687,
+      "sha256": "17490ddee08c3ce618ae56879c32db54b44e82c8f00845eda7eeec4bf76ffe71"
     },
     {
       "path": "src/peer.rs",
-      "bytes": 9967,
-      "sha256": "3df1c661d06088f382f5003e641bf7fbed0a6f8256a9b23b897c7a722ecd9b5e"
+      "bytes": 10711,
+      "sha256": "305b0f41e3fa4e356da66586598c617cfec84dcd65144b2e3bccd8eb1ef05840"
     },
     {
       "path": "src/block_download.rs",
-      "bytes": 9944,
-      "sha256": "b62b387c11b0856a9b5b7c164e295cb21c8d63598bfa2ac2d0e585cb8775dc8b"
+      "bytes": 10407,
+      "sha256": "d1349d134f5966ff2e5ccca6e6b488894992c82d2c2eae84c5d65a78390ed7a2"
     },
     {
       "path": "src/header_download.rs",
-      "bytes": 10679,
-      "sha256": "e3e83931132d0bd478b1b819118e24f5a19879dc7d5dc7e6be8ddc3d89eeac42"
+      "bytes": 11077,
+      "sha256": "35c065e29f1bde972fe59bb5f8b116be731c2328056632630f5309bd6daddb48"
     },
     {
       "path": "src/synchronization/engine.rs",
-      "bytes": 29813,
-      "sha256": "80d43924b99c8add4ad1c678b6fa330147cb3a7addcc5413595dd5a6a4fd6ff4"
+      "bytes": 40245,
+      "sha256": "408a13cce255575ddea18ebdb637447b0bef851e3e9cb99e3d932b21debbbade"
     },
     {
       "path": "tests/chain_store.rs",
@@ -1329,8 +1329,8 @@
     },
     {
       "path": "tests/synchronization/peer_reuse.rs",
-      "bytes": 7732,
-      "sha256": "0b6c57c5ca3fd737f07581bda4cf14cbaea5dd41f5aa52e35361ba2d6a48a965"
+      "bytes": 6501,
+      "sha256": "2a4da881a97d0e9e41fc06d3b878b9a06347b3867a027916672ccc1d60f91a61"
     },
     {
       "path": "src/wallet/coverage_conformance/receive.rs",
@@ -1339,23 +1339,23 @@
     },
     {
       "path": "src/wallet_disk/conformance.rs",
-      "bytes": 13577,
-      "sha256": "8445000a9ace7cb8b3aa8f68f947158911dfbc02c273405a3264038a4c9b668d"
+      "bytes": 13289,
+      "sha256": "6ab0b5c41cca83b661529dcf7b610fc951a3a0d9cd14db3ecf620a85ff7813b4"
     },
     {
       "path": "src/wallet_state/coverage_conformance.rs",
-      "bytes": 26105,
-      "sha256": "20ab077edbb774f9d999aa7637b412b051b89255f7d68e7ff6d429949e330fcb"
+      "bytes": 27439,
+      "sha256": "5c97f7fa0a93d4555eed3adbbcd0dfa5f940d4fe9cac4f07cda31e4a7bc0a91e"
     },
     {
       "path": "src/wallet/local_endpoints/conformance.rs",
-      "bytes": 19130,
-      "sha256": "d10022bf092e404bdf48fdb6a16ee5dd3ac20b37bd1685a9424f849d528eb696"
+      "bytes": 18478,
+      "sha256": "3955d211f26765ee6e645d77067ef5179b8c1721b5829f5e708c52535ab61c2e"
     },
     {
       "path": "src/wallet_state/payment.rs",
-      "bytes": 51006,
-      "sha256": "eb97cdf48390240a752852df240775226d415a2554b3cba48ce0b8907378aa2e"
+      "bytes": 49341,
+      "sha256": "1ebba5e93430a0c45ac59e0baf680b464d26b62c6e39203204fe663add95dc27"
     },
     {
       "path": "tests/fixtures/runtime-endpoint-recovery-help-v1.txt",
@@ -1364,18 +1364,18 @@
     },
     {
       "path": "Cargo.toml",
-      "bytes": 225,
-      "sha256": "179027b9c7b889f1083f931a09a16653057999b6a989caa69a36fec699ce0f8c"
+      "bytes": 249,
+      "sha256": "388a8902d288754dd245f874e62c719a7fc9670cc932845bb3e7ee02db2fc7ed"
     },
     {
       "path": "src/main.rs",
-      "bytes": 17088,
-      "sha256": "852e74c169c505ebb39816f01e9750422c0848315c1d3df34f61702ff4f848b1"
+      "bytes": 18163,
+      "sha256": "d56612912e5ec736f9a2c8d61b52eb82c15c0517a36ac6db63b02ed03e2b7ebe"
     },
     {
       "path": "src/wallet/sync_operations.rs",
-      "bytes": 30808,
-      "sha256": "4e22d641e294043be3dec11f278ffc4a3de71b13b8fe9c781679ca153c629f16"
+      "bytes": 41748,
+      "sha256": "0312b8cda78002d353d2b2c78fd687a0f8c82921e44b3b912a41ebeb9253f1db"
     },
     {
       "path": "examples/foundation_bench/large_state.rs",
@@ -1384,43 +1384,43 @@
     },
     {
       "path": "Documentation/Install.md",
-      "bytes": 49175,
-      "sha256": "19a6669b9c7d28560f464f918931c00959d138a2e1315aa2ef4a7f8e3a9d4a53"
+      "bytes": 128175,
+      "sha256": "eb524f0543d533bb6ab86d66d7814688eadcd1e617fa7e9aca791611b7c755a8"
     },
     {
       "path": "Documentation/MCP.md",
-      "bytes": 22014,
-      "sha256": "33e33b2e7947a92946250784948fedb81594dc602e908e0ca238e57b7a443a19"
+      "bytes": 36519,
+      "sha256": "188239e6921d5cdc1da1d6e3a3ee7551266ead87ee8aee5263ba1cad32b1574b"
     },
     {
       "path": "Documentation/Product.md",
-      "bytes": 8566,
-      "sha256": "2060275c6b5dc33fc309a8e64daaedc787b2b4e39a08fd2b4e836b6c2a90d2e0"
+      "bytes": 9999,
+      "sha256": "08d471edd0b51e4e9ccca13c23f2dca0a07401d081e12f092d71645cc21b5ab5"
     },
     {
       "path": "src/setup.rs",
-      "bytes": 31798,
-      "sha256": "3f8262730f3d0eda3520428381c6ec7817dd5e418a31c525027cf8221c891ecb"
+      "bytes": 81543,
+      "sha256": "f3b34faaddb1d973fcff6f9c4d3da1e22c87a56015cc0d1b6401ec1e95c8e783"
     },
     {
       "path": "src/setup/layout.rs",
-      "bytes": 13361,
-      "sha256": "ec2c52a2d4c1f1a63b757a25ae0df01c3a98756d881698490df3caefa5f0d204"
+      "bytes": 10107,
+      "sha256": "c5c1b88da2a732f1ea7c1b5cdcf4279c7c7e1324902059b897e9c021c12265cd"
     },
     {
       "path": "src/setup/connection.rs",
-      "bytes": 16897,
-      "sha256": "93845a7df5880fa44eec6759dec580d20e0ca1b6f8ca3c8b19dde3cf92e67f62"
+      "bytes": 29775,
+      "sha256": "b291ac6b5b1bcf62bf45a868923ee493612eec949cec1963834dcbb3311222b3"
     },
     {
       "path": "tests/runtime_cli/setup.rs",
-      "bytes": 19809,
-      "sha256": "b6e0d4d4b2df85badd3fe65884db063ffb198603073707f0043b6d512a13a5dd"
+      "bytes": 66095,
+      "sha256": "a804003906e864f99f73a8f293da06a86bfab5015e0a2e86025cd8bc1575f369"
     },
     {
       "path": "src/local_client/recovery_package.rs",
-      "bytes": 1557,
-      "sha256": "413b24ff565e181f129b53435fd165a0fc148fd6c9399f674830f3e2c549c79b"
+      "bytes": 1678,
+      "sha256": "9c4fae7138720a1e265752fbef2a54dc732db3438d527cab461913f0bd2b5060"
     },
     {
       "path": "src/local_client/recovery_package/conformance.rs",
@@ -1429,18 +1429,18 @@
     },
     {
       "path": "src/setup/payment.rs",
-      "bytes": 9332,
-      "sha256": "92da6094a66ce5a65fb89ae9516b9f4f59b1dc2ea0b11336584c54406d68ff8f"
+      "bytes": 9354,
+      "sha256": "96ee7cf33653e9d9cdb6a9baeee7877ee97b568ff7bd8853f39fafeaac39199f"
     },
     {
       "path": "src/setup/recovery.rs",
-      "bytes": 4017,
-      "sha256": "55ba78c0f62a1401e78ef6893d50243a12e86e5d5d28b6bd71ffa278faf21c49"
+      "bytes": 23562,
+      "sha256": "4fcdaf70d738b4e01a1874ccb2caf2ce0d3929d3d5c2a3ecc66b5abfb09e17ae"
     },
     {
       "path": "tests/runtime_cli/setup_recovery.rs",
-      "bytes": 8499,
-      "sha256": "cdf45212cf953c27f3db2667cdca2c15859cd82ad14e343c81b8e22ecccb3729"
+      "bytes": 25595,
+      "sha256": "75e310defe0929f647d7f4ed2ee20f643680332a10c8160fcf050d7c27d54faa"
     }
   ],
   "current_implementation_evidence_status": "Owner policy/enforcement, exact approval/rejection, Required ordinary signing/handoff, consumed owner extra relay and complete-history Enable are implemented under bounded local qualification. The prior complete-history Enable synthetic consumers preserve complete history, immutable receipts, incomplete real-package restrictions, exact live-expiry normalization and an actual acquired owner admission/ticket plus future Handoff/End reserve at explicitly projected counters. That prior baseline recorded focused wallet 10/10 and complete local suite 493 pass / 0 failed / 0 ignored / 0 filtered across 29 result groups; strict all-target Clippy/build/format and actual one-package/one-resolve-node/zero-declared-dependency/zero-edge metadata pass. Final boundary/stage acceptance is separate evidence. Complete restricted input consumption supplies no recognized-restore producer; the historical Enable checkpoint left winning-fork, full owner/payment CLI/MCP, independent host, selected Linux/macOS and authorized named-Chipnet qualification open. The earlier scoped agent executable admitted the existing seven reads and five effects with its then-current separate owner surface. At the accepted export checkpoint, the ordinary owner executable contract had23 methods, agent12 and locked3. Protected enrollment/rotation adds only two conditional unlocked-owner methods with the explicit output pair; owner prepare/submit remain excluded. The writer-free raw32 sink and keyless written/consumed projection preserve consumed-first receipts and local uncertainty without rollback/resend/automatic rotation. Static references and Source implementation do not themselves certify completed execution or platform/host/custody qualification. Sixteen independently frozen executable argument/diagnostic cases have their separate immutable JSON/TSV inputs; positive real-CLI/checked-socket/authenticated-authority composition uses explicitly synthetic accepted time and retains its distinct proof limits. Current whole-file identities do not certify execution of every case or replace current stage/host/platform/network evidence. Independent owner references additionally fix18 both-profile positive cases,37 argv cases and exactly3 same-argv historical current qualifications. The owning current synthetic executable checks and final acceptance remain separate from these fixed answers and full selected-target/host/network proof. Protected credential output now has bounded local focused filesystem, formatter/stdout, parser, argv and both-profile actual owner-child checks, with locked/offline build, strict all-target Clippy/format and actual one-package/one-node/zero-dependency metadata. These local checks do not constitute full-suite/final-stage acceptance, selected-platform/independent-host/current-network/custody or full M6 qualification. Explicit fresh initialization now reuses the existing public FIFO reader and OS-backed creator as a separate short-lived owner, with locked writer/input dropped before a fixed no-ID result. Its five independent product fixtures specify47 argv,8 exact HELP chains,2 public phrase inputs,3 distinct fresh worlds,7 preservation setups and9 failure cuts. These are static contracts and implementation scope, not a claim that new tests have passed. Existing/incomplete nodes and uncertain two-file/stdout outcomes never trigger retry/repair/rollback. Actual local fixture evidence cannot substitute for operator custody, selected Linux/macOS entropy/filesystem/lifecycle, independent host/MCP, public-network/value or full qualification. A sixth immutable filename setup qualification now distinguishes opaque OsString admission from namespace creatability: original captured success requires a creatable name; an independently established local macOS errno92 setup requires explicit portable chipnet success plus literal opaque unavailable/whole-parent preservation. All original properties/inputs/lifecycles and creatable-namespace/Linux obligations remain unchanged. Static qualification does not retroactively pass a failed focused run or establish repaired execution, universal filename support or platform/custody/full qualification. Vault-passphrase rotation now composes one existing SDK call through authenticated pinned unlocked-owner CLI/protocol with protected raw FIFO, preserved identities/sessions and metadata-only exact-Snapshot/latest-time Unlocked acknowledgment. Ten independently frozen product files own25 requests,21 replies,36 argv,8 input recipes, exact8+1+1 HELP successors and3 complete-state answers. Implementation/static identity does not certify new test or actual-process execution; full authenticated State/floor, role/phase/proof/expiry/relay/uncertainty/descriptor and actual restart/key-usability evidence remain separately required. Closed-fd0 is an unexecuted OS recipe, not an unsafe/FFI/helper exception. Explicit offline encrypted-package recovery now composes one existing SDK call with a narrow two-phrase raw u16LE FIFO/exact-EOF reader, bounded regular encrypted input and fixed nonsecret recovered result after all-input/locked-writer disposal on every outcome. The six independently frozen products own46 argv,24 frame literals,9 stream/6 descriptor recipes, exact8+init/diagnostic HELP successors and seven existing recovery1/2/3 selections. Current source and static identity do not certify new compiled/test/actual-process passes. Existing authenticated independent-data SDK conformance remains the deeper State tier; public/header/key-usability/restart observations do not independently decode a complete random new epoch/floor. Incomplete-history recovery, remaining frontier/control/lost-unlock-ACK pins, independent host, selected Linux/macOS and authorized network/value/full qualification remain open. Terminal/actually closed-fd0 recipes are not executed claims or unsafe/helper exceptions. Explicit fixed-purpose owner inspection now has Source implementation using the checked opaque owner key, existing server-MAC kernel, Ready and correlated profile/pair-bound OwnerStatus; ordinary pinned APIs/catalogs stay unchanged. Six independently frozen products own44argv/110auth/16inherited-message/33reply cases and exact eleven H7 successors. Current source/static identity does not certify new compiled/test/actual-process passes. Only a complete authenticated delivered pair can feed a later explicit pinned command; no readiness, true RPCsocketloss, hidden-State/floor/session, frontier restore, totaldeadline, latest-ever/antirollback, host/platform/network/value or full M6 proof follows. M5-B8 adds one pinned owner allocation frontier method and two independent static inputs. Local executable tests observed exact frontier reads on both restored profiles across intact restart and a fresh mainnet empty range. The retained ends and discovery flag do not establish restored history or spend readiness. Current server and ordinary owner method counts are 29 and 25; conditional credential 2, locked 3 and agent 12 are unchanged. M5-B9A adds a held-owner SDK read of historical output creations in one complete selected block over an explicit child interval. Focused checks cover the authentic mainnet checkpoint no-match, synthetic matcher and parsed wider-record refusal. The observation does not mutate retained wallet state, establish complete discovery, prove mined wallet ownership or add a CLI/MCP method. M5-B9B applies the same held-owner recovery observation to 1\u201332 consecutive selected bodies. Affected tests cover the three authentic mainnet bodies and their window-order cases, synthetic 4+1 matching, exact aggregate match cap and late refusal. The reference bodies and matcher fixtures do not establish complete recovery, live qualification or historical mined wallet ownership. M2-D3 adds a local Chipnet fixture with two archived common bodies and three independently mined coinbase-only test bodies. The owning synchronization group verified real production header admission, the tie and resumed cursor over owned loopback, rollback before replacement bodies, and exact canonical accounting after reopen and direct replay. The fixture has no spend, matured funding, signed-payment liability, public-peer, current-freshness or full M6 evidence. The isolated M4-E test passed with ordinarily admitted mature funding, the exact guarded loopback transaction frame, mined confirmation and early durable liability restoration. It retained one ended Attempt and one invalidation after intact reopen and known-winner reconciliation. The payment uses explicit historical clock samples and permanently exposed fixture material. Independent host, actual current-network and selected-platform qualification remain separate. The one-block owner recovery discovery path adds one pinned owner method and uses the existing checked local connection and exact selected peer acquisition. It passed its affected local wire, client, wallet, authority, connection and actual foreground CLI tests. The published response remains a historical observation. The separate matcher, prefix and deadline cases have distinct evidence from actual process and loopback execution.",

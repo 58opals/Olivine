@@ -82,6 +82,17 @@ struct OwnerWalletAccess {
         return try await Self.perform(request) { try await transport.connection.exchange($0) }
     }
 
+    func beginRecovery() async throws -> WalletAppProcess {
+        guard let executable else { throw Failure.unavailable }
+        let catalog = try await catalogDirectory(executable: executable)
+        try Task.checkCancellation()
+        do {
+            return try WalletAppProcess.start(executable: executable, directory: catalog, mode: .recovery)
+        } catch {
+            throw Failure.unavailable
+        }
+    }
+
     static func perform(
         _ request: OwnerWalletRequest, exchange: ([String: String]) async throws -> WalletReply
     ) async throws -> OwnerWalletOutcome {

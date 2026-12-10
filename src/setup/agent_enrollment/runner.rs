@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::setup::{
-    Layout, Owner, connection, create_layout_with, embedded, first_run, payment, setup_path,
+    Layout, Owner, connection, create_layout_with, embedded, first_run, lifecycle, payment,
+    setup_path, unlock_with,
 };
 use crate::{
     authority::Policy,
@@ -10,8 +11,11 @@ use crate::{
     funding::FundingStatus,
     hmac::HmacSha256,
     json::{object, string},
-    local_protocol::{Command, UnlockMaterial},
-    wallet::{ReadRequest, ReceiveRequest, Wallet, monitor::ReviewPreference, system_clock},
+    local_protocol::{Command, ProcessState, Reply, UnlockMaterial, mcp},
+    wallet::{
+        OperationSelector, ReadRequest, ReceiveRequest, Wallet, monitor::ReviewPreference,
+        system_clock,
+    },
     wallet_scan::ChainPoint,
 };
 use std::{
@@ -19,6 +23,7 @@ use std::{
     fs,
     io::{BufReader, Read, stdin},
     os::unix::fs::FileTypeExt,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -26,9 +31,13 @@ const REQUEST_FILE: &str = "pairing-request";
 const ACTIVATION_FILE: &str = "activation";
 const INITIAL_FILE: &str = "initial-session";
 const READY_FILE: &str = "ready";
+const PLATFORM_BINDING: &str = "platform-binding";
 const MONITOR_OFFER: &str = "monitor-offer";
 const REVIEWS: &str = "payment-reviews";
 const WAIT: &str = "The dedicated wallet is pending. Wait for current verified blocks and a permitted payment route, then resume.";
+const EXPIRED_GRANT: &str = "The reviewed platform grant has expired.";
+const CLOCK_REJECTED: &str = "The running wallet authority did not accept a clock sample. Check system time. If the refusal persists, follow the owner clock recovery procedure.";
+const CLOCK_UNVERIFIED: &str = "Could not verify the running wallet authority’s clock status. Check owner status before retrying.";
 const FIRST_ACTIVITY: &str =
     "The first receive request already has activity. Keep the wallet pending.";
 const RECEIPT_POSITION: &str =
@@ -91,6 +100,62 @@ impl InitialSession {
     }
 }
 
+fn ready_session(directory: &PrivateDirectory, activation: [u8; 32]) -> Result<InitialSession> {
+    if read(directory, READY_FILE, 32)?.as_deref() != Some(activation.as_slice()) {
+        return Err(WAIT);
+    }
+    InitialSession::decode(&read(directory, INITIAL_FILE, 121)?.ok_or(BAD_RECORD)?)
+}
+
+fn binding_header(scope: [u8; 32], activation: [u8; 32], initial: [u8; 32]) -> Vec<u8> {
+    let mut header = b"OLB2".to_vec();
+    header.extend_from_slice(&scope);
+    header.extend_from_slice(&activation);
+    header.extend_from_slice(&initial);
+    header
+}
+
+pub(super) fn binding_digest(
+    scope: [u8; 32],
+    activation: [u8; 32],
+    initial: [u8; 32],
+    ids: [[u8; 16]; 3],
+) -> [u8; 32] {
+    let mut body = binding_header(scope, activation, initial);
+    body.extend_from_slice(ids.as_flattened());
+    sha256(&body)
+}
+
+fn retain_platform_binding(
+    directory: &PrivateDirectory,
+    scope: [u8; 32],
+    activation: [u8; 32],
+    initial: &InitialSession,
+    ids: [[u8; 16]; 3],
+    signing: &[u8; 32],
+) -> Result<()> {
+    let mut body = binding_header(scope, activation, sha256(&initial.encode()));
+    body.extend_from_slice(ids.as_flattened());
+    retain(directory, PLATFORM_BINDING, &wire::signed(body, signing)?)
+}
+
+fn read_platform_binding(
+    directory: &PrivateDirectory,
+    trust: &Trust,
+    activation: [u8; 32],
+    initial: &InitialSession,
+) -> Result<[[u8; 16]; 3]> {
+    let bytes = read(directory, PLATFORM_BINDING, 212)?.ok_or(BAD_RECORD)?;
+    let ids = wire::authenticate(&bytes, &trust.runner_signing)?
+        .strip_prefix(binding_header(trust.id, activation, sha256(&initial.encode())).as_slice())
+        .ok_or(BAD_RECORD)?;
+    let (ids, tail) = ids.as_chunks::<16>();
+    if !tail.is_empty() {
+        return Err(BAD_RECORD);
+    }
+    ids.try_into().map_err(|_| BAD_RECORD)
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn reply_initial(bytes: &[u8]) -> Result<([u8; 32], [u8; 16])> {
     let initial = InitialSession::decode(bytes)?;
@@ -139,11 +204,27 @@ fn approval(
     })
 }
 
-fn verify_executable(trust: &Trust, directory: &PrivateDirectory) -> Result<()> {
+fn running_executable(trust: &Trust, directory: &PrivateDirectory) -> Result<[u8; 32]> {
     if directory.owner() != trust.uid {
         return Err(NO_TRUST);
     }
+    #[cfg(target_os = "linux")]
+    let path = PathBuf::from("/proc/self/exe");
+    #[cfg(target_os = "macos")]
     let path = std::env::current_exe().map_err(|_| NO_TRUST)?;
+    executable_digest(&path)
+}
+
+#[cfg(test)]
+pub(super) fn verify_digest(path: &Path, expected: [u8; 32]) -> Result<()> {
+    if executable_digest(path)? == expected {
+        Ok(())
+    } else {
+        Err(NO_TRUST)
+    }
+}
+
+pub(super) fn executable_digest(path: &Path) -> Result<[u8; 32]> {
     let mut file = BufReader::new(fs::File::open(path).map_err(|_| NO_TRUST)?);
     let mut sha = crate::hash::Sha256::new();
     let mut bytes = [0; 64 * 1024];
@@ -154,10 +235,7 @@ fn verify_executable(trust: &Trust, directory: &PrivateDirectory) -> Result<()> 
         }
         sha.update(&bytes[..count]);
     }
-    if sha.finalize() != trust.launcher {
-        return Err(NO_TRUST);
-    }
-    Ok(())
+    Ok(sha.finalize())
 }
 
 fn material(recipient: &[u8; 32], request: [u8; 32]) -> Result<UnlockMaterial> {
@@ -195,20 +273,132 @@ fn private_input() -> Result<Vec<u8>> {
     wire::parse_text(std::str::from_utf8(&bytes).map_err(|_| BAD_RECORD)?)
 }
 
+struct SharedSession {
+    initial: InitialSession,
+    ids: [[u8; 16]; 3],
+    binding: [u8; 32],
+}
+
+fn shared_session(
+    directory: &PrivateDirectory,
+    trust: &Trust,
+    time: u64,
+    request: &[u8],
+    activation: &[u8],
+) -> Result<SharedSession> {
+    let request = wire::verify_request(request, &trust.id, &trust.runner_signing, time, true)?;
+    let body = wire::authenticate(activation, &trust.mac_signing)?;
+    if !body.starts_with(&wire::ACTIVATION) || body.get(4..36) != Some(request.as_slice()) {
+        return Err(BAD_RECORD);
+    }
+    let activation = sha256(activation);
+    let initial = ready_session(directory, activation)?;
+    let ids = read_platform_binding(directory, trust, activation, &initial)?;
+    let binding = binding_digest(trust.id, activation, sha256(&initial.encode()), ids);
+    Ok(SharedSession {
+        initial,
+        ids,
+        binding,
+    })
+}
+
 pub(in crate::setup) fn run(
     action: &str,
     directory: OsString,
     operation: Option<[u8; 16]>,
+    access_socket: Option<PathBuf>,
 ) -> Result<()> {
     let profile = setup_path(&directory)?;
     let mut directory = PrivateDirectory::open(profile).map_err(|_| NO_TRUST)?;
-    directory.lock()?;
     let trust = Trust::read(&directory)?;
-    verify_executable(&trust, &directory)?;
-    let (signing, recipient) = trust.keys(&directory, false)?;
+    let executable = running_executable(&trust, &directory)?;
+    let serving = matches!(
+        action,
+        "agent-enrollment-serve" | "agent-enrollment-open-writer"
+    );
+    if trust.platform.is_some() != access_socket.is_some() || serving && trust.platform.is_none() {
+        return Err(NO_TRUST);
+    }
+    let replacement = executable != trust.launcher;
+    if replacement && trust.platform.is_none() {
+        return Err(NO_TRUST);
+    }
+    let shared_bridge = trust.platform.is_some() && action == "agent-enrollment-mcp";
+    if !shared_bridge {
+        directory.lock()?;
+    }
     let time = now()?;
     let saved_request = read(&directory, REQUEST_FILE, wire::MAX_RECORD)?;
     let saved_activation = read(&directory, ACTIVATION_FILE, wire::MAX_RECORD)?;
+    let shared = if replacement || shared_bridge {
+        Some(shared_session(
+            &directory,
+            &trust,
+            time,
+            saved_request.as_deref().ok_or(BAD_RECORD)?,
+            saved_activation.as_deref().ok_or(BAD_RECORD)?,
+        )?)
+    } else {
+        None
+    };
+    if replacement {
+        update::require_current(
+            &trust,
+            access_socket.as_deref().ok_or(NO_TRUST)?,
+            shared.as_ref().ok_or(NO_TRUST)?.binding,
+            executable,
+        )?;
+    }
+    let mut input = (trust.platform.is_some()
+        && matches!(
+            action,
+            "agent-enrollment-activate" | "agent-enrollment-review"
+        ))
+    .then(private_input)
+    .transpose()?;
+    let activation_pin = saved_activation.as_deref().map(sha256);
+    let admission = match (&trust.platform, &access_socket) {
+        (Some(scope), Some(socket)) if !shared_bridge => Some(scope.authorize(
+            trust.id,
+            socket,
+            action,
+            operation,
+            activation_pin,
+            input.as_deref().map(sha256),
+        )?),
+        _ => None,
+    };
+    if shared_bridge {
+        // The bridge needs the signed wallet/connection binding, never the
+        // recipient key or an owner connection. The authority checks the grant
+        // and its lifetime independently on every application call.
+        let SharedSession { initial, ids, .. } = shared.ok_or(BAD_RECORD)?;
+        let layout = Layout::open(directory.child("dedicated"))?;
+        if layout.profile != trust.profile {
+            return Err(BAD_RECORD);
+        }
+        let scope = trust.platform.ok_or(NO_TRUST)?;
+        let socket = access_socket.ok_or(NO_TRUST)?;
+        return connection::serve_platform_mcp(
+            &layout,
+            &trust.client,
+            initial.connection,
+            ids,
+            Box::new(move |frame| {
+                scope
+                    .authorize(
+                        trust.id,
+                        &socket,
+                        "agent-enrollment-mcp",
+                        None,
+                        activation_pin,
+                        Some(frame),
+                    )
+                    .ok()
+            }),
+        );
+    }
+    let (signing, recipient) = trust.keys(&directory, false)?;
     if action == "agent-enrollment-request" {
         let bytes = installation_request(
             &directory,
@@ -228,7 +418,7 @@ pub(in crate::setup) fn run(
         saved_activation.is_some(),
     )?;
     let activation = if action == "agent-enrollment-activate" {
-        let bytes = private_input()?;
+        let bytes = input.take().map_or_else(private_input, Ok)?;
         if saved_activation
             .as_ref()
             .is_some_and(|saved| *saved != bytes)
@@ -240,10 +430,23 @@ pub(in crate::setup) fn run(
         saved_activation.ok_or(BAD_RECORD)?
     };
     let mut approved = approval(&trust, request, &activation, recipient.as_bytes())?;
+    if trust
+        .platform
+        .as_ref()
+        .and_then(|scope| scope.expires_at)
+        .is_some_and(|expiry| expiry <= time)
+        && action == "agent-enrollment-activate"
+    {
+        return Err("The reviewed platform grant has expired.");
+    }
     retain(&directory, ACTIVATION_FILE, &activation)?;
     let activation_id = sha256(&activation);
     let unlock = || material(recipient.as_bytes(), request);
-    let mut layout = open_wallet(&directory, &trust, &mut approved, &unlock()?)?;
+    let mut layout = if trust.platform.is_some() && action != "agent-enrollment-activate" {
+        Layout::open(directory.child("dedicated"))?
+    } else {
+        open_wallet(&directory, &trust, &mut approved, &unlock()?)?
+    };
     let prior = read(&directory, INITIAL_FILE, 121)?
         .as_deref()
         .map(InitialSession::decode)
@@ -259,13 +462,14 @@ pub(in crate::setup) fn run(
             |layout, owner| {
                 let [wallet, _, account] = approved.reservation.ids;
                 check_owner(&owner, &approved)?;
-                connection::ensure_grant(
+                connection::ensure_grant_until(
                     &owner,
                     account,
                     &trust.client,
                     Some(connection::Scope::Payments),
                     Some(approved.policy()),
                     Some(derived_request(b"olivine/dedicated/grant", request)),
+                    trust.platform.as_ref().and_then(|scope| scope.expires_at),
                 )?;
                 let client = connection::FundingClient::open(&owner, account, &trust.client)?;
                 let (_, connection) =
@@ -300,6 +504,31 @@ pub(in crate::setup) fn run(
         return first_run::emit(object([("status", string("activationAccepted"))]));
     }
     let ready = read(&directory, READY_FILE, 32)?;
+    if serving {
+        let initial = ready_session(&directory, activation_id)?;
+        let ids = read_platform_binding(&directory, &trust, activation_id, &initial)?;
+        if ids != approved.reservation.ids {
+            return Err(BAD_RECORD);
+        }
+        if connection::monitor_connection(&layout, &trust.client)?.map(|(_, pin)| pin)
+            != Some(initial.connection)
+        {
+            return Err(BAD_RECORD);
+        }
+        if action == "agent-enrollment-serve" {
+            lifecycle::ensure(&layout, trust.runner_peer)?;
+        }
+        let status = layout.status()?;
+        let status = if status.process_state == ProcessState::Locked {
+            unlock_with(&layout, unlock()?)?
+        } else {
+            status
+        };
+        let owner = Owner::unlocked(&layout, status)?;
+        check_owner(&owner, &approved)?;
+        check_serve_clock(owner.call(Command::GetClockStatus))?;
+        return first_run::emit(object([("status", string("authorityReady"))]));
+    }
     if action == "agent-enrollment-report" {
         if ready.as_deref() != Some(activation_id.as_slice()) {
             return Err(WAIT);
@@ -346,8 +575,41 @@ pub(in crate::setup) fn run(
         if ready.as_deref() != Some(activation_id.as_slice()) {
             return Err(WAIT);
         }
-        let bytes = private_input()?;
-        let decision = review_record(&bytes, &signing, activation_id)?;
+        let bytes = input.map_or_else(private_input, Ok)?;
+        let decision = review_record(
+            &bytes,
+            &signing,
+            activation_id,
+            admission.map(mcp::IntentOrigin::tag),
+        )?;
+        if let Some(origin) = admission {
+            let owner = Owner::unlocked(&layout, layout.status()?)?;
+            check_owner(&owner, &approved)?;
+            let [wallet_id, _, account] = approved.reservation.ids;
+            let client = connection::FundingClient::open(&owner, account, &trust.client)?;
+            if connection::monitor_connection(&layout, &trust.client)?.map(|(_, pin)| pin)
+                != Some(prior.connection)
+            {
+                return Err(BAD_RECORD);
+            }
+            let operation = client.read(ReadRequest::GetOperation {
+                wallet_id,
+                selector: OperationSelector::ById(decision.operation),
+            })?;
+            if !origin.owns_payment(&operation, decision.operation) {
+                return Err(BAD_RECORD);
+            }
+            payment::decide_with(
+                layout.profile,
+                owner.context(),
+                decision.decision,
+                decision.operation,
+                decision.digest,
+                sha256(&bytes),
+                |command| owner.call(command),
+            )?;
+            return first_run::emit(object([("status", string("reviewRecorded"))]));
+        }
         let queue =
             PrivateDirectory::open_or_create(directory.child(REVIEWS)).map_err(|_| STORAGE)?;
         retain(&queue, &hex(&decision.operation), &bytes)?;
@@ -402,45 +664,85 @@ pub(in crate::setup) fn run(
     if action == "agent-enrollment-funding" && first_readiness {
         return Err(WAIT);
     }
-    let point = embedded::with_enrollment_owner(
-        &mut layout,
-        trust.runner_peer,
-        unlock()?,
-        |layout, owner| {
+    let expires_at = trust.platform.as_ref().and_then(|scope| scope.expires_at);
+    let check_grant_time = || require_grant_time(expires_at, now()?);
+    let verify_readiness = |layout: &Layout, owner: Owner<'_>| {
+        check_owner(&owner, &approved)?;
+        let [wallet, _, account] = approved.reservation.ids;
+        let (_, connection) =
+            connection::monitor_connection(layout, &trust.client)?.ok_or(BAD_RECORD)?;
+        if connection != prior.connection {
+            return Err(BAD_RECORD);
+        }
+        let client = connection::FundingClient::open(&owner, account, &trust.client)?;
+        if reserve(&client, &trust, &approved, request)? != prior.operation {
+            return Err(BAD_RECORD);
+        }
+        let observe = || {
+            check_grant_time()?;
             check_owner(&owner, &approved)?;
-            let [wallet, _, account] = approved.reservation.ids;
-            let (_, connection) =
+            let (_, pin) =
                 connection::monitor_connection(layout, &trust.client)?.ok_or(BAD_RECORD)?;
-            if connection != prior.connection {
+            if pin != prior.connection {
                 return Err(BAD_RECORD);
             }
-            let client = connection::FundingClient::open(&owner, account, &trust.client)?;
-            if reserve(&client, &trust, &approved, request)? != prior.operation {
+            let point = current(
+                &owner,
+                &client,
+                &trust,
+                &prior,
+                wallet,
+                account,
+                first_readiness,
+            )?;
+            check_grant_time()?;
+            Ok(point)
+        };
+        let prepare = |point| {
+            crate::setup::peer_discovery::verify_pinned_tip(trust.profile, trust.mac_peer, point)
+                .map_err(|_| "The independent BCH peer has yet to verify the same current block. Keep the wallet pending and retry.")?;
+            if action == "agent-enrollment-funding" {
+                return Ok(None);
+            }
+            let (monitor_client, pin) =
+                connection::monitor_connection(layout, &trust.client)?.ok_or(BAD_RECORD)?;
+            if pin != prior.connection {
                 return Err(BAD_RECORD);
             }
-            let deadline = Instant::now() + Duration::from_secs(15);
-            loop {
-                if let Some(point) = current(
-                    &owner,
-                    &client,
-                    &trust,
-                    &prior,
-                    wallet,
-                    account,
-                    first_readiness,
-                )? {
-                    return Ok(point);
-                }
-                if Instant::now() >= deadline {
-                    return Err(WAIT);
-                }
-                std::thread::sleep(Duration::from_millis(250));
-            }
-        },
-    )?;
-    crate::setup::peer_discovery::verify_pinned_tip(trust.profile, trust.mac_peer, point)
-    .map_err(|_| "The independent BCH peer has yet to verify the same current block. Keep the wallet pending and retry.")?;
-    if action == "agent-enrollment-funding" {
+            let offer = monitor_offer(
+                layout,
+                &trust,
+                &approved,
+                &prior,
+                Secret::from_bytes(*signing.as_bytes()),
+                &unlock()?,
+                monitor_client,
+            )?;
+            signed_resume(
+                &directory,
+                &trust,
+                &approved,
+                &prior,
+                activation_id,
+                offer,
+                point,
+            )
+            .map(Some)
+        };
+        verify_publication(Instant::now() + Duration::from_secs(15), observe, prepare)
+    };
+    let reply = if trust.platform.is_some() && !layout.endpoints_absent() {
+        verify_readiness(&layout, Owner::unlocked(&layout, layout.status()?)?)?
+    } else {
+        embedded::with_enrollment_owner(
+            &mut layout,
+            trust.runner_peer,
+            unlock()?,
+            verify_readiness,
+        )?
+    };
+    check_grant_time()?;
+    let Some(reply) = reply else {
         return first_run::emit(object([
             ("status", string("fundingReady")),
             ("network", string(trust.profile.name())),
@@ -453,27 +755,77 @@ pub(in crate::setup) fn run(
                 )),
             ),
         ]));
-    }
-    let (client, _) = connection::monitor_connection(&layout, &trust.client)?.ok_or(BAD_RECORD)?;
-    let offer = monitor_offer(
-        &layout,
-        &trust,
-        &approved,
-        &prior,
-        signing,
-        &unlock()?,
-        client,
-    )?;
-    let base = if let Some(base) = read(&directory, MONITOR_OFFER, 4_096)? {
-        let original = Offer::verify(&base, &trust.runner_signing).map_err(|_| BAD_RECORD)?;
-        if !original.same_account(&offer) {
-            return Err(BAD_RECORD);
-        }
-        base
-    } else {
-        retain(&directory, MONITOR_OFFER, offer.bytes())?;
-        offer.bytes().to_vec()
     };
+    if let Some(offer) = reply.new_offer {
+        retain(&directory, MONITOR_OFFER, &offer)?;
+    }
+    if trust.platform.is_some() {
+        retain_platform_binding(
+            &directory,
+            trust.id,
+            activation_id,
+            &prior,
+            approved.reservation.ids,
+            signing.as_bytes(),
+        )?;
+    }
+    check_grant_time()?;
+    retain(&directory, READY_FILE, &activation_id)?;
+    check_grant_time()?;
+    first_run::emit(object([
+        ("status", string("verifiedSession")),
+        ("signed_reply", string(wire::text(&reply.record))),
+    ]))
+}
+
+fn require_grant_time(expires_at: Option<u64>, time: u64) -> Result<()> {
+    if expires_at.is_some_and(|expiry| expiry <= time) {
+        return Err(EXPIRED_GRANT);
+    }
+    Ok(())
+}
+
+fn verify_publication<T>(
+    deadline: Instant,
+    mut observe: impl FnMut() -> Result<Option<ChainPoint>>,
+    mut prepare: impl FnMut(ChainPoint) -> Result<T>,
+) -> Result<T> {
+    loop {
+        if let Some(point) = observe()? {
+            let result = prepare(point)?;
+            if observe()? == Some(point) {
+                return Ok(result);
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(WAIT);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+struct ResumeReply {
+    record: Vec<u8>,
+    new_offer: Option<Vec<u8>>,
+}
+
+fn signed_resume(
+    directory: &PrivateDirectory,
+    trust: &Trust,
+    approved: &Approved,
+    prior: &InitialSession,
+    activation_id: [u8; 32],
+    offer: Offer,
+    point: ChainPoint,
+) -> Result<ResumeReply> {
+    let base = read(directory, MONITOR_OFFER, 4_096)?;
+    let original = base
+        .as_deref()
+        .map(|bytes| Offer::verify(bytes, &trust.runner_signing))
+        .transpose()
+        .map_err(|_| BAD_RECORD)?;
+    check_resume_offer(&offer, original.as_ref(), approved.policy())?;
+    let new_offer = base.is_none().then(|| offer.bytes().to_vec());
     let encoded_initial = prior.encode();
     let mut reply = Vec::new();
     reply.extend_from_slice(&approved.proof);
@@ -483,8 +835,8 @@ pub(in crate::setup) fn run(
     reply.extend_from_slice(&point.hash);
     reply.push(encoded_initial.len().try_into().map_err(|_| BAD_RECORD)?);
     reply.extend_from_slice(&encoded_initial);
-    reply.extend_from_slice(&base);
-    let (signing, _) = trust.keys(&directory, false)?;
+    reply.extend_from_slice(base.as_deref().unwrap_or_else(|| offer.bytes()));
+    let (signing, _) = trust.keys(directory, false)?;
     let reply = wire::seal(
         wire::REPLY,
         activation_id,
@@ -492,11 +844,32 @@ pub(in crate::setup) fn run(
         signing.as_bytes(),
         &trust.mac_recipient,
     )?;
-    retain(&directory, READY_FILE, &activation_id)?;
-    first_run::emit(object([
-        ("status", string("verifiedSession")),
-        ("signed_reply", string(wire::text(&reply))),
-    ]))
+    Ok(ResumeReply {
+        record: reply,
+        new_offer,
+    })
+}
+
+fn check_resume_offer(current: &Offer, stored: Option<&Offer>, policy: Policy) -> Result<()> {
+    let approved_terms = |offer: &Offer| {
+        offer.permissions.is_some_and(|report| {
+            report.policy == policy
+                && report.status == crate::wallet::monitor::GrantStatus::Active
+                && report.capabilities == connection::Scope::Payments.capabilities()
+                && report.review
+                    == Some(if policy == Policy::ApprovalRequired {
+                        ReviewPreference::Ask
+                    } else {
+                        ReviewPreference::Default
+                    })
+        })
+    };
+    if !approved_terms(current)
+        || stored.is_some_and(|offer| !offer.same_account(current) || !approved_terms(offer))
+    {
+        return Err(BAD_RECORD);
+    }
+    Ok(())
 }
 
 fn monitor_offer(
@@ -615,15 +988,37 @@ fn check_owner(owner: &Owner<'_>, approved: &Approved) -> Result<()> {
     Ok(())
 }
 
+fn check_serve_clock(reply: Result<Reply>) -> Result<()> {
+    match reply
+        .ok()
+        .and_then(|reply| reply.into_clock_accepted().ok())
+    {
+        Some(true) => Ok(()),
+        Some(false) => Err(CLOCK_REJECTED),
+        None => Err(CLOCK_UNVERIFIED),
+    }
+}
+
 struct Review {
     operation: [u8; 16],
     digest: [u8; 32],
     decision: payment::Decision,
 }
 
-fn review_record(bytes: &[u8], signing: &[u8; 33], activation: [u8; 32]) -> Result<Review> {
+fn review_record(
+    bytes: &[u8],
+    signing: &[u8; 33],
+    activation: [u8; 32],
+    origin: Option<[u8; 16]>,
+) -> Result<Review> {
     let mut body = wire::authenticate(bytes, signing)?;
-    if *take::<4>(&mut body)? != *b"OLC1" || *take(&mut body)? != activation {
+    let version = if origin.is_some() { b"OLC2" } else { b"OLC1" };
+    if take::<4>(&mut body)? != version || *take(&mut body)? != activation {
+        return Err(BAD_RECORD);
+    }
+    if let Some(tag) = origin
+        && *take(&mut body)? != tag
+    {
         return Err(BAD_RECORD);
     }
     let operation = *take(&mut body)?;
@@ -648,6 +1043,43 @@ fn review_record(bytes: &[u8], signing: &[u8; 33], activation: [u8; 32]) -> Resu
         digest,
         decision,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn shared_payment_review_cannot_move_to_another_origin_or_activation() {
+    let key = [17; 32];
+    let signing = secp256k1::public_key(&key).unwrap();
+    let original = mcp::IntentOrigin::new([1; 32], [2; 32], [3; 32], [4; 32]).tag();
+    let activation = [5; 32];
+    let mut body = b"OLC2".to_vec();
+    body.extend_from_slice(&activation);
+    body.extend_from_slice(&original);
+    body.extend_from_slice(&[6; 16]); // operation
+    body.extend_from_slice(&[7; 32]); // preview
+    body.extend_from_slice(&(now().unwrap() + 60).to_be_bytes());
+    body.push(1);
+    let record = wire::signed(body.clone(), &key).unwrap();
+    let review = review_record(&record, &signing, activation, Some(original)).unwrap();
+    assert_eq!(review.operation, [6; 16]);
+    assert_eq!(review.digest, [7; 32]);
+    for (caller, channel, intent) in [(9, 3, 4), (2, 9, 4), (2, 3, 9)] {
+        let other =
+            mcp::IntentOrigin::new([1; 32], [caller; 32], [channel; 32], [intent; 32]).tag();
+        assert!(review_record(&record, &signing, activation, Some(other)).is_err());
+    }
+    assert!(review_record(&record, &signing, [10; 32], Some(original)).is_err());
+    assert!(review_record(&record, &signing, activation, None).is_err());
+    let mut legacy = b"OLC1".to_vec();
+    legacy.extend_from_slice(&activation);
+    legacy.extend_from_slice(&body[52..]);
+    let legacy = wire::signed(legacy, &key).unwrap();
+    assert!(review_record(&legacy, &signing, activation, None).is_ok());
+    assert!(review_record(&legacy, &signing, activation, Some(original)).is_err());
+    body[68] ^= 1; // a change to the reviewed preview
+    let mut tampered = record.clone();
+    tampered[..body.len()].copy_from_slice(&body);
+    assert!(review_record(&tampered, &signing, activation, Some(original)).is_err());
 }
 
 fn follow_reviews(
@@ -675,7 +1107,7 @@ fn follow_reviews(
                 let Ok(Some(bytes)) = read(&queue, name, 256) else {
                     continue;
                 };
-                let Ok(review) = review_record(&bytes, &signing, activation) else {
+                let Ok(review) = review_record(&bytes, &signing, activation, None) else {
                     continue;
                 };
                 if review.operation != operation {
@@ -842,7 +1274,163 @@ fn gap_only_position(before: Option<[u8; 41]>, after: Option<[u8; 41]>) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wallet_scan::ReceiptBook;
+    use crate::{local_protocol::decode_reply, wallet_scan::ReceiptBook};
+
+    #[test]
+    fn shared_serve_clock_requires_an_explicit_authenticated_observation() {
+        let reply = |bytes: &[u8]| Ok(decode_reply(bytes).unwrap());
+        assert_eq!(
+            check_serve_clock(reply(
+                br#"{"version":1,"id":"clock","result":{"clock_status":"accepted"}}"#
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            check_serve_clock(reply(
+                br#"{"version":1,"id":"clock","result":{"clock_status":"notAccepted"}}"#
+            )),
+            Err(CLOCK_REJECTED)
+        );
+        for unavailable in [
+            Err("The owner connection ended."),
+            reply(br#"{"version":1,"id":"clock","error":{"code":"unavailable","message":"Unavailable.","operation_id":null}}"#),
+            reply(br#"{"version":1,"id":"clock","result":{"clock_status":"notAccepted","extra":true}}"#),
+            reply(br#"{"version":1,"id":"clock","result":{"revoked":true}}"#),
+        ] {
+            assert_eq!(check_serve_clock(unavailable), Err(CLOCK_UNVERIFIED));
+        }
+    }
+
+    #[test]
+    fn publication_rechecks_the_grant_after_the_witness_wait() {
+        let checked_at = std::cell::Cell::new(99);
+        let block = ChainPoint {
+            height: 40,
+            hash: [40; 32],
+        };
+        for result in ["fundingReady", "verifiedSession"] {
+            checked_at.set(99);
+            assert_eq!(
+                verify_publication(
+                    Instant::now(),
+                    || {
+                        require_grant_time(Some(100), checked_at.get())?;
+                        Ok(Some(block))
+                    },
+                    |_| {
+                        checked_at.set(100);
+                        Ok(result)
+                    },
+                ),
+                Err("The reviewed platform grant has expired."),
+            );
+        }
+    }
+
+    #[test]
+    fn publication_corroborates_an_advanced_tip_before_returning_it() {
+        let earlier = ChainPoint {
+            height: 40,
+            hash: [40; 32],
+        };
+        let later = ChainPoint {
+            height: 41,
+            hash: [41; 32],
+        };
+        let selected = std::cell::Cell::new(earlier);
+        let mut witnessed = Vec::new();
+        let published = verify_publication(
+            Instant::now() + Duration::from_secs(2),
+            || Ok(Some(selected.get())),
+            |point| {
+                witnessed.push(point);
+                selected.set(later);
+                Ok(point)
+            },
+        )
+        .unwrap();
+        assert_eq!(witnessed, [earlier, later]);
+        assert_eq!(published, later);
+    }
+
+    #[test]
+    fn resume_uses_only_original_offers_with_current_approved_terms() {
+        use crate::wallet::monitor::{Account, GrantStatus, Permissions};
+
+        let key = crate::bip32::PublicKey::new(secp256k1::public_key(&[11; 32]).unwrap(), [12; 32])
+            .unwrap();
+        let address = key.child(0).unwrap().child(0).unwrap().public_key();
+        let make = |reported_at, status, policy, review, history_start| {
+            delegated_offer(
+                Secret::from_bytes([13; 32]),
+                Profile::Chipnet,
+                "Local Client",
+                "wallet-client",
+                &Account {
+                    wallet_id: [14; 16],
+                    account_id: [15; 16],
+                    generation: [16; 16],
+                    operation_id: [17; 16],
+                    child_index: 0,
+                    address_hash: cashaddr::hash160(&address),
+                    path: AccountPath::for_network(true),
+                    key,
+                    history_start: Some(history_start),
+                    principal: Some([18; 16]),
+                    permissions: Some(Permissions {
+                        reported_at,
+                        policy,
+                        status,
+                        capabilities: if status == GrantStatus::Active {
+                            connection::Scope::Payments.capabilities()
+                        } else {
+                            0
+                        },
+                        review: Some(review),
+                    }),
+                },
+            )
+            .unwrap()
+        };
+        let first = Profile::Chipnet.checkpoint_height();
+        let policy = Policy::Autonomous;
+        let fresh = make(
+            200,
+            GrantStatus::Active,
+            policy,
+            ReviewPreference::Default,
+            first + 1,
+        );
+        let old = make(
+            100,
+            GrantStatus::Active,
+            policy,
+            ReviewPreference::Default,
+            first,
+        );
+        assert_ne!(fresh.bytes(), old.bytes());
+        assert!(check_resume_offer(&fresh, Some(&old), policy).is_ok());
+        for stale in [
+            make(
+                100,
+                GrantStatus::Expired,
+                policy,
+                ReviewPreference::Default,
+                first,
+            ),
+            make(
+                100,
+                GrantStatus::Active,
+                Policy::ApprovalRequired,
+                ReviewPreference::Ask,
+                first,
+            ),
+        ] {
+            assert!(stale.same_account(&fresh));
+            assert!(check_resume_offer(&fresh, Some(&stale), policy).is_err());
+            assert!(check_resume_offer(&stale, None, policy).is_err());
+        }
+    }
 
     #[test]
     fn one_receipt_gap_preserves_the_original_scope_and_revision() {

@@ -28,6 +28,78 @@ fn request_key_prints_one_fresh_lowercase_key_without_wallet_access() {
     assert_eq!(extra.status.code(), Some(2));
     assert!(extra.stdout.is_empty());
 }
+
+#[test]
+fn protected_cutover_probe_holds_both_writers_until_its_parent_closes() {
+    use std::io::Read as _;
+
+    let parent = Temporary::new();
+    let state = parent.0.join("dedicated");
+    init_wallet(&state, Profile::Chipnet);
+    let mut probe = setup(&state, "__protected-writers-idle", &[]);
+    let mut guard = probe
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut marker = [0];
+    guard
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut marker)
+        .unwrap();
+    assert_eq!(marker, [0xa2]);
+
+    let wallet = state.join("wallet/wallet.lock");
+    let headers = state.join("headers.dat.lock");
+    for path in [&wallet, &headers] {
+        let contender = fs::File::open(path).unwrap();
+        assert!(matches!(
+            contender.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+    }
+
+    drop(guard.stdin.take());
+    assert!(guard.wait().unwrap().success());
+
+    // The real foreground writer keeps the supervisor's lease after the
+    // spawning process has closed its own copy.
+    let lease_path = parent.0.join("writer-lease");
+    fs::write(&lease_path, []).unwrap();
+    let lease = fs::File::open(&lease_path).unwrap();
+    lease.try_lock().unwrap();
+    let mut launch = setup(&state, "serve", &["--peer", "127.0.0.1:0"]);
+    launch.stdin(Stdio::from(lease));
+    let authority = Process::spawn(launch);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !state.join("wallet/agent.sock").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "foreground authority did not start"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    let cutover = fs::File::open(&lease_path).unwrap();
+    assert!(matches!(
+        cutover.try_lock(),
+        Err(fs::TryLockError::WouldBlock)
+    ));
+    let refused = probe
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+    stop_runtime(&state, authority);
+    cutover.try_lock().unwrap();
+
+    let direct = setup(&state, "protected-selection", &[]).output().unwrap();
+    assert!(!direct.status.success());
+    assert!(direct.stdout.is_empty());
+}
 use std::os::unix::fs::FileTypeExt;
 
 pub(super) fn setup(state: &Path, action: &str, args: &[&str]) -> Command {

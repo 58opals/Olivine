@@ -2,9 +2,13 @@
 
 #[cfg(target_os = "macos")]
 pub(super) mod owner;
+mod platform;
 mod runner;
+pub(super) mod selector;
 #[cfg(test)]
 mod tests;
+mod update;
+mod update_exchange;
 mod wire;
 
 #[cfg(target_os = "macos")]
@@ -133,12 +137,17 @@ struct Trust {
     uid: u32,
     runner_peer: SocketAddr,
     mac_peer: SocketAddr,
+    platform: Option<platform::Scope>,
 }
 
 impl Trust {
     fn read(directory: &PrivateDirectory) -> Result<Self> {
         let bytes = read(directory, SCOPE, MAX_SCOPE)?.ok_or(NO_TRUST)?;
-        let value = json::parse(&bytes, Limits::WIRE).map_err(|_| NO_TRUST)?;
+        Self::parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        let value = json::parse(bytes, Limits::WIRE).map_err(|_| NO_TRUST)?;
         let text = |name| string_field(&value, name).ok_or(NO_TRUST);
         let fixed32 = |name| unhex::<32>(text(name)?).map_err(|_| NO_TRUST);
         let pinned = |name| {
@@ -171,15 +180,47 @@ impl Trust {
         let uid = text("isolated_uid")?.parse::<u32>().map_err(|_| NO_TRUST)?;
         let runner_peer = peer("runner_peer")?;
         let mac_peer = peer("mac_peer")?;
-        if text("schema")? != "1"
-            || text("isolation")? != "dedicated-uid"
-            || [
-                fixed32("owner")?,
-                fixed32("chat")?,
-                fixed32("installation_id")?,
-                launcher,
-            ]
-            .contains(&[0; 32])
+        let owner = fixed32("owner")?;
+        let channel = fixed32("chat")?;
+        let installation_id = fixed32("installation_id")?;
+        let platform = match text("schema")? {
+            "1" if ["platform_id", "access_signing", "grant_expires_at"]
+                .iter()
+                .all(|name| field(&value, name).is_none()) =>
+            {
+                None
+            }
+            "2" => {
+                let platform_id = fixed32("platform_id")?;
+                let access_signing = pinned("access_signing")?;
+                let expires_at = field(&value, "grant_expires_at")
+                    .map(|_| {
+                        text("grant_expires_at")?
+                            .parse::<u64>()
+                            .ok()
+                            .filter(|time| (1..=253_402_300_799).contains(time))
+                            .ok_or(NO_TRUST)
+                    })
+                    .transpose()?;
+                if platform_id == [0; 32]
+                    || [Some(mac_signing), Some(runner_signing), review_signing]
+                        .contains(&Some(access_signing))
+                {
+                    return Err(NO_TRUST);
+                }
+                Some(platform::Scope {
+                    owner,
+                    channel,
+                    platform_id,
+                    installation_id,
+                    access_signing,
+                    expires_at,
+                })
+            }
+            _ => return Err(NO_TRUST),
+        };
+        if text("isolation")? != "dedicated-uid"
+            || [owner, channel, installation_id, launcher].contains(&[0; 32])
             || uid == 0
             || mac_signing == runner_signing
             || mac_recipient == runner_recipient
@@ -194,7 +235,7 @@ impl Trust {
             return Err(NO_TRUST);
         }
         Ok(Self {
-            id: sha256(&bytes),
+            id: sha256(bytes),
             mac_signing,
             mac_recipient,
             runner_signing,
@@ -207,6 +248,7 @@ impl Trust {
             uid,
             runner_peer,
             mac_peer,
+            platform,
         })
     }
 

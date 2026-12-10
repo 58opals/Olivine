@@ -289,6 +289,33 @@ pub(crate) fn supports_next(chain: &Chain) -> bool {
     tip_context(chain).is_some_and(|tip| tip.supported)
 }
 
+/// Timing evidence for a successfully verified live header observation.
+#[derive(Clone)]
+pub(crate) struct CurrentHeaderObservation {
+    tip_timestamp: u64,
+    observed: Sample,
+    checked: Sample,
+}
+
+impl CurrentHeaderObservation {
+    fn is_current_at(&self, now: &Sample) -> bool {
+        let elapsed = now.elapsed_since(&self.observed);
+        observation_current(
+            now.utc(),
+            self.tip_timestamp,
+            elapsed.map(|(utc, _)| utc),
+            elapsed.map(|(_, monotonic)| monotonic),
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn is_current(&self) -> bool {
+        self.checked
+            .refresh(self.checked.utc())
+            .is_ok_and(|now| self.is_current_at(&now))
+    }
+}
+
 /// Check a live terminal header observation before any wallet bodies are
 /// scanned. The synchronizer authenticates the source and terminal response.
 pub(crate) fn header_observation_current(
@@ -297,18 +324,27 @@ pub(crate) fn header_observation_current(
     observed: &Sample,
     now: &Sample,
 ) -> bool {
-    let Some(tip) = tip_context(chain) else {
-        return false;
+    current_header_observation(chain, point, observed, now).is_some()
+}
+
+pub(crate) fn current_header_observation(
+    chain: &Chain,
+    point: ChainPoint,
+    observed: &Sample,
+    now: &Sample,
+) -> Option<CurrentHeaderObservation> {
+    let tip = tip_context(chain)?;
+    if tip.point != point || !tip.supported {
+        return None;
+    }
+    let evidence = CurrentHeaderObservation {
+        tip_timestamp: tip.timestamp,
+        observed: observed.clone(),
+        checked: now.clone(),
     };
-    let elapsed = now.elapsed_since(observed);
-    tip.point == point
-        && tip.supported
-        && observation_current(
-            now.utc(),
-            tip.timestamp,
-            elapsed.map(|(utc, _)| utc),
-            elapsed.map(|(_, monotonic)| monotonic),
-        )
+    evidence
+        .is_current_at(&evidence.checked)
+        .then_some(evidence)
 }
 
 fn tip_context(chain: &Chain) -> Option<TipContext> {
@@ -453,6 +489,35 @@ fn evaluate_policy(facts: Facts) -> Evaluation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn watch_observation_expires_at_read_without_renewing_its_original_sample() {
+        let anchor = Instant::now();
+        let utc = Duration::from_secs(20_000);
+        let mut clock = runtime_clock::ClockMonitor::start_at(0, Some(utc), anchor).unwrap();
+        let observed = clock.sample_at(0, Some(utc), anchor).unwrap();
+        let elapsed = Duration::from_secs(1);
+        let checked = clock
+            .sample_at(0, Some(utc + elapsed), anchor + elapsed)
+            .unwrap();
+        let observation = CurrentHeaderObservation {
+            tip_timestamp: 19_900,
+            observed,
+            checked,
+        };
+        let boundary = Duration::from_secs(60);
+        let last_current = clock
+            .sample_at(0, Some(utc + boundary), anchor + boundary)
+            .unwrap();
+        assert!(observation.is_current_at(&last_current));
+        // The last read must not turn into a new observation for the next read.
+        let after = boundary + Duration::from_nanos(1);
+        let expired = clock
+            .sample_at(0, Some(utc + after), anchor + after)
+            .unwrap();
+        assert!(!observation.is_current_at(&expired));
+    }
 
     #[test]
     fn independent_fixed_policy_boundaries_use_the_actual_eligibility_kernel() {

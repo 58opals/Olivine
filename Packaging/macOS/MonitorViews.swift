@@ -288,11 +288,6 @@ struct MonitorWindow: View {
             activationCopy = copyActivationMessage(record)
             session.enrollmentCopy = nil
         }
-        .onChange(of: session.enrollment?.stage) {
-            if session.enrollment?.stage == .ready && navigation.sheet == .addAgent {
-                navigation.sheet = nil
-            }
-        }
         .onChange(of: session.allActivity != nil && !session.isBusy, initial: true) {
             guard !session.isBusy, !restoredSelection, let activity = session.allActivity else { return }
             restoredSelection = true
@@ -423,7 +418,6 @@ struct MonitorWindow: View {
                     if let encoded = updated.encoded() { savedSymbolColors = encoded }
                 },
                 combined: session.allActivity,
-                readyToReceive: session.enrollment?.stage == .ready && session.enrollment?.monitorId == monitor.name,
                 send: { action, fields in
                     guard session.monitor?.name == monitor.name else { return }
                     session.send(action, fields)
@@ -482,9 +476,39 @@ struct MonitorWindow: View {
             case .earlierMonitors, .importMonitor:
                 MonitorAdmissionsView(route: route, session: session, showAllActivity: { select(.allActivity) })
             case .manageWallet, .restoreWallet, .pairWallet:
-                OwnerWalletForm(route: route, session: session)
+                if let access = session.ownerAccess {
+                    OwnerWalletForm(route: route, session: session, access: access)
+                } else {
+                    ownerSessionRequired(route)
+                }
+            case .recoverFunds:
+                if let access = session.ownerAccess {
+                    OwnerRecoveryView(wallets: session.names, access: access, refreshWallets: session.retryMonitor)
+                } else {
+                    ownerSessionRequired(route)
+                }
+            case .reviewUpdate:
+                ExecutableUpdateView(session: session)
             }
         }
+    }
+
+    private func ownerSessionRequired(_ route: MonitorManagementRoute) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(route.title).font(.title2)
+            Text("This window cannot open a separate owner wallet session. Open a verified copy of Olivine in your trusted owner environment and choose this action under Management.")
+            if route == .recoverFunds {
+                Text("After runner loss, use your own backup to restore a restricted wallet there before choosing Recover Wallet Funds.")
+            }
+            HStack {
+                Spacer()
+                Button("Done") { navigation.sheet = nil }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding()
+        .frame(maxWidth: 460)
+        .presentationSizing(.form)
     }
 
     private func select(_ destination: MonitorDestination) {
@@ -589,7 +613,6 @@ private struct MonitorAccountView: View {
     let symbolColor: MonitorSymbolAssignment
     let chooseSymbolColor: @MainActor @Sendable (MonitorSymbolColor?) -> Void
     let combined: AllMonitorActivity?
-    let readyToReceive: Bool
     let send: (String, [String: String]) -> Void
     let lockRecovery: () -> Void
 
@@ -633,10 +656,8 @@ private struct MonitorAccountView: View {
         let rows = monitor.transactions.map { transaction in
             ActivityRow(transaction, monitor: monitor, combined: sameNetwork.first { $0.id == transaction.id })
         }
-        let ready = rows.isEmpty && readyToReceive && monitor.status == .connected
-        let title = ready ? "Ready to Receive" : (monitor.height == nil ? monitor.activityStatusTitle : "No Verified Activity")
+        let title = monitor.height == nil ? monitor.activityStatusTitle : "No Verified Activity"
         return ActivityPane(rows: rows, emptyTitle: title,
-                            emptyMessage: ready ? "Ask for the original receive address in the private chat." : nil,
                             browsing: $navigation.browsing) {
             ActivityBalance(title: monitor.balanceTitle, amount: monitor.confirmed)
             if monitor.status != .connected {
@@ -715,14 +736,16 @@ private struct MonitorAccountView: View {
                 LabeledContent("Network", value: networkTitle(monitor.network))
                 LabeledContent("Derivation path") { selectable(monitor.path) }
                 if !monitor.receiveAddress.isEmpty {
-                    DisclosureGroup("Original Receive Request") {
-                        LabeledContent("Verified address") { selectable(monitor.receiveAddress) }
+                    DisclosureGroup("Recorded Addresses") {
+                        LabeledContent("Original receive address") { selectable(monitor.receiveAddress) }
                         if let receive = monitor.receivePreview, receive != monitor.receiveAddress {
-                            LabeledContent("First receive address") { selectable(receive) }
+                            LabeledContent("Receive index 0") { selectable(receive) }
                         }
                         if let change = monitor.changePreview {
-                            LabeledContent("First change address") { selectable(change) }
+                            LabeledContent("Change index 0") { selectable(change) }
                         }
+                        Text("For first funding, ask the installation to verify the current funding address.")
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

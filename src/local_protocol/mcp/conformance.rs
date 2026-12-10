@@ -669,6 +669,29 @@ fn escaped_projection_respects_the_text_and_payload_limits() {
 }
 
 #[test]
+fn modern_cache_fields_share_the_frame_limit() {
+    const EMPTY: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","contents":["","","",""],"ttlMs":0,"cacheScope":"private"}}"#;
+    const CHUNK: usize = 65_520;
+    let id = RequestId(super::Id::Integer(1), super::Protocol::Modern);
+    let limit = crate::local_protocol::MAX_FRAME_BYTES;
+    let contents = |len| {
+        super::object([(
+            "contents",
+            Value::Array(
+                [CHUNK, CHUNK, CHUNK, len]
+                    .map(|size| Value::String("x".repeat(size)))
+                    .into(),
+            ),
+        )])
+    };
+    let last = limit - EMPTY.len() - 3 * CHUNK;
+    let output = super::cacheable_result(&id, contents(last)).unwrap();
+    assert_eq!(output.as_bytes().len(), limit + 1);
+    assert_eq!(output.as_bytes().last(), Some(&b'\n'));
+    assert!(super::cacheable_result(&id, contents(last + 1)).is_err());
+}
+
+#[test]
 fn maximum_input_preview_remains_a_successful_public_result() {
     let input = br#"{"jsonrpc":"2.0","id":"preview","method":"tools/call","params":{"name":"get_operation","arguments":{"wallet_id":"000102030405060708090a0b0c0d0e0f","operation_id":"51515151515151515151515151515151"}}}"#;
     let Event::Call { id, request } = ready_session().receive(input) else {

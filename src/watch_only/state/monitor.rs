@@ -3,7 +3,10 @@
 use super::{ChainPoint, Profile, State, Status, Totals, TransactionRecord, Watch};
 #[cfg(target_os = "macos")]
 use crate::wallet_scan::{OwnedOutpoint, TransactionOwnership};
-use crate::{runtime_clock::Sample, wallet_freshness::header_observation_current};
+use crate::{
+    runtime_clock::Sample,
+    wallet_freshness::{CurrentHeaderObservation, current_header_observation},
+};
 
 #[cfg(target_os = "macos")]
 use std::{collections::BTreeMap, sync::Arc};
@@ -140,24 +143,30 @@ impl Monitor {
     }
 
     pub fn refresh(&mut self) -> MonitorActivity {
+        self.refresh_with_observation().0
+    }
+
+    pub(crate) fn refresh_with_observation(
+        &mut self,
+    ) -> (MonitorActivity, Option<CurrentHeaderObservation>) {
         let previous = self.progress();
         let result = self.0.refresh_checked();
         let made_progress = self.progress() != previous;
-        let status = match result {
-            Ok(()) => match self.0.monitor_is_current() {
-                Ok(true) => MonitorStatus::Current,
-                Ok(false) => MonitorStatus::Stale,
-                Err(_) => MonitorStatus::Unavailable,
+        let (status, observation) = match result {
+            Ok(()) => match self.0.current_observation() {
+                Ok(Some(observation)) => (MonitorStatus::Current, Some(observation)),
+                Ok(None) => (MonitorStatus::Stale, None),
+                Err(_) => (MonitorStatus::Unavailable, None),
             },
-            Err(Status::Disconnected) => MonitorStatus::Disconnected,
-            Err(Status::Incomplete) => MonitorStatus::Incomplete,
+            Err(Status::Disconnected) => (MonitorStatus::Disconnected, None),
+            Err(Status::Incomplete) => (MonitorStatus::Incomplete, None),
             // A receive budget can expire after committing valid records.
-            Err(Status::Unsupported) if made_progress => MonitorStatus::Incomplete,
-            Err(_) => MonitorStatus::Unavailable,
+            Err(Status::Unsupported) if made_progress => (MonitorStatus::Incomplete, None),
+            Err(_) => (MonitorStatus::Unavailable, None),
         };
         let mut activity = self.activity(status);
         activity.made_progress = made_progress;
-        activity
+        (activity, observation)
     }
 
     pub(crate) fn activity(&self, status: MonitorStatus) -> MonitorActivity {
@@ -237,7 +246,7 @@ impl State {
             .map_or(0, |observation| observation.checked_utc)
     }
 
-    fn monitor_is_current(&mut self) -> Result<bool, Status> {
+    fn current_observation(&mut self) -> Result<Option<CurrentHeaderObservation>, Status> {
         let monitor = self.monitor.as_ref().ok_or(Status::Uncertain)?;
         let observation = monitor.observation.as_ref().ok_or(Status::Uncertain)?;
         let checked = monitor.checked.as_ref().ok_or(Status::Uncertain)?;
@@ -245,7 +254,7 @@ impl State {
             .clock
             .sample(checked.utc())
             .map_err(|_| Status::Uncertain)?;
-        Ok(header_observation_current(
+        Ok(current_header_observation(
             &self.chain,
             observation.selected_tip,
             checked,

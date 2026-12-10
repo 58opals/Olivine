@@ -14,7 +14,7 @@ use crate::{
     synchronization,
     wallet::{
         Error, Wallet,
-        recovery_sweep::{Report, Status},
+        recovery_sweep::{Approval, Report, Status},
     },
     wallet_scan::ChainPoint,
     wallet_state::{hex, unhex},
@@ -85,13 +85,13 @@ fn parse_id<const N: usize>(value: &OsStr) -> Result<[u8; N]> {
         .ok_or("Enter the exact lowercase hexadecimal identifier from the sweep preview.")
 }
 
-fn unlock(layout: &Layout, phrase: UnlockMaterial) -> Result<Wallet> {
+pub(super) fn unlock(layout: &Layout, phrase: &[u8]) -> Result<Wallet> {
     layout.check_existing()?;
     let mut wallet = Wallet::open(&layout.wallet(), layout.profile).map_err(
         |_| "Could not open the wallet locally. Stop its running authority and keep its files.",
     )?;
     wallet
-        .unlock(phrase.as_bytes())
+        .unlock(phrase)
         .map_err(|_| "Could not unlock the selected wallet.")?;
     Ok(wallet)
 }
@@ -128,7 +128,7 @@ fn open_destination(path: PathBuf, phrase: Option<UnlockMaterial>) -> Result<Wal
     } else {
         create_layout(path, Profile::Mainnet, false, phrase.as_bytes())?
     };
-    unlock(&destination, phrase)
+    unlock(&destination, phrase.as_bytes())
 }
 
 pub(super) fn run(layout: &Layout, options: Options, terminal: TerminalInput<'_>) -> Result<()> {
@@ -176,7 +176,7 @@ pub(super) fn run(layout: &Layout, options: Options, terminal: TerminalInput<'_>
     let context = checkpoint_context(layout.profile)?;
     let mut chain = ChainStore::open(&layout.headers(), layout.profile, &context)
         .map_err(|_| "Cannot acquire the contextual store. Stop the authority before recovery.")?;
-    let mut wallet = unlock(layout, source_phrase)?;
+    let mut wallet = unlock(layout, source_phrase.as_bytes())?;
     wallet.check_recovery_sweep_source().map_err(|_| {
         "Select a restricted backup restore without client grants. Use a separately seeded owner wallet as the destination."
     })?;
@@ -195,6 +195,7 @@ pub(super) fn run(layout: &Layout, options: Options, terminal: TerminalInput<'_>
         &mut wallet,
         &layout.wallet(),
         &mut clock,
+        || false,
     );
     let tip = match live {
         Ok(Some(tip)) => tip,
@@ -226,10 +227,16 @@ pub(super) fn run(layout: &Layout, options: Options, terminal: TerminalInput<'_>
             &chain,
             &tip,
             &mut clock,
+            false,
         ),
-        Some(Action::Approve(digest)) => {
-            wallet.approve_recovery_sweep(&chain, &tip, &mut clock, options.peer, digest)
-        }
+        Some(Action::Approve(digest)) => wallet.approve_recovery_sweep(
+            &chain,
+            &tip,
+            &mut clock,
+            options.peer,
+            digest,
+            Approval::Cli,
+        ),
         Some(Action::Read(operation)) => {
             wallet.read_recovery_sweep(&chain, &tip, &mut clock, operation)
         }
@@ -287,21 +294,7 @@ fn pending_scan(wallet: &Wallet, json: bool, status: &str, detail: &str) -> Resu
         .recovery_sweep_progress()
         .map_err(|_| "The recovery state could not be verified. Preserve its files and reopen.")?;
     if json {
-        write_json(object([
-            ("status", string(status)),
-            ("detail", string(detail)),
-            ("selected_tip", point(view.selected_tip)),
-            ("scanned_tip", view.scan_tip.map_or(Value::Null, point)),
-            ("scan_complete", Value::Bool(view.scan_complete)),
-            (
-                "receive_end_exclusive",
-                Value::Number(receive_end.to_string()),
-            ),
-            (
-                "change_end_exclusive",
-                Value::Number(change_end.to_string()),
-            ),
-        ]))
+        write_json(scan_value(status, detail, view, receive_end, change_end))
     } else {
         let scanned = view
             .scan_tip
@@ -309,6 +302,30 @@ fn pending_scan(wallet: &Wallet, json: bool, status: &str, detail: &str) -> Resu
         output(format!("{detail}\nSaved selected height {}. Saved scanned height {}. Watched indices below {} for receive and {} for change.\n",
             view.selected_tip.height, scanned, receive_end, change_end).as_bytes())
     }
+}
+
+pub(super) fn scan_value(
+    status: &str,
+    detail: &str,
+    view: crate::wallet::ScanView,
+    receive_end: u32,
+    change_end: u32,
+) -> Value {
+    object([
+        ("status", string(status)),
+        ("detail", string(detail)),
+        ("selected_tip", point(view.selected_tip)),
+        ("scanned_tip", view.scan_tip.map_or(Value::Null, point)),
+        ("scan_complete", Value::Bool(view.scan_complete)),
+        (
+            "receive_end_exclusive",
+            Value::Number(receive_end.to_string()),
+        ),
+        (
+            "change_end_exclusive",
+            Value::Number(change_end.to_string()),
+        ),
+    ])
 }
 
 fn pending(json: bool, status: &str, detail: &str) -> Result<()> {
@@ -338,7 +355,7 @@ fn write_json(value: Value) -> Result<()> {
     output(&bytes)
 }
 
-fn display(report: Report, json: bool) -> Result<()> {
+pub(super) fn report_value(report: &Report) -> Result<Value> {
     let preview = &report.preview;
     let operation = hex(&preview.operation_id);
     let digest = hex(&preview
@@ -353,40 +370,50 @@ fn display(report: Report, json: bool) -> Result<()> {
         Status::Confirmed(point) | Status::Conflicted(point) => Some(point),
         _ => None,
     };
+    Ok(object([
+        ("status", string(report.status.name())),
+        ("operation_id", string(operation)),
+        ("preview_digest", string(digest)),
+        ("destination", string(&preview.recipient)),
+        ("amount_sat", string(preview.amount_sat.to_string())),
+        ("fee_sat", string(preview.fee_sat.to_string())),
+        ("total_debit_sat", string(total.to_string())),
+        ("txid", txid.map_or(Value::Null, string)),
+        ("attempts", Value::Number(report.attempts.to_string())),
+        ("tip", point(report.tip)),
+        ("supporting_block", support.map_or(Value::Null, point)),
+        (
+            "coverage",
+            object([
+                (
+                    "first_height",
+                    Value::Number(report.first_height.to_string()),
+                ),
+                (
+                    "receive_end_exclusive",
+                    Value::Number(report.receive_end.to_string()),
+                ),
+                (
+                    "change_end_exclusive",
+                    Value::Number(report.change_end.to_string()),
+                ),
+                ("immature_sat", string(report.immature_sat.to_string())),
+                ("token_output_sat", string(report.token_sat.to_string())),
+            ]),
+        ),
+    ]))
+}
+
+fn display(report: Report, json: bool) -> Result<()> {
     if json {
-        return write_json(object([
-            ("status", string(report.status.name())),
-            ("operation_id", string(operation)),
-            ("preview_digest", string(digest)),
-            ("destination", string(&preview.recipient)),
-            ("amount_sat", string(preview.amount_sat.to_string())),
-            ("fee_sat", string(preview.fee_sat.to_string())),
-            ("total_debit_sat", string(total.to_string())),
-            ("txid", txid.map_or(Value::Null, string)),
-            ("attempts", Value::Number(report.attempts.to_string())),
-            ("tip", point(report.tip)),
-            ("supporting_block", support.map_or(Value::Null, point)),
-            (
-                "coverage",
-                object([
-                    (
-                        "first_height",
-                        Value::Number(report.first_height.to_string()),
-                    ),
-                    (
-                        "receive_end_exclusive",
-                        Value::Number(report.receive_end.to_string()),
-                    ),
-                    (
-                        "change_end_exclusive",
-                        Value::Number(report.change_end.to_string()),
-                    ),
-                    ("immature_sat", string(report.immature_sat.to_string())),
-                    ("token_output_sat", string(report.token_sat.to_string())),
-                ]),
-            ),
-        ]));
+        return write_json(report_value(&report)?);
     }
+    let preview = &report.preview;
+    let operation = hex(&preview.operation_id);
+    let digest = hex(&preview
+        .digest()
+        .map_err(|_| "Could not authenticate the quote.")?);
+    let total = preview.amount_sat + preview.fee_sat;
     let detail = match report.status {
         Status::Prepared => {
             "Back up the new wallet's 24 words before approving. Review the amounts and destination, then use --approve with the exact quote digest. The quote expires after five minutes."

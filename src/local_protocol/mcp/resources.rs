@@ -48,7 +48,7 @@ impl Resource {
     }
 
     pub(super) fn content(self, id: &RequestId, data: Value) -> Result<Output> {
-        result_output(
+        cacheable_result(
             id,
             object([(
                 "contents",
@@ -72,7 +72,7 @@ impl Resource {
         )
         .expect("fixed resource URI");
         bytes.push(b'\n');
-        Output(bytes)
+        Output { bytes, id: None }
     }
 }
 

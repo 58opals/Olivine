@@ -246,6 +246,12 @@ impl Reply {
             Outcome::Success(_) => None,
         }
     }
+    pub(crate) fn data(&self) -> Option<&Value> {
+        match &self.outcome {
+            Outcome::Success(data) => Some(data),
+            Outcome::Error(_) => None,
+        }
+    }
     pub(crate) fn validate_recovery_discovery(
         &self,
         profile: Profile,

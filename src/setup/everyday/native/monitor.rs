@@ -44,6 +44,8 @@ pub(super) struct Session {
     enrollment: owner::Session,
     enrollment_watch: Option<Selected>,
     recovery_proof: Option<String>,
+    executable_update: Option<Value>,
+    executable_update_automatic: Option<bool>,
     notice: Option<&'static str>,
     home: Option<PathBuf>,
     relay: Option<relay::Worker>,
@@ -63,6 +65,8 @@ impl Session {
             enrollment: owner::Session::default(),
             enrollment_watch: None,
             recovery_proof: None,
+            executable_update: None,
+            executable_update_automatic: None,
             notice: None,
             home,
             relay: None,
@@ -80,6 +84,8 @@ impl Session {
         form: &ProtectedForm,
     ) -> Result<()> {
         self.recovery_proof = None;
+        self.executable_update = None;
+        self.executable_update_automatic = None;
         self.notice = None;
         if action.starts_with("monitor_enrollment_") {
             if !self.watching_all {
@@ -209,7 +215,7 @@ impl Session {
                 root.verify().map_err(|_| PROFILE_ERROR)?;
                 self.selected()?.restore_recovery(form, root.child(name))?;
                 self.notice = Some(
-                    "The restored wallet is locked and restricted. Use Open a Wallet to continue owner recovery.",
+                    "The restored wallet is locked and restricted. Use Recover Wallet Funds in Management to continue.",
                 );
             }
             "monitor_receipt_import" if form.has_only(&["action", "receipt"]) => {
@@ -229,6 +235,33 @@ impl Session {
                         .map_err(|_| error)?;
                 }
                 self.notice = Some("Authenticated report saved.");
+            }
+            "monitor_update_open"
+            | "monitor_update_stage"
+            | "monitor_update_status"
+            | "monitor_update_approve" => {
+                self.executable_update_automatic = Some(true);
+                let delivery = owner::UpdateDelivery::current()?;
+                if delivery.is_none() && form.get("automatic") != Some("yes") {
+                    self.executable_update_automatic = Some(false);
+                }
+                let selected = &self.selected()?.offer;
+                let update = match delivery {
+                    Some(delivery) => {
+                        owner::apply_delivered_update(root, selected, &delivery, form)?
+                    }
+                    None if form.get("automatic") == Some("yes") => {
+                        return Err("The protected installer connection is unavailable.");
+                    }
+                    None => {
+                        if action == "monitor_update_open" && form.has_only(&["action"]) {
+                            Value::Null
+                        } else {
+                            owner::apply_executable_update(root, selected, action, form)?
+                        }
+                    }
+                };
+                self.executable_update = Some(update);
             }
             _ => return Err(FORM),
         }
@@ -276,6 +309,7 @@ impl Session {
             Some(catalog) => names(catalog)?,
             None => Vec::new(),
         };
+        let view = self.selected.as_ref().and_then(Selected::activity_snapshot);
         if self.watching_all {
             self.others
                 .retain(|name, _| names.binary_search(name).is_ok());
@@ -299,7 +333,13 @@ impl Session {
             }
             fields.push((
                 "allActivity",
-                all::snapshot(root, &self.others, self.selected.as_ref()),
+                all::snapshot(
+                    root,
+                    &self.others,
+                    self.selected
+                        .as_ref()
+                        .map(|selected| (selected, view.clone())),
+                ),
             ));
         }
         let has_monitors = !names.is_empty();
@@ -310,7 +350,10 @@ impl Session {
             ));
         }
         if let Some(selected) = &self.selected {
-            fields.push(("monitor", selected.snapshot(root, self.home.as_deref())?));
+            fields.push((
+                "monitor",
+                selected.snapshot(root, self.home.as_deref(), view.as_ref())?,
+            ));
         } else {
             let mut awaiting_confirmation = false;
             if let Some(home) = self.home.as_deref() {
@@ -350,6 +393,12 @@ impl Session {
         if let Some(proof) = self.recovery_proof.take() {
             fields.push(("recoveryProof", string(proof)));
         }
+        if let Some(update) = self.executable_update.take() {
+            fields.push(("executableUpdate", update));
+        }
+        if let Some(automatic) = self.executable_update_automatic.take() {
+            fields.push(("executableUpdateAutomatic", Value::Bool(automatic)));
+        }
         Ok(())
     }
 
@@ -358,7 +407,7 @@ impl Session {
     }
 
     fn advance_enrollment(&mut self, root: &PrivateDirectory) -> Result<()> {
-        let Some(candidate) = self.enrollment.candidate(root)? else {
+        let Some(candidate) = self.enrollment.candidate(root, now())? else {
             self.enrollment_watch = None;
             return Ok(());
         };
@@ -382,17 +431,13 @@ impl Session {
             self.enrollment_watch = Some(selected);
         }
         let watch = self.enrollment_watch.as_ref().ok_or(PROFILE_ERROR)?;
-        let verified = watch
-            .activity
-            .as_ref()
-            .and_then(activity::Activity::snapshot)
-            .is_some_and(|view| {
-                view.last_verified.as_ref().is_some_and(|last| {
-                    watch.verification_status(Some(&view)) == "connected"
-                        && watch.complete_at(&view, last)
-                        && last.selected_tip == candidate.point
-                })
-            });
+        let verified = watch.activity_snapshot().is_some_and(|view| {
+            view.last_verified.as_ref().is_some_and(|last| {
+                watch.verification_status(Some(&view)) == "connected"
+                    && watch.complete_at(&view, last)
+                    && last.selected_tip == candidate.point
+            })
+        });
         if !verified {
             return Ok(());
         }
@@ -406,7 +451,10 @@ impl Session {
             )
             .map_err(|_| PROFILE_ERROR)?;
         }
-        self.enrollment.complete(&candidate)?;
+        let time = now().ok_or("Check the system clock before continuing enrollment.")?;
+        if !self.enrollment.complete(&candidate, time)? {
+            return Ok(());
+        }
         let mut selected = self.enrollment_watch.take().ok_or(PROFILE_ERROR)?;
         selected.offer = candidate.offer;
         selected.persist()?;
@@ -514,7 +562,12 @@ impl Selected {
         Ok(selected)
     }
 
-    fn snapshot(&self, root: &PrivateDirectory, home: Option<&Path>) -> Result<Value> {
+    fn snapshot(
+        &self,
+        root: &PrivateDirectory,
+        home: Option<&Path>,
+        view: Option<&activity::Snapshot>,
+    ) -> Result<Value> {
         self.directory.verify().map_err(|_| PROFILE_ERROR)?;
         let mut fields = vec![
             ("name", string(&self.name)),
@@ -538,7 +591,7 @@ impl Selected {
         {
             fields.push(("deliveredBackupAvailable", Value::Bool(true)));
         }
-        self.activity_fields(root, &mut fields);
+        self.activity_fields(view, root, &mut fields);
         if let Some(platform) = self.platform() {
             fields.push(("platform", string(platform)));
         }

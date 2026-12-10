@@ -107,7 +107,14 @@ This launcher fragment shows the executable and arguments for advanced MCP stdio
 }
 ```
 
-For a direct stdio client, send one LF-terminated JSON object at a time. Wait for the `initialize` reply before sending `notifications/initialized` and `tools/list`.
+Send one LF-terminated JSON object per frame. An MCP `2026-07-28` client can discover the server first or call a method directly. Include the version and client capabilities in each request. Correlate replies by ID when calls overlap.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+```
+
+A legacy `2025-11-25` client waits for the `initialize` reply before sending `notifications/initialized` and `tools/list`.
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-client","version":"1"}}}
@@ -115,7 +122,7 @@ For a direct stdio client, send one LF-terminated JSON object at a time. Wait fo
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 ```
 
-The bridge advertises fourteen tools. Each admitted tool call uses a fresh authenticated exchange with the authority. Discovery verifies the protocol and catalogue. A successful call verifies that the configured integration can perform that request under current authority. [MCP framing and error contract](LocalProtocol.md#mcp-2025-11-25-profile)
+Both modes advertise the same fourteen tool names and argument schemas. Modern discovery and tool annotations describe capabilities. A successful wallet call depends on the current grant and a fresh authenticated exchange. [Legacy stdio](LocalProtocol.md#mcp-2025-11-25-profile) · [Modern stdio](LocalProtocol.md#mcp-2026-07-28-profile)
 
 ## Inspect status and coverage
 
@@ -252,7 +259,7 @@ Call `list_incoming_payments` with `wallet_id` and `account_id`. An optional `re
 
 Start a snapshot with no `cursor`. Pass `next_cursor` as `cursor` while it is present. After the last page, save `change_position` and pass it as `cursor` on the next poll. Keep the original wallet, account and filter with the cursor. Process each page before saving its next position. The feed supplies the latest retained revision of each changed output. If the bridge returns `staleCursor`, repeat the snapshot. `feed_revision` is the account feed's current numeric revision. `change_position` is the opaque resume token. Use `get_sync_status` to check tip advancement for thresholds above one confirmation, then read a fresh receipt snapshot to recheck the count. A receipt revision changes when its evidence changes.
 
-For optional notifications, discover `olivine://incoming-payments/{wallet_id}/{account_id}` through `resources/templates/list`. Use the instantiated URI with `resources/subscribe`. The bridge can send `notifications/resources/updated` with that URI and no receipt fields. Use it as a signal to poll the same tool. `resources/read` provides the account's first receipt page. Close the subscription with `resources/unsubscribe`. Lock, restart, expiry, revocation and loss of authenticated access end the subscription. Subscribe again after restoring eligible access. The page's opaque `subscription_scope` is used by the bridge to check whether its subscription still belongs to the current authorization. Save the polling position independently of notifications. [MCP resource subscriptions](https://modelcontextprotocol.io/specification/2025-11-25/server/resources#subscriptions)
+For a legacy connection advertising `resources.subscribe:true`, discover `olivine://incoming-payments/{wallet_id}/{account_id}` through `resources/templates/list` and subscribe to the instantiated URI. The update notification contains the URI and signals the client to poll. Close the subscription with `resources/unsubscribe`. Lock, restart, expiry, revocation and loss of authenticated access end the subscription. Modern and shared-platform connections use authenticated polling. Use `resources/read` for the first page and `list_incoming_payments` with the retained cursor for later pages or to resume. Save the polling position independently of notifications. [Legacy resource subscriptions](https://modelcontextprotocol.io/specification/2025-11-25/server/resources#subscriptions)
 
 The installed `setup receipt-client` command demonstrates durable fulfillment over the same authenticated stdio connection. It records one intent per confirmed, non-token output and saves the matching polling position in the same local update. It queues intents for a separate fulfillment process to read. It never spends funds or performs fulfillment. The state includes the network, wallet, account and receive request.
 

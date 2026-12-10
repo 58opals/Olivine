@@ -29,7 +29,7 @@ pub(super) fn parse_text(text: &str) -> Result<Vec<u8>> {
     super::decode_hex(text)
 }
 
-fn signed(mut message: Vec<u8>, key: &[u8; 32]) -> Result<Vec<u8>> {
+pub(super) fn signed(mut message: Vec<u8>, key: &[u8; 32]) -> Result<Vec<u8>> {
     let signature = schnorr::sign(key, &sha256(&message)).map_err(|_| BAD_RECORD)?;
     message.extend_from_slice(&signature);
     Ok(message)

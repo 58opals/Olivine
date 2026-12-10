@@ -17,6 +17,57 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn public_watch_scripts_match_private_derivation_across_wallet_profiles() {
+    let words = bip32::Seed::Words([37; 32]);
+    let configured = bip32::Seed::from_mnemonic(
+        bip39::Entropy::from_slice(&[38; 20]).unwrap(),
+        "fixture seed passphrase",
+        Some("m/11'/2/7'".parse().unwrap()),
+        false,
+    );
+    for profile in [Profile::Mainnet, Profile::Chipnet] {
+        let chipnet = profile == Profile::Chipnet;
+        let delegated = bip32::Seed::Delegated(Box::new(words.delegate(chipnet).unwrap()));
+        for seed in [&bip32::Seed::Raw([33; 32]), &words, &configured, &delegated] {
+            for chain in [DerivationChain::Receive, DerivationChain::Change] {
+                let branch = seed
+                    .account(chipnet, chain == DerivationChain::Change)
+                    .unwrap();
+                for start in [0, wallet_scan::RECOVERY_BRANCH_LIMIT - 16] {
+                    let range = start..start + 16;
+                    let expected: Vec<_> = range
+                        .clone()
+                        .filter_map(|index| match branch.child(index) {
+                            Ok(key) => Some((
+                                index,
+                                cashaddr::p2pkh_script(&cashaddr::hash160(&key.public_key())),
+                            )),
+                            Err(bip32::Error::InvalidChild) => None,
+                            Err(error) => {
+                                panic!("unexpected private derivation failure: {error:?}")
+                            }
+                        })
+                        .collect();
+                    let mut watches = Vec::new();
+                    append_watch_scripts(seed, profile, chain, range, &mut watches).unwrap();
+                    assert_eq!(watches.len(), expected.len());
+                    assert!(
+                        watches
+                            .iter()
+                            .zip(expected)
+                            .all(|(watch, (index, script))| {
+                                watch.chain == chain
+                                    && watch.child_index == index
+                                    && watch.script == script
+                            })
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn bytes(s: &str) -> Vec<u8> {
     old::bytes(s.trim())
 }

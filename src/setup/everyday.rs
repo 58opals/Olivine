@@ -37,6 +37,8 @@ pub(super) enum Mode {
     PrintUrl,
     #[cfg(target_os = "macos")]
     AppSession,
+    #[cfg(target_os = "macos")]
+    RecoverySession,
 }
 
 pub(super) fn open(directory: Option<OsString>, mode: Mode) -> Result<()> {
@@ -44,6 +46,8 @@ pub(super) fn open(directory: Option<OsString>, mode: Mode) -> Result<()> {
         Mode::PrintUrl => open_browser(directory),
         #[cfg(target_os = "macos")]
         Mode::AppSession => native::open(directory),
+        #[cfg(target_os = "macos")]
+        Mode::RecoverySession => native::open_recovery(directory),
     }
 }
 
@@ -156,6 +160,8 @@ struct ActionResult {
     messages: Vec<String>,
     backup: Option<(Profile, MnemonicBackup)>,
     done: bool,
+    #[cfg(target_os = "macos")]
+    protected_launch: bool,
 }
 
 impl Session {

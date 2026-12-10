@@ -17,6 +17,12 @@ const STDIO: &[u8] = include_bytes!("../fixtures/runtime-mcp-stdio-v2.json");
 const HELP: &[u8] = include_bytes!("../fixtures/runtime-mcp-help-v1.txt");
 const WAIT: Duration = Duration::from_secs(8);
 
+#[path = "mcp/modern.rs"]
+pub(super) mod modern;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "mcp/platform.rs"]
+mod platform;
+
 pub(super) fn object(data: &[u8]) -> Value {
     parse(data, Limits::WIRE).unwrap()
 }
@@ -210,15 +216,21 @@ impl Bridge {
     }
 
     #[track_caller]
-    pub(super) fn open(mut command: Command, frames: &Value) -> Self {
+    pub(super) fn open(command: Command, frames: &Value) -> Self {
+        let mut bridge = Self::stdio(command);
+        bridge.initialize(frames);
+        bridge
+    }
+
+    pub(super) fn stdio(mut command: Command) -> Self {
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        Self::initialized(command, frames)
+        Self::spawn(command)
     }
 
-    fn send(&mut self, frame: &str) {
+    pub(super) fn send(&mut self, frame: &str) {
         self.input
             .as_mut()
             .unwrap()
@@ -227,7 +239,7 @@ impl Bridge {
     }
 
     #[track_caller]
-    fn line(&self) -> Vec<u8> {
+    pub(super) fn line(&self) -> Vec<u8> {
         self.reply("unspecified request")
     }
 

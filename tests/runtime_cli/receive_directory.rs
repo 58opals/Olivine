@@ -944,6 +944,44 @@ fn dedicated_stdio_launcher_reopens_and_scans_without_socket_endpoints() {
         bridge.finish_cleanly();
         assert_no_socket_nodes(&state);
     }
+    // Reopen the files used by the legacy launcher and issue direct modern
+    // reads before any handshake. Both use the same embedded writer.
+    use super::mcp::modern;
+    let writer = write_unlock_fifo(&fifo, PASS);
+    let mut command = Command::new(&native);
+    command.env_clear();
+    let mut bridge = Bridge::stdio(command);
+    success(writer.finish());
+    modern::send(
+        &mut bridge,
+        &modern::call_frame("21", "get_balance", &format!("{{{filter}}}")),
+    );
+    modern::send(
+        &mut bridge,
+        &modern::call_frame(
+            "22",
+            "list_accounts",
+            &format!(r#"{{"wallet_id":"{wallet_id}"}}"#),
+        ),
+    );
+    let mut replies = [object(&bridge.line()), object(&bridge.line())];
+    replies.sort_by_key(|reply| match member(reply, "id") {
+        Value::Number(id) => id.clone(),
+        _ => panic!("numeric request IDs must be preserved"),
+    });
+    let balance = member(modern::result(&replies[0], "21"), "structuredContent");
+    assert_eq!(string(member(balance, "data"), "confirmed_sat"), "0");
+    let accounts = member(modern::result(&replies[1], "22"), "structuredContent");
+    assert_eq!(
+        string(
+            chipnet_account(member(accounts, "data"), account_id),
+            "wallet_id"
+        ),
+        wallet_id
+    );
+    assert_no_socket_nodes(&state);
+    bridge.finish_cleanly();
+    assert_no_socket_nodes(&state);
 }
 
 #[test]

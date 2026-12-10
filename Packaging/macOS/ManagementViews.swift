@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MonitorManagementRoute: String, CaseIterable, Identifiable {
-    case earlierMonitors, importMonitor, manageWallet, restoreWallet, pairWallet
+    case earlierMonitors, importMonitor, manageWallet, restoreWallet, recoverFunds, reviewUpdate, pairWallet
 
     var id: Self { self }
 
@@ -11,7 +11,143 @@ enum MonitorManagementRoute: String, CaseIterable, Identifiable {
         case .importMonitor: "Import Monitor Offer"
         case .manageWallet: "Manage a Named Wallet"
         case .restoreWallet: "Restore a Restricted Wallet"
+        case .recoverFunds: "Recover Wallet Funds"
+        case .reviewUpdate: "Review Executable Update"
         case .pairWallet: "Pair an Earlier Runner Wallet"
+        }
+    }
+}
+
+struct ExecutableUpdateView: View {
+    let session: WalletSession
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var vault = ""
+    @State private var copyStatus: ActivationCopyStatus?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Form {
+                if let error = session.monitorError ?? session.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+                if let monitor = session.monitor {
+                    Section("Executable Update") {
+                        LabeledContent("Account", value: monitor.title)
+                        if let review = session.executableUpdate {
+                            LabeledContent("Installation", value: review.installation)
+                            digest("Current revision \(review.previousRevision)", value: review.previousSha256)
+                            digest("Replacement revision \(review.revision)", value: review.replacementSha256)
+                            decision(review)
+                            if session.executableUpdateAutomatic == true,
+                               review.status != .pending || session.error != nil || session.monitorError != nil {
+                                Button("Check for Update", action: openReview)
+                            }
+                        } else if session.executableUpdateAutomatic == false {
+                            Text("Paste the signed proposal supplied by the protected installer.")
+                                .foregroundStyle(.secondary)
+                            pasteProposal
+                        } else {
+                            if session.executableUpdateAutomatic == true && session.error == nil {
+                                Text("No verified replacement is waiting.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Button("Check for Update", action: openReview)
+                        }
+                    }
+                } else {
+                    Text("Select the original shared account before reviewing its update.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(session.isBusy)
+            Divider()
+            HStack {
+                if session.isBusy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button(session.executableUpdate?.status == .approved ? "Done" : "Cancel", role: .cancel) {
+                    dismiss()
+                }
+                .disabled(session.isBusy)
+            }
+            .padding([.horizontal, .bottom])
+        }
+        .frame(minWidth: 520)
+        .presentationSizing(.form)
+        .interactiveDismissDisabled(session.isBusy)
+        .task(id: session.monitor?.name) {
+            if session.monitor != nil { openReview() }
+        }
+        .onDisappear {
+            vault = ""
+            session.clearExecutableUpdate()
+        }
+    }
+
+    private func openReview() {
+        vault = ""
+        copyStatus = nil
+        session.send("monitor_update_open")
+    }
+
+    private var pasteProposal: some View {
+        PasteButton(payloadType: String.self) { records in
+            guard let record = records.first else { return }
+            vault = ""
+            copyStatus = nil
+            session.send("monitor_update_stage", ["record": record])
+        }
+    }
+
+    @ViewBuilder
+    private func decision(_ review: ExecutableUpdateReview) -> some View {
+        switch review.status {
+        case .pending:
+            LabeledContent("Review Before") {
+                Text(Date(timeIntervalSince1970: TimeInterval(review.expiresAt)), format: .dateTime)
+            }
+            if session.executableUpdateAutomatic == false {
+                Text("Compare both SHA-256 digests with the verified installation and replacement before approving.")
+                    .foregroundStyle(.secondary)
+            }
+            SecureField("Owner vault passphrase", text: $vault)
+            Button("Approve Update") {
+                guard let fields = review.confirmation(
+                    vault: vault, automatic: session.executableUpdateAutomatic == true
+                ) else { return }
+                vault = ""
+                session.send("monitor_update_approve", fields)
+            }
+            .disabled(vault.isEmpty)
+        case .approved:
+            Label(session.executableUpdateAutomatic == true ? "Approval Delivered" : "Update Approved",
+                  systemImage: "checkmark.circle")
+            Text("The protected installer verifies and activates the replacement separately.")
+                .foregroundStyle(.secondary)
+            if session.executableUpdateAutomatic == false, let approval = review.approval {
+                Button("Copy Approval") { copyStatus = copyActivationMessage(approval) }
+                if let copyStatus {
+                    Text(copyStatus == .copied ? "Approval copied." : "Could not copy the approval.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .expired:
+            Text("This proposal expired. Ask the protected installer for a fresh proposal.")
+                .foregroundStyle(.secondary)
+            if session.executableUpdateAutomatic == false {
+                pasteProposal
+            }
+        }
+    }
+
+    private func digest(_ label: String, value: String) -> some View {
+        VStack(alignment: .leading) {
+            Text("\(label) SHA-256")
+            Text(verbatim: value).font(.body.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -143,6 +279,7 @@ struct MonitorAdmissionsView: View {
 struct OwnerWalletForm: View {
     let route: MonitorManagementRoute
     let session: WalletSession
+    let access: OwnerWalletAccess
 
     @Environment(\.dismiss) private var dismiss
     @State private var purpose = OwnerWalletRequest.Purpose.status
@@ -362,7 +499,7 @@ struct OwnerWalletForm: View {
         failure = nil
         operation = Task {
             do {
-                let reply = try await session.ownerAccess.perform(request)
+                let reply = try await access.perform(request)
                 if visible && !leaving { result = reply }
             } catch is CancellationError {
                 if visible { dismiss() }

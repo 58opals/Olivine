@@ -14,9 +14,16 @@ use std::{
         fd::{AsFd, BorrowedFd},
         unix::fs::FileTypeExt,
     },
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
 };
 
 mod monitor;
+mod recovery;
 
 const MAX_REQUEST: usize = 16 * 1024;
 const MAX_RESPONSE: usize = 128 * 1024;
@@ -24,10 +31,17 @@ const PIPE: &str = "The wallet app session requires private input and output pip
 const WIRE: &str = "The private wallet app session ended unexpectedly.";
 
 pub(super) fn open(directory: Option<OsString>) -> Result<()> {
-    let mut input = pipe(io::stdin().as_fd())?;
-    let mut output = pipe(io::stdout().as_fd())?;
+    let mut input = descriptor(io::stdin().as_fd())?;
+    let mut output = descriptor(io::stdout().as_fd())?;
+    let protected_connection = !is_fifo(&input)? || !is_fifo(&output)?;
+    if protected_connection {
+        crate::setup::agent_enrollment::owner::launch::engine_streams(&input, &output)?;
+    }
     let mut monitors = monitor::Session::new(directory.is_none());
     let mut session = Session::open(directory)?;
+    if protected_connection {
+        crate::setup::agent_enrollment::owner::verify_presentation_session(&session.root)?;
+    }
     // The dedicated native pipe process keeps this catalog as its working
     // directory before it starts a monitor worker or selects a wallet.
     session
@@ -36,7 +50,14 @@ pub(super) fn open(directory: Option<OsString>) -> Result<()> {
         .map_err(|_| UNAVAILABLE)?;
     while let Some(frame) = read_frame(&mut input)? {
         let mut outcome = ActionResult::default();
-        let error = apply(&mut session, &mut monitors, &frame.0, &mut outcome).err();
+        let error = apply(
+            &mut session,
+            &mut monitors,
+            &frame.0,
+            &mut outcome,
+            protected_connection,
+        )
+        .err();
         drop(frame);
         let done = outcome.done;
         let reply = ProtectedJson(snapshot(&session, &mut monitors, outcome, error));
@@ -48,12 +69,58 @@ pub(super) fn open(directory: Option<OsString>) -> Result<()> {
     Ok(())
 }
 
-fn pipe(descriptor: BorrowedFd<'_>) -> Result<File> {
-    let file = File::from(descriptor.try_clone_to_owned().map_err(|_| PIPE)?);
-    if !file.metadata().map_err(|_| PIPE)?.file_type().is_fifo() {
+pub(super) fn open_recovery(directory: Option<OsString>) -> Result<()> {
+    let mut input = pipe(io::stdin().as_fd())?;
+    let mut output = pipe(io::stdout().as_fd())?;
+    let catalog = Session::open(directory)?;
+    let closed = Arc::new(AtomicBool::new(false));
+    let input_closed = Arc::clone(&closed);
+    let (sender, requests) = mpsc::sync_channel(1);
+    // Keep reading the private pipe during verification and peer handshakes
+    // so EOF can retire an approval before it reaches the signing boundary.
+    thread::Builder::new()
+        .spawn(move || {
+            while let Ok(Some(frame)) = read_frame(&mut input) {
+                if sender.try_send(frame).is_err() {
+                    break;
+                }
+            }
+            input_closed.store(true, Ordering::Release);
+        })
+        .map_err(|_| WIRE)?;
+    let mut recovery = recovery::Session::new(&catalog.root, &closed);
+    while let Ok(frame) = requests.recv() {
+        if closed.load(Ordering::Acquire) {
+            break;
+        }
+        let (reply, done) = recovery.apply(&frame.0);
+        drop(frame);
+        let reply = ProtectedJson(reply);
+        if closed.load(Ordering::Acquire) {
+            break;
+        }
+        write_frame(&mut output, &reply.0)?;
+        if done {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn pipe(fd: BorrowedFd<'_>) -> Result<File> {
+    let file = descriptor(fd)?;
+    if !is_fifo(&file)? {
         return Err(PIPE);
     }
     Ok(file)
+}
+
+fn descriptor(fd: BorrowedFd<'_>) -> Result<File> {
+    Ok(File::from(fd.try_clone_to_owned().map_err(|_| PIPE)?))
+}
+
+fn is_fifo(file: &File) -> Result<bool> {
+    Ok(file.metadata().map_err(|_| PIPE)?.file_type().is_fifo())
 }
 
 fn read_frame(input: &mut File) -> Result<Option<ProtectedBytes>> {
@@ -81,10 +148,15 @@ fn apply(
     monitors: &mut monitor::Session,
     frame: &[u8],
     outcome: &mut ActionResult,
+    protected_connection: bool,
 ) -> Result<()> {
     let mut value = ProtectedJson(json::parse(frame, Limits::WIRE).map_err(|_| FORM)?);
     let form = ProtectedForm::take_json(&mut value.0).map_err(|_| FORM)?;
     match form.get("action") {
+        Some("protected_launch_check") if protected_connection && form.has_only(&["action"]) => {
+            outcome.protected_launch = true;
+            Ok(())
+        }
         Some("snapshot") if form.has_only(&["action"]) => Ok(()),
         Some(action) if action.starts_with("monitor_") && session.selected.is_none() => {
             monitors.apply(&session.root, action, &form)
@@ -103,6 +175,9 @@ fn snapshot(
 ) -> Value {
     let mut names = Vec::new();
     let mut fields = Vec::new();
+    if outcome.protected_launch {
+        fields.push(("protectedLaunch", Value::Bool(true)));
+    }
     if !outcome.done {
         if let Some(notice) = monitors.take_notice() {
             outcome.messages.push(notice.into());

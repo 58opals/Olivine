@@ -25,6 +25,8 @@ pub(crate) enum Kind {
     CheckpointReleased = 4,
     #[cfg(target_os = "macos")]
     MonitorRecovery = 5,
+    #[cfg(target_os = "macos")]
+    OwnerUpdateIdentity = 6,
 }
 impl Kind {
     fn plaintext_limit(self) -> usize {
@@ -34,6 +36,8 @@ impl Kind {
             Self::CheckpointReleased => MAX_CHECKPOINT_PLAINTEXT,
             #[cfg(target_os = "macos")]
             Self::MonitorRecovery => 8 * 1024,
+            #[cfg(target_os = "macos")]
+            Self::OwnerUpdateIdentity => 160,
         }
     }
 }
@@ -371,6 +375,10 @@ impl Header {
         if self.kind == Kind::MonitorRecovery {
             return matches!(self.plaintext_schema, 1..=3);
         }
+        #[cfg(target_os = "macos")]
+        if self.kind == Kind::OwnerUpdateIdentity {
+            return matches!(self.plaintext_schema, 1..=2);
+        }
         matches!(
             (self.kind, self.plaintext_schema),
             (Kind::Snapshot, 1..=PAIRED_SNAPSHOT_SCHEMA)
@@ -445,6 +453,8 @@ impl Key {
             Kind::CheckpointReleased => b"olivine/custody/v1/checkpoint-released\0",
             #[cfg(target_os = "macos")]
             Kind::MonitorRecovery => b"olivine/custody/v1/monitor-recovery\0",
+            #[cfg(target_os = "macos")]
+            Kind::OwnerUpdateIdentity => b"olivine/custody/v1/owner-update-identity\0",
         };
         let mut info = label.to_vec();
         info.extend_from_slice(&network(header.profile).to_le_bytes());

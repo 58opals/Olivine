@@ -40,25 +40,25 @@ impl Account<'_> {
 pub(super) fn snapshot(
     root: &PrivateDirectory,
     others: &BTreeMap<String, super::Result<Selected>>,
-    selected: Option<&Selected>,
+    selected: Option<(&Selected, Option<Snapshot>)>,
 ) -> Value {
     let mut monitors = Vec::new();
     let mut accounts = Vec::new();
     let mut unknown = false;
-    for (name, monitor) in others
-        .iter()
-        .map(|(name, result)| (name.as_str(), result.as_ref().ok()))
-        .chain(selected.map(|monitor| (monitor.name.as_str(), Some(monitor))))
-    {
+    let others = others.iter().map(|(name, result)| {
+        let account = result.as_ref().ok().map(|monitor| Account {
+            monitor,
+            snapshot: monitor.activity_snapshot(),
+        });
+        (name.as_str(), account)
+    });
+    let selected = selected
+        .map(|(monitor, snapshot)| (monitor.name.as_str(), Some(Account { monitor, snapshot })));
+    for (name, account) in others.chain(selected) {
         let mut fields = vec![("name", string(name))];
-        if let Some(monitor) = monitor.filter(|monitor| monitor.directory.verify().is_ok()) {
-            let account = Account {
-                monitor,
-                snapshot: monitor
-                    .activity
-                    .as_ref()
-                    .and_then(activity::Activity::snapshot),
-            };
+        if let Some(account) = account.filter(|account| account.monitor.directory.verify().is_ok())
+        {
+            let monitor = account.monitor;
             fields.push(("status", string(account.status())));
             fields.push(("displayName", string(monitor.display_name())));
             fields.push(("network", string(monitor.offer.profile.name())));

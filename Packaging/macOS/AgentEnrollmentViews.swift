@@ -40,6 +40,9 @@ struct AddAgentView: View {
 
     private let welcome = "Install Olivine and get ready for using BCH."
     private var stage: AgentEnrollment.Stage? { session.enrollment?.stage }
+    private var protectedDelivery: Bool {
+        session.enrollment?.protectedDelivery == true || (stage == nil && session.protectedEnrollment != nil)
+    }
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -60,25 +63,30 @@ struct AddAgentView: View {
                 GroupBox {
                     enrollmentExplanation("Renew the Pairing Request",
                         detail: "Ask the same installation for a fresh request. You’ll verify the same backup again.")
-                    PasteButton(payloadType: String.self) { records in
-                        guard records.count == 1, let record = records.first else { return }
-                        session.send("monitor_enrollment_pair", ["record": record])
+                    if protectedDelivery {
+                        Button("Check for New Request") { session.send("monitor_enrollment_start") }
+                            .disabled(session.isBusy)
+                    } else {
+                        PasteButton(payloadType: String.self) { records in
+                            guard records.count == 1, let record = records.first else { return }
+                            session.send("monitor_enrollment_pair", ["record": record])
+                        }
+                        .accessibilityLabel("Paste Renewed Pairing Request")
+                        .disabled(session.isBusy)
                     }
-                    .accessibilityLabel("Paste Renewed Pairing Request")
-                    .disabled(session.isBusy)
                 }
                 .padding(.horizontal)
             }
 
             switch stage {
-            case nil: pair
+            case nil:
+                if protectedDelivery { protectedPair } else { pair }
             case .wallet: wallet
             case .recovery: recovery
             case .access: spending
-            case .reply, .checkingChain: reply
-            case .ready:
-                ContentUnavailableView("Ready to Receive", systemImage: "checkmark.seal")
-                    .frame(maxHeight: .infinity)
+            case .reply, .checkingChain:
+                if protectedDelivery { protectedReply } else { reply }
+            case .ready: Spacer(minLength: 0)
             }
             footer
         }
@@ -138,8 +146,12 @@ struct AddAgentView: View {
         case .access:
             if let name = session.enrollment?.name { "Activate \(name)" } else { "Allow Spending" }
         case .reply, .checkingChain: "Finish Activation"
-        case .ready: "Ready to Receive"
+        case .ready: completionTitle
         }
+    }
+
+    private var completionTitle: String {
+        session.showsEnrollmentReadiness ? "Ready to Receive" : "Enrollment Complete"
     }
 
     private var step: Int {
@@ -220,6 +232,26 @@ struct AddAgentView: View {
         .scrollContentBackground(.hidden)
     }
 
+    private var protectedPair: some View {
+        Form {
+            if let unavailable = session.protectedEnrollment?.unavailable {
+                Label(unavailable, systemImage: "lock")
+            } else if session.protectedEnrollment?.identityCreated == true {
+                Text("Waiting for the protected installation to return its verified pairing request.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Section("Local Recovery Vault") {
+                    if let network = session.protectedEnrollment?.network {
+                        LabeledContent("Network", value: networkTitle(network))
+                    }
+                    vaultField
+                    SecureField("Confirm vault passphrase", text: $confirmVault).privacySensitive()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
     private var recovery: some View {
         ScrollView {
             VStack(alignment: .leading) {
@@ -267,16 +299,34 @@ struct AddAgentView: View {
         Form {
             Section {
                 LabeledContent("Wallet", value: session.enrollment?.name ?? "")
-                Text("This installation can spend all eligible BCH in this account, including future deposits, while the Mac is offline.")
+                if let access = session.enrollment?.sharedAccess {
+                    LabeledContent("Installation", value: access.installation)
+                    Text(access.installationId).font(.caption.monospaced()).textSelection(.enabled)
+                    LabeledContent("Wallet client", value: access.client)
+                    Text("All current and future callers authenticated by this installation share wallet access. The shared grant lets them receive BCH and request payments using all eligible funds, including future deposits.")
+                    if let expiry = access.expiresAt {
+                        LabeledContent("Grant expires", value: Date(timeIntervalSince1970: Double(expiry)).formatted())
+                    } else {
+                        Text("The grant stays active until revoked.")
+                    }
+                } else {
+                    Text("This installation can spend all eligible BCH in this account, including future deposits, while the Mac is offline.")
+                }
                 if session.enrollment?.canReview == true {
                     Toggle("Review payments in chat", isOn: $review).toggleStyle(.switch)
+                    if session.enrollment?.sharedAccess != nil {
+                        Text("Review requires your approval of each exact payment in the conversation that requested it.")
+                            .font(.callout)
+                    }
                 }
             } header: {
                 MonitorSectionTitle("Spending Access")
             }
             Section {
-                Label("Send this encrypted message only in the original private chat.",
-                    systemImage: "envelope.badge.shield.half.filled")
+                if !protectedDelivery {
+                    Label("Send this encrypted message only in the original private chat.",
+                        systemImage: "envelope.badge.shield.half.filled")
+                }
                 vaultField
             } header: {
                 MonitorSectionTitle("Activation Message")
@@ -284,6 +334,22 @@ struct AddAgentView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var protectedReply: some View {
+        Form {
+            if let blocker = session.enrollment?.completionBlocker {
+                Label(blocker, systemImage: "clock")
+            } else if stage == .checkingChain {
+                Label("Verifying the same BCH block on this Mac.", systemImage: "clock")
+            } else {
+                Text("Olivine sends the approved activation through the protected installation.")
+            }
+            if stage == .reply || session.enrollment?.completionBlocker != nil {
+                vaultField
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private var reply: some View {
@@ -319,7 +385,11 @@ struct AddAgentView: View {
                 VStack(alignment: .leading) {
                     enrollmentExplanation("Check the Signed Reply",
                         detail: "Copy the signed reply from the same chat. Olivine will check that it matches this wallet.")
-                    if stage == .checkingChain {
+                    if let blocker = session.enrollment?.completionBlocker {
+                        Label(blocker, systemImage: "clock")
+                            .foregroundStyle(.secondary)
+                            .padding(.top)
+                    } else if stage == .checkingChain {
                         Label("Waiting for this Mac to verify the same BCH block.", systemImage: "clock")
                             .foregroundStyle(.secondary)
                             .padding(.top)
@@ -341,7 +411,11 @@ struct AddAgentView: View {
             HStack {
                 if session.isBusy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(stage == nil ? "Cancel" : "Finish Later", role: .cancel, action: leave)
+                if stage == .ready {
+                    Button("Done", action: leave)
+                } else {
+                    Button(stage == nil ? "Cancel" : "Finish Later", role: .cancel, action: leave)
+                }
                 footerAction
             }
             .controlSize(.large)
@@ -355,8 +429,12 @@ struct AddAgentView: View {
         case .wallet: "Your vault passphrase protects the backup on this Mac."
         case .recovery: "Keep the recovery words offline and out of chat."
         case .access: "A delivered key can still spend after you remove the monitor or revoke a local grant."
-        case .reply, .checkingChain, .ready:
+        case .reply, .checkingChain:
             "Keep this wallet unfunded until Olivine verifies the original request, recovery, payment route and fresh session."
+        case .ready:
+            protectedDelivery
+                ? "Verify the current funding address with the protected installation before depositing BCH."
+                : "Ask the installation to verify the current funding address in the original private chat before depositing BCH."
         }
     }
 
@@ -364,14 +442,28 @@ struct AddAgentView: View {
     private var footerAction: some View {
         switch stage {
         case nil:
-            PasteButton(payloadType: String.self) { records in
-                guard records.count == 1, let record = records.first else { return }
-                triedPair = true
-                session.send("monitor_enrollment_pair", ["record": record])
+            if let protectedEnrollment = session.protectedEnrollment {
+                if protectedEnrollment.identityCreated || protectedEnrollment.unavailable != nil {
+                    Button("Check for Pairing") { session.send("monitor_enrollment_start") }
+                        .disabled(session.isBusy)
+                } else {
+                    Button("Create Local Vault") {
+                        session.send("monitor_enrollment_identity", ["vault": vault, "confirm-vault": confirmVault])
+                        clearSecrets()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(session.isBusy || vault.isEmpty || vault != confirmVault)
+                }
+            } else {
+                PasteButton(payloadType: String.self) { records in
+                    guard records.count == 1, let record = records.first else { return }
+                    triedPair = true
+                    session.send("monitor_enrollment_pair", ["record": record])
+                }
+                .accessibilityLabel("Paste Pairing Request")
+                .help("Paste Pairing Request")
+                .disabled(session.isBusy)
             }
-            .accessibilityLabel("Paste Pairing Request")
-            .help("Paste Pairing Request")
-            .disabled(session.isBusy)
         case .wallet:
             Button("Create Wallet") {
                 session.send("monitor_enrollment_create", [
@@ -394,20 +486,33 @@ struct AddAgentView: View {
             .buttonStyle(.borderedProminent)
             .disabled(session.isBusy || vault.isEmpty || word4.isEmpty || word11.isEmpty || word19.isEmpty)
         case .access:
-            Button("Allow Spending & Copy Message") {
-                session.send("monitor_enrollment_allow", ["vault": vault, "review": review ? "yes" : "no"])
+            Button(protectedDelivery ? "Allow Spending" : "Allow Spending & Copy Message") {
+                var fields = ["vault": vault, "review": review ? "yes" : "no"]
+                fields["shared-scope"] = session.enrollment?.sharedAccess?.scope
+                session.send("monitor_enrollment_allow", fields)
                 vault = ""
             }
             .buttonStyle(.borderedProminent)
             .disabled(session.isBusy || vault.isEmpty)
         case .reply, .checkingChain:
-            PasteButton(payloadType: String.self) { records in
-                guard records.count == 1, let record = records.first else { return }
-                session.send("monitor_enrollment_reply", ["record": record])
+            if protectedDelivery {
+                if stage == .reply || session.enrollment?.completionBlocker != nil {
+                    Button("Verify Activation") {
+                        session.send("monitor_enrollment_finish", ["vault": vault])
+                        vault = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(session.isBusy || vault.isEmpty)
+                }
+            } else {
+                PasteButton(payloadType: String.self) { records in
+                    guard records.count == 1, let record = records.first else { return }
+                    session.send("monitor_enrollment_reply", ["record": record])
+                }
+                .accessibilityLabel("Paste Signed Reply")
+                .help("Paste Signed Reply")
+                .disabled(session.isBusy)
             }
-            .accessibilityLabel("Paste Signed Reply")
-            .help("Paste Signed Reply")
-            .disabled(session.isBusy)
         case .ready:
             EmptyView()
         }

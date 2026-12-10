@@ -5,13 +5,20 @@ use std::io::{self, BufRead};
 
 mod bridge;
 mod catalogue;
+mod origin;
 mod resources;
 
-pub(crate) use bridge::run_stdio_with_credential_file_via;
+pub(crate) use bridge::{AuthorizeFrame, run_stdio_bound, run_stdio_with_credential_file_via};
 pub use bridge::{run_stdio, run_stdio_with_credential_file};
+pub(crate) use origin::IntentOrigin;
 pub use resources::Resource;
 
 pub const VERSION: &str = "2025-11-25";
+const MODERN_VERSION: &str = "2026-07-28";
+const PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+const CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
+const SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
 const LOCAL_ID: &str = "mcp";
 const INSTRUCTIONS: &str = "Check access with list_wallets, then list_accounts. For first funding, use request_funding_address and retry with the saved key while pending. Check get_sync_status before payments. Null amounts are unavailable. Save each effect and its 32-byte random request key before sending. Replay exactly after a lost reply. Use get_operation for payment status. The owner reviews the exact pendingApproval preview. Report confirmation from verified chain accounting.";
 const MAX_ID: i64 = 9_007_199_254_740_991;
@@ -45,18 +52,35 @@ pub fn read_payload(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// Protocol output is encoded and bounded in full before it can be written.
-pub struct Output(Vec<u8>);
+pub struct Output {
+    bytes: Vec<u8>,
+    id: Option<RequestId>,
+}
 
 impl Output {
     /// One compact JSON-RPC object with a final LF.
     pub fn as_bytes(&self) -> &[u8] {
-        &self.0
+        &self.bytes
     }
 }
 
 /// A connection-local correlation ID; never a wallet request key.
-#[derive(Clone, PartialEq, Eq)]
-pub struct RequestId(Id);
+#[derive(Clone)]
+pub struct RequestId(Id, Protocol);
+
+impl PartialEq for RequestId {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for RequestId {}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    Legacy,
+    Modern,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 enum Id {
@@ -67,12 +91,12 @@ enum Id {
 impl RequestId {
     fn decode(value: Value) -> Option<Self> {
         match value {
-            Value::String(s) if s.len() <= 128 => Some(Self(Id::Text(s))),
+            Value::String(s) if s.len() <= 128 => Some(Self(Id::Text(s), Protocol::Legacy)),
             Value::Number(n) => {
                 let n = n.parse::<i64>().ok()?;
                 (-MAX_ID..=MAX_ID)
                     .contains(&n)
-                    .then_some(Self(Id::Integer(n)))
+                    .then_some(Self(Id::Integer(n), Protocol::Legacy))
             }
             _ => None,
         }
@@ -83,6 +107,10 @@ impl RequestId {
             Id::Text(s) => string(s),
             Id::Integer(n) => Value::Number(n.to_string()),
         }
+    }
+
+    fn modern(&self) -> bool {
+        self.1 == Protocol::Modern
     }
 
     /// Project only the correlated reply from the pinned integration exchange.
@@ -136,23 +164,37 @@ enum Phase {
     Ready,
 }
 
+enum LiveId {
+    Vacant,
+    Ignore,
+    Retire,
+}
+
 /// One transport connection's lifecycle. It does not perform or admit IO.
 pub struct Session {
     profile: Profile,
     phase: Phase,
+    subscriptions: bool,
+    modern_seen: bool,
 }
 
 impl Session {
     pub fn new(profile: Profile) -> Self {
+        Self::with_subscriptions(profile, true)
+    }
+
+    fn with_subscriptions(profile: Profile, subscriptions: bool) -> Self {
         Self {
             profile,
             phase: Phase::New,
+            subscriptions,
+            modern_seen: false,
         }
     }
 
     /// Decode one complete payload from `read_payload`, excluding its LF.
     pub fn receive(&mut self, payload: &[u8]) -> Event {
-        self.receive_with_live_check(payload, |_| false)
+        self.receive_with_live_check(payload, |_| LiveId::Vacant)
             .expect("standalone codec has no live request")
     }
 
@@ -161,7 +203,7 @@ impl Session {
     fn receive_with_live_check(
         &mut self,
         payload: &[u8],
-        live_tool: impl FnOnce(&RequestId) -> bool,
+        live_tool: impl FnOnce(&RequestId) -> LiveId,
     ) -> Option<Event> {
         self.decode(payload, live_tool)
             .unwrap_or_else(|(error, id)| Some(Event::Reply(error.output(id.as_ref()))))
@@ -170,7 +212,7 @@ impl Session {
     fn decode(
         &mut self,
         payload: &[u8],
-        live_tool: impl FnOnce(&RequestId) -> bool,
+        live_tool: impl FnOnce(&RequestId) -> LiveId,
     ) -> std::result::Result<Option<Event>, (Error, Option<RequestId>)> {
         if payload.len() > MAX_FRAME_BYTES || payload.contains(&b'\n') || payload.contains(&b'\r') {
             return Err((Error::Parse, None));
@@ -181,8 +223,12 @@ impl Session {
             None => None,
             Some(value) => Some(RequestId::decode(value).ok_or((Error::InvalidRequest, None))?),
         };
-        if id.as_ref().is_some_and(live_tool) {
-            return Ok(None);
+        if let Some(id) = &id {
+            match live_tool(id) {
+                LiveId::Vacant => (),
+                LiveId::Ignore => return Ok(Some(Event::Ignore)),
+                LiveId::Retire => return Ok(None),
+            }
         }
         let Ok(method) = fields.take("method").and_then(text) else {
             return Err((Error::InvalidRequest, id));
@@ -192,9 +238,13 @@ impl Session {
         if !matches!(version, Some(Value::String(v)) if v == "2.0") || fields.finish().is_err() {
             return Err((Error::InvalidRequest, id));
         }
-        let Some(id) = id else {
+        let Some(mut id) = id else {
             return Ok(Some(self.notification(&method, params)));
         };
+        id.1 = protocol(&method, params.as_ref()).map_err(|error| (error, Some(id.clone())))?;
+        // For an unmarked pre-handshake call, this selects only the error
+        // diagnostic. Modern dispatch still requires valid metadata each time.
+        self.modern_seen |= id.modern();
         self.request(&id, &method, params)
             .map(Some)
             .map_err(|error| (error, Some(id)))
@@ -215,6 +265,9 @@ impl Session {
                 object([])
             }
             "initialize" => {
+                if id.modern() {
+                    return Err(Error::UnknownMethod);
+                }
                 if self.phase != Phase::New {
                     return Err(Error::AlreadyInitialized);
                 }
@@ -225,17 +278,26 @@ impl Session {
                     (
                         "capabilities",
                         object([
-                            ("tools", object([("listChanged", Value::Bool(false))])),
-                            ("resources", object([("subscribe", Value::Bool(true))])),
+                            ("tools", tool_capabilities()),
+                            (
+                                "resources",
+                                object([("subscribe", Value::Bool(self.subscriptions))]),
+                            ),
                         ]),
                     ),
+                    ("serverInfo", server_info()),
+                    ("instructions", string(INSTRUCTIONS)),
+                ])
+            }
+            "server/discover" => {
+                no_params(params)?;
+                object([
+                    ("supportedVersions", supported_versions()),
                     (
-                        "serverInfo",
-                        object([
-                            ("name", string("Olivine")),
-                            ("version", string(env!("CARGO_PKG_VERSION"))),
-                        ]),
+                        "capabilities",
+                        object([("tools", tool_capabilities()), ("resources", object([]))]),
                     ),
+                    ("_meta", object([(SERVER_INFO, server_info())])),
                     ("instructions", string(INSTRUCTIONS)),
                 ])
             }
@@ -246,13 +308,17 @@ impl Session {
             | "resources/read"
             | "resources/subscribe"
             | "resources/unsubscribe"
-                if self.phase != Phase::Ready =>
+                if !id.modern() && self.phase != Phase::Ready =>
             {
-                return Err(Error::NotInitialized);
+                return Err(if self.phase == Phase::New && self.modern_seen {
+                    Error::InvalidParams
+                } else {
+                    Error::NotInitialized
+                });
             }
             "tools/list" => {
                 no_params(params)?;
-                catalogue::list()
+                catalogue::list(id.modern())
             }
             "resources/list" => {
                 no_params(params)?;
@@ -261,6 +327,11 @@ impl Session {
             "resources/templates/list" => {
                 no_params(params)?;
                 resources::templates()
+            }
+            "resources/subscribe" | "resources/unsubscribe"
+                if id.modern() || !self.subscriptions =>
+            {
+                return Err(Error::UnknownMethod);
             }
             "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
                 let resource = Resource::parse(params)?;
@@ -290,9 +361,13 @@ impl Session {
             }
             _ => return Err(Error::UnknownMethod),
         };
-        result_output(id, result)
-            .map(Event::Reply)
-            .map_err(|_| Error::Internal)
+        let output = match method {
+            "server/discover" | "tools/list" | "resources/list" | "resources/templates/list" => {
+                cacheable_result(id, result)
+            }
+            _ => result_output(id, result),
+        };
+        output.map(Event::Reply).map_err(|_| Error::Internal)
     }
 
     fn notification(&mut self, method: &str, params: Option<Value>) -> Event {
@@ -303,11 +378,73 @@ impl Session {
                 }
                 Event::Ignore
             }
-            "notifications/cancelled" if self.phase == Phase::Ready => {
+            "notifications/cancelled" if protocol(method, params.as_ref()).is_ok() => {
                 cancel_target(params).map_or(Event::Ignore, Event::Cancel)
             }
             _ => Event::Ignore,
         }
+    }
+}
+
+fn supported_versions() -> Value {
+    Value::Array(vec![string(MODERN_VERSION), string(VERSION)])
+}
+
+fn server_info() -> Value {
+    object([
+        ("name", string("Olivine")),
+        ("version", string(env!("CARGO_PKG_VERSION"))),
+    ])
+}
+
+fn tool_capabilities() -> Value {
+    object([("listChanged", Value::Bool(false))])
+}
+
+fn protocol(method: &str, params: Option<&Value>) -> std::result::Result<Protocol, Error> {
+    let meta = match params {
+        Some(Value::Object(params)) => params
+            .iter()
+            .find(|(key, _)| key == "_meta")
+            .map(|(_, value)| value),
+        _ => None,
+    };
+    let Some(Value::Object(meta)) = meta else {
+        return if method == "server/discover" || meta.is_some() {
+            Err(Error::InvalidParams)
+        } else {
+            Ok(Protocol::Legacy)
+        };
+    };
+    let field = |key| {
+        meta.iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value)
+    };
+    let version = field(PROTOCOL_VERSION);
+    let capabilities = field(CLIENT_CAPABILITIES);
+    let info = field(CLIENT_INFO);
+    if method != "server/discover"
+        && !meta
+            .iter()
+            .any(|(key, _)| key.starts_with("io.modelcontextprotocol/"))
+    {
+        return Ok(Protocol::Legacy);
+    }
+    let (Some(Value::String(version)), Some(Value::Object(_))) = (version, capabilities) else {
+        return Err(Error::InvalidParams);
+    };
+    if let Some(info) = info {
+        let mut info = Obj::new(info.clone())?;
+        info.take_as("name", text)?;
+        info.take_as("version", text)?;
+    }
+    match version.as_str() {
+        MODERN_VERSION => Ok(Protocol::Modern),
+        VERSION if method != "server/discover" => Ok(Protocol::Legacy),
+        VERSION => Ok(Protocol::Modern),
+        version if version.len() <= 128 => Err(Error::UnsupportedVersion(version.into())),
+        _ => Err(Error::InvalidParams),
     }
 }
 
@@ -343,7 +480,6 @@ fn cancel_target(params: Option<Value>) -> Option<RequestId> {
     Some(target)
 }
 
-#[derive(Clone, Copy)]
 enum Error {
     Parse,
     InvalidRequest,
@@ -353,6 +489,8 @@ enum Error {
     NotInitialized,
     AlreadyInitialized,
     ResourceUnavailable,
+    ResourceBusy,
+    UnsupportedVersion(String),
 }
 
 impl From<CodecError> for Error {
@@ -370,16 +508,29 @@ impl Error {
             Self::InvalidParams => (-32602, "Invalid params"),
             Self::Internal => (-32603, "Internal error"),
             Self::ResourceUnavailable => (-32002, "Resource unavailable"),
+            Self::ResourceBusy => (1, "Resource busy"),
+            Self::UnsupportedVersion(_) => (-32022, "Unsupported protocol version"),
             Self::NotInitialized | Self::AlreadyInitialized => (-32000, "Invalid lifecycle state"),
         };
         let mut fields = vec![
             ("code", Value::Number(code.to_string())),
             ("message", string(message)),
         ];
+        if let Self::UnsupportedVersion(version) = self {
+            fields.push((
+                "data",
+                object([
+                    ("supported", supported_versions()),
+                    ("requested", string(version)),
+                ]),
+            ));
+            return envelope(id, "error", fields_value(fields)).expect("bounded version error");
+        }
         if let Some(code) = match self {
             Self::NotInitialized => Some("notInitialized"),
             Self::AlreadyInitialized => Some("alreadyInitialized"),
             Self::ResourceUnavailable => Some("unavailable"),
+            Self::ResourceBusy => Some("busy"),
             _ => None,
         } {
             fields.push(("data", object([("code", string(code))])));
@@ -408,7 +559,25 @@ fn tool_result(id: &RequestId, is_error: bool, data: Value) -> Result<Output> {
 }
 
 fn result_output(id: &RequestId, result: Value) -> Result<Output> {
+    let mut result = result;
+    if id.modern() {
+        let Value::Object(fields) = &mut result else {
+            return Err(CodecError::UnsupportedData);
+        };
+        fields.insert(0, ("resultType".into(), string("complete")));
+    }
     envelope(Some(id), "result", result)
+}
+
+fn cacheable_result(id: &RequestId, mut result: Value) -> Result<Output> {
+    if id.modern() {
+        let Value::Object(fields) = &mut result else {
+            return Err(CodecError::UnsupportedData);
+        };
+        fields.push(("ttlMs".into(), Value::Number("0".into())));
+        fields.push(("cacheScope".into(), string("private")));
+    }
+    result_output(id, result)
 }
 
 fn envelope(id: Option<&RequestId>, field: &str, value: Value) -> Result<Output> {
@@ -420,7 +589,10 @@ fn envelope(id: Option<&RequestId>, field: &str, value: Value) -> Result<Output>
     let mut bytes = json::encode(&fields_value(fields), Limits::WIRE)
         .map_err(|_| CodecError::UnsupportedData)?;
     bytes.push(b'\n');
-    Ok(Output(bytes))
+    Ok(Output {
+        bytes,
+        id: id.cloned(),
+    })
 }
 
 fn fields_value(fields: Vec<(&str, Value)>) -> Value {

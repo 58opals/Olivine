@@ -121,6 +121,138 @@ func firstScanProgressHasNoCompletedBalanceOrTransactions(hasScannedBlock: Bool)
     #expect(reply.pairingConfirmation == nil)
     #expect(reply.pairingStatus == nil)
     #expect(reply.monitor == nil)
+    #expect(reply.executableUpdate == nil)
+}
+
+@MainActor
+@Test
+func protectedFirstEnrollmentProjectsWaitingAndPreservesLegacyStartup() throws {
+    let session = WalletSession(executable: nil)
+    let startup = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot),
+            "protectedEnrollment":{"identityCreated":true,"network":"chipnet"}}
+        """.utf8))
+    #expect(session.applyReply(startup, action: "monitor_enrollment_start"))
+    #expect(session.protectedEnrollment?.identityCreated == true)
+    #expect(session.protectedEnrollment?.network == "chipnet")
+    #expect(session.enrollmentCopy == nil)
+    let legacy = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot)}
+        """.utf8))
+    #expect(session.applyReply(legacy, action: "snapshot"))
+    #expect(session.protectedEnrollment == nil)
+}
+
+@MainActor
+@Test
+func anInheritedLaunchWithARefusedVerifierNeverWritesAnOwnerFrame() async throws {
+    let requests = Pipe()
+    let replies = Pipe()
+    do {
+        _ = try await WalletAppProcess.adopt(
+            executable: URL(filePath: "/usr/bin/false"),
+            requests: requests.fileHandleForWriting, replies: replies.fileHandleForReading
+        )
+        Issue.record("A refused executable verifier opened the protected session")
+    } catch WalletAppProcess.LaunchError.protectedLaunchRefused {
+        // The refusal closes the request pipe before the first frame.
+    }
+    #expect(try requests.fileHandleForReading.readToEnd()?.isEmpty != false)
+}
+
+@Test
+func aStalledOwnerHandoffTimesOutWithOnlyTheLaunchCheckSent() async throws {
+    let requests = Pipe()
+    let replies = Pipe()
+    let stalledWriter = replies.fileHandleForWriting
+    let connection = WalletConnection(
+        requests: requests.fileHandleForWriting, replies: replies.fileHandleForReading
+    )
+    let started = ContinuousClock.now
+    do {
+        try await connection.confirmProtectedLaunch(timeout: .milliseconds(25))
+        Issue.record("A stalled engine completed the protected launch")
+    } catch {
+        #expect(started.duration(to: .now) >= .milliseconds(25))
+    }
+    try stalledWriter.close()
+    await connection.close()
+    let recorded = try requests.fileHandleForReading.readToEnd()
+    let frame = try #require(recorded)
+    #expect(frame.count > 4)
+    let fields = try JSONDecoder().decode([String: String].self, from: Data(frame.dropFirst(4)))
+    #expect(fields == ["action": "protected_launch_check"])
+}
+
+@MainActor
+@Test
+func protectedWindowDoesNotOfferTheSeparateOwnerWalletProcess() throws {
+    let executable = URL(fileURLWithPath: "/synthetic/bin/olivine")
+    let catalog = URL(fileURLWithPath: "/synthetic/owner-catalog")
+    let protectedSession = WalletSession(executable: executable, directory: catalog, usesProtectedLaunch: true)
+    #expect(protectedSession.ownerAccess == nil)
+    let missingEngine = WalletSession(executable: nil, directory: catalog)
+    #expect(missingEngine.ownerAccess == nil)
+    let ownerSession = WalletSession(executable: executable, directory: catalog)
+    let ownerAccess = try #require(ownerSession.ownerAccess)
+    #expect(ownerAccess.executable == executable)
+    #expect(ownerAccess.directory == catalog)
+}
+
+@MainActor
+@Test
+func executableUpdateUsesTheExactReviewAndClearsItWhenTheAccountChanges() throws {
+    let session = WalletSession(executable: nil)
+    let owner = try monitorReply(status: "offline", complete: false,
+                                 snapshotJSON: ", \(emptyActivitySnapshot)")
+    #expect(session.applyReply(owner, action: "monitor_open", fields: ["name": "Example Monitor"]))
+    let pending = try monitorReply(status: "offline", complete: false, snapshotJSON: """
+        , \(emptyActivitySnapshot),
+        "executableUpdate": {"status":"pending","enrollment":"original-enrollment",
+            "installation":"Example Runner","review":"exact-review",
+            "previousRevision":"0","previousSha256":"old-digest","revision":"1",
+            "replacementSha256":"replacement-digest","expiresAt":1800000000}
+        """)
+    #expect(session.applyReply(pending, action: "monitor_update_stage"))
+    session.applyBackgroundSnapshot(owner)
+    let review = try #require(session.executableUpdate)
+    #expect(review.previousSha256 == "old-digest")
+    #expect(review.replacementSha256 == "replacement-digest")
+    #expect(review.confirmation(vault: "") == nil)
+    #expect(review.confirmation(vault: "fixture") == [
+        "enrollment": "original-enrollment", "review": "exact-review",
+        "approve": "yes", "vault": "fixture",
+    ])
+    let approved = try monitorReply(status: "offline", complete: false, snapshotJSON: """
+        , \(emptyActivitySnapshot),
+        "executableUpdate": {"status":"approved","enrollment":"original-enrollment",
+            "installation":"Example Runner","review":"exact-review",
+            "previousRevision":"0","previousSha256":"old-digest","revision":"1",
+            "replacementSha256":"replacement-digest","expiresAt":1800000000,"approval":"signed-approval"}
+        """)
+    #expect(session.applyReply(approved, action: "monitor_update_approve"))
+    #expect(session.executableUpdate?.approval == "signed-approval")
+    #expect(session.executableUpdate?.confirmation(vault: "fixture") == nil)
+
+    let delivered = try monitorReply(status: "offline", complete: false, snapshotJSON: """
+        , \(emptyActivitySnapshot), "executableUpdateAutomatic":true,
+        "executableUpdate": {"status":"pending","enrollment":"original-enrollment",
+            "installation":"Example Runner","review":"new-protected-review",
+            "previousRevision":"0","previousSha256":"old-digest","revision":"1",
+            "replacementSha256":"replacement-digest","expiresAt":1800000100}
+        """)
+    #expect(session.applyReply(delivered, action: "monitor_update_open"))
+    session.applyBackgroundSnapshot(owner)
+    #expect(session.executableUpdateAutomatic == true)
+    #expect(session.executableUpdate?.confirmation(vault: "fixture", automatic: true) == [
+        "enrollment": "original-enrollment", "review": "new-protected-review",
+        "approve": "yes", "vault": "fixture", "automatic": "yes",
+    ])
+    let other = try monitorReply(status: "offline", complete: false,
+                                 snapshotJSON: ", \(emptyActivitySnapshot)", name: "Different Monitor")
+    #expect(session.applyReply(other, action: "monitor_open", fields: ["name": "Different Monitor"]))
+    #expect(session.executableUpdate == nil)
+    #expect(session.executableUpdateAutomatic == nil)
 }
 
 @Test func combinedActivityRetainsLocalNamesAndUnknownCoverage() throws {
@@ -438,6 +570,40 @@ func theMonitorRejectsAnUnsolicitedSelectionEvenWithAReadyFlag() throws {
     #expect(session.monitor == nil)
     #expect(session.allActivity == nil)
     #expect(session.error != nil)
+}
+
+@MainActor
+@Test(arguments: [
+    (true, "Example Monitor", "connected", true),
+    (false, "Example Monitor", "connected", false),
+    (true, "Different Monitor", "connected", false),
+    (true, "Example Monitor", "stale", false),
+])
+func onlyTheFreshMatchingEnrollmentShowsReadiness(
+    completedNow: Bool, monitorId: String, status: String, expected: Bool
+) throws {
+    let session = WalletSession(executable: nil)
+    let reply = try monitorReply(
+        status: status, complete: true, recoveryConfigured: true, snapshotJSON: """
+            , \(emptyActivitySnapshot),
+            "enrollment":{"stage":"ready","name":"Example Monitor","network":"chipnet",
+                          "defaultPath":"m/44'/1'/0'","monitorId":"\(monitorId)",
+                          "justCompleted":\(completedNow)}
+            """
+    )
+    #expect(session.applyReply(reply, action: "monitor_open", fields: ["name": "Example Monitor"]))
+    #expect(session.showsEnrollmentReadiness == expected)
+
+    let later = try monitorReply(
+        status: "connected", complete: true, recoveryConfigured: true, snapshotJSON: """
+            , \(emptyActivitySnapshot),
+            "enrollment":{"stage":"ready","name":"Example Monitor","network":"chipnet",
+                          "defaultPath":"m/44'/1'/0'","monitorId":"Example Monitor"}
+            """
+    )
+    session.applyBackgroundSnapshot(later)
+    #expect(session.enrollment?.stage == .ready)
+    #expect(!session.showsEnrollmentReadiness)
 }
 
 private let emptyActivitySnapshot = """

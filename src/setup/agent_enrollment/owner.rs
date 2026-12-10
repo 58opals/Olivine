@@ -1,5 +1,31 @@
 //! The owner-side enrollment journal. Recovery secrets only cross the app pipe.
 
+mod bootstrap;
+#[cfg(test)]
+mod bootstrap_tests;
+mod executable_update;
+pub(in crate::setup) mod launch;
+mod update_delivery;
+pub(in crate::setup) use executable_update::{
+    apply as apply_executable_update, delivered as apply_delivered_update,
+};
+pub(in crate::setup) use update_delivery::Delivery as UpdateDelivery;
+
+pub(in crate::setup) fn verify_presentation_session(root: &PrivateDirectory) -> Result<()> {
+    let bootstrap = bootstrap::Bootstrap::current()?.ok_or(bootstrap::ERROR)?;
+    if root.owner() != bootstrap.owner
+        || root.path()
+            != bootstrap
+                .path
+                .parent()
+                .ok_or(bootstrap::ERROR)?
+                .join("owner-catalog")
+    {
+        return Err(bootstrap::ERROR);
+    }
+    bootstrap.admit()
+}
+
 use super::*;
 use crate::{
     backup_handoff::monitor::Offer,
@@ -12,6 +38,7 @@ use crate::{
 };
 
 const JOURNAL: &str = ".agent-enrollment";
+const PLATFORMS: &str = "platforms";
 const TRUST: &str = ".agent-trust";
 const ACTIVE: &str = "current";
 const REQUEST: &str = "request";
@@ -19,6 +46,7 @@ pub(in crate::setup) const BACKUP: &str = "dedicated-backup";
 const VERIFIED: &str = "recovery-verified";
 const ACTIVATION: &str = "approved-activation";
 const REPLY: &str = "checked-reply";
+const PROTECTED_REPLY: &str = "protected-checked-reply";
 const COMPLETE: &str = "enrolled";
 const RENEWED_FROM: &str = "renewed-from";
 const SUPERSEDED_BY: &str = "superseded-by";
@@ -29,11 +57,36 @@ const VAULT: &str = "The encrypted backup could not be reopened with that vault 
 const BACKUP_SAVE: &str = "Could not encrypt or save the new recovery backup. Check the private wallet storage and try again.";
 const WRONG_REPLY: &str =
     "This reply does not match the pending wallet, installation or activation.";
+const ALREADY_BOUND: &str =
+    "This platform installation already has a wallet binding. Open its original wallet.";
+const NO_REQUEST: &str = "Paste the original pairing request first.";
+const EXPIRED_GRANT: &str = "The reviewed platform grant has expired.";
+const EXPIRED_REPLY: &str = "The installation’s verification expired. Ask it to reopen the same wallet and paste its fresh reply.";
 
 #[derive(Default)]
 pub(in crate::setup) struct Session {
     words: Option<MnemonicBackup>,
     copy: Option<String>,
+    completion: Option<CompletionWindow>,
+    completion_blocker: Option<&'static str>,
+}
+
+#[derive(Clone, Copy)]
+struct CompletionWindow {
+    checked_at: u64,
+    grant_expires_at: Option<u64>,
+}
+
+impl CompletionWindow {
+    fn blocker(self, time: u64) -> Option<&'static str> {
+        if self.grant_expires_at.is_some_and(|expiry| expiry <= time) {
+            Some(EXPIRED_GRANT)
+        } else if time < self.checked_at || time - self.checked_at > CHECK_AGE {
+            Some(EXPIRED_REPLY)
+        } else {
+            None
+        }
+    }
 }
 
 pub(in crate::setup) struct Candidate {
@@ -44,6 +97,7 @@ pub(in crate::setup) struct Candidate {
     pub(in crate::setup) peer: SocketAddr,
     pub(in crate::setup) point: ChainPoint,
     pub(in crate::setup) id: String,
+    window: CompletionWindow,
 }
 
 struct Pending {
@@ -64,6 +118,10 @@ impl Pending {
             return Ok(None);
         };
         let id: [u8; 32] = id.as_slice().try_into().map_err(|_| STORAGE)?;
+        Self::load_id(root, &journal, id).map(Some)
+    }
+
+    fn load_id(root: &PrivateDirectory, journal: &PrivateDirectory, id: [u8; 32]) -> Result<Self> {
         let directory = PrivateDirectory::open(journal.child(&hex(&id))).map_err(|_| STORAGE)?;
         let request = read(&directory, REQUEST, wire::MAX_RECORD)?.ok_or(STORAGE)?;
         let trust_directory = trusted_directory(&root.child(TRUST), wire::scope(&request)?)?;
@@ -73,12 +131,12 @@ impl Pending {
         if request != id {
             return Err(BAD_RECORD);
         }
-        Ok(Some(Self {
+        Ok(Self {
             directory,
             trust_directory,
             trust,
             request,
-        }))
+        })
     }
 
     fn is_enrolled(&self, root: &PrivateDirectory) -> Result<bool> {
@@ -142,19 +200,50 @@ impl Pending {
         Ok(proof)
     }
 
+    fn grant_expiry(&self) -> Option<u64> {
+        self.trust
+            .platform
+            .as_ref()
+            .and_then(|scope| scope.expires_at)
+    }
+
+    fn completion_window(&self, reply: &VerifiedReply) -> CompletionWindow {
+        CompletionWindow {
+            checked_at: reply.checked_at,
+            grant_expires_at: self.grant_expiry(),
+        }
+    }
+
     fn checked_reply(&self, bytes: &[u8]) -> Result<VerifiedReply> {
-        let saved = read(&self.directory, ACTIVATION, wire::MAX_RECORD + 1)?.ok_or(WRONG_REPLY)?;
-        let (&review, activation) = saved.split_first().ok_or(WRONG_REPLY)?;
         let (_, recipient) = self.trust.keys(&self.trust_directory, true)?;
-        let opened = wire::open(
+        self.checked_reply_with_recipient(bytes, recipient.as_bytes())
+    }
+
+    fn checked_reply_with_recipient(
+        &self,
+        bytes: &[u8],
+        recipient: &[u8; 32],
+    ) -> Result<VerifiedReply> {
+        let opened = self.open_reply(bytes, recipient)?;
+        self.reply_payload(&opened.0)
+    }
+
+    fn open_reply(&self, bytes: &[u8], recipient: &[u8; 32]) -> Result<ProtectedBytes> {
+        let saved = read(&self.directory, ACTIVATION, wire::MAX_RECORD + 1)?.ok_or(WRONG_REPLY)?;
+        let (_, activation) = saved.split_first().ok_or(WRONG_REPLY)?;
+        wire::open(
             wire::REPLY,
             sha256(activation),
             bytes,
             &self.trust.runner_signing,
-            recipient.as_bytes(),
+            recipient,
         )
-        .map_err(|_| WRONG_REPLY)?;
-        let mut payload = opened.0.as_slice();
+        .map_err(|_| WRONG_REPLY)
+    }
+
+    fn reply_payload(&self, mut payload: &[u8]) -> Result<VerifiedReply> {
+        let saved = read(&self.directory, ACTIVATION, wire::MAX_RECORD + 1)?.ok_or(WRONG_REPLY)?;
+        let (&review, activation) = saved.split_first().ok_or(WRONG_REPLY)?;
         let backup = self.backup()?;
         let proof = self.proof(&backup)?;
         if *take(&mut payload)? != proof {
@@ -211,7 +300,54 @@ impl Pending {
             point: ChainPoint { height, hash },
             checked_at,
             session_binding: sha256(initial),
+            activation: sha256(activation),
         })
+    }
+
+    fn protected(&self) -> Result<bool> {
+        self.directory
+            .present(bootstrap::PROTECTED)
+            .map_err(|_| STORAGE)
+    }
+
+    fn protected_reply<'a>(&self, record: &'a [u8]) -> Result<(&'a [u8], &'a [u8])> {
+        let record = wire::authenticate(record, &self.trust.mac_signing)?;
+        let mut payload = record.strip_prefix(b"OLPC").ok_or(WRONG_REPLY)?;
+        if *take(&mut payload)? != self.request {
+            return Err(WRONG_REPLY);
+        }
+        let size = usize::from(u16::from_be_bytes(*take(&mut payload)?));
+        let (raw, checked) = payload.split_at_checked(size).ok_or(WRONG_REPLY)?;
+        let signed = wire::authenticate(raw, &self.trust.runner_signing)?;
+        let activation =
+            read(&self.directory, ACTIVATION, wire::MAX_RECORD + 1)?.ok_or(WRONG_REPLY)?;
+        let activation = activation.get(1..).ok_or(WRONG_REPLY)?;
+        if !signed.starts_with(&wire::REPLY) || signed.get(4..36) != Some(&sha256(activation)) {
+            return Err(WRONG_REPLY);
+        }
+        Ok((raw, checked))
+    }
+
+    fn retained_reply(&self) -> Result<Option<VerifiedReply>> {
+        if self.protected()? {
+            read(&self.directory, PROTECTED_REPLY, 2 * wire::MAX_RECORD)?
+                .map(|record| self.reply_payload(self.protected_reply(&record)?.1))
+                .transpose()
+        } else {
+            read(&self.directory, REPLY, wire::MAX_RECORD)?
+                .map(|record| self.checked_reply(&record))
+                .transpose()
+        }
+    }
+
+    fn raw_reply(&self) -> Result<Vec<u8>> {
+        if self.protected()? {
+            let record =
+                read(&self.directory, PROTECTED_REPLY, 2 * wire::MAX_RECORD)?.ok_or(WRONG_REPLY)?;
+            Ok(self.protected_reply(&record)?.0.to_vec())
+        } else {
+            read(&self.directory, REPLY, wire::MAX_RECORD)?.ok_or(WRONG_REPLY)
+        }
     }
 }
 
@@ -220,6 +356,21 @@ struct VerifiedReply {
     point: ChainPoint,
     checked_at: u64,
     session_binding: [u8; 32],
+    activation: [u8; 32],
+}
+
+fn check_reply_progress(old: &VerifiedReply, reply: &VerifiedReply) -> Result<()> {
+    if reply.session_binding != old.session_binding
+        || reply.offer.principal().ok() != old.offer.principal().ok()
+    {
+        return Err(WRONG_REPLY);
+    }
+    if reply.checked_at < old.checked_at
+        || reply.checked_at == old.checked_at && reply.point != old.point
+    {
+        return Err("A newer authenticated reply is already saved for this wallet.");
+    }
+    Ok(())
 }
 
 impl Session {
@@ -239,13 +390,61 @@ impl Session {
         form: &ProtectedForm,
         time: u64,
     ) -> Result<()> {
+        self.apply_with_bootstrap(
+            root,
+            action,
+            form,
+            time,
+            bootstrap::Bootstrap::current()?.as_ref(),
+        )
+    }
+
+    fn apply_with_bootstrap(
+        &mut self,
+        root: &PrivateDirectory,
+        action: &str,
+        form: &ProtectedForm,
+        time: u64,
+        installed: Option<&bootstrap::Bootstrap>,
+    ) -> Result<()> {
         self.words = None;
         self.copy = None;
         root.verify().map_err(|_| STORAGE)?;
-        let mut journal =
-            PrivateDirectory::open_or_create(root.child(JOURNAL)).map_err(|_| STORAGE)?;
+        if action == "monitor_enrollment_identity"
+            && form.has_only(&["action", "vault", "confirm-vault"])
+        {
+            let bootstrap = installed.ok_or(bootstrap::ERROR)?;
+            bootstrap.admit()?;
+            bootstrap.prepare(root, form)?;
+            return bootstrap.poll(root, time);
+        }
+        if action == "monitor_enrollment_start"
+            && form.has_only(&["action"])
+            && let Some(bootstrap) = installed
+        {
+            return bootstrap.poll(root, time);
+        }
+        if action == "monitor_enrollment_pair" && form.has_only(&["action", "record"]) {
+            if installed.is_some() {
+                return Err(bootstrap::ERROR);
+            }
+            return Self::pair(
+                root,
+                &wire::parse_text(required(form, "record")?)?,
+                time,
+                None,
+            );
+        }
+        let starting = action == "monitor_enrollment_start" && form.has_only(&["action"]);
+        let mut journal = match PrivateDirectory::open(root.child(JOURNAL)) {
+            Ok(journal) => journal,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return if starting { Ok(()) } else { Err(NO_REQUEST) };
+            }
+            Err(_) => return Err(STORAGE),
+        };
         journal.lock()?;
-        if action == "monitor_enrollment_start" && form.has_only(&["action"]) {
+        if starting {
             if let Some(pending) = Pending::load(root)?
                 && pending.is_enrolled(root)?
             {
@@ -256,32 +455,22 @@ impl Session {
             }
             return Ok(());
         }
-        if action == "monitor_enrollment_pair" && form.has_only(&["action", "record"]) {
-            let raw = wire::parse_text(required(form, "record")?)?;
-            let scope = wire::scope(&raw)?;
-            let trusted = trusted_directory(&root.child(TRUST), scope)?;
-            let trust = Trust::read(&trusted)?;
-            trust.keys(&trusted, true)?;
-            let request =
-                wire::verify_request(&raw, &trust.id, &trust.runner_signing, time, false)?;
-            let directory = PrivateDirectory::open_or_create(journal.child(&hex(&request)))
-                .map_err(|_| STORAGE)?;
-            if directory.present(COMPLETE).map_err(|_| STORAGE)? {
-                return Err("This request already enrolled a wallet. Open it in the sidebar.");
-            }
-            retain(&directory, REQUEST, &raw)?;
-            if let Some(existing) = Pending::load(root)?
-                && existing.request != request
-                && existing.directory.present(BACKUP).map_err(|_| STORAGE)?
-            {
-                self.renew(&existing, &directory, &trust, request, time)?;
-            }
-            return replace(&journal, ACTIVE, &request);
-        }
-        let pending = Pending::load(root)?.ok_or("Paste the original pairing request first.")?;
+        let pending = Pending::load(root)?.ok_or(NO_REQUEST)?;
         if pending.is_enrolled(root)? {
             return Err(BAD_RECORD);
         }
+        let protected = if pending.protected()? {
+            let bootstrap = installed.ok_or(bootstrap::ERROR)?;
+            bootstrap.admit()?;
+            bootstrap.check(root, &pending)?;
+            Some(bootstrap)
+        } else {
+            None
+        };
+        let keys = || match protected {
+            Some(bootstrap) => bootstrap.pending_keys(root, &pending, vault(form)?),
+            None => pending.trust.keys(&pending.trust_directory, true),
+        };
         match action {
             "monitor_enrollment_create"
                 if form.has_only(&[
@@ -300,6 +489,12 @@ impl Session {
                     return Err(
                         "This request already has a wallet. Continue with its saved backup.",
                     );
+                }
+                if installation_bound(&journal, &pending.trust)? {
+                    return Err(ALREADY_BOUND);
+                }
+                if protected.is_some() {
+                    drop(keys()?);
                 }
                 self.create(&pending, form)
             }
@@ -326,58 +521,163 @@ impl Session {
                         );
                     }
                 }
-                let (signing, _) = pending.trust.keys(&pending.trust_directory, true)?;
+                let (signing, _) = keys()?;
                 let proof =
                     crate::schnorr::sign(signing.as_bytes(), &backup.proof(pending.request))
                         .map_err(|_| BAD_RECORD)?;
                 retain(&pending.directory, VERIFIED, &proof)
             }
-            "monitor_enrollment_allow" if form.has_only(&["action", "vault", "review"]) => {
-                self.authorize(&pending, form, time)
+            "monitor_enrollment_allow"
+                if form.has_only(&["action", "vault", "review", "shared-scope"]) =>
+            {
+                self.authorize(&journal, &pending, form, time, keys, protected)
             }
-            "monitor_enrollment_copy" if form.has_only(&["action"]) => {
+            "monitor_enrollment_copy" if form.has_only(&["action"]) && protected.is_none() => {
                 let bytes = read(&pending.directory, ACTIVATION, wire::MAX_RECORD + 1)?
                     .ok_or(BAD_RECORD)?;
                 self.copy = Some(wire::text(&bytes[1..]));
                 Ok(())
             }
-            "monitor_enrollment_reply" if form.has_only(&["action", "record"]) => {
+            "monitor_enrollment_reply"
+                if form.has_only(&["action", "record"]) && protected.is_none() =>
+            {
                 let bytes = wire::parse_text(required(form, "record")?)?;
                 let reply = pending.checked_reply(&bytes)?;
-                if now()?.saturating_sub(reply.checked_at) > CHECK_AGE {
-                    return Err(
-                        "The installation’s verification expired. Ask it to reopen the same wallet and paste its fresh reply.",
-                    );
+                if let Some(blocker) = pending.completion_window(&reply).blocker(now()?) {
+                    return Err(blocker);
                 }
                 if let Some(old) = read(&pending.directory, REPLY, wire::MAX_RECORD)? {
                     let old = pending.checked_reply(&old)?;
-                    if reply.session_binding != old.session_binding
-                        || reply.offer.principal().ok() != old.offer.principal().ok()
-                    {
-                        return Err(WRONG_REPLY);
-                    }
-                    if reply.checked_at < old.checked_at
-                        || reply.checked_at == old.checked_at && reply.point != old.point
-                    {
-                        return Err(
-                            "A newer authenticated reply is already saved for this wallet.",
-                        );
-                    }
+                    check_reply_progress(&old, &reply)?;
                 }
                 replace(&pending.directory, REPLY, &bytes)
+            }
+            "monitor_enrollment_finish" if form.has_only(&["action", "vault"]) => {
+                let bootstrap = protected.ok_or(bootstrap::ERROR)?;
+                let (signing, recipient) = keys()?;
+                let bytes = bootstrap.reply()?;
+                let opened = pending.open_reply(&bytes, recipient.as_bytes())?;
+                let reply = pending.reply_payload(&opened.0)?;
+                if let Some(blocker) = pending.completion_window(&reply).blocker(now()?) {
+                    return Err(blocker);
+                }
+                if let Some(old) = pending.retained_reply()? {
+                    check_reply_progress(&old, &reply)?;
+                }
+                let backup = pending.backup()?;
+                let vault = vault(form)?;
+                drop(backup.open(pending.trust.profile, vault)?);
+                let digest = runner::binding_digest(
+                    pending.trust.id,
+                    reply.activation,
+                    reply.session_binding,
+                    backup.reservation.ids,
+                );
+                let identity = update_delivery::seal(
+                    &pending,
+                    &backup,
+                    digest,
+                    vault,
+                    (&signing, &recipient),
+                )?;
+                let size = u16::try_from(bytes.len())
+                    .map_err(|_| WRONG_REPLY)?
+                    .to_be_bytes();
+                let record = wire::signed(
+                    [
+                        b"OLPC".as_slice(),
+                        &pending.request,
+                        &size,
+                        &bytes,
+                        &opened.0,
+                    ]
+                    .concat(),
+                    signing.as_bytes(),
+                )?;
+                bootstrap.send_pin(
+                    [pending.trust.id, pending.request, digest, identity].as_flattened(),
+                    signing.as_bytes(),
+                )?;
+                replace(&pending.directory, PROTECTED_REPLY, &record)
             }
             _ => Err(BAD_RECORD),
         }
     }
 
-    fn renew(
-        &self,
+    fn pair(
+        root: &PrivateDirectory,
+        raw: &[u8],
+        time: u64,
+        context: Option<[u8; 32]>,
+    ) -> Result<()> {
+        let trusted = trusted_directory(&root.child(TRUST), wire::scope(raw)?)?;
+        let trust = Trust::read(&trusted)?;
+        if context.is_none() {
+            trust.keys(&trusted, true)?;
+        } else if trust.platform.is_none()
+            || trusted.present("local-signing.key").map_err(|_| STORAGE)?
+            || trusted
+                .present("local-recipient.key")
+                .map_err(|_| STORAGE)?
+        {
+            return Err(bootstrap::ERROR);
+        }
+        let request = wire::verify_request(raw, &trust.id, &trust.runner_signing, time, false)?;
+
+        let mut journal =
+            PrivateDirectory::open_or_create(root.child(JOURNAL)).map_err(|_| STORAGE)?;
+        journal.lock()?;
+        let leaf = hex(&request);
+        let target = journal
+            .present(&leaf)
+            .map_err(|_| STORAGE)?
+            .then(|| PrivateDirectory::open(journal.child(&leaf)).map_err(|_| STORAGE))
+            .transpose()?;
+        if let Some(directory) = &target {
+            if directory.present(COMPLETE).map_err(|_| STORAGE)? {
+                return Err("This request already enrolled a wallet. Open it in the sidebar.");
+            }
+        } else if installation_bound(&journal, &trust)? {
+            return Err(ALREADY_BOUND);
+        }
+        let active = Pending::load(root)?;
+        let renewal = if let Some(previous) = &active
+            && previous.request != request
+            && previous.directory.present(BACKUP).map_err(|_| STORAGE)?
+        {
+            Some((
+                previous,
+                Self::renewal_backup(previous, &trust, request, time)?,
+            ))
+        } else {
+            None
+        };
+
+        let directory = target.map_or_else(
+            || PrivateDirectory::create(journal.child(&leaf)).map_err(|_| STORAGE),
+            Ok,
+        )?;
+        if let Some(context) = context {
+            retain(&directory, bootstrap::PROTECTED, &context)?;
+        }
+        retain(&directory, REQUEST, raw)?;
+        if let Some((previous, backup)) = renewal {
+            let bytes = backup.encode();
+            let mut provenance = backup.request.to_vec();
+            provenance.extend_from_slice(&sha256(&bytes));
+            retain(&directory, RENEWED_FROM, &provenance)?;
+            retain(&directory, BACKUP, &bytes)?;
+            retain(&previous.directory, SUPERSEDED_BY, &request)?;
+        }
+        replace(&journal, ACTIVE, &request)
+    }
+
+    fn renewal_backup(
         previous: &Pending,
-        target: &PrivateDirectory,
         trust: &Trust,
         request: [u8; 32],
         time: u64,
-    ) -> Result<()> {
+    ) -> Result<Backup> {
         if previous.trust.id != trust.id
             || previous
                 .directory
@@ -394,13 +694,7 @@ impl Session {
         {
             return Err("Resume the fresh request already chosen for this wallet.");
         }
-        let backup = previous.backup()?;
-        let bytes = backup.encode();
-        let mut provenance = backup.request.to_vec();
-        provenance.extend_from_slice(&sha256(&bytes));
-        retain(target, RENEWED_FROM, &provenance)?;
-        retain(target, BACKUP, &bytes)?;
-        retain(&previous.directory, SUPERSEDED_BY, &request)
+        previous.backup()
     }
 
     fn create(&mut self, pending: &Pending, form: &ProtectedForm) -> Result<()> {
@@ -448,11 +742,34 @@ impl Session {
         Ok(())
     }
 
-    fn authorize(&mut self, pending: &Pending, form: &ProtectedForm, time: u64) -> Result<()> {
+    fn authorize(
+        &mut self,
+        journal: &PrivateDirectory,
+        pending: &Pending,
+        form: &ProtectedForm,
+        time: u64,
+        keys: impl FnOnce() -> Result<(Secret<32>, Secret<32>)>,
+        protected: Option<&bootstrap::Bootstrap>,
+    ) -> Result<()> {
         if read(&pending.directory, ACTIVATION, wire::MAX_RECORD + 1)?.is_some() {
             return Err("Spending was already allowed. Copy the original activation again.");
         }
         pending.require_current_at(time)?;
+        if form.get("shared-scope")
+            != pending
+                .trust
+                .platform
+                .as_ref()
+                .map(|_| hex(&pending.trust.id))
+                .as_deref()
+        {
+            return Err(
+                "Review the current installation and shared access before allowing spending.",
+            );
+        }
+        if pending.grant_expiry().is_some_and(|expiry| expiry <= time) {
+            return Err(EXPIRED_GRANT);
+        }
         let backup = pending.backup()?;
         let proof = pending.proof(&backup)?;
         let review = match required(form, "review")? {
@@ -465,7 +782,7 @@ impl Session {
         let account = seed
             .delegate(pending.trust.profile == Profile::Chipnet)
             .map_err(|_| BAD_RECORD)?;
-        let (signing, _) = pending.trust.keys(&pending.trust_directory, true)?;
+        let (signing, _) = keys()?;
         let reservation = backup.reservation.encode();
         let mut plain = ProtectedBytes(Vec::with_capacity(129 + reservation.len()));
         plain.0.extend_from_slice(&proof);
@@ -482,8 +799,20 @@ impl Session {
         )?;
         let mut record = vec![review];
         record.extend_from_slice(&encrypted);
+        if let Some(scope) = &pending.trust.platform {
+            let platforms =
+                PrivateDirectory::open_or_create(journal.child(PLATFORMS)).map_err(|_| STORAGE)?;
+            let mut binding = pending.trust.id.to_vec();
+            binding.extend_from_slice(&backup.reservation.ids[0]);
+            retain(&platforms, &hex(&scope.installation_key()), &binding)
+                .map_err(|_| "This platform installation already has a wallet binding, or its binding could not be saved.")?;
+        }
         retain(&pending.directory, ACTIVATION, &record)?;
-        self.copy = Some(wire::text(&encrypted));
+        if let Some(bootstrap) = protected {
+            bootstrap.send_activation(&encrypted)?;
+        } else {
+            self.copy = Some(wire::text(&encrypted));
+        }
         Ok(())
     }
 
@@ -493,18 +822,35 @@ impl Session {
         fields: &mut Vec<(&'static str, Value)>,
     ) -> Result<()> {
         let Some(pending) = Pending::load(root)? else {
+            let installed = bootstrap::Bootstrap::current()
+                .and_then(|bootstrap| bootstrap.map(|b| b.state(root)).transpose());
+            match installed {
+                Ok(Some(state)) => fields.push(("protectedEnrollment", state)),
+                Ok(None) => {}
+                Err(error) => fields.push((
+                    "protectedEnrollment",
+                    object([
+                        ("identityCreated", Value::Bool(false)),
+                        ("unavailable", string(error)),
+                    ]),
+                )),
+            }
             return Ok(());
         };
         let completed = pending.is_enrolled(root)?;
         let backup = pending.backup().ok();
         let approved = read(&pending.directory, ACTIVATION, wire::MAX_RECORD + 1)?;
-        let reply = read(&pending.directory, REPLY, wire::MAX_RECORD)?;
+        let protected = pending.protected()?;
+        let has_reply = pending
+            .directory
+            .present(if protected { PROTECTED_REPLY } else { REPLY })
+            .map_err(|_| STORAGE)?;
         let verified = backup
             .as_ref()
             .is_some_and(|backup| pending.proof(backup).is_ok());
         let stage = if completed {
             "ready"
-        } else if reply.is_some() {
+        } else if has_reply {
             "checkingChain"
         } else if approved.is_some() {
             "reply"
@@ -537,10 +883,42 @@ impl Session {
             "canReview",
             Value::Bool(pending.trust.review_signing.is_some()),
         ));
+        if protected {
+            state.push(("protectedDelivery", Value::Bool(true)));
+        }
+        if let Some(scope) = &pending.trust.platform {
+            state.push((
+                "sharedAccess",
+                object([
+                    ("scope", string(hex(&pending.trust.id))),
+                    ("installation", string(&pending.trust.installation)),
+                    ("installationId", string(hex(&scope.installation_id))),
+                    ("client", string(&pending.trust.client)),
+                    (
+                        "expiresAt",
+                        scope
+                            .expires_at
+                            .map_or(Value::Null, |time| Value::Number(time.to_string())),
+                    ),
+                ]),
+            ));
+        }
         state.push((
             "needsRenewal",
             Value::Bool(!completed && approved.is_none() && pending.require_current().is_err()),
         ));
+        if completed {
+            if let Some(window) = self.completion.take()
+                && window.blocker(now()?).is_none()
+            {
+                state.push(("justCompleted", Value::Bool(true)));
+            }
+        } else if let Some(blocker) = self.completion_blocker.take().or_else(|| {
+            (protected && approved.is_some() && !has_reply && pending.require_current().is_err())
+                .then_some(bootstrap::AFTER_DEADLINE)
+        }) {
+            state.push(("completionBlocker", string(blocker)));
+        }
         if let Some(backup) = &backup {
             state.push(("platform", string(&backup.platform)));
             state.push(("path", string(backup.reservation.path.to_string())));
@@ -570,15 +948,43 @@ impl Session {
         Ok(())
     }
 
-    pub(in crate::setup) fn candidate(&self, root: &PrivateDirectory) -> Result<Option<Candidate>> {
+    pub(in crate::setup) fn candidate(
+        &mut self,
+        root: &PrivateDirectory,
+        time: Option<u64>,
+    ) -> Result<Option<Candidate>> {
+        self.candidate_with_bootstrap(root, time, bootstrap::Bootstrap::current)
+    }
+
+    fn candidate_with_bootstrap(
+        &mut self,
+        root: &PrivateDirectory,
+        time: Option<u64>,
+        installed: impl FnOnce() -> Result<Option<bootstrap::Bootstrap>>,
+    ) -> Result<Option<Candidate>> {
+        self.completion = None;
+        self.completion_blocker = None;
         let Some(pending) = Pending::load(root)? else {
             return Ok(None);
         };
-        let Some(bytes) = read(&pending.directory, REPLY, wire::MAX_RECORD)? else {
+        if pending.is_enrolled(root)? {
+            return Ok(None);
+        }
+        if pending.protected()?
+            && installed()
+                .and_then(|bootstrap| bootstrap.ok_or(bootstrap::ERROR)?.check(root, &pending))
+                .is_err()
+        {
+            self.completion_blocker = Some(bootstrap::ERROR);
+            return Ok(None);
+        }
+        let Some(reply) = pending.retained_reply()? else {
             return Ok(None);
         };
-        let reply = pending.checked_reply(&bytes)?;
-        if now()?.saturating_sub(reply.checked_at) > CHECK_AGE {
+        let window = pending.completion_window(&reply);
+        self.completion_blocker =
+            window.blocker(time.ok_or("Check the system clock before continuing enrollment.")?);
+        if self.completion_blocker.is_some() {
             return Ok(None);
         }
         let backup = pending.backup()?;
@@ -590,16 +996,36 @@ impl Session {
             point: reply.point,
             peer: pending.trust.mac_peer,
             id: format!("agent-{}", hex(&backup.reservation.ids[2])),
+            window,
         }))
     }
 
-    pub(in crate::setup) fn complete(&self, candidate: &Candidate) -> Result<()> {
+    pub(in crate::setup) fn complete(&mut self, candidate: &Candidate, time: u64) -> Result<bool> {
+        if let Some(blocker) = candidate.window.blocker(time) {
+            self.completion_blocker = Some(blocker);
+            return Ok(false);
+        }
         retain(
             &candidate.directory,
             COMPLETE,
             &sha256(candidate.id.as_bytes()),
-        )
+        )?;
+        self.completion = Some(candidate.window);
+        Ok(true)
     }
+}
+
+fn installation_bound(journal: &PrivateDirectory, trust: &Trust) -> Result<bool> {
+    let Some(scope) = &trust.platform else {
+        return Ok(false);
+    };
+    if !journal.present(PLATFORMS).map_err(|_| STORAGE)? {
+        return Ok(false);
+    }
+    PrivateDirectory::open(journal.child(PLATFORMS))
+        .map_err(|_| STORAGE)?
+        .present(&hex(&scope.installation_key()))
+        .map_err(|_| STORAGE)
 }
 
 struct Backup {

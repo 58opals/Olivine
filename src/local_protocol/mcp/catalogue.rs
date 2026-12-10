@@ -123,7 +123,7 @@ pub(super) fn contains(name: &str) -> bool {
     TOOLS.iter().any(|(tool, _, _)| *tool == name)
 }
 
-pub(super) fn list() -> Value {
+pub(super) fn list(modern: bool) -> Value {
     let tools = TOOLS
         .iter()
         .map(|(name, description, schema)| {
@@ -136,11 +136,29 @@ pub(super) fn list() -> Value {
                 }
                 _ => (*description).into(),
             };
-            object([
+            let mut fields = vec![
                 ("name", string(*name)),
                 ("description", string(description)),
                 ("inputSchema", schema.value()),
-            ])
+            ];
+            if modern {
+                let read_only = matches!(
+                    *name,
+                    "list_wallets"
+                        | "list_accounts"
+                        | "get_balance"
+                        | "list_transactions"
+                        | "list_utxos"
+                        | "list_incoming_payments"
+                        | "get_sync_status"
+                        | "get_operation"
+                );
+                fields.push((
+                    "annotations",
+                    object([("readOnlyHint", Value::Bool(read_only))]),
+                ));
+            }
+            object(fields)
         })
         .collect();
     object([("tools", Value::Array(tools))])

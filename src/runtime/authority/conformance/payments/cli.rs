@@ -4,9 +4,10 @@
 use super::*;
 use crate::local_protocol::{AuthMessage, FramedStream, ReadStatus, WriteStatus};
 use std::{
-    io::Read,
+    io::{BufRead, BufReader, Read, Write},
     path::Path,
-    process::{Child, Command as ProcessCommand, Output, Stdio},
+    process::{Child, ChildStdin, Command as ProcessCommand, Output, Stdio},
+    sync::mpsc::{Receiver, sync_channel},
     thread::{self, JoinHandle},
 };
 mod credentials;
@@ -39,6 +40,17 @@ fn collect(reader: impl Read + Send + 'static, limit: usize) -> JoinHandle<Vec<u
     })
 }
 
+fn executable() -> std::path::PathBuf {
+    // The normal locked/offline production build is a required prerequisite.
+    let test = std::env::current_exe().unwrap();
+    let binary = test.parent().unwrap().parent().unwrap().join("olivine");
+    assert!(
+        binary.is_file(),
+        "build the normal executable before this test"
+    );
+    binary
+}
+
 impl Client {
     fn spawn(directory: &Path, profile: Profile, method: &str, params: &str) -> Self {
         Self::spawn_role(AuthRole::Integration, directory, profile, method, params)
@@ -62,20 +74,7 @@ impl Client {
         params: &str,
         credential_output: Option<(&Path, &str)>,
     ) -> Self {
-        // The normal locked/offline production build is a required prerequisite.
-        // There is one locator, with no search, fallback or Cargo invocation.
-        let executable = std::env::current_exe().unwrap();
-        let binary = executable
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("olivine");
-        assert!(
-            binary.is_file(),
-            "build the normal executable before this test"
-        );
-        let mut command = ProcessCommand::new(binary);
+        let mut command = ProcessCommand::new(executable());
         command
             .args([
                 "runtime",
@@ -236,7 +235,21 @@ impl Driver {
     }
 
     fn queue_client_request(&mut self, client: Client, expected_request: Option<&[u8]>) -> Queued {
-        let role = client.role;
+        let (stream, session, request) = self.accept_request(client.role, expected_request, "cli");
+        Queued {
+            client,
+            stream,
+            session,
+            request,
+        }
+    }
+
+    fn accept_request(
+        &mut self,
+        role: AuthRole,
+        expected_request: Option<&[u8]>,
+        correlation: &str,
+    ) -> (FramedStream, Session, Request) {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut stream = loop {
             let accepted = match role {
@@ -341,13 +354,8 @@ impl Driver {
         }
         let request =
             wire::decode_request(frame.as_bytes(), self.runtime.authority.profile()).unwrap();
-        assert_eq!(request.id.as_str(), "cli");
-        Queued {
-            client,
-            stream,
-            session,
-            request,
-        }
+        assert_eq!(request.id.as_str(), correlation);
+        (stream, session, request)
     }
 
     fn write(
@@ -807,6 +815,233 @@ fn actual_concurrent_cli_payments_and_lost_reply_keep_one_retained_operation() {
             published
         );
     }
+}
+
+fn modern_mcp(driver: &Driver) -> (Client, ChildStdin, Receiver<Vec<u8>>) {
+    let mut child = ProcessCommand::new(executable())
+        .env_clear()
+        .args([
+            "runtime",
+            "mcp",
+            "--profile",
+            pc::name(driver.runtime.authority.profile()),
+            "--state-dir",
+        ])
+        .arg(driver.scratch.0.join("w"))
+        .args([
+            "--wallet-id",
+            WALLET_HEX,
+            "--recovery-generation",
+            GENERATION_HEX,
+        ])
+        .env("OLIVINE_INTEGRATION_ID", "11111111111111111111111111111111")
+        .env("OLIVINE_CREDENTIAL_GENERATION", "2")
+        .env("OLIVINE_CREDENTIAL_KEY", AGENT_KEY)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = child.stdin.take().unwrap();
+    let mut reader =
+        BufReader::new(child.stdout.take().unwrap()).take((wire::MAX_FRAME_BYTES + 2) as u64);
+    let stderr = collect(child.stderr.take().unwrap(), 4096);
+    let (sender, responses) = sync_channel(1);
+    let stdout = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        reader.read_until(b'\n', &mut bytes).unwrap();
+        let _ = sender.send(bytes.clone());
+        let size = bytes.len();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert_eq!(
+            size,
+            bytes.len(),
+            "one request may produce at most one reply"
+        );
+        bytes
+    });
+    (
+        Client {
+            role: AuthRole::Integration,
+            child,
+            stdout: Some(stdout),
+            stderr: Some(stderr),
+            exited: false,
+        },
+        input,
+        responses,
+    )
+}
+
+#[test]
+fn modern_mcp_disconnect_after_payment_acceptance_replays_one_durable_submission() {
+    let profile = Profile::Chipnet;
+    let mut driver = Driver::new(profile);
+    let mut entropy = pc::FixedEntropy::new();
+    let prepared = driver.call("prepare_payment", &prepare_params(profile), &mut entropy);
+    assert_eq!(public_operation(&prepared), expected_prepared(profile));
+    driver.advance(3);
+    let submit = format!(
+        r#"{{"jsonrpc":"2.0","id":"send","method":"tools/call","params":{{"_meta":{{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{{}}}},"name":"submit_payment","arguments":{}}}}}"#,
+        operation_params(0xc0)
+    );
+    let (client, mut input, _responses) = modern_mcp(&driver);
+    writeln!(input, "{submit}").unwrap();
+    let (mut stream, session, request) = driver.accept_request(AuthRole::Integration, None, "mcp");
+    let key = request.command.normalized().unwrap().unwrap().request_key();
+    let (withheld, _) = ok(driver.evaluate(&session, request, &mut entropy));
+    assert!(
+        wire::decode_reply(withheld.as_bytes())
+            .unwrap()
+            .error()
+            .is_none()
+    );
+    assert_eq!(
+        pc::disk(&driver.scratch, profile).1,
+        submission_literal(profile, "ready-unsigned")
+    );
+    drop(input);
+    let output = client.finish();
+    assert!(output.status.success() && output.stdout.is_empty() && output.stderr.is_empty());
+    // The old descriptor cannot deliver the accepted reply to another process.
+    assert!(matches!(stream.poll_read().unwrap(), ReadStatus::Closed));
+    drop(stream);
+
+    let Driver {
+        mut runtime,
+        scratch,
+        ..
+    } = driver;
+    let config = Config {
+        profile,
+        state_dir: runtime.authority.spool.clone(),
+        peer: runtime.authority.peer,
+        headers: runtime.authority.headers.take(),
+    };
+    drop(runtime);
+    let reopened = unlock_existing(Runtime::open(config).unwrap());
+    let utc = reopened.authority.wallet.effect_floor().unwrap();
+    let mut driver = Driver::from_runtime(reopened, scratch, utc);
+    let path = driver.scratch.0.join("w/wallet.oliv");
+    let recovered = fs::read(&path).unwrap();
+
+    let (client, mut input, responses) = modern_mcp(&driver);
+    writeln!(input, "{}", submit.replace("\"send\"", "\"replay\"")).unwrap();
+    let (mut stream, session, request) = driver.accept_request(AuthRole::Integration, None, "mcp");
+    assert_eq!(
+        request.command.normalized().unwrap().unwrap().request_key(),
+        key
+    );
+    let (frame, mut recipe) = ok(driver.evaluate(&session, request, &mut entropy));
+    driver.write(&mut stream, frame, |driver| {
+        let sample = driver.accepted();
+        driver.runtime.authority.check_reply_with(
+            &session,
+            &mut recipe,
+            sample.as_ref(),
+            &mut entropy,
+        )
+    });
+    let response = responses.recv_timeout(Duration::from_secs(5)).unwrap();
+    let response = json::parse(&response, Limits::WIRE).unwrap();
+    assert_eq!(text(&response, "id"), "replay");
+    let result = field(&response, "result");
+    assert_eq!(text(result, "resultType"), "complete");
+    assert_eq!(field(result, "isError"), &Value::Bool(false));
+    let operation = field(
+        field(field(result, "structuredContent"), "data"),
+        "operation",
+    );
+    assert_eq!(text(operation, "operation_id"), OPERATION_HEX);
+    drop(input);
+    let output = client.finish();
+    assert!(output.status.success() && output.stderr.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), recovered);
+    let state = saved(&driver.runtime.authority);
+    assert!(matches!(
+        state.authority.find_binding(&[0x11; 16], EffectTag::Submit, &key).unwrap().result,
+        BindingResult::Operation { operation_id } if operation_id == pc::OP
+    ));
+    assert_eq!(
+        state
+            .authority
+            .request_bindings
+            .iter()
+            .filter(|binding| binding.effect_tag == EffectTag::Submit)
+            .count(),
+        1
+    );
+    assert!(
+        payment(&state).attempts.is_empty(),
+        "reopening and replay did not relay"
+    );
+}
+
+#[test]
+fn simultaneously_queued_platform_payment_intents_only_commit_the_winning_payload() {
+    use crate::local_protocol::mcp::IntentOrigin;
+    let profile = Profile::Chipnet;
+    let mut driver = Driver::new(profile);
+    let origin = IntentOrigin::new([1; 32], [2; 32], [3; 32], [4; 32]);
+    let other = IntentOrigin::new([1; 32], [5; 32], [3; 32], [4; 32]);
+    let other_intent = IntentOrigin::new([1; 32], [2; 32], [3; 32], [5; 32]);
+    let original = prepare_params(profile);
+    let conflicting = original.replace("\"amount_sat\":\"1000\"", "\"amount_sat\":\"1001\"");
+    assert_ne!(original, conflicting);
+    let mut first = driver.queue("prepare_payment", &original);
+    let mut second = driver.queue("prepare_payment", &conflicting);
+    let mut repeated = driver.queue("prepare_payment", &original);
+    origin.scope(&mut first.request.command);
+    origin.scope(&mut second.request.command);
+    origin.scope(&mut repeated.request.command);
+    let mut entropy = pc::FixedEntropy::new();
+    let response = driver.dispatch(first, &mut entropy);
+    let reply = wire::decode_reply(response.frame.as_bytes()).unwrap();
+    assert!(origin.owns_payment(&reply, pc::OP));
+    assert!(!other.allows_lookup(&reply));
+    assert!(!other_intent.allows_lookup(&reply));
+    assert!(!other.owns_payment(&reply, pc::OP));
+    assert!(!other_intent.owns_payment(&reply, pc::OP));
+    assert!(!origin.owns_payment(&reply, [9; 16]));
+    let original = driver.deliver(response, &mut entropy);
+    assert!(original.status.success());
+    let path = driver.scratch.0.join("w/wallet.oliv");
+    let committed = fs::read(&path).unwrap();
+    let response = driver.dispatch(second, &mut entropy);
+    assert_error(&driver.deliver(response, &mut entropy), "requestConflict");
+    let response = driver.dispatch(repeated, &mut entropy);
+    assert_eq!(
+        driver.deliver(response, &mut entropy).stdout,
+        original.stdout
+    );
+    assert_eq!(fs::read(path).unwrap(), committed);
+
+    let Driver {
+        mut runtime,
+        scratch,
+        ..
+    } = driver;
+    let config = Config {
+        profile,
+        state_dir: runtime.authority.spool.clone(),
+        peer: runtime.authority.peer,
+        headers: runtime.authority.headers.take(),
+    };
+    drop(runtime);
+    let reopened = unlock_existing(Runtime::open(config).unwrap());
+    let utc = reopened.authority.wallet.effect_floor().unwrap();
+    let mut driver = Driver::from_runtime(reopened, scratch, utc);
+    let query = driver.queue(
+        "get_operation",
+        &format!(r#"{{"wallet_id":"{WALLET_HEX}","operation_id":"{OPERATION_HEX}"}}"#),
+    );
+    let response = driver.dispatch(query, &mut entropy);
+    let reply = wire::decode_reply(response.frame.as_bytes()).unwrap();
+    assert!(origin.allows_lookup(&reply));
+    assert!(origin.owns_payment(&reply, pc::OP));
+    assert!(!other.allows_lookup(&reply));
+    assert!(!other_intent.owns_payment(&reply, pc::OP));
+    assert!(driver.deliver(response, &mut entropy).status.success());
 }
 
 #[test]

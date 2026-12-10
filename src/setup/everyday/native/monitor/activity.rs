@@ -8,6 +8,7 @@ use crate::{
     setup::{checkpoint_context, layout::PrivateDirectory, monitor_offer::Offer, peer_discovery},
     wallet::fresh_client_nonce,
     wallet_disk::{PrivateStateFile, read_private_bounded},
+    wallet_freshness::CurrentHeaderObservation,
     wallet_scan::{ChainPoint, RECOVERY_BRANCH_LIMIT, TransactionRecord},
     wallet_state::hex,
     watch_only::{
@@ -40,6 +41,7 @@ pub(super) struct Snapshot {
     pub(super) status: MonitorStatus,
     pub(super) last_verified: Option<Observation>,
     pub(super) progress: Option<MonitorProgress>,
+    current: Option<CurrentHeaderObservation>,
 }
 
 #[derive(Clone)]
@@ -91,44 +93,53 @@ impl Activity {
             status,
             last_verified,
             progress: None,
+            current: None,
         }));
         let signal = Arc::clone(&stop);
         let output = Arc::clone(&snapshot);
         let thread = thread::Builder::new()
             .name("olivine-monitor".into())
             .spawn(move || {
-                run(&offer, &directory, peer, &signal, |next, ledger| {
-                    let observation = next
-                        .last_verified
-                        .as_ref()
-                        .map(|view| Observation::from_verified(view, ledger));
-                    if let Some(view) = &observation
-                        && saved.is_none_or(|(tip, checked)| {
-                            tip != view.selected_tip
-                                || checked.saturating_add(60) <= view.checked_utc
-                        })
-                        && cache::save(&directory, &offer, view).is_ok()
-                    {
-                        saved = Some((view.selected_tip, view.checked_utc));
-                    }
-                    if let Ok(mut snapshot) = output.lock() {
-                        snapshot.status =
-                            if next.status == MonitorStatus::Disconnected && next.made_progress {
+                run(
+                    &offer,
+                    &directory,
+                    peer,
+                    &signal,
+                    |next, ledger, current| {
+                        let observation = next
+                            .last_verified
+                            .as_ref()
+                            .map(|view| Observation::from_verified(view, ledger));
+                        if let Some(view) = &observation
+                            && saved.is_none_or(|(tip, checked)| {
+                                tip != view.selected_tip
+                                    || checked.saturating_add(60) <= view.checked_utc
+                            })
+                            && cache::save(&directory, &offer, view).is_ok()
+                        {
+                            saved = Some((view.selected_tip, view.checked_utc));
+                        }
+                        if let Ok(mut snapshot) = output.lock() {
+                            snapshot.status = if next.status == MonitorStatus::Disconnected
+                                && next.made_progress
+                            {
                                 MonitorStatus::Incomplete
                             } else {
                                 next.status
                             };
-                        snapshot.progress = next.progress;
-                        if let Some(mut view) = observation {
-                            if let Some(previous) = &snapshot.last_verified
-                                && previous.selected_tip == view.selected_tip
-                            {
-                                view.checked_utc = view.checked_utc.max(previous.checked_utc);
+                            snapshot.progress = next.progress;
+                            snapshot.current = current;
+                            if let Some(mut view) = observation {
+                                if let Some(previous) = &snapshot.last_verified
+                                    && previous.selected_tip == view.selected_tip
+                                {
+                                    view.checked_utc = view.checked_utc.max(previous.checked_utc);
+                                }
+                                snapshot.last_verified = Some(view);
                             }
-                            snapshot.last_verified = Some(view);
                         }
-                    }
-                });
+                    },
+                );
             })
             .ok()?;
         Some(Self {
@@ -139,7 +150,18 @@ impl Activity {
     }
 
     pub(super) fn snapshot(&self) -> Option<Snapshot> {
-        self.snapshot.lock().ok().map(|view| view.clone())
+        let mut snapshot = self.snapshot.lock().ok()?;
+        if snapshot.status == MonitorStatus::Current
+            && !snapshot
+                .current
+                .as_ref()
+                .is_some_and(CurrentHeaderObservation::is_current)
+        {
+            // Once rejected, only another verified peer observation can restore currentness.
+            snapshot.status = MonitorStatus::Stale;
+            snapshot.current = None;
+        }
+        Some(snapshot.clone())
     }
 }
 
@@ -155,7 +177,11 @@ fn run(
     directory: &Path,
     pinned_peer: Option<SocketAddr>,
     stop: &AtomicBool,
-    mut update: impl FnMut(MonitorActivity, Option<Arc<MonitorLedger>>),
+    mut update: impl FnMut(
+        MonitorActivity,
+        Option<Arc<MonitorLedger>>,
+        Option<CurrentHeaderObservation>,
+    ),
 ) {
     let unavailable = || MonitorActivity {
         status: MonitorStatus::Unavailable,
@@ -164,11 +190,11 @@ fn run(
         made_progress: false,
     };
     let Ok(scripts) = scripts(offer, stop) else {
-        update(unavailable(), None);
+        update(unavailable(), None, None);
         return;
     };
     let Ok(scratch) = Scratch::create(directory) else {
-        update(unavailable(), None);
+        update(unavailable(), None, None);
         return;
     };
 
@@ -192,10 +218,10 @@ fn run(
                 } else {
                     MonitorStatus::Incomplete
                 };
-                update(monitor.activity(status), monitor.ledger());
+                update(monitor.activity(status), monitor.ledger(), None);
             }
         }
-        let next = if let Some(monitor) = &mut monitor {
+        let (next, current) = if let Some(monitor) = &mut monitor {
             peer = peer.or_else(|| {
                 // Try another peer first, then retry the previous peer if no
                 // usable replacement is available.
@@ -208,12 +234,12 @@ fn run(
             }
             if let Some(address) = peer {
                 monitor.set_peer(address);
-                monitor.refresh()
+                monitor.refresh_with_observation()
             } else {
-                monitor.activity(MonitorStatus::Disconnected)
+                (monitor.activity(MonitorStatus::Disconnected), None)
             }
         } else {
-            unavailable()
+            (unavailable(), None)
         };
         if stop.load(Ordering::Relaxed) {
             break;
@@ -232,7 +258,7 @@ fn run(
                 cached = Some(address);
             }
         }
-        update(next, monitor.as_ref().and_then(Monitor::ledger));
+        update(next, monitor.as_ref().and_then(Monitor::ledger), current);
         if !stop.load(Ordering::Relaxed) {
             thread::park_timeout(PAUSE);
         }
@@ -324,6 +350,10 @@ fn branch_scripts(offer: &Offer, change: bool, stop: &AtomicBool) -> Result<Vec<
 }
 
 impl Selected {
+    pub(super) fn activity_snapshot(&self) -> Option<Snapshot> {
+        self.activity.as_ref().and_then(Activity::snapshot)
+    }
+
     pub(super) fn verification_status(&self, view: Option<&Snapshot>) -> &'static str {
         match view.map(|view| view.status) {
             Some(MonitorStatus::Current) => "connected",
@@ -348,14 +378,14 @@ impl Selected {
 
     pub(super) fn activity_fields(
         &self,
+        view: Option<&Snapshot>,
         root: &PrivateDirectory,
         fields: &mut Vec<(&'static str, Value)>,
     ) {
-        let view = self.activity.as_ref().and_then(Activity::snapshot);
-        let status = self.verification_status(view.as_ref());
+        let status = self.verification_status(view);
         fields.push(("status", string(status)));
-        let last = view.as_ref().and_then(|view| view.last_verified.as_ref());
-        let progress = view.as_ref().and_then(|view| view.progress);
+        let last = view.and_then(|view| view.last_verified.as_ref());
+        let progress = view.and_then(|view| view.progress);
         if let Some(progress) = progress {
             let mut fields_at_tip = vec![("selectedTip", point(progress.selected_tip))];
             if let Some(scanned) = progress.scanned_tip {
@@ -364,7 +394,6 @@ impl Selected {
             fields.push(("chainProgress", object(fields_at_tip)));
         }
         let complete = view
-            .as_ref()
             .zip(last)
             .is_some_and(|(view, last)| self.complete_at(view, last));
         fields.push(("historyComplete", Value::Bool(complete)));

@@ -65,13 +65,14 @@ const MANAGED_SETUP_AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = 
 const HELP: &str = "Olivine guided setup
 Usage:
   olivine setup paths
-  olivine setup agent-enrollment-request --directory ABS
-  olivine setup agent-enrollment-activate --directory ABS
-  olivine setup agent-enrollment-resume --directory ABS
-  olivine setup agent-enrollment-funding --directory ABS
-  olivine setup agent-enrollment-review --directory ABS
-  olivine setup agent-enrollment-report --directory ABS [--operation-id ID]
-  olivine setup agent-enrollment-mcp --directory ABS
+  olivine setup agent-enrollment-request --directory ABS [--access-socket ABS]
+  olivine setup agent-enrollment-activate --directory ABS [--access-socket ABS]
+  olivine setup agent-enrollment-resume --directory ABS [--access-socket ABS]
+  olivine setup agent-enrollment-funding --directory ABS [--access-socket ABS]
+  olivine setup agent-enrollment-review --directory ABS [--access-socket ABS]
+  olivine setup agent-enrollment-report --directory ABS [--operation-id ID] [--access-socket ABS]
+  olivine setup agent-enrollment-mcp --directory ABS [--access-socket ABS]
+  olivine setup agent-enrollment-serve --directory ABS --access-socket ABS
   olivine setup install --archive ABS --sha256 HEX [--destination ABS] [--format text]
   olivine setup uninstall --archive ABS --sha256 HEX [--destination ABS]
   olivine setup onboard [--directory ABS] [--client NAME] [--passphrase-stdin] [--discover-peers | --offline | --peer IP:PORT]
@@ -230,12 +231,16 @@ enum Invocation {
     Help,
     Paths,
     DesktopWallet(Option<OsString>, everyday::Mode),
+    #[cfg(target_os = "macos")]
+    ProtectedPresentationCheck,
     PairWallet(pairing::Action),
     Monitor(monitor_offer::Action),
     MonitorDelivery(monitor_offer::Delivery),
     MonitorRecovery(monitor_recovery::Enrollment),
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    AgentEnrollment(String, OsString, Option<[u8; 16]>),
+    AgentEnrollment(String, OsString, Option<[u8; 16]>, Option<PathBuf>),
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    ProtectedInstallation(agent_enrollment::selector::Action, PathBuf),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
     At(Option<OsString>, Action),
 }
@@ -492,7 +497,10 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 && flag == "--discover-peers")
             || (action == "onboard" && flag == "--offline")
             || (action == "wallet"
-                && matches!(flag.to_str(), Some("--print-url" | "--app-session")))
+                && matches!(
+                    flag.to_str(),
+                    Some("--print-url" | "--app-session" | "--recovery-session")
+                ))
             || (matches!(
                 action.to_str(),
                 Some("init" | "restore-words" | "prove-recovery-words")
@@ -517,6 +525,18 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
     if action == "paths" && options.is_empty() {
         return Ok(Invocation::Paths);
     }
+    #[cfg(target_os = "macos")]
+    if action == "protected-presentation-check" && options.is_empty() {
+        return Ok(Invocation::ProtectedPresentationCheck);
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(action) = agent_enrollment::selector::Action::parse(&action) {
+        let directory = PathBuf::from(options.required("--directory")?);
+        if !options.is_empty() {
+            return Err(USAGE);
+        }
+        return Ok(Invocation::ProtectedInstallation(action, directory));
+    }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if matches!(
         action.to_str(),
@@ -525,6 +545,8 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
                 | "agent-enrollment-activate"
                 | "agent-enrollment-resume"
                 | "agent-enrollment-mcp"
+                | "agent-enrollment-serve"
+                | "agent-enrollment-open-writer"
                 | "agent-enrollment-funding"
                 | "agent-enrollment-review"
                 | "agent-enrollment-report"
@@ -536,6 +558,10 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         } else {
             None
         };
+        let access_socket = options
+            .take("--access-socket")
+            .map(|path| checkpoint::absolute_file(Some(path)))
+            .transpose()?;
         if !options.is_empty() {
             return Err(USAGE);
         }
@@ -543,6 +569,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             action.into_string().map_err(|_| USAGE)?,
             directory,
             operation,
+            access_socket,
         ));
     }
     if action == "wallet" {
@@ -550,15 +577,18 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
         let flags = (
             options.take("--print-url").is_some(),
             options.take("--app-session").is_some(),
+            options.take("--recovery-session").is_some(),
         );
         if !options.is_empty() {
             return Err(USAGE);
         }
         let mode = match flags {
-            (true, false) => everyday::Mode::PrintUrl,
+            (true, false, false) => everyday::Mode::PrintUrl,
             #[cfg(target_os = "macos")]
-            (false, true) => everyday::Mode::AppSession,
-            (false, false) => {
+            (false, true, false) => everyday::Mode::AppSession,
+            #[cfg(target_os = "macos")]
+            (false, false, true) if directory.is_some() => everyday::Mode::RecoverySession,
+            (false, false, false) => {
                 return Err(if cfg!(target_os = "macos") {
                     "Open Olivine.app, or run 'olivine setup wallet --print-url' for a local browser session."
                 } else {
@@ -1171,14 +1201,20 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         Invocation::DesktopWallet(directory, mode) => {
             return everyday::open(directory, mode);
         }
+        #[cfg(target_os = "macos")]
+        Invocation::ProtectedPresentationCheck => {
+            return agent_enrollment::owner::launch::presentation_check();
+        }
         Invocation::PairWallet(action) => return action.run(),
         Invocation::Monitor(action) => return action.run(),
         Invocation::MonitorDelivery(action) => return action.run(),
         Invocation::MonitorRecovery(action) => return action.run(),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        Invocation::AgentEnrollment(action, directory, operation) => {
-            return agent_enrollment::run(&action, directory, operation);
+        Invocation::AgentEnrollment(action, directory, operation, access_socket) => {
+            return agent_enrollment::run(&action, directory, operation, access_socket);
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Invocation::ProtectedInstallation(action, directory) => return action.run(&directory),
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
             return install::install(&archive, digest, destination.as_deref(), text);
         }
@@ -1536,6 +1572,15 @@ impl Layout {
     }
 
     fn require_idle_writers(&self) -> Result<()> {
+        self.hold_idle_writers().map(drop)
+    }
+
+    fn hold_idle_writers(
+        &self,
+    ) -> Result<(
+        crate::chain_store::WriterLock,
+        crate::wallet_disk::Directory,
+    )> {
         // Socket names are removed before the old process releases the
         // writers. Preserve the cleanup order and check both actual locks.
         let blocked = |error: io::Error| {
@@ -1545,14 +1590,15 @@ impl Layout {
                 AUTHORITY_UNAVAILABLE
             }
         };
-        let _headers =
+        let headers =
             ChainStore::hold_idle_writer(&self.headers()).map_err(|error| match error {
                 crate::chain_store::Error::Io(error) => blocked(error),
                 _ => AUTHORITY_UNAVAILABLE,
             })?;
-        let _wallet =
+        let wallet =
             crate::wallet_disk::Directory::open_existing(&self.wallet()).map_err(blocked)?;
-        self.root.verify().map_err(|_| AUTHORITY_UNAVAILABLE)
+        self.root.verify().map_err(|_| AUTHORITY_UNAVAILABLE)?;
+        Ok((headers, wallet))
     }
 
     fn endpoints_absent(&self) -> bool {

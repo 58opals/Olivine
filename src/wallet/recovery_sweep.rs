@@ -1,7 +1,12 @@
 //! Local owner recovery of verified plain BCH to an independently seeded wallet.
 //! Ordinary payment authority and integration grants do not participate.
 
-use std::{net::SocketAddr, thread, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
 
 use crate::{
     authority::{PaymentPreview, PublicErrorCode, SelectedInput},
@@ -59,6 +64,114 @@ pub(crate) struct Report {
     pub(crate) change_end: u32,
     pub(crate) immature_sat: u64,
     pub(crate) token_sat: u64,
+}
+
+/// Local approval distinguishes a newly reviewed quote from a retained send.
+pub(crate) enum Approval<'a> {
+    Cli,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Reviewed(&'a Wallet, &'a AtomicBool),
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Retry(&'a AtomicBool),
+}
+
+impl Approval<'_> {
+    fn closed(&self) -> bool {
+        match self {
+            Self::Cli => false,
+            Self::Reviewed(_, closed) | Self::Retry(closed) => closed.load(Ordering::Acquire),
+        }
+    }
+
+    fn check(&self, state: &State, record: &RecoverySweep, status: Status) -> Result<()> {
+        if self.closed() {
+            return Err(Error::StaleState);
+        }
+        match self {
+            Self::Cli => Ok(()),
+            Self::Reviewed(destination, _) if status == Status::Prepared => {
+                destination.current_bytes()?;
+                let dest = &destination.authority()?.state;
+                let (key, script) = check_destination(state, dest, true)?;
+                if record.preview.recipient_script != script
+                    || dest
+                        .authority
+                        .find_binding(&[0; 16], crate::authority::EffectTag::Receive, &key)
+                        .is_none()
+                {
+                    return Err(Error::InvalidArguments);
+                }
+                Ok(())
+            }
+            Self::Retry(_) if status == Status::SubmissionUncertain => Ok(()),
+            _ => Err(Error::InvalidArguments),
+        }
+    }
+}
+
+fn check_source(state: &State) -> Result<()> {
+    if state.profile != Profile::Mainnet
+        || !state.recovery_scan_is_limited()
+        || state.restore.is_some()
+        || !state.authority.integrations.is_empty()
+        || !state.authority.grants.is_empty()
+    {
+        return Err(Error::Restricted);
+    }
+    Ok(())
+}
+
+fn destination_key(source: &State, dest: &State) -> [u8; 32] {
+    let mut allocation = crate::hash::Sha256::new();
+    allocation.update(b"olivine/recovery-sweep/destination/v1\0");
+    allocation.update(&source.wallet_id);
+    allocation.update(&source.generation);
+    allocation.update(&dest.wallet_id);
+    allocation.finalize()
+}
+
+fn check_destination(
+    source: &State,
+    dest: &State,
+    owner_only: bool,
+) -> Result<([u8; 32], [u8; 25])> {
+    let prior_destination = source
+        .recovery_sweeps
+        .first()
+        .map(|sweep| sweep.preview.recipient_script);
+    if source.profile != dest.profile
+        || source.seed == dest.seed
+        || (source.seed.is_words()
+            && dest.seed.is_words()
+            && source.seed.bytes() == dest.seed.bytes())
+        || source.wallet_id == dest.wallet_id
+        || dest.restricted
+        || !dest.seed.is_words()
+        || ((owner_only || prior_destination.is_none())
+            && (!dest.authority.integrations.is_empty() || !dest.authority.grants.is_empty()))
+        || (prior_destination.is_none() && (dest.receive_next > 1 || dest.change_next != 0))
+    {
+        return Err(Error::InvalidArguments);
+    }
+    let key = destination_key(source, dest);
+    if dest.receive_next != 0
+        && dest
+            .authority
+            .find_binding(&[0; 16], crate::authority::EffectTag::Receive, &key)
+            .is_none()
+    {
+        return Err(Error::InvalidArguments);
+    }
+    let child = dest
+        .seed
+        .account(false, false)
+        .and_then(|branch| branch.child(0))
+        .map_err(|_| Error::Derivation)?;
+    let script = crate::cashaddr::p2pkh_script(&crate::cashaddr::hash160(&child.public_key()));
+    if prior_destination.is_some_and(|prior| prior != script) {
+        return Err(Error::RequestConflict);
+    }
+    Ok((key, script))
 }
 
 // Ordinary wallet mutations must never discard an admitted transaction or
@@ -166,14 +279,88 @@ fn report(state: &State, record: &RecoverySweep, now: &Sample, tip: ChainPoint) 
 impl Wallet {
     pub(crate) fn check_recovery_sweep_source(&self) -> Result<()> {
         self.current_bytes()?;
-        let state = &self.authority()?.state;
-        if state.profile != Profile::Mainnet
-            || !state.recovery_scan_is_limited()
-            || state.restore.is_some()
+        check_source(&self.authority()?.state)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn authenticate_sweep_wallet(
+        path: &std::path::Path,
+        phrase: &[u8],
+        source: bool,
+    ) -> Result<([u8; 16], [u8; 16], [u8; 16])> {
+        let state = Self::authenticate_owner_state(path, Profile::Mainnet, phrase)?;
+        if source {
+            check_source(&state)?;
+        } else if state.restricted
+            || !state.seed.is_words()
             || !state.authority.integrations.is_empty()
             || !state.authority.grants.is_empty()
         {
             return Err(Error::Restricted);
+        }
+        Ok((state.wallet_id, state.generation, state.account))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sweep_identity(&self) -> Result<([u8; 16], [u8; 16], [u8; 16])> {
+        let state = &self.authority()?.state;
+        Ok((state.wallet_id, state.generation, state.account))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn recovery_destination_backup(
+        &self,
+        destination: &Wallet,
+    ) -> Result<super::MnemonicBackup> {
+        super::mnemonic_backup(self.reserved_recovery_destination(destination)?)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reserved_recovery_destination<'a>(
+        &self,
+        destination: &'a Wallet,
+    ) -> Result<&'a State> {
+        self.check_recovery_sweep_source()?;
+        destination.current_bytes()?;
+        let dest = &destination.authority()?.state;
+        let (key, _) = check_destination(&self.authority()?.state, dest, true)?;
+        if dest
+            .authority
+            .find_binding(&[0; 16], crate::authority::EffectTag::Receive, &key)
+            .is_none()
+        {
+            return Err(Error::InvalidArguments);
+        }
+        Ok(dest)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn can_reserve_recovery_destination(&self) -> Result<()> {
+        self.check_recovery_sweep_source()?;
+        if !self.authority()?.state.recovery_sweeps.is_empty() {
+            return Err(Error::RequestConflict);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reserve_recovery_destination(&self, destination: &mut Wallet) -> Result<()> {
+        self.can_reserve_recovery_destination()?;
+        destination.current_bytes()?;
+        let state = &self.authority()?.state;
+        let dest = &destination.authority()?.state;
+        let (key, script) = check_destination(state, dest, true)?;
+        if dest.receive_next != 0 {
+            return Err(Error::InvalidArguments);
+        }
+        let mut clock = ClockMonitor::new(dest.last_effect).map_err(|_| Error::ClockUnavailable)?;
+        let now = clock
+            .sample(dest.last_effect)
+            .map_err(|_| Error::ClockUnavailable)?;
+        let receive =
+            destination.receive(dest.account, dest.profile, key, Clock::Healthy(now.utc()))?;
+        if receive.script != script {
+            return Err(Error::InvalidState);
         }
         Ok(())
     }
@@ -226,57 +413,33 @@ impl Wallet {
         report(state, record, &now, tip)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn list_recovery_sweeps(
+        &self,
+        store: &ChainStore,
+        live: &RecoveryTip,
+        clock: &mut ClockMonitor,
+    ) -> Result<Vec<Report>> {
+        let (state, now, tip) = self.sweep_view(store, live, clock)?;
+        state
+            .recovery_sweeps
+            .iter()
+            .map(|record| report(state, record, &now, tip))
+            .collect()
+    }
+
     pub(crate) fn prepare_recovery_sweep(
         &mut self,
         destination: &mut Wallet,
         store: &ChainStore,
         live: &RecoveryTip,
         clock: &mut ClockMonitor,
+        owner_only: bool,
     ) -> Result<Report> {
         let (state, now, tip) = self.sweep_view(store, live, clock)?;
         destination.current_bytes()?;
         let dest = &destination.authority()?.state;
-        let prior_destination = state
-            .recovery_sweeps
-            .first()
-            .map(|sweep| sweep.preview.recipient_script);
-        if state.profile != dest.profile
-            || state.seed == dest.seed
-            || state.wallet_id == dest.wallet_id
-            || dest.restricted
-            || !dest.seed.is_words()
-            || (prior_destination.is_none()
-                && (!dest.authority.integrations.is_empty()
-                    || !dest.authority.grants.is_empty()
-                    || dest.receive_next > 1
-                    || dest.change_next != 0))
-        {
-            return Err(Error::InvalidArguments);
-        }
-        let mut allocation = crate::hash::Sha256::new();
-        allocation.update(b"olivine/recovery-sweep/destination/v1\0");
-        allocation.update(&state.wallet_id);
-        allocation.update(&state.generation);
-        allocation.update(&dest.wallet_id);
-        let key = allocation.finalize();
-        if dest.receive_next != 0
-            && dest
-                .authority
-                .find_binding(&[0; 16], crate::authority::EffectTag::Receive, &key)
-                .is_none()
-        {
-            return Err(Error::InvalidArguments);
-        }
-        let dest_child = dest
-            .seed
-            .account(false, false)
-            .and_then(|branch| branch.child(0))
-            .map_err(|_| Error::Derivation)?;
-        let script =
-            crate::cashaddr::p2pkh_script(&crate::cashaddr::hash160(&dest_child.public_key()));
-        if prior_destination.is_some_and(|prior| prior != script) {
-            return Err(Error::RequestConflict);
-        }
+        let (key, script) = check_destination(state, dest, owner_only)?;
         for previous in &state.recovery_sweeps {
             let previous_status = status(state, previous, now.utc());
             if previous_status == Status::Prepared {
@@ -404,6 +567,7 @@ impl Wallet {
         clock: &mut ClockMonitor,
         peer_address: SocketAddr,
         digest: [u8; 32],
+        approval: Approval<'_>,
     ) -> Result<Report> {
         let (state, now, tip) = self.sweep_view(store, live, clock)?;
         let index = state
@@ -418,6 +582,7 @@ impl Wallet {
         {
             return report(state, record, &now, tip);
         }
+        approval.check(state, record, prior)?;
         if record.signed.is_none()
             && state
                 .recovery_sweeps
@@ -438,6 +603,7 @@ impl Wallet {
         if status(state, record, now.utc()) != prior {
             return report(state, record, &now, tip);
         }
+        approval.check(state, record, prior)?;
         let signed = match &record.signed {
             Some(signed) => signed.clone(),
             None => {
@@ -454,6 +620,7 @@ impl Wallet {
         if status(state, record, now.utc()) != prior {
             return report(state, record, &now, tip);
         }
+        approval.check(state, record, prior)?;
         sender
             .check_prepared()
             .map_err(|_| Error::AuthorityUnavailable)?;
@@ -469,7 +636,7 @@ impl Wallet {
             ordinary_publish,
         )?;
         loop {
-            if self.sweep_view(store, live, clock).is_err() {
+            if approval.closed() || self.sweep_view(store, live, clock).is_err() {
                 break;
             }
             match sender.write_once() {
@@ -491,7 +658,42 @@ impl Wallet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{transaction::Outpoint, wallet_scan::Utxo};
+    use crate::{
+        bip32::Seed, bip39::Entropy, test_fixture::ScratchDirectory, transaction::Outpoint,
+        wallet_scan::Utxo,
+    };
+
+    #[test]
+    fn rejects_the_recovery_words_on_another_account_path() {
+        let scratch = ScratchDirectory::new("recovery-seed-identity");
+        let vault = b"disposable recovery sweep fixture";
+        let (mut source, _) = Wallet::recover_bip39_after_validation(
+            || Ok(scratch.path("source")),
+            Profile::Mainnet,
+            &[87; 32],
+            vault,
+        )
+        .unwrap();
+        let mut dest =
+            Wallet::create(&scratch.path("destination"), Profile::Mainnet, vault).unwrap();
+        source.unlock(vault).unwrap();
+        dest.unlock(vault).unwrap();
+        let source = &source.authority().unwrap().state;
+        let mut changed = dest.authority().unwrap().state.clone();
+        assert!(check_destination(source, &changed, true).is_ok());
+        for passphrase in ["", "another seed passphrase"] {
+            changed.seed = Seed::from_mnemonic(
+                Entropy::from_slice(&[87; 32]).unwrap(),
+                passphrase,
+                Some("m/44'/145'/3'".parse().unwrap()),
+                false,
+            );
+            assert!(matches!(
+                check_destination(source, &changed, true),
+                Err(Error::InvalidArguments)
+            ));
+        }
+    }
 
     #[test]
     fn sibling_outputs_are_distinct_even_with_identical_creation_and_value() {

@@ -2,14 +2,26 @@ import SwiftUI
 
 @main
 struct OlivineApp: App {
-    @State private var monitor = WalletSession()
+    @State private var monitor = WalletSession(
+        usesProtectedLaunch: CommandLine.arguments.contains("--protected-wallet-stream")
+    )
     @State private var navigation = MonitorWindowNavigation()
 
     var body: some Scene {
         Window("Olivine", id: "wallet") {
-            MonitorWindow(session: monitor, navigation: $navigation)
-                .task { monitor.start() }
-                .onDisappear { monitor.stop() }
+            ZStack {
+                if monitor.usesProtectedLaunch && !monitor.isOpen {
+                    if let error = monitor.error {
+                        Text(error).padding()
+                    } else {
+                        ProgressView("Verifying the protected launch…").padding()
+                    }
+                } else {
+                    MonitorWindow(session: monitor, navigation: $navigation)
+                }
+            }
+            .task { monitor.start() }
+            .onDisappear { monitor.stop() }
         }
         .restorationBehavior(.disabled)
         .windowToolbarStyle(.unified)
@@ -30,7 +42,7 @@ struct OlivineApp: App {
             CommandMenu("Management") {
                 ForEach(MonitorManagementRoute.allCases) { route in
                     Button("\(route.title)…") { navigation.sheet = .management(route) }
-                        .disabled(navigation.sheet != nil)
+                        .disabled(navigation.sheet != nil || (monitor.usesProtectedLaunch && !monitor.isOpen))
                 }
             }
         }
@@ -52,6 +64,7 @@ struct VaultFormatControl: View {
 
 struct RecoveryWordsView: View {
     let backup: RecoveryBackup
+    var done: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -63,7 +76,10 @@ struct RecoveryWordsView: View {
             }
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") {
+                    if let done { done() } else { dismiss() }
+                }
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding()

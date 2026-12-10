@@ -886,11 +886,11 @@ fn append_watch_scripts(
     if children.is_empty() {
         return Ok(());
     }
-    let branch = seed
-        .account(
-            profile == Profile::Chipnet,
-            chain == DerivationChain::Change,
-        )
+    let (_, account) = seed
+        .public_account(profile == Profile::Chipnet)
+        .map_err(|_| Error::Derivation)?;
+    let branch = account
+        .child(u32::from(chain == DerivationChain::Change))
         .map_err(|_| Error::Derivation)?;
     for child_index in children {
         let key = match branch.child(child_index) {

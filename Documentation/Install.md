@@ -205,6 +205,7 @@ xcrun --sdk macosx swiftc -swift-version 6 -O -whole-module-optimization \
   Packaging/macOS/OlivineApp.swift Packaging/macOS/WalletSession.swift Packaging/macOS/MonitorViews.swift \
   Packaging/macOS/ActivityViews.swift Packaging/macOS/AgentEnrollmentViews.swift \
   Packaging/macOS/OwnerWalletAccess.swift Packaging/macOS/ManagementViews.swift \
+  Packaging/macOS/OwnerRecoveryView.swift \
   -o "$app/Contents/MacOS/OlivineApp"
 install -m 0755 target/release/olivine "$app/Contents/MacOS/olivine"
 install -m 0644 Packaging/macOS/Olivine-Info.plist "$app/Contents/Info.plist"
@@ -255,7 +256,9 @@ Run the Mac presentation tests from the source root with `swift test --package-p
 
 Use **Add Agent** with an independently trusted isolated installation. Copy the public pairing request from its private chat and paste it into Olivine. A local display name and platform label help organize monitors. Keep the 24-word profile or select an optional BIP39 passphrase and custom account path. A dedicated account requires a hardened final path component. Existing recovery and normal wallet creation support their original paths.
 
-Write the recovery words down privately. Olivine checks words from your copy and reopens its encrypted backup to verify both address branches and the reserved first address. **Allow Spending & Copy Message** grants access to eligible BCH in the dedicated account, including later receipts. If your installation supports authenticated review, you can ask it to require a private chat decision for each payment. Paste the encrypted message into the original chat and return the signed reply. Olivine withholds the receive address while it verifies the reply and the chain. **Finish Later** keeps your progress. If the request expires before spending access is allowed, paste a fresh request from the same installation and verify the same backup again.
+Write the recovery words down privately. Olivine checks words from your copy and reopens its encrypted backup to verify both address branches and the reserved first address. **Allow Spending & Copy Message** grants access to eligible BCH in the dedicated account, including later receipts. If your installation supports authenticated review, you can ask it to require a private chat decision for each payment. Paste the encrypted message into the original chat and return the signed reply. Olivine withholds the receive address until it verifies the reply, matching current chain coverage and any shared grant expiry. **Finish Later** keeps your progress. If the request expires before spending access is allowed, paste a fresh request from the same installation and verify the same backup again.
+
+**Ready to Receive** confirms completion of this enrollment on the Mac. For the first deposit, ask the installation to verify the current funding address in the original private chat. **Recorded Addresses** in Account shows the original and derived addresses for inspection. The installation can finish its own funding checks before the Mac accepts its reply and completes its independent scan. Wait for both checks before funding.
 
 An installation may already have spending access when its reply is missing. **Copy Again** copies the saved activation. Removing a monitor or revoking an Olivine grant cannot invalidate an installed signing key. A separately locked **Recovery** tab can verify the saved backup and restore a restricted owner wallet. To refresh reported permissions or attribute an outgoing payment, paste the installation’s signed report in **Account**. [Trusted installation contract](AgentRuntime.md#mac-first-enrollment)
 
@@ -1022,6 +1025,10 @@ After restoring a BIP39 wallet from words or an encrypted recovery package, star
 The authenticated [owner `get_balance` command](Runtime.md#executable-grammar) reports the same scoped result. A restore with incomplete authority history leaves the full balance unavailable. `recovery_scan` includes the first block and the exclusive receive and change child bounds starting from index zero. Once `view.scan_complete` is true, `recovery_scan.confirmed_in_range_sat` gives the remaining confirmed value for those watches at `view.scan_tip`. Addresses beyond either bound can have activity outside that scan. [Coverage and amount fields](ReadsAndSync.md#amounts-and-pages)
 
 ### Move recovered Mainnet BCH to a new wallet
+
+On macOS, open **Management → Recover Wallet Funds…** after restoring a restricted wallet from words or a saved backup. Unlock the named restore and use its saved BCH peer or enter a trusted numeric peer. Check the verified chain and any saved operations. Create a new owner wallet in the sheet, record its recovery words privately and verify the requested words from your copy. For a later sweep, open the same reserved owner wallet.
+
+Prepare a sweep and review its destination, amount, miner fee, total debit and scan coverage before choosing **Approve This Sweep**. If the app closed during approval, unlock the same restore and check its saved operations. An uncertain sweep can only retry its retained signed transaction. After a confirmed conflicting payment, prepare and separately approve a new sweep for the remaining eligible funds.
 
 After losing an installation, use a confirmed recovery sweep to move the available BCH to a separate wallet you control. Stop the restored wallet's local authority. Choose a new owner-private directory on local storage and supply a trusted native BCH peer as a numeric IP address and port. On macOS, add `--passphrase-stdin` and use the protected FIFO described below. Linux also offers hidden prompts. The command creates an independent 24-word BIP39 wallet if the destination is new. Keep its keys off the lost runner.
 

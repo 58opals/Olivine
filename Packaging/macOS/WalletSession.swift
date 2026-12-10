@@ -15,9 +15,35 @@ struct WalletReply: Decodable {
     let monitor: MonitorOverview?
     let allActivity: AllMonitorActivity?
     let enrollment: AgentEnrollment?
+    let protectedEnrollment: ProtectedEnrollment?
+    let protectedLaunch: Bool?
     let enrollmentCopy: String?
     let enrollmentWords: RecoveryBackup?
     let recoveryProof: String?
+    let executableUpdate: ExecutableUpdateReview?
+    let executableUpdateAutomatic: Bool?
+}
+
+struct ExecutableUpdateReview: Decodable {
+    enum Status: String, Decodable { case pending, approved, expired }
+
+    let status: Status
+    let enrollment: String
+    let installation: String
+    let review: String
+    let previousRevision: String
+    let previousSha256: String
+    let revision: String
+    let replacementSha256: String
+    let expiresAt: UInt64
+    let approval: String?
+
+    func confirmation(vault: String, automatic: Bool = false) -> [String: String]? {
+        guard status == .pending, !vault.isEmpty else { return nil }
+        var fields = ["enrollment": enrollment, "review": review, "approve": "yes", "vault": vault]
+        if automatic { fields["automatic"] = "yes" }
+        return fields
+    }
 }
 
 struct PairingConfirmation: Decodable {
@@ -239,9 +265,23 @@ struct AllMonitorActivity: Decodable {
     }
 }
 
+struct ProtectedEnrollment: Decodable {
+    let identityCreated: Bool
+    let network: String?
+    let unavailable: String?
+}
+
 struct AgentEnrollment: Decodable {
     enum Stage: String, Decodable {
         case wallet, recovery, access, reply, checkingChain, ready
+    }
+
+    struct SharedAccess: Decodable {
+        let scope: String
+        let installation: String
+        let installationId: String
+        let client: String
+        let expiresAt: UInt64?
     }
 
     let stage: Stage
@@ -253,6 +293,10 @@ struct AgentEnrollment: Decodable {
     let canReview: Bool?
     let needsRenewal: Bool?
     let monitorId: String?
+    let sharedAccess: SharedAccess?
+    let justCompleted: Bool?
+    let completionBlocker: String?
+    let protectedDelivery: Bool?
 }
 
 struct PendingWalletOperation: Decodable {
@@ -282,6 +326,9 @@ final class WalletSession {
     private(set) var monitor: MonitorOverview?
     private(set) var allActivity: AllMonitorActivity?
     private(set) var enrollment: AgentEnrollment?
+    private(set) var protectedEnrollment: ProtectedEnrollment?
+    private(set) var executableUpdate: ExecutableUpdateReview?
+    private(set) var executableUpdateAutomatic: Bool?
     var enrollmentCopy: String?
     private(set) var notices: [String] = []
     private(set) var error: String?
@@ -289,10 +336,19 @@ final class WalletSession {
     private(set) var isBusy = false
     var recoveryProof: String?
     var isOpen: Bool { connection != nil }
+    var showsEnrollmentReadiness: Bool {
+        guard let enrollment, enrollment.stage == .ready, enrollment.justCompleted == true,
+              let monitor, enrollment.monitorId == monitor.name else { return false }
+        return enrollment.name == monitor.title && enrollment.network == monitor.network
+            && monitor.status == .connected && monitor.historyComplete && monitor.recoveryConfigured
+    }
 
     private let executable: URL?
     private let directory: URL?
+    let usesProtectedLaunch: Bool
     @ObservationIgnored private var child: Process?
+    @ObservationIgnored private var inheritedStart: Task<Void, Never>?
+    @ObservationIgnored private var inheritedUsed = false
     private var connection: WalletConnection?
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var actionVersion = 0
@@ -300,14 +356,25 @@ final class WalletSession {
     @ObservationIgnored private var reopenRequested = false
     @ObservationIgnored private var unavailableMonitor: String?
 
-    init(executable: URL? = Bundle.main.url(forAuxiliaryExecutable: "olivine"), directory: URL? = nil) {
+    init(
+        executable: URL? = Bundle.main.url(forAuxiliaryExecutable: "olivine"),
+        directory: URL? = nil, usesProtectedLaunch: Bool = false
+    ) {
         self.executable = executable
         self.directory = directory
+        self.usesProtectedLaunch = usesProtectedLaunch
     }
 
-    var ownerAccess: OwnerWalletAccess { OwnerWalletAccess(executable: executable, directory: directory) }
+    var ownerAccess: OwnerWalletAccess? {
+        guard !usesProtectedLaunch, let executable else { return nil }
+        return OwnerWalletAccess(executable: executable, directory: directory)
+    }
 
     func start() {
+        if usesProtectedLaunch {
+            startInherited()
+            return
+        }
         if child != nil {
             if !isOpen { reopenRequested = true }
             return
@@ -321,6 +388,29 @@ final class WalletSession {
             send("monitor_watch_all")
         } catch {
             self.error = "Could not start the local monitor."
+        }
+    }
+
+    private func startInherited() {
+        guard inheritedStart == nil, !isOpen else { return }
+        guard !inheritedUsed else {
+            error = "Reopen Olivine through the protected installation."
+            return
+        }
+        inheritedUsed = true
+        inheritedStart = Task {
+            defer { inheritedStart = nil }
+            do {
+                let inherited = try await WalletAppProcess.adopt(executable: executable)
+                if Task.isCancelled {
+                    await inherited.close()
+                    return
+                }
+                connection = inherited
+                send("monitor_watch_all")
+            } catch {
+                if !Task.isCancelled { self.error = "The protected owner launch could not be verified." }
+            }
         }
     }
 
@@ -347,13 +437,18 @@ final class WalletSession {
         recoveryContext &+= 1
     }
 
+    func clearExecutableUpdate() {
+        executableUpdate = nil
+        executableUpdateAutomatic = nil
+    }
+
     private func send(
         _ action: String, _ fields: [String: String],
         accepting installation: String?,
         showWords: (@MainActor (RecoveryBackup) -> Void)?
     ) {
         guard action == "snapshot" || action.hasPrefix("monitor_"), !isBusy,
-              let child, let connection else { return }
+              let connection else { return }
         var request = fields
         request["action"] = action
         let arguments = request
@@ -367,7 +462,7 @@ final class WalletSession {
         Task {
             do {
                 let reply = try await connection.exchange(arguments)
-                guard self.child === child, isOpen else { return }
+                guard self.connection === connection else { return }
                 let applied = applyReply(reply, action: action, fields: fields, accepting: installation)
                 isBusy = false
                 if (applied || monitorError != nil)
@@ -390,7 +485,7 @@ final class WalletSession {
                     if action == "monitor_enrollment_words", let words = reply.enrollmentWords { showWords?(words) }
                 }
             } catch {
-                guard self.child === child, isOpen else { return }
+                guard self.connection === connection else { return }
                 endSelection("The local monitor session ended. Reconnect to continue verifying activity.")
             }
         }
@@ -416,12 +511,12 @@ final class WalletSession {
     }
 
     private func refresh() {
-        guard !isBusy, !refreshing, let child, let connection else { return }
+        guard !isBusy, !refreshing, let connection else { return }
         refreshing = true
         let version = actionVersion
         Task {
             let reply = try? await connection.exchange(["action": "snapshot"])
-            guard self.child === child, isOpen else { return }
+            guard self.connection === connection else { return }
             refreshing = false
             guard actionVersion == version else { return }
             guard let reply else {
@@ -453,6 +548,8 @@ final class WalletSession {
             pairedMonitor = nil
             pairingStatus = nil
             lockRecovery()
+            clearExecutableUpdate()
+            protectedEnrollment = reply.protectedEnrollment
             if let pending = reply.enrollment, pending.stage != .ready { enrollment = pending }
             return false
         }
@@ -462,9 +559,20 @@ final class WalletSession {
         }
         unavailableMonitor = nil
         monitorError = nil
+        if monitor?.name != reply.monitor?.name { clearExecutableUpdate() }
+        switch action {
+        case "monitor_update_open", "monitor_update_stage":
+            executableUpdate = reply.error == nil && reply.monitor != nil ? reply.executableUpdate : nil
+            executableUpdateAutomatic = reply.executableUpdateAutomatic
+        case "monitor_update_approve":
+            if reply.error == nil, reply.monitor != nil { executableUpdate = reply.executableUpdate }
+            if let automatic = reply.executableUpdateAutomatic { executableUpdateAutomatic = automatic }
+        default: break
+        }
         monitor = reply.monitor
         allActivity = activity
         enrollment = reply.enrollment
+        protectedEnrollment = reply.protectedEnrollment
         names = reply.names
         pairingConfirmation = reply.pairingConfirmation
         pairedMonitor = reply.pairedMonitor
@@ -501,18 +609,25 @@ final class WalletSession {
 
     func stop() {
         reopenRequested = false
+        inheritedStart?.cancel()
         try? connection?.requests.close()
+        if usesProtectedLaunch && inheritedUsed {
+            try? FileHandle.standardInput.close()
+            try? FileHandle.standardOutput.close()
+        }
         connection = nil
         names = []
         monitor = nil
         monitorError = nil
         allActivity = nil
         enrollment = nil
+        protectedEnrollment = nil
         enrollmentCopy = nil
         pairingConfirmation = nil
         pairedMonitor = nil
         pairingStatus = nil
         lockRecovery()
+        clearExecutableUpdate()
         isBusy = false
         refreshing = false
         unavailableMonitor = nil
@@ -537,10 +652,52 @@ struct WalletAppProcess {
     let process: Process
     let connection: WalletConnection
 
-    enum LaunchError: Error { case missingExecutable, pipeUnavailable }
+    enum LaunchError: Error { case missingExecutable, pipeUnavailable, protectedLaunchRefused }
+    enum Mode: String { case wallet = "--app-session", recovery = "--recovery-session" }
+
+    static func adopt(
+        executable: URL?, requests: FileHandle = .standardOutput, replies: FileHandle = .standardInput
+    ) async throws -> WalletConnection {
+        do {
+            try await verifyInheritedLaunch(executable: executable, requests: requests, replies: replies)
+            guard fcntl(requests.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
+                throw LaunchError.pipeUnavailable
+            }
+            let connection = WalletConnection(requests: requests, replies: replies)
+            try await connection.confirmProtectedLaunch()
+            return connection
+        } catch {
+            try? requests.close()
+            try? replies.close()
+            throw error
+        }
+    }
+
+    private static func verifyInheritedLaunch(
+        executable: URL?, requests: FileHandle, replies: FileHandle
+    ) async throws {
+        guard let executable else { throw LaunchError.missingExecutable }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["setup", "protected-presentation-check"]
+        process.standardInput = replies
+        process.standardOutput = requests
+        process.standardError = FileHandle.nullDevice
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            process.terminationHandler = { child in
+                if child.terminationStatus == 0 {
+                    done.resume()
+                } else {
+                    done.resume(throwing: LaunchError.protectedLaunchRefused)
+                }
+            }
+            do { try process.run() } catch { done.resume(throwing: error) }
+        }
+    }
 
     static func start(
-        executable: URL?, directory: URL?, terminated: (@Sendable (Process) -> Void)? = nil
+        executable: URL?, directory: URL?, mode: Mode = .wallet,
+        terminated: (@Sendable (Process) -> Void)? = nil
     ) throws -> Self {
         guard let executable else { throw LaunchError.missingExecutable }
         let input = Pipe()
@@ -550,7 +707,7 @@ struct WalletAppProcess {
         }
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["setup", "wallet", "--app-session"]
+        process.arguments = ["setup", "wallet", mode.rawValue]
         if let directory { process.arguments? += ["--directory", directory.path] }
         process.standardInput = input
         process.standardOutput = output
@@ -572,27 +729,63 @@ actor WalletConnection {
         self.replies = replies
     }
 
+    func close() {
+        try? requests.close()
+        try? replies.close()
+    }
+
     private enum FrameError: Error {
         case invalidSize
         case closed
+        case launchRefused
     }
 
     func exchange(_ fields: [String: String]) throws -> WalletReply {
+        try JSONDecoder().decode(WalletReply.self, from: request(fields))
+    }
+
+    func confirmProtectedLaunch(timeout: Duration = .seconds(10)) throws {
+        let frame = try request(
+            ["action": "protected_launch_check"], deadline: .now + timeout
+        )
+        let reply = try JSONDecoder().decode(WalletReply.self, from: frame)
+        guard reply.error == nil, reply.protectedLaunch == true else { throw FrameError.launchRefused }
+    }
+
+    func recovery(_ fields: [String: String]) throws -> OwnerRecoveryReply {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(OwnerRecoveryReply.self, from: request(fields))
+    }
+
+    private func request(_ fields: [String: String], deadline: ContinuousClock.Instant? = nil) throws -> Data {
         let body = try JSONEncoder().encode(fields)
         guard (1...16_384).contains(body.count) else { throw FrameError.invalidSize }
         let length = UInt32(body.count)
         var frame = Data((0..<4).map { UInt8(truncatingIfNeeded: length >> (8 * $0)) })
         frame.append(body)
         try requests.write(contentsOf: frame)
-        let prefix = try read(4)
+        let prefix = try read(4, deadline: deadline)
         let size = prefix.enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
         guard (1...131_072).contains(size) else { throw FrameError.invalidSize }
-        return try JSONDecoder().decode(WalletReply.self, from: read(size))
+        return try read(size, deadline: deadline)
     }
 
-    private func read(_ count: Int) throws -> Data {
+    private func read(_ count: Int, deadline: ContinuousClock.Instant?) throws -> Data {
         var data = Data()
         while data.count < count {
+            if let deadline {
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                guard remaining > .zero else { throw FrameError.launchRefused }
+                let parts = remaining.components
+                let milliseconds = Int32(parts.seconds * 1_000 + parts.attoseconds / 1_000_000_000_000_000 + 1)
+                var descriptor = pollfd(fd: replies.fileDescriptor, events: Int16(POLLIN), revents: 0)
+                let ready = poll(&descriptor, 1, milliseconds)
+                if ready == -1 && errno == EINTR { continue }
+                guard ready > 0 && descriptor.revents & Int16(POLLIN) != 0 else {
+                    throw FrameError.launchRefused
+                }
+            }
             guard let next = try replies.read(upToCount: count - data.count), !next.isEmpty else {
                 throw FrameError.closed
             }

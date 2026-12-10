@@ -1,24 +1,25 @@
 //! Process-lifetime adapter. The runtime alone owns authority and durable state.
 use super::{
-    Error, Event as Message, Output, RequestId, Resource, Session, object, read_payload, resources,
-    result_output,
+    Error, Event as Message, IntentOrigin, LiveId, Output, RequestId, Resource, Session, object,
+    read_payload, resources, result_output,
 };
 use crate::{
     contextual::Profile,
     hash::sha256,
     local_client::{self, ClientError, IntegrationCredentials},
-    local_protocol::{RefusalCode, Request},
+    local_protocol::{Command, RefusalCode, Request},
     runtime::EmbeddedClient,
     runtime_client::{
         self, BridgeControl, BridgeExchangeError, ConnectionTarget, IntegrationCredentialFile,
         VerifiedIntegrationReply,
     },
+    wallet::{OperationSelector, ReadRequest},
 };
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel},
     },
     thread,
@@ -26,9 +27,10 @@ use std::{
 };
 
 mod gate;
-use gate::{End, Gate};
+use gate::{Call, End, Gate};
 
 const MAILBOX: usize = 8;
+const CALLS_IN_FLIGHT: usize = 4;
 const CALLS_PER_WINDOW: u8 = 16;
 const WINDOW: Duration = Duration::from_secs(1);
 const SUBSCRIPTION_INTERVAL: Duration = Duration::from_millis(500);
@@ -38,13 +40,13 @@ type Exchange = Result<VerifiedIntegrationReply, BridgeExchangeError>;
 
 enum Event {
     Payload(Vec<u8>),
-    ToolReply(Exchange),
+    ToolReply(Arc<Call>, Exchange),
     Terminal,
 }
 
 struct WriteJob {
     output: Output,
-    for_call: bool,
+    call: Option<Arc<Call>>,
     subscription: SubscriptionChange,
 }
 
@@ -66,20 +68,22 @@ enum ReplyKind {
     Subscribe(Resource),
 }
 
-enum Flight {
-    Exchange(RequestId, ReplyKind),
-    Output(RequestId),
+struct Flight {
+    id: RequestId,
+    call: Arc<Call>,
+    active: bool,
+    reply: Option<ReplyKind>,
 }
 
-impl Flight {
-    fn id(&self) -> &RequestId {
-        match self {
-            Self::Exchange(id, _) | Self::Output(id) => id,
-        }
-    }
+struct CallJob {
+    request: Request,
+    frame: [u8; 32],
+    call: Arc<Call>,
 }
 
+type Cancellation = (Arc<Call>, [u8; 32]);
 type Credential = dyn Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync;
+pub(crate) type AuthorizeFrame = dyn Fn([u8; 32]) -> Option<IntentOrigin> + Send + Sync;
 
 struct Bridge {
     directory: PathBuf,
@@ -88,10 +92,53 @@ struct Bridge {
     recovery_generation: [u8; 16],
     credential: Box<Credential>,
     embedded: Option<EmbeddedClient>,
+    authorize: Option<Box<AuthorizeFrame>>,
 }
 
 impl Bridge {
-    fn exchange(&self, request: Request, control: BridgeControl<'_>) -> Exchange {
+    fn exchange(
+        &self,
+        mut request: Request,
+        origin: Option<IntentOrigin>,
+        control: BridgeControl<'_>,
+    ) -> Exchange {
+        if self.authorize.is_none() {
+            return self.call(request, control);
+        }
+        let origin = origin.ok_or(BridgeExchangeError::Unavailable)?;
+        origin.scope(&mut request.command);
+        if let Command::SubmitPayment(operation) | Command::CancelOperation(operation) =
+            &request.command
+        {
+            let preliminary = self.call(
+                Request {
+                    id: request.id.clone(),
+                    command: Command::Read(ReadRequest::GetOperation {
+                        wallet_id: operation.wallet_id,
+                        selector: OperationSelector::ById(operation.operation_id),
+                    }),
+                },
+                BridgeControl {
+                    stopped: control.stopped,
+                    claim_application: &|| !(control.stopped)(),
+                },
+            )?;
+            if !origin.owns_payment(preliminary.reply(), operation.operation_id) {
+                return Err(BridgeExchangeError::Unavailable);
+            }
+        }
+        let lookup = matches!(
+            request.command,
+            Command::Read(ReadRequest::GetOperation { .. })
+        );
+        let reply = self.call(request, control)?;
+        if lookup && !origin.allows_lookup(reply.reply()) {
+            return Err(BridgeExchangeError::Unavailable);
+        }
+        Ok(reply)
+    }
+
+    fn call(&self, request: Request, control: BridgeControl<'_>) -> Exchange {
         runtime_client::bridge_integration_with(
             ConnectionTarget::for_wallet(&self.directory, self.embedded.as_ref()),
             self.profile,
@@ -141,6 +188,7 @@ pub fn run_stdio(
         wallet_id,
         recovery_generation,
         None,
+        None,
         |_| local_client::integration_credentials(),
     )
 }
@@ -172,12 +220,33 @@ pub(crate) fn run_stdio_with_credential_file_via(
     credential: IntegrationCredentialFile,
     embedded: Option<EmbeddedClient>,
 ) -> io::Result<()> {
+    run_stdio_bound(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        credential,
+        embedded,
+        None,
+    )
+}
+
+pub(crate) fn run_stdio_bound(
+    directory: PathBuf,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credential: IntegrationCredentialFile,
+    embedded: Option<EmbeddedClient>,
+    authorize: Option<Box<AuthorizeFrame>>,
+) -> io::Result<()> {
     run_stdio_with(
         directory,
         profile,
         wallet_id,
         recovery_generation,
         embedded,
+        authorize,
         move |state| credential.read(state),
     )
 }
@@ -188,9 +257,11 @@ fn run_stdio_with(
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
     embedded: Option<EmbeddedClient>,
+    authorize: Option<Box<AuthorizeFrame>>,
     credential: impl Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let gate = Arc::new(Gate::default());
+    let scoped = authorize.is_some();
     let bridge = Arc::new(Bridge {
         directory,
         profile,
@@ -198,10 +269,13 @@ fn run_stdio_with(
         recovery_generation,
         credential: Box::new(credential),
         embedded,
+        authorize,
     });
     let (events, ingress) = sync_channel(MAILBOX);
     let (outbox, output) = sync_channel(MAILBOX);
-    let (jobs, requests) = sync_channel(1);
+    let (jobs, requests) = sync_channel(CALLS_IN_FLIGHT);
+    let requests = Arc::new(Mutex::new(requests));
+    let (cancellations, cancellation_checks) = sync_channel::<Cancellation>(CALLS_IN_FLIGHT);
 
     drop(thread::Builder::new().spawn({
         let gate = Arc::clone(&gate);
@@ -209,42 +283,76 @@ fn run_stdio_with(
         let events = events.clone();
         move || write_output(&gate, &bridge, &events, output)
     })?);
-    drop(thread::Builder::new().spawn({
-        let gate = Arc::clone(&gate);
+    for _ in 0..CALLS_IN_FLIGHT {
+        let bridge = Arc::clone(&bridge);
+        let requests = Arc::clone(&requests);
         let events = events.clone();
-        move || {
-            while let Ok(request) = requests.recv() {
-                let stopped = || gate.exchange_stopped();
-                let claim_application = || gate.claim_application();
-                let exchange = bridge.exchange(
-                    request,
-                    BridgeControl {
-                        stopped: &stopped,
-                        claim_application: &claim_application,
-                    },
-                );
-                // The exchange owns and has dropped its descriptor before this
-                // event. The controller still holds the slot through output.
-                if events.send(Event::ToolReply(exchange)).is_err() {
-                    return;
+        drop(thread::Builder::new().spawn(move || run_calls(&bridge, &requests, &events))?);
+    }
+    if scoped {
+        drop(thread::Builder::new().spawn(move || {
+            let authorize = bridge.authorize.as_ref().expect("scoped bridge");
+            while let Ok((call, frame)) = cancellation_checks.recv() {
+                if !call.exchange_stopped()
+                    && let Some(origin) = authorize(frame)
+                {
+                    call.cancel(Some(origin));
                 }
             }
-        }
-    })?);
+        })?);
+    }
     drop(thread::Builder::new().spawn({
         let gate = Arc::clone(&gate);
         move || read_input(&gate, &events)
     })?);
 
     Controller {
-        session: Session::new(profile),
+        session: Session::with_subscriptions(profile, !scoped),
         gate,
-        flight: None,
+        flights: Vec::new(),
         rate: Rate::default(),
         outbox,
         jobs,
+        cancellations: scoped.then_some(cancellations),
     }
     .run(ingress)
+}
+
+fn run_calls(bridge: &Bridge, requests: &Mutex<Receiver<CallJob>>, events: &SyncSender<Event>) {
+    loop {
+        let job = requests.lock().expect("MCP work queue").recv();
+        let Ok(CallJob {
+            request,
+            frame,
+            call,
+        }) = job
+        else {
+            break;
+        };
+        let exchange = if call.exchange_stopped() {
+            Err(BridgeExchangeError::Unavailable)
+        } else {
+            let origin = bridge
+                .authorize
+                .as_ref()
+                .and_then(|authorize| authorize(frame));
+            if let Some(origin) = origin {
+                call.bind_origin(origin);
+            }
+            bridge.exchange(
+                request,
+                origin,
+                BridgeControl {
+                    stopped: &|| call.exchange_stopped(),
+                    claim_application: &|| call.claim_application(),
+                },
+            )
+        };
+        // The descriptor has closed. This call still owns its ID through output.
+        if events.send(Event::ToolReply(call, exchange)).is_err() {
+            break;
+        }
+    }
 }
 
 fn terminal(gate: &Gate, events: &SyncSender<Event>, reason: End) {
@@ -289,9 +397,13 @@ fn write_output(
         };
         match job {
             Ok(job) => {
-                if gate.claim_output(job.for_call) {
-                    let result = if job.for_call {
-                        emit_call(&mut stdout, &job.output, gate)
+                if job
+                    .call
+                    .as_ref()
+                    .map_or_else(|| gate.end().is_none(), |call| call.claim_output())
+                {
+                    let result = if let Some(call) = &job.call {
+                        emit_call(&mut stdout, &job.output, call)
                     } else {
                         emit(&mut stdout, &job.output)
                     };
@@ -311,17 +423,17 @@ fn write_output(
                             }
                         }
                     }
-                } else if job.for_call {
-                    gate.finish_call();
+                } else if let Some(call) = job.call {
+                    call.finish();
                 }
             }
             Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) if gate.call_finished() => {
+            Err(RecvTimeoutError::Timeout) if gate.idle() => {
                 if let Some(active) = &mut subscription {
                     match active.check(gate, bridge) {
                         Err(()) => subscription = None,
                         Ok(Some(update))
-                            if gate.claim_output(false) && emit(&mut stdout, &update).is_err() =>
+                            if gate.end().is_none() && emit(&mut stdout, &update).is_err() =>
                         {
                             terminal(gate, events, End::Fault);
                             return;
@@ -340,7 +452,7 @@ fn emit(stdout: &mut impl Write, output: &Output) -> io::Result<()> {
     stdout.flush()
 }
 
-fn emit_call(stdout: &mut impl Write, output: &Output, gate: &Gate) -> io::Result<()> {
+fn emit_call(stdout: &mut impl Write, output: &Output, call: &Call) -> io::Result<()> {
     let body = output
         .as_bytes()
         .strip_suffix(b"\n")
@@ -348,7 +460,7 @@ fn emit_call(stdout: &mut impl Write, output: &Output, gate: &Gate) -> io::Resul
     stdout.write_all(body)?;
     stdout.flush()?;
     // The reader may send its next request as soon as it sees this LF.
-    gate.finish_call();
+    call.finish();
     stdout.write_all(b"\n")?;
     stdout.flush()
 }
@@ -362,6 +474,7 @@ impl Subscription {
         let verified = bridge
             .exchange(
                 self.resource.request(),
+                None,
                 BridgeControl {
                     stopped: &stopped,
                     claim_application: &|| !stopped(),
@@ -382,10 +495,11 @@ impl Subscription {
 struct Controller {
     session: Session,
     gate: Arc<Gate>,
-    flight: Option<Flight>,
+    flights: Vec<Flight>,
     rate: Rate,
     outbox: SyncSender<WriteJob>,
-    jobs: SyncSender<Request>,
+    jobs: SyncSender<CallJob>,
+    cancellations: Option<SyncSender<Cancellation>>,
 }
 
 impl Controller {
@@ -411,85 +525,138 @@ impl Controller {
     fn event(&mut self, event: Event) -> Result<(), ()> {
         match event {
             Event::Payload(payload) => self.input(&payload),
-            Event::ToolReply(reply) => self.complete(reply),
+            Event::ToolReply(call, reply) => self.complete(call, reply),
             Event::Terminal => Ok(()),
         }
     }
 
     fn input(&mut self, payload: &[u8]) -> Result<(), ()> {
+        self.flights.retain(|flight| !flight.call.finished());
+        let scoped = self.cancellations.is_some();
         let message = self
             .session
             .receive_with_live_check(payload, |id| {
-                refresh_flight(&mut self.flight, &self.gate);
-                self.flight.as_ref().is_some_and(|flight| flight.id() == id)
+                match self
+                    .flights
+                    .iter()
+                    .find(|flight| &flight.id == id && !flight.call.finished())
+                {
+                    Some(flight) if flight.active && !flight.id.modern() && !scoped => {
+                        LiveId::Retire
+                    }
+                    Some(_) => LiveId::Ignore,
+                    None => LiveId::Vacant,
+                }
             })
             .ok_or(())?;
         match message {
             Message::Ignore => Ok(()),
-            Message::Reply(output) => self.write(output, false),
-            Message::Call { id, request } => self.call(id, ReplyKind::Tool, request),
-            Message::ReadResource(id, resource) => {
-                self.call(id, ReplyKind::Resource(resource), resource.request())
-            }
-            Message::Subscribe(id, resource) => {
-                self.call(id, ReplyKind::Subscribe(resource), resource.request())
-            }
-            Message::Unsubscribe(id, resource) => self.queue(WriteJob {
-                output: result_output(&id, object([])).map_err(|_| ())?,
-                for_call: false,
-                subscription: SubscriptionChange::Remove(resource),
-            }),
+            Message::Reply(output) => self.write(output, SubscriptionChange::None),
+            Message::Call { id, request } => self.call(id, ReplyKind::Tool, request, payload),
+            Message::ReadResource(id, resource) => self.call(
+                id,
+                ReplyKind::Resource(resource),
+                resource.request(),
+                payload,
+            ),
+            Message::Subscribe(id, resource) => self.call(
+                id,
+                ReplyKind::Subscribe(resource),
+                resource.request(),
+                payload,
+            ),
+            Message::Unsubscribe(id, resource) => self.write(
+                result_output(&id, object([])).map_err(|_| ())?,
+                SubscriptionChange::Remove(resource),
+            ),
             Message::Cancel(id) => {
-                refresh_flight(&mut self.flight, &self.gate);
-                if self
-                    .flight
-                    .as_ref()
-                    .is_some_and(|flight| flight.id() == &id)
+                if let Some(flight) = self
+                    .flights
+                    .iter()
+                    .find(|flight| flight.active && flight.id == id)
                 {
-                    self.gate.cancel();
+                    if let Some(checks) = &self.cancellations {
+                        // Cancellation is best effort. A flood cannot replace
+                        // the proof or target of an already queued check.
+                        let _ = checks.try_send((Arc::clone(&flight.call), sha256(payload)));
+                    } else {
+                        flight.call.cancel(None);
+                    }
                 }
                 Ok(())
             }
         }
     }
 
-    fn call(&mut self, id: RequestId, kind: ReplyKind, request: Request) -> Result<(), ()> {
-        refresh_flight(&mut self.flight, &self.gate);
-        if self.flight.is_some() {
-            return self.write(kind.refusal(&id, RefusalCode::Busy), false);
+    fn call(
+        &mut self,
+        id: RequestId,
+        kind: ReplyKind,
+        request: Request,
+        payload: &[u8],
+    ) -> Result<(), ()> {
+        self.flights.retain(|flight| !flight.call.finished());
+        let mut active = self.flights.iter().filter(|flight| flight.active);
+        let full = active.clone().count() >= CALLS_IN_FLIGHT
+            || (!id.modern() && active.any(|flight| !flight.id.modern()));
+        if full || !self.rate.admit(Instant::now()) {
+            return self.write(
+                kind.refusal(&id, RefusalCode::Busy),
+                SubscriptionChange::None,
+            );
         }
-        if !self.rate.admit(Instant::now()) {
-            return self.write(kind.refusal(&id, RefusalCode::Busy), false);
-        }
-        if !self.gate.begin_call() {
-            return Err(());
-        }
-        self.flight = Some(Flight::Exchange(id, kind));
-        self.jobs.try_send(request).map_err(|_| ())
+        let call = self.gate.begin(true).ok_or(())?;
+        self.flights.push(Flight {
+            id,
+            call: Arc::clone(&call),
+            active: true,
+            reply: Some(kind),
+        });
+        self.jobs
+            .try_send(CallJob {
+                request,
+                frame: sha256(payload),
+                call,
+            })
+            .map_err(|_| ())
     }
 
-    fn complete(&mut self, reply: Exchange) -> Result<(), ()> {
-        let Some(Flight::Exchange(id, kind)) = self.flight.take() else {
-            return Err(());
-        };
-        if self.gate.cancelled() {
-            self.gate.finish_call();
+    fn complete(&mut self, call: Arc<Call>, reply: Exchange) -> Result<(), ()> {
+        let flight = self
+            .flights
+            .iter_mut()
+            .find(|flight| Arc::ptr_eq(&flight.call, &call))
+            .ok_or(())?;
+        let kind = flight.reply.take().ok_or(())?;
+        if call.cancelled() {
+            call.finish();
             return Ok(());
         }
-        let (output, subscription) = kind.complete(&id, reply);
-        self.flight = Some(Flight::Output(id));
+        let (output, subscription) = kind.complete(&flight.id, reply);
         self.queue(WriteJob {
             output,
-            for_call: true,
+            call: Some(call),
             subscription,
         })
     }
 
-    fn write(&self, output: Output, for_call: bool) -> Result<(), ()> {
+    fn write(&mut self, output: Output, subscription: SubscriptionChange) -> Result<(), ()> {
+        let call = if let Some(id) = &output.id {
+            let call = self.gate.begin(false).ok_or(())?;
+            self.flights.push(Flight {
+                id: id.clone(),
+                call: Arc::clone(&call),
+                active: false,
+                reply: None,
+            });
+            Some(call)
+        } else {
+            None
+        };
         self.queue(WriteJob {
             output,
-            for_call,
-            subscription: SubscriptionChange::None,
+            call,
+            subscription,
         })
     }
 
@@ -502,6 +669,8 @@ impl ReplyKind {
     fn refusal(&self, id: &RequestId, code: RefusalCode) -> Output {
         match self {
             Self::Tool => id.tool_refusal(code),
+            _ if id.modern() && code == RefusalCode::Busy => Error::ResourceBusy.output(Some(id)),
+            _ if id.modern() => Error::InvalidParams.output(Some(id)),
             _ => Error::ResourceUnavailable.output(Some(id)),
         }
     }
@@ -525,7 +694,7 @@ impl ReplyKind {
         }
         let Ok(data) = reply.into_data() else {
             return (
-                Error::ResourceUnavailable.output(Some(id)),
+                self.refusal(id, RefusalCode::Unavailable),
                 SubscriptionChange::None,
             );
         };
@@ -555,12 +724,6 @@ impl ReplyKind {
     }
 }
 
-fn refresh_flight(flight: &mut Option<Flight>, gate: &Gate) {
-    if matches!(flight, Some(Flight::Output(_))) && gate.call_finished() {
-        *flight = None;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,18 +749,24 @@ mod tests {
 
         let id = |value| RequestId::decode(Value::String(String::from(value))).unwrap();
         let gate = Arc::new(Gate::default());
-        assert!(gate.begin_call());
-        assert!(gate.claim_application());
-        assert!(gate.claim_output(true));
+        let previous = gate.begin(true).unwrap();
+        assert!(previous.claim_application());
+        assert!(previous.claim_output());
         let (outbox, replies) = sync_channel(1);
         let (jobs, requests) = sync_channel(1);
         let mut controller = Controller {
             session: Session::new(Profile::Chipnet),
             gate: Arc::clone(&gate),
-            flight: Some(Flight::Output(id("previous"))),
+            flights: vec![Flight {
+                id: id("previous"),
+                call: Arc::clone(&previous),
+                active: true,
+                reply: None,
+            }],
             rate: Rate::default(),
             outbox,
             jobs,
+            cancellations: None,
         };
         let mut next_read = |next| {
             controller
@@ -608,6 +777,7 @@ mod tests {
                         id: CorrelationId::new("mcp").unwrap(),
                         command: Command::Read(ReadRequest::ListWallets),
                     },
+                    b"",
                 )
                 .unwrap();
         };
@@ -635,9 +805,9 @@ mod tests {
                 assert!(requests.try_recv().is_err());
             }
         });
-        emit_call(&mut sink, &output, &gate).unwrap();
+        emit_call(&mut sink, &output, &previous).unwrap();
         assert!(
-            !gate.call_finished(),
+            !gate.idle(),
             "finishing the previous reply must not clear the new call"
         );
     }
