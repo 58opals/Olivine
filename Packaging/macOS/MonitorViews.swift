@@ -283,9 +283,8 @@ struct MonitorWindow: View {
             if navigation.pane != .recovery { session.lockRecovery() }
         }
         .onChange(of: session.enrollmentCopy) {
-            guard let record = session.enrollmentCopy else { return }
+            guard let record = session.takeEnrollmentCopy(), navigation.sheet == .addAgent else { return }
             activationCopy = copyActivationMessage(record)
-            session.enrollmentCopy = nil
         }
         .onChange(of: session.allActivity != nil && !session.isBusy && navigation.sheet == nil, initial: true) {
             guard navigation.sheet == nil, !session.isBusy, !restoredSelection,

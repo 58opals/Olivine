@@ -162,14 +162,20 @@ func anInheritedLaunchWithARefusedVerifierNeverWritesAnOwnerFrame() async throws
     #expect(try requests.fileHandleForReading.readToEnd()?.isEmpty != false)
 }
 
-@Test
-func aStalledOwnerHandoffTimesOutWithOnlyTheLaunchCheckSent() async throws {
+@Test(arguments: [Data(), Data([64]), Data([64, 0, 0, 0, 123])])
+func aStalledOwnerHandoffTimesOutWithOnlyTheLaunchCheckSent(partialReply: Data) async throws {
     let requests = Pipe()
     let replies = Pipe()
     let stalledWriter = replies.fileHandleForWriting
+    try stalledWriter.write(contentsOf: partialReply)
     let connection = WalletConnection(
         requests: requests.fileHandleForWriting, replies: replies.fileHandleForReading
     )
+    let watchdog = Task {
+        do { try await Task.sleep(for: .seconds(2)) } catch { return false }
+        try? stalledWriter.close()
+        return true
+    }
     let started = ContinuousClock.now
     do {
         try await connection.confirmProtectedLaunch(timeout: .milliseconds(25))
@@ -177,13 +183,29 @@ func aStalledOwnerHandoffTimesOutWithOnlyTheLaunchCheckSent() async throws {
     } catch {
         #expect(started.duration(to: .now) >= .milliseconds(25))
     }
-    try stalledWriter.close()
+    watchdog.cancel()
+    let neededWatchdog = await watchdog.value
+    #expect(!neededWatchdog, "The launch check must finish while the incomplete reply pipe is still open.")
+    try? stalledWriter.close()
     await connection.close()
     let recorded = try requests.fileHandleForReading.readToEnd()
     let frame = try #require(recorded)
     #expect(frame.count > 4)
     let fields = try JSONDecoder().decode([String: String].self, from: Data(frame.dropFirst(4)))
     #expect(fields == ["action": "protected_launch_check"])
+}
+
+@Test
+func aCompleteProtectedLaunchReplyIsAccepted() async throws {
+    let requests = Pipe()
+    let replies = Pipe()
+    let connection = WalletConnection(
+        requests: requests.fileHandleForWriting, replies: replies.fileHandleForReading
+    )
+    let body = Data(#"{"names":[],"messages":[],"protectedLaunch":true}"#.utf8)
+    try replies.fileHandleForWriting.write(contentsOf: Data([UInt8(body.count), 0, 0, 0]) + body)
+    try await connection.confirmProtectedLaunch()
+    await connection.close()
 }
 
 @MainActor
@@ -284,6 +306,30 @@ func executableUpdateUsesTheExactReviewAndClearsItWhenTheAccountChanges() throws
 @Test(arguments: [(true, ActivationCopyStatus.copied), (false, ActivationCopyStatus.failed)])
 func activationCopyUsesTheWriteResult(written: Bool, status: ActivationCopyStatus) {
     #expect(ActivationCopyStatus(written: written) == status)
+}
+
+@MainActor
+@Test
+func activationCopyBelongsToTheRequestingAddAgentPresentation() {
+    let session = WalletSession(executable: nil)
+    let first = UUID()
+    let reopened = UUID()
+
+    session.queueEnrollmentCopy("unscoped fixture", for: nil)
+    #expect(session.enrollmentCopy == nil)
+
+    session.beginAddAgent(.paired, presentation: first)
+    session.queueEnrollmentCopy("current fixture", for: first)
+    #expect(session.enrollmentCopy == "current fixture")
+    session.endAddAgent(first)
+    #expect(session.enrollmentCopy == nil)
+
+    session.beginAddAgent(.paired, presentation: reopened)
+    session.queueEnrollmentCopy("late fixture", for: first)
+    #expect(session.enrollmentCopy == nil)
+    session.queueEnrollmentCopy("reopened fixture", for: reopened)
+    #expect(session.takeEnrollmentCopy() == "reopened fixture")
+    #expect(session.takeEnrollmentCopy() == nil)
 }
 
 @Test(arguments: ["Sending Account", "Combined change", "Authenticated receipt for Sending Account"])

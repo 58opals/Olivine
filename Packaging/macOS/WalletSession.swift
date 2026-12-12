@@ -391,7 +391,7 @@ final class WalletSession {
     private(set) var protectedEnrollment: ProtectedEnrollment?
     private(set) var executableUpdate: ExecutableUpdateReview?
     private(set) var executableUpdateAutomatic: Bool?
-    var enrollmentCopy: String?
+    private(set) var enrollmentCopy: String?
     private(set) var notices: [String] = []
     private(set) var error: String?
     private(set) var monitorError: String?
@@ -489,6 +489,7 @@ final class WalletSession {
 
     func beginAddAgent(_ route: AddAgentRoute, presentation: UUID) {
         addAgentPresentation = presentation
+        enrollmentCopy = nil
         localEnrollment = nil
         localEnrollmentError = nil
         pendingAddAgentStart = route
@@ -498,6 +499,7 @@ final class WalletSession {
     func endAddAgent(_ presentation: UUID) {
         guard addAgentPresentation == presentation else { return }
         addAgentPresentation = nil
+        enrollmentCopy = nil
         pendingAddAgentStart = nil
         localEnrollment = nil
         localEnrollmentError = nil
@@ -509,6 +511,17 @@ final class WalletSession {
 
     func addAgentError(for presentation: UUID) -> String? {
         addAgentPresentation == presentation ? localEnrollmentError : nil
+    }
+
+    func queueEnrollmentCopy(_ record: String?, for presentation: UUID?) {
+        guard let presentation, presentation == addAgentPresentation else { return }
+        enrollmentCopy = record
+    }
+
+    func takeEnrollmentCopy() -> String? {
+        guard let record = enrollmentCopy else { return nil }
+        enrollmentCopy = nil
+        return record
     }
 
     private func startPendingAddAgent() {
@@ -587,7 +600,7 @@ final class WalletSession {
                 isBusy = false
                 if (applied || monitorError != nil)
                     && (action == "monitor_enrollment_allow" || action == "monitor_enrollment_copy") {
-                    enrollmentCopy = reply.enrollmentCopy
+                    queueEnrollmentCopy(reply.enrollmentCopy, for: presentationAtRequest)
                 }
                 guard applied else {
                     if monitorError != nil && action != "snapshot" && action != "monitor_watch_all" {
@@ -941,24 +954,45 @@ actor WalletConnection {
     }
 
     private func read(_ count: Int, deadline: ContinuousClock.Instant?) throws -> Data {
+        if let deadline { return try readBeforeDeadline(count, deadline: deadline) }
         var data = Data()
         while data.count < count {
-            if let deadline {
-                let remaining = ContinuousClock.now.duration(to: deadline)
-                guard remaining > .zero else { throw FrameError.launchRefused }
-                let parts = remaining.components
-                let milliseconds = Int32(parts.seconds * 1_000 + parts.attoseconds / 1_000_000_000_000_000 + 1)
-                var descriptor = pollfd(fd: replies.fileDescriptor, events: Int16(POLLIN), revents: 0)
-                let ready = poll(&descriptor, 1, milliseconds)
-                if ready == -1 && errno == EINTR { continue }
-                guard ready > 0 && descriptor.revents & Int16(POLLIN) != 0 else {
-                    throw FrameError.launchRefused
-                }
-            }
             guard let next = try replies.read(upToCount: count - data.count), !next.isEmpty else {
                 throw FrameError.closed
             }
             data.append(next)
+        }
+        return data
+    }
+
+    private func readBeforeDeadline(_ count: Int, deadline: ContinuousClock.Instant) throws -> Data {
+        var data = Data(count: count)
+        var offset = 0
+        while offset < count {
+            let remaining = ContinuousClock.now.duration(to: deadline)
+            guard remaining > .zero else { throw FrameError.launchRefused }
+            let parts = remaining.components
+            let milliseconds = Int32(parts.seconds * 1_000 + parts.attoseconds / 1_000_000_000_000_000 + 1)
+            var descriptor = pollfd(fd: replies.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, milliseconds)
+            if ready == -1 && errno == EINTR { continue }
+            guard ready > 0 && descriptor.revents & Int16(POLLIN) != 0 else {
+                throw FrameError.launchRefused
+            }
+
+            // Read only the available bytes so a partial frame returns to the deadline check.
+            let received = try data.withUnsafeMutableBytes { buffer in
+                guard let start = buffer.baseAddress else { throw FrameError.closed }
+                // SAFETY: The borrow keeps the buffer alive and offset is below its byte count.
+                let received = Darwin.read(descriptor.fd, start.advanced(by: offset), buffer.count - offset)
+                if received == -1 && errno != EINTR {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                return received
+            }
+            if received == -1 { continue }
+            guard received > 0 else { throw FrameError.closed }
+            offset += received
         }
         return data
     }

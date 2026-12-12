@@ -219,7 +219,7 @@ struct ExecutableUpdateView: View {
                 Text("Compare both SHA-256 digests with the verified installation and replacement before approving.")
                     .foregroundStyle(.secondary)
             }
-            SecureField("Owner vault passphrase", text: $vault)
+            SecureField("Owner vault passphrase", text: $vault).privacySensitive()
             Button("Approve Update") {
                 guard let fields = review.confirmation(
                     vault: vault, automatic: session.executableUpdateAutomatic == true

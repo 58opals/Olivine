@@ -272,6 +272,13 @@ struct OwnerRecoveryView: View {
             }
             if let frame = operation.reviewFrame(backupVerified: backupVerified, current: current) {
                 Button(frame["action"] == "approve" ? "Approve This Sweep" : "Retry This Signed Transaction") {
+                    guard let selectedOperation = operations.first(where: { $0.id == selected }),
+                          selectedOperation.id == operation.id,
+                          selectedOperation.reviewFrame(backupVerified: backupVerified, current: current) == frame else {
+                        current = false
+                        failure = "Check Chain and Saved Operations to refresh this sweep review."
+                        return
+                    }
                     send(frame)
                 }
             }
