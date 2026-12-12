@@ -6,6 +6,7 @@ use super::{
     send, view,
 };
 use crate::json::{self, Limits, Value, object, string};
+use crate::setup::agent_enrollment::local::onboarding;
 use std::{
     ffi::OsString,
     fs::File,
@@ -38,6 +39,7 @@ pub(super) fn open(directory: Option<OsString>) -> Result<()> {
         crate::setup::agent_enrollment::owner::launch::engine_streams(&input, &output)?;
     }
     let mut monitors = monitor::Session::new(directory.is_none());
+    let mut local = onboarding::Session::default();
     let mut session = Session::open(directory)?;
     if protected_connection {
         crate::setup::agent_enrollment::owner::verify_presentation_session(&session.root)?;
@@ -53,6 +55,7 @@ pub(super) fn open(directory: Option<OsString>) -> Result<()> {
         let error = apply(
             &mut session,
             &mut monitors,
+            &mut local,
             &frame.0,
             &mut outcome,
             protected_connection,
@@ -60,7 +63,13 @@ pub(super) fn open(directory: Option<OsString>) -> Result<()> {
         .err();
         drop(frame);
         let done = outcome.done;
-        let reply = ProtectedJson(snapshot(&session, &mut monitors, outcome, error));
+        let reply = ProtectedJson(snapshot(
+            &session,
+            &mut monitors,
+            &mut local,
+            outcome,
+            error,
+        ));
         write_frame(&mut output, &reply.0)?;
         if done {
             break;
@@ -146,6 +155,7 @@ fn read_frame(input: &mut File) -> Result<Option<ProtectedBytes>> {
 fn apply(
     session: &mut Session,
     monitors: &mut monitor::Session,
+    local: &mut onboarding::Session,
     frame: &[u8],
     outcome: &mut ActionResult,
     protected_connection: bool,
@@ -158,6 +168,13 @@ fn apply(
             Ok(())
         }
         Some("snapshot") if form.has_only(&["action"]) => Ok(()),
+        Some(action) if action.starts_with("local_enrollment_") => {
+            outcome.local_enrollment = true;
+            if protected_connection || session.selected.is_some() {
+                return Err(FORM);
+            }
+            local.apply(&session.root, action, &form)
+        }
         Some(action) if action.starts_with("monitor_") && session.selected.is_none() => {
             monitors.apply(&session.root, action, &form)
         }
@@ -170,6 +187,7 @@ fn apply(
 fn snapshot(
     session: &Session,
     monitors: &mut monitor::Session,
+    local: &mut onboarding::Session,
     mut outcome: ActionResult,
     mut error: Option<&'static str>,
 ) -> Value {
@@ -178,7 +196,11 @@ fn snapshot(
     if outcome.protected_launch {
         fields.push(("protectedLaunch", Value::Bool(true)));
     }
-    if !outcome.done {
+    if outcome.local_enrollment {
+        if let Some(state) = local.state() {
+            fields.push(("localEnrollment", state.clone()));
+        }
+    } else if !outcome.done {
         if let Some(notice) = monitors.take_notice() {
             outcome.messages.push(notice.into());
         }
@@ -216,25 +238,44 @@ fn snapshot(
         Value::Array(outcome.messages.into_iter().map(string).collect()),
     ));
     if let Some((profile, backup)) = outcome.backup {
-        match std::str::from_utf8(backup.words.as_bytes()) {
-            Ok(words) => fields.push((
-                "backup",
-                object([
-                    ("words", string(words)),
-                    ("network", string(profile.name())),
-                    ("path", string(backup.path.to_string())),
-                    ("seedPassphrase", Value::Bool(backup.uses_passphrase)),
-                ]),
-            )),
-            Err(_) => {
-                error.get_or_insert(UNAVAILABLE);
-            }
-        }
+        append_backup(&mut fields, &mut error, "backup", profile, &backup);
+    }
+    if let Some((profile, backup)) = local.take_words() {
+        append_backup(
+            &mut fields,
+            &mut error,
+            "localEnrollmentWords",
+            profile,
+            &backup,
+        );
     }
     if let Some(error) = error {
         fields.push(("error", string(error)));
     }
     object(fields)
+}
+
+fn append_backup(
+    fields: &mut Vec<(&'static str, Value)>,
+    error: &mut Option<&'static str>,
+    key: &'static str,
+    profile: crate::contextual::Profile,
+    backup: &crate::wallet::MnemonicBackup,
+) {
+    match std::str::from_utf8(backup.words.as_bytes()) {
+        Ok(words) => fields.push((
+            key,
+            object([
+                ("words", string(words)),
+                ("network", string(profile.name())),
+                ("path", string(backup.path.to_string())),
+                ("seedPassphrase", Value::Bool(backup.uses_passphrase)),
+            ]),
+        )),
+        Err(_) => {
+            error.get_or_insert(UNAVAILABLE);
+        }
+    }
 }
 
 fn write_frame(output: &mut File, value: &Value) -> Result<()> {

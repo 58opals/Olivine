@@ -19,6 +19,8 @@ struct WalletReply: Decodable {
     let protectedLaunch: Bool?
     let enrollmentCopy: String?
     let enrollmentWords: RecoveryBackup?
+    let localEnrollment: LocalAgentEnrollment?
+    let localEnrollmentWords: RecoveryBackup?
     let recoveryProof: String?
     let executableUpdate: ExecutableUpdateReview?
     let executableUpdateAutomatic: Bool?
@@ -326,6 +328,8 @@ final class WalletSession {
     private(set) var monitor: MonitorOverview?
     private(set) var allActivity: AllMonitorActivity?
     private(set) var enrollment: AgentEnrollment?
+    private(set) var localEnrollment: LocalAgentEnrollment?
+    private(set) var localEnrollmentError: String?
     private(set) var protectedEnrollment: ProtectedEnrollment?
     private(set) var executableUpdate: ExecutableUpdateReview?
     private(set) var executableUpdateAutomatic: Bool?
@@ -353,6 +357,8 @@ final class WalletSession {
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var actionVersion = 0
     @ObservationIgnored private var recoveryContext = 0
+    private var addAgentPresentation: UUID?
+    @ObservationIgnored private var pendingAddAgentStart: AddAgentRoute?
     @ObservationIgnored private var reopenRequested = false
     @ObservationIgnored private var unavailableMonitor: String?
 
@@ -418,6 +424,41 @@ final class WalletSession {
         send(action, fields, accepting: nil, showWords: nil)
     }
 
+    var initialAddAgentRoute: AddAgentRoute {
+        let resumesPairing = enrollment.map { $0.stage != .ready } == true
+        return usesProtectedLaunch || protectedEnrollment != nil || resumesPairing ? .paired : .local
+    }
+
+    func beginAddAgent(_ route: AddAgentRoute, presentation: UUID) {
+        addAgentPresentation = presentation
+        localEnrollment = nil
+        localEnrollmentError = nil
+        pendingAddAgentStart = route
+        startPendingAddAgent()
+    }
+
+    func endAddAgent(_ presentation: UUID) {
+        guard addAgentPresentation == presentation else { return }
+        addAgentPresentation = nil
+        pendingAddAgentStart = nil
+        localEnrollment = nil
+        localEnrollmentError = nil
+    }
+
+    func localEnrollment(for presentation: UUID) -> LocalAgentEnrollment? {
+        addAgentPresentation == presentation ? localEnrollment : nil
+    }
+
+    func addAgentError(for presentation: UUID) -> String? {
+        addAgentPresentation == presentation ? localEnrollmentError : nil
+    }
+
+    private func startPendingAddAgent() {
+        guard !isBusy, isOpen, let route = pendingAddAgentStart else { return }
+        pendingAddAgentStart = nil
+        send(route == .local ? "local_enrollment_status" : "monitor_enrollment_start")
+    }
+
     func confirmEarlierPairing(_ id: String) {
         guard monitor == nil, allActivity != nil, pairingConfirmation?.id == id else { return }
         send("monitor_confirm_pairing", ["id": id])
@@ -430,6 +471,13 @@ final class WalletSession {
 
     func showEnrollmentWords(vault: String, present: @escaping @MainActor (RecoveryBackup) -> Void) {
         send("monitor_enrollment_words", ["vault": vault], accepting: nil, showWords: present)
+    }
+
+    func showLocalEnrollmentWords(
+        vault: String, presentation: UUID, present: @escaping @MainActor (RecoveryBackup) -> Void
+    ) {
+        guard addAgentPresentation == presentation else { return }
+        send("local_enrollment_words", ["vault": vault], accepting: nil, showWords: present)
     }
 
     func lockRecovery() {
@@ -447,22 +495,35 @@ final class WalletSession {
         accepting installation: String?,
         showWords: (@MainActor (RecoveryBackup) -> Void)?
     ) {
-        guard action == "snapshot" || action.hasPrefix("monitor_"), !isBusy,
+        let local = action.hasPrefix("local_enrollment_")
+        guard action == "snapshot" || action.hasPrefix("monitor_") || (local && !usesProtectedLaunch), !isBusy,
               let connection else { return }
         var request = fields
         request["action"] = action
         let arguments = request
         isBusy = true
         actionVersion &+= 1
-        error = nil
+        if local { localEnrollmentError = nil } else { error = nil }
         notices = []
         enrollmentCopy = nil
         if action != "snapshot" { lockRecovery() }
         let recoveryContextAtRequest = recoveryContext
+        let presentationAtRequest = addAgentPresentation
         Task {
+            defer { startPendingAddAgent() }
             do {
                 let reply = try await connection.exchange(arguments)
                 guard self.connection === connection else { return }
+                if local {
+                    guard presentationAtRequest == addAgentPresentation else {
+                        isBusy = false
+                        return
+                    }
+                    let words = applyLocalEnrollmentReply(reply, action: action)
+                    isBusy = false
+                    if let words { showWords?(words) }
+                    return
+                }
                 let applied = applyReply(reply, action: action, fields: fields, accepting: installation)
                 isBusy = false
                 if (applied || monitorError != nil)
@@ -482,7 +543,8 @@ final class WalletSession {
                     if action != "snapshot", recoveryContext == recoveryContextAtRequest {
                         recoveryProof = reply.recoveryProof
                     }
-                    if action == "monitor_enrollment_words", let words = reply.enrollmentWords { showWords?(words) }
+                    if action == "monitor_enrollment_words", presentationAtRequest == addAgentPresentation,
+                       let words = reply.enrollmentWords { showWords?(words) }
                 }
             } catch {
                 guard self.connection === connection else { return }
@@ -529,6 +591,18 @@ final class WalletSession {
 
     func applyBackgroundSnapshot(_ reply: WalletReply) {
         _ = applyReply(reply, action: "snapshot")
+    }
+
+    func applyLocalEnrollmentReply(_ reply: WalletReply, action: String) -> RecoveryBackup? {
+        guard !usesProtectedLaunch, action.hasPrefix("local_enrollment_") else { return nil }
+        guard reply.wallet == nil, reply.backup == nil else {
+            localEnrollmentError = "The local client received a reply from a different wallet operation."
+            return nil
+        }
+        localEnrollment = reply.localEnrollment
+        localEnrollmentError = reply.error
+        guard reply.error == nil, action == "local_enrollment_words" else { return nil }
+        return reply.localEnrollmentWords
     }
 
     @discardableResult
@@ -621,6 +695,10 @@ final class WalletSession {
         monitorError = nil
         allActivity = nil
         enrollment = nil
+        localEnrollment = nil
+        localEnrollmentError = nil
+        addAgentPresentation = nil
+        pendingAddAgentStart = nil
         protectedEnrollment = nil
         enrollmentCopy = nil
         pairingConfirmation = nil

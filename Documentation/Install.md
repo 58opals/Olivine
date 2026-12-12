@@ -181,6 +181,14 @@ The Mac app supports wallet names of up to 64 bytes in its selected catalog. Its
 
 Open `Olivine.app` to monitor dedicated accounts in one window. Choose **All Activity** in the sidebar to review activity by network. Use the sidebar’s **Add Agent** button or **File → Add Agent…** to start or resume enrollment. The **Management** menu is available from All Activity, including when the catalog is empty.
 
+Choose **Local Client** when the app includes a verified adapter for the client under this Mac login. Choose the network. A fresh local wallet defaults to **Full delegation** and lets you choose **Require owner review** before creation. Create a separate owner vault, write down the 24 recovery words, then re-enter the words and any BIP39 passphrase from your offline copy. **Allow Spending and Register** delegates access to the eligible balance and later deposits under the selected wallet review policy. Olivine registers the pinned stdio launcher with the local client after that decision. The client’s conversation preferences are separate from the wallet’s payment review policy. Use **Paired Installation** for the existing verified pairing flow.
+
+Other chats and desktop, command-line, and editor clients can use the same registration under the trusted login. Separate client profiles have their own settings and registrations.
+
+Open **Add Agent** again after an interruption. If the wallet is saved, **Retry Registration** verifies the existing entry or finishes registration for the same wallet. A conflicting entry requires inspection in the client. A successful registration confirms the client entry and an active wallet grant. The wallet starts offline and is not ready to fund. The first funding address remains private until its chain checks pass. A revoked grant is unavailable even when the previous client entry is still present. Copied account keys and equivalent access under the same Mac login can survive revocation.
+
+Keep the app at its configured path when replacing it with a verified newer build. In **Add Agent**, review the selected and replacement versions and replacement digest, then enter the vault password to approve. Olivine closes the authenticated previous writer when needed and retains the original wallet, launcher, grant and durable operation history. Reconnect open client sessions to the selected build. Preparations that can be proven unsubmitted close on shutdown or restart. Admitted or uncertain work remains in the journal for reconciliation.
+
 Select an account and use the toolbar to switch between **Activity**, **Account** and **Recovery**. In a narrow window, open the current pane’s menu to switch. On Activity, use **Filter Activity** to filter or Command-F to search, and select a transaction row for details. An internal transfer shows the combined change in All Activity and the selected account’s change in its own Activity. The details identify the amount moved between monitored accounts and the network fee when available.
 
 Use **Account → Identity → Symbol Color** to change a symbol on this Mac. **Automatic** prefers an unused color, then the least used color. Open **Recovery** to verify a saved backup, import an earlier backup or restore a restricted wallet. Leaving Recovery locks its verification view.
@@ -204,6 +212,7 @@ xcrun --sdk macosx swiftc -swift-version 6 -O -whole-module-optimization \
   -file-prefix-map "$PWD=/olivine-source" \
   Packaging/macOS/OlivineApp.swift Packaging/macOS/WalletSession.swift Packaging/macOS/MonitorViews.swift \
   Packaging/macOS/ActivityViews.swift Packaging/macOS/AgentEnrollmentViews.swift \
+  Packaging/macOS/LocalAgentView.swift \
   Packaging/macOS/OwnerWalletAccess.swift Packaging/macOS/ManagementViews.swift \
   Packaging/macOS/OwnerRecoveryView.swift \
   -o "$app/Contents/MacOS/OlivineApp"
@@ -213,6 +222,20 @@ install -m 0644 LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 ```
+
+#### Bundle a local registration adapter
+
+A distribution that supports local registration includes its reviewed native adapter at `Contents/MacOS/olivine-local-host`. Sign the adapter before computing its SHA-256 digest. Store `{"version":1,"label":"Client Name","sha256":"LOWERCASE_HEX_DIGEST"}` in `Contents/Resources/olivine-local-host.json`, then sign and verify the assembled app. Olivine verifies the sealed bundle and measured native executable before use. The adapter runs under the local login with the validated profile’s `HOME`.
+
+Authenticate the distributor and its exact artifact before opening a supplied app. Use the independently supplied digest for a trusted local handoff. For a public download, follow the distributor’s Developer ID and notarization verification instructions. The ad hoc bundle check verifies local integrity, including the adapter seal.
+
+Each adapter process accepts one UTF-8 JSON request on stdin and returns one reply on stdout. Both frames start with a four-byte little-endian length and can carry up to 16,384 bytes. Close each stream after the frame. The fixed entry name is `olivine`.
+
+- `{"version":1,"action":"read","name":"olivine"}` reads the current slot.
+- `{"version":1,"action":"ensure","name":"olivine","entry":{"command":"ABS","args":[...]}}` conditionally creates a missing slot. It may return an exact existing entry. It preserves unrelated settings and refuses a different or disabled entry, extra environment or directory overrides, and concurrent conflicting changes.
+- Report `{"version":1,"status":"missing"}`, `{"version":1,"status":"conflict"}`, or `{"version":1,"status":"entry","entry":{"command":"ABS","args":[...]}}`. An internal or client failure exits nonzero. Olivine compares the complete executable and argument array with its pinned launcher and rereads the registration after a successful creation before allowing ordinary connections.
+
+The adapter receives the launcher and its connection pin. The recovery vault, password, recovery words, BIP39 passphrase, account key and MCP credential remain with Olivine. A distribution without the verified adapter continues to support the other enrollment options.
 
 For private Finder delivery, package the signed bundle from the same directory. The recipe stages only the app's signed files and required directories. It uses mode `0755` for directories and executables, mode `0644` for other files, and timestamps of 2000-01-01 00:00 UTC. Choose a new ZIP path for each run.
 
@@ -237,6 +260,10 @@ For private Finder delivery, package the signed bundle from the same directory. 
   /usr/bin/install -m 0644 "$app/Contents/Info.plist" "$bundle/Contents/"
   /usr/bin/install -m 0644 "$app/Contents/Resources/LICENSE" \
     "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" "$bundle/Contents/Resources/"
+  if test -f "$app/Contents/Resources/olivine-local-host.json"; then
+    /usr/bin/install -m 0755 "$app/Contents/MacOS/olivine-local-host" "$bundle/Contents/MacOS/"
+    /usr/bin/install -m 0644 "$app/Contents/Resources/olivine-local-host.json" "$bundle/Contents/Resources/"
+  fi
   /usr/bin/install -m 0644 "$app/Contents/_CodeSignature/CodeResources" \
     "$bundle/Contents/_CodeSignature/"
   /usr/bin/codesign --verify --deep --strict "$bundle"

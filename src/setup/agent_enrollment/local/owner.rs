@@ -35,6 +35,7 @@ const MAX_VAULT: usize = 8192;
 const OWNER_PASSWORD: &str = "The local owner vault could not be opened.";
 
 pub(in crate::setup) struct Create {
+    pub(super) hosted: bool,
     pub(super) profile: Profile,
     pub(super) peer: SocketAddr,
     pub(super) path: AccountPath,
@@ -71,6 +72,17 @@ pub(super) struct Vault {
 }
 
 impl Vault {
+    #[cfg(target_os = "macos")]
+    pub(super) fn configuration(
+        root: &PrivateDirectory,
+        owner: &PrivateDirectory,
+    ) -> Result<Configuration> {
+        let bytes = read(owner, VAULT, MAX_VAULT)?.ok_or(OWNER_PASSWORD)?;
+        let (config, _, _) = vault_envelope(&bytes)?;
+        config.check_location(root)?;
+        Ok(config)
+    }
+
     pub(super) fn read(
         root: &PrivateDirectory,
         owner: &PrivateDirectory,
@@ -83,16 +95,7 @@ impl Vault {
 
     pub(super) fn read_encrypted(owner: &PrivateDirectory, phrase: &[u8]) -> Result<Self> {
         let bytes = read(owner, VAULT, MAX_VAULT)?.ok_or(OWNER_PASSWORD)?;
-        let mut input = bytes.as_slice();
-        let config = Configuration::decode(part(&mut input)?)?;
-        let header = Header::parse(input, config.profile, Kind::LocalOwnerVault)
-            .map_err(|_| OWNER_PASSWORD)?;
-        if header.wallet_id != config.ids[0]
-            || header.recovery_generation != config.ids[1]
-            || header.sequence != 1
-        {
-            return Err(OWNER_PASSWORD);
-        }
+        let (config, header, input) = vault_envelope(&bytes)?;
         let data = ProtectedBytes(
             Key::derive(phrase, &header.salt)
                 .and_then(|key| key.open(&header, input))
@@ -127,6 +130,15 @@ impl Vault {
 
     pub(super) fn first_receive_hash(&self) -> [u8; 20] {
         self.reservation.receive
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn backup(&self) -> Result<crate::wallet::MnemonicBackup> {
+        Ok(crate::wallet::MnemonicBackup {
+            words: self.seed.mnemonic().ok_or(OWNER_PASSWORD)?,
+            path: self.reservation.path.clone(),
+            uses_passphrase: !self.seed_passphrase.0.is_empty(),
+        })
     }
 
     pub(super) fn delegate_account(&self) -> Result<DelegatedAccount> {
@@ -170,6 +182,19 @@ impl Vault {
     }
 }
 
+fn vault_envelope(mut bytes: &[u8]) -> Result<(Configuration, Header, &[u8])> {
+    let config = Configuration::decode(part(&mut bytes)?)?;
+    let header =
+        Header::parse(bytes, config.profile, Kind::LocalOwnerVault).map_err(|_| OWNER_PASSWORD)?;
+    if header.wallet_id != config.ids[0]
+        || header.recovery_generation != config.ids[1]
+        || header.sequence != 1
+    {
+        return Err(OWNER_PASSWORD);
+    }
+    Ok((config, header, bytes))
+}
+
 impl Drop for Vault {
     fn drop(&mut self) {
         self.seed.clear();
@@ -209,16 +234,29 @@ pub(super) fn verify(
         return Err(UNVERIFIED);
     }
     retain(owner, PROOF, &vault.attestation(b"offline-recovery"))?;
-    output(b"Offline recovery verified.\n")
+    Ok(())
 }
 
 pub(super) fn create(path: PathBuf, settings: Create) -> Result<()> {
+    check_creation(&path, &settings)?;
+    let input = local_client::read_account_stdin().map_err(|_| PRIVATE_INPUT)?;
+    save_vault(path, settings, input.fields())?;
+    output(b"Local owner vault saved. Make an offline recovery copy, then verify it.\n")
+}
+
+pub(super) fn check_creation(path: &Path, settings: &Create) -> Result<()> {
     crate::setup::layout::check_socket_path(&path.join(WRITER))?;
     if settings.executable != image_digest()? {
         return Err(DENIED);
     }
-    let input = local_client::read_account_stdin().map_err(|_| PRIVATE_INPUT)?;
-    let [phrase, confirmation, seed_passphrase] = input.fields();
+    Ok(())
+}
+
+pub(super) fn save_vault(
+    path: PathBuf,
+    settings: Create,
+    [phrase, confirmation, seed_passphrase]: [&[u8]; 3],
+) -> Result<()> {
     if !(16..=1024).contains(&phrase.len()) || phrase != confirmation {
         return Err(PRIVATE_INPUT);
     }
@@ -243,6 +281,7 @@ pub(super) fn create(path: PathBuf, settings: Create) -> Result<()> {
     let reservation = Reservation::derive(settings.profile, ids, &seed);
     seed.clear();
     let config = Configuration {
+        hosted: settings.hosted,
         profile: settings.profile,
         policy: settings.policy,
         expires: settings.expires,
@@ -279,13 +318,12 @@ pub(super) fn create(path: PathBuf, settings: Create) -> Result<()> {
     append_part(&mut record, &config);
     record.extend_from_slice(&sealed);
     retain(&owner, VAULT, &record)?;
-    root.sync().map_err(|_| STORAGE)?;
-    output(b"Local owner vault saved. Make an offline recovery copy, then verify it.\n")
+    root.sync().map_err(|_| STORAGE)
 }
 
 // The checked private-directory opener briefly creates an ownership probe.
 // Inspect an existing destination with read-only operations before using it.
-fn check_create_destination(path: &Path) -> Result<()> {
+pub(super) fn check_create_destination(path: &Path) -> Result<()> {
     fn private(path: &Path) -> Result<bool> {
         match fs::symlink_metadata(path) {
             Ok(meta) if meta.is_dir() && meta.mode() & 0o7777 == 0o700 => Ok(true),
@@ -344,6 +382,7 @@ pub(super) fn construction_vault(root: &PrivateDirectory) -> Vault {
     let reservation = Reservation::derive(profile, ids, &seed).unwrap();
     Vault {
         config: Configuration {
+            hosted: false,
             profile,
             policy: Policy::ApprovalRequired,
             expires: None,

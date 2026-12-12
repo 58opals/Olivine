@@ -12,7 +12,7 @@ use super::{
     },
 };
 use crate::{
-    setup::{Layout, PrivateDirectory, Result, connection, output},
+    setup::{Layout, PrivateDirectory, Result, connection},
     wallet::{LocalReceive, LocalWalletCreation, Secret, Wallet},
 };
 use std::{fs, io, os::unix::fs::MetadataExt};
@@ -288,7 +288,7 @@ pub(super) fn activate(
     owner: &PrivateDirectory,
     vault: &Vault,
     consent: bool,
-) -> Result<()> {
+) -> Result<&'static [u8]> {
     let config = &vault.config;
     check_staged_writers(&root)?;
     if root.present(ACTIVE).map_err(|_| STORAGE)? {
@@ -297,7 +297,7 @@ pub(super) fn activate(
             return Err(DENIED);
         }
         active.check_current()?;
-        return output(b"Local enrollment is already complete.\n");
+        return Ok(b"Local enrollment is already complete.\n");
     }
     config.check_time()?;
     if config.executable != image_digest()? || config.version != Version::current()? {
@@ -409,5 +409,5 @@ pub(super) fn activate(
         &build.record(unlock.as_bytes(), &sha256(&record)),
     )?;
     retain(&root, ACTIVE, &record)?;
-    output(b"Local enrollment complete. Use setup launcher for the pinned local registration.\n")
+    Ok(b"Local enrollment complete. Use setup launcher for the pinned local registration.\n")
 }

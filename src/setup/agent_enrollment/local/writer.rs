@@ -27,6 +27,7 @@ pub(super) const ACTIVE: &str = "local-enrollment";
 pub(super) const BUILD: &str = "local-build";
 const MAX_BUILD: usize = 112;
 const MAX_RECORD: usize = 512;
+const REGISTERED: &str = "host-registration";
 
 pub(super) fn saved_secret(directory: &PrivateDirectory, name: &str) -> Result<Secret<32>> {
     directory
@@ -94,6 +95,7 @@ impl Active {
         if expected != active.pin {
             return Err(DENIED);
         }
+        active.require_registration()?;
         Ok(active)
     }
 
@@ -149,6 +151,40 @@ impl Active {
         Ok(unlock)
     }
 
+    fn registration_tag(&self) -> Result<[u8; 32]> {
+        Ok(mac(
+            self.unlock()?.as_bytes(),
+            b"host-registration",
+            &self.pin,
+        ))
+    }
+
+    fn require_registration(&self) -> Result<()> {
+        if self.config.hosted
+            && self.root.read(REGISTERED).map_err(|_| STORAGE)? != Some(self.registration_tag()?)
+        {
+            return Err("Finish registering this local wallet in the app.");
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn record_registration(&self) -> Result<()> {
+        if !self.config.hosted {
+            return Err(DENIED);
+        }
+        super::retain(&self.root, REGISTERED, &self.registration_tag()?)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn registration_ready(&self) -> Result<bool> {
+        match self.root.read(REGISTERED).map_err(|_| STORAGE)? {
+            None => Ok(false),
+            Some(tag) if tag == self.registration_tag()? => Ok(true),
+            Some(_) => Err(DENIED),
+        }
+    }
+
     fn read_build(&self) -> Result<Vec<u8>> {
         read(&self.layout.root, BUILD, MAX_BUILD)?.ok_or(DENIED)
     }
@@ -166,7 +202,8 @@ impl Active {
     }
 
     pub(super) fn check_current(&self) -> Result<()> {
-        if Self::open(self.root.path().to_owned(), self.pin)?.read_build()? != self.read_build()? {
+        let current = Self::load(self.root.path().to_owned())?;
+        if self.pin != current.pin || current.read_build()? != self.read_build()? {
             return Err(DENIED);
         }
         let build = self.selected_build(&self.read_build()?, self.unlock()?.as_bytes())?;
@@ -177,6 +214,10 @@ impl Active {
     }
 
     fn owner(&self) -> Result<Owner<'_>> {
+        self.owner_for_version(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn owner_for_version(&self, version: &str) -> Result<Owner<'_>> {
         let owner = Owner::unlocked(&self.layout, self.layout.status()?)?;
         if [
             owner.wallet_id,
@@ -188,7 +229,7 @@ impl Active {
                 .call(Command::GetRuntimeVersion)?
                 .runtime_version()
                 .ok()
-                != Some(env!("CARGO_PKG_VERSION"))
+                != Some(version)
         {
             return Err(DENIED);
         }
@@ -196,6 +237,7 @@ impl Active {
     }
 
     pub(super) fn wake(&self) -> Result<()> {
+        self.require_registration()?;
         self.config.check_time()?;
         if self.layout.require_idle_writers().is_ok() {
             if !self.layout.endpoints_absent() {
@@ -215,7 +257,11 @@ impl Active {
                 "The local writer could not accept the clock. Check system time before reconnecting.",
             );
         }
-        let grant = self.binding.grant(&owner)?;
+        self.require_active_grant(&owner)
+    }
+
+    fn require_active_grant(&self, owner: &Owner<'_>) -> Result<()> {
+        let grant = self.binding.grant(owner)?;
         if grant.status != crate::local_protocol::SetupGrantStatus::Active
             || grant.capabilities.len() != 5
             || !["read", "receive", "prepare", "submit", "cancel"]
@@ -225,6 +271,30 @@ impl Active {
             return Err(DENIED);
         }
         Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn check_hosted_grant(&self) -> Result<()> {
+        self.config.check_time()?;
+        let unlock = self.unlock()?;
+        if self.layout.require_idle_writers().is_err() {
+            let selected = self.selected_build(&self.read_build()?, unlock.as_bytes())?;
+            return self.require_active_grant(&self.owner_for_version(&selected.version.name())?);
+        }
+        let client = self.layout.client(CLIENT, false)?.ok_or(DENIED)?;
+        let credential = saved_secret(&client, connection::KEY)?;
+        let wallet =
+            Wallet::open(&self.layout.wallet(), self.config.profile).map_err(|_| DENIED)?;
+        wallet
+            .check_locked_local_grant(
+                unlock.as_bytes(),
+                self.config.enrollment(),
+                self.binding.id,
+                self.binding.generation,
+                &credential,
+                (self.config.ids, self.config.policy),
+            )
+            .map_err(|_| DENIED)
     }
 
     pub(super) fn run_writer(&self) -> Result<()> {
@@ -300,15 +370,79 @@ impl Active {
         };
         let previous = self.selected_build(&self.read_build()?, unlock.as_bytes())?;
         let Some(updated) = updated.replacement(previous)? else {
-            self.layout.root.sync().map_err(|_| STORAGE)?;
-            return output(b"Local executable upgrade approved.\n");
+            return self.layout.root.sync().map_err(|_| STORAGE);
         };
         let _idle = self.layout.hold_idle_writers()?;
         self.layout
             .root
             .replace(BUILD, &updated.record(unlock.as_bytes(), &self.pin))
-            .map_err(|_| STORAGE)?;
-        output(b"Local executable upgrade approved.\n")
+            .map_err(|_| STORAGE)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn update(&self) -> Result<Option<(Build, Build)>> {
+        let selected = self.selected_build(&self.read_build()?, self.unlock()?.as_bytes())?;
+        let version = Version::current()?;
+        let digest = image_digest()?;
+        if (version, digest) == (selected.version, selected.digest) {
+            return Ok(None);
+        }
+        let offered = Build {
+            version,
+            digest,
+            predecessor: Some(selected.digest),
+        };
+        Ok(offered.replacement(selected)?.map(|next| (selected, next)))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn approve_hosted_update(&self, from: [u8; 32], to: [u8; 32]) -> Result<()> {
+        if !self.config.hosted {
+            return Err(DENIED);
+        }
+        if let Some((selected, offered)) = self.update()? {
+            if selected.digest != from || offered.digest != to {
+                return Err(DENIED);
+            }
+            if self.layout.require_idle_writers().is_err() {
+                // Long paths are shortened only inside a dedicated process
+                // with a checked working directory. This app session already
+                // holds the checked catalog as its working directory.
+                self.owner_for_version(&selected.version.name())?;
+                shutdown(&self.layout)?;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while self.layout.require_idle_writers().is_err() {
+                    if std::time::Instant::now() >= deadline {
+                        return Err("The previous writer is still closing. Retry the upgrade.");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+        }
+        self.upgrade(from, to)
+    }
+
+    pub(super) fn entry(&self) -> Result<connection::HostEntry> {
+        let expected = hex(&self.pin);
+        let directory = self.root.path().to_str().ok_or(STORAGE)?;
+        Ok(connection::HostEntry {
+            command: executable()?
+                .into_os_string()
+                .into_string()
+                .map_err(|_| STORAGE)?,
+            args: [
+                "setup",
+                "mcp",
+                "--directory",
+                directory,
+                "--client",
+                CLIENT,
+                "--expected-connection",
+                &expected,
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+        })
     }
 }
 
@@ -317,33 +451,21 @@ pub(in crate::setup) fn launcher(path: PathBuf, name: &str) -> Result<()> {
     if name != CLIENT {
         return Err(DENIED);
     }
-    let expected = hex(&active.pin);
-    let directory = active.root.path().to_str().ok_or(STORAGE)?;
-    let entry = connection::HostEntry {
-        command: executable()?
-            .into_os_string()
-            .into_string()
-            .map_err(|_| STORAGE)?,
-        args: [
-            "setup",
-            "mcp",
-            "--directory",
-            directory,
-            "--client",
-            CLIENT,
-            "--expected-connection",
-            &expected,
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    };
-    first_run::emit(entry.into_value())
+    active.require_registration()?;
+    first_run::emit(active.entry()?.into_value())
 }
 
 pub(in crate::setup) fn serve(path: PathBuf, name: &str, pin: Option<[u8; 32]>) -> Result<()> {
     let active = Active::open(path, pin.ok_or(DENIED)?)?;
     if name != CLIENT {
         return Err(DENIED);
+    }
+    #[cfg(target_os = "macos")]
+    if active.config.hosted {
+        active
+            .root
+            .use_as_working_directory()
+            .map_err(|_| STORAGE)?;
     }
     let executable = executable()?;
     let identity = image_identity(&executable)?;

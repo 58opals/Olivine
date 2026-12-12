@@ -1,6 +1,8 @@
 //! Enrollment and activation for a wallet delegated to one trusted local login.
 
 mod activation;
+#[cfg(target_os = "macos")]
+pub(in crate::setup) mod onboarding;
 mod owner;
 mod records;
 mod writer;
@@ -81,6 +83,7 @@ impl Action {
                         .ok_or(USAGE)
                 })?;
                 Self::Create(Create {
+                    hosted: false,
                     profile,
                     peer,
                     path,
@@ -146,7 +149,7 @@ impl Action {
                 let (root, owner) = lock_owner(path)?;
                 let vault = Vault::read(&root, &owner, password_input()?.as_bytes())?;
                 if let Self::Activate(consent) = self {
-                    activate(root, &owner, &vault, consent)
+                    output(activate(root, &owner, &vault, consent)?)
                 } else {
                     owner::reveal_words(&vault)
                 }
@@ -156,7 +159,8 @@ impl Action {
                 let input = local_client::read_account_stdin().map_err(|_| PRIVATE_INPUT)?;
                 let [phrase, words, passphrase] = input.fields();
                 let vault = Vault::read(&root, &owner, phrase)?;
-                owner::verify(&owner, &vault, words, passphrase)
+                owner::verify(&owner, &vault, words, passphrase)?;
+                output(b"Offline recovery verified.\n")
             }
             action => {
                 let mut active = Active::load(path)?;
@@ -167,7 +171,8 @@ impl Action {
                     return Err(DENIED);
                 }
                 if let Self::Upgrade { from, to } = action {
-                    return active.upgrade(from, to);
+                    active.upgrade(from, to)?;
+                    return output(b"Local executable upgrade approved.\n");
                 }
                 active.check_current()?;
                 match action {

@@ -275,7 +275,6 @@ struct MonitorWindow: View {
             }
             if navigation.sheet == .addAgent {
                 activationCopy = nil
-                session.send("monitor_enrollment_start")
             }
         }
         .onChange(of: navigation.pane) {
@@ -288,8 +287,9 @@ struct MonitorWindow: View {
             activationCopy = copyActivationMessage(record)
             session.enrollmentCopy = nil
         }
-        .onChange(of: session.allActivity != nil && !session.isBusy, initial: true) {
-            guard !session.isBusy, !restoredSelection, let activity = session.allActivity else { return }
+        .onChange(of: session.allActivity != nil && !session.isBusy && navigation.sheet == nil, initial: true) {
+            guard navigation.sheet == nil, !session.isBusy, !restoredSelection,
+                  let activity = session.allActivity else { return }
             restoredSelection = true
             if session.monitor == nil && activity.accounts.contains(where: { $0.id == lastMonitor }) {
                 session.send("monitor_open", ["name": lastMonitor])
@@ -468,7 +468,7 @@ struct MonitorWindow: View {
                     }
                     .padding()
                 }
-                AddAgentView(session: session, copyStatus: activationCopy, finish: { navigation.sheet = nil })
+                AddAgentSheet(session: session, copyStatus: activationCopy, finish: { navigation.sheet = nil })
             }
             .presentationSizing(.form)
         case .management(let route):

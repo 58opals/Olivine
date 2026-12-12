@@ -12,6 +12,7 @@ use crate::{
 use std::{env, fs, net::SocketAddr, os::unix::fs::MetadataExt, path::PathBuf};
 
 const MAGIC: &[u8; 8] = b"OLIVLOC1";
+const HOSTED_MAGIC: &[u8; 8] = b"OLIVLOC2";
 
 pub(super) fn executable() -> Result<PathBuf> {
     env::current_exe()
@@ -49,6 +50,7 @@ pub(super) fn mac(key: &[u8; 32], purpose: &[u8], bytes: &[u8]) -> [u8; 32] {
 }
 
 pub(super) struct Configuration {
+    pub(super) hosted: bool,
     pub(super) profile: Profile,
     pub(super) policy: Policy,
     pub(super) expires: Option<u64>,
@@ -64,7 +66,7 @@ pub(super) struct Configuration {
 
 impl Configuration {
     pub(super) fn encode(&self) -> Vec<u8> {
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = if self.hosted { HOSTED_MAGIC } else { MAGIC }.to_vec();
         bytes.push(match self.profile {
             Profile::Mainnet => 1,
             Profile::Chipnet => 2,
@@ -92,7 +94,11 @@ impl Configuration {
     }
 
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = bytes.strip_prefix(MAGIC).ok_or(BAD_RECORD)?;
+        let (hosted, mut input) = if let Some(input) = bytes.strip_prefix(MAGIC) {
+            (false, input)
+        } else {
+            (true, bytes.strip_prefix(HOSTED_MAGIC).ok_or(BAD_RECORD)?)
+        };
         let profile = match *take::<1>(&mut input)? {
             [1] => Profile::Mainnet,
             [2] => Profile::Chipnet,
@@ -106,6 +112,7 @@ impl Configuration {
         let expires = u64::from_le_bytes(*take(&mut input)?);
         let ids = [*take(&mut input)?, *take(&mut input)?, *take(&mut input)?];
         let config = Self {
+            hosted,
             profile,
             policy,
             expires: (expires != 0).then_some(expires),
@@ -197,6 +204,16 @@ impl Configuration {
 pub(super) struct Version(pub(super) [u32; 4]);
 
 impl Version {
+    #[cfg(target_os = "macos")]
+    pub(super) fn name(self) -> String {
+        let [major, minor, patch, rank] = self.0;
+        if rank == u32::MAX {
+            format!("{major}.{minor}.{patch}")
+        } else {
+            format!("{major}.{minor}.{patch}-rc.{rank}")
+        }
+    }
+
     pub(super) fn current() -> Result<Self> {
         let version = env!("CARGO_PKG_VERSION");
         let (release, rank) = if let Some((release, rc)) = version.split_once("-rc.") {

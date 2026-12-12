@@ -9,6 +9,50 @@ use crate::test_fixture::ScratchDirectory;
 use crate::wallet::Secret;
 use std::os::unix::fs::MetadataExt;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn completed_hosted_wallet_cannot_launch_before_its_bound_registration() {
+    let scratch = ScratchDirectory::new("local-hosted-gate");
+    let mut root = PrivateDirectory::create(scratch.path("hosted")).unwrap();
+    root.lock().unwrap();
+    let owner = owner_directory(&root, true).unwrap();
+    let mut vault = construction_vault(&root);
+    vault.config.hosted = true;
+    retain(&owner, PROOF, &vault.attestation(b"offline-recovery")).unwrap();
+    activate(root, &owner, &vault, true).unwrap();
+
+    let path = scratch.path("hosted");
+    let active = Active::load(path.clone()).unwrap();
+    assert!(active.config.hosted);
+    assert!(!active.registration_ready().unwrap());
+    assert!(launcher(path.clone(), CLIENT).is_err());
+    assert!(Active::open(path.clone(), active.pin).is_err());
+    assert!(!active.layout.wallet().join("agent.sock").exists());
+    assert!(!active.layout.wallet().join("owner.sock").exists());
+
+    // A substituted receipt must not make any connection eligible.
+    active
+        .root
+        .publish("host-registration", &[0x33; 32])
+        .unwrap();
+    assert!(Active::open(path.clone(), active.pin).is_err());
+    assert!(active.record_registration().is_err());
+    fs::remove_file(path.join("host-registration")).unwrap();
+
+    let wallet = active.layout.wallet().join("wallet.oliv");
+    let original = fs::read(&wallet).unwrap();
+    active.record_registration().unwrap();
+    active.record_registration().unwrap();
+    assert!(Active::open(path, active.pin).is_ok());
+    active.check_hosted_grant().unwrap();
+    assert_eq!(fs::read(&wallet).unwrap(), original);
+    active.revoke().unwrap();
+    let revoked = fs::read(&wallet).unwrap();
+    assert_ne!(original, revoked);
+    assert!(active.check_hosted_grant().is_err());
+    assert_eq!(fs::read(wallet).unwrap(), revoked);
+}
+
 #[test]
 fn reservation_resumes_exact_files_and_rejects_substitution_before_releasing_the_key() {
     let scratch = ScratchDirectory::new("local-construction");

@@ -136,11 +136,13 @@ func protectedFirstEnrollmentProjectsWaitingAndPreservesLegacyStartup() throws {
     #expect(session.protectedEnrollment?.identityCreated == true)
     #expect(session.protectedEnrollment?.network == "chipnet")
     #expect(session.enrollmentCopy == nil)
+    #expect(session.initialAddAgentRoute == .paired)
     let legacy = try JSONDecoder().decode(WalletReply.self, from: Data("""
         {"names":[], "messages":[], \(emptyActivitySnapshot)}
         """.utf8))
     #expect(session.applyReply(legacy, action: "snapshot"))
     #expect(session.protectedEnrollment == nil)
+    #expect(session.initialAddAgentRoute == .local)
 }
 
 @MainActor

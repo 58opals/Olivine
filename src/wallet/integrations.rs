@@ -786,6 +786,33 @@ impl Wallet {
     ) -> Result<()> {
         self.current_bytes()?;
         let state = self.lifecycle_wallet(&command.wallet_id)?;
+        Self::check_local_grant_state(state, command, id, generation, key)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn check_locked_local_grant(
+        &self,
+        phrase: &[u8],
+        command: Enrollment,
+        id: [u8; 16],
+        generation: u64,
+        key: &Secret<32>,
+        expected: ([[u8; 16]; 3], authority::Policy),
+    ) -> Result<()> {
+        // Inspect only. Opening a registration sheet must not normalize
+        // preparations, advance a cursor, or start a wallet writer.
+        let (state, _, _) = self.authenticate_locked_snapshot(phrase)?;
+        Self::delegated_account(&state, expected.0, expected.1)?;
+        Self::check_local_grant_state(&state, command, id, generation, key)
+    }
+
+    fn check_local_grant_state(
+        state: &State,
+        command: Enrollment,
+        id: [u8; 16],
+        generation: u64,
+        key: &Secret<32>,
+    ) -> Result<()> {
         let now = effect_time(system_clock(), state.last_effect)?;
         let issued = replay(
             state,

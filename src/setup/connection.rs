@@ -216,6 +216,7 @@ fn executable() -> Result<String> {
         .ok_or("Cannot determine the executable path for the client.")
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct HostEntry {
     pub(super) command: String,
     pub(super) args: Vec<String>,

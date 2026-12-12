@@ -162,6 +162,8 @@ struct ActionResult {
     done: bool,
     #[cfg(target_os = "macos")]
     protected_launch: bool,
+    #[cfg(target_os = "macos")]
+    local_enrollment: bool,
 }
 
 impl Session {
