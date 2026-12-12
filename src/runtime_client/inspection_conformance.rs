@@ -106,7 +106,7 @@ fn all_frozen_inspection_replies_require_auth_ready_fixed_request_and_complete_b
     for row in rows {
         let id = text_field(row, "id");
         let (profile, wallet, recovery) = context(row);
-        let root = Root::new();
+        let root = root_with_bootstrap();
         let listener = listener(&root, AuthRole::Owner);
         let response = bytes(text_field(row, "stream_through_EOF_hex"));
         let expected_request = fixed.clone();
@@ -155,7 +155,7 @@ fn all_frozen_inspection_replies_require_auth_ready_fixed_request_and_complete_b
 #[test]
 fn inspection_never_sends_authenticate_for_bad_mac_or_application_before_complete_ready() {
     for disruption in ["bad-mac", "missing-ready", "partial-ready", "invalid-ready"] {
-        let root = Root::new();
+        let root = root_with_bootstrap();
         let listener = listener(&root, AuthRole::Owner);
         let peer = thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
@@ -194,7 +194,7 @@ fn inspection_never_sends_authenticate_for_bad_mac_or_application_before_complet
 
 #[test]
 fn private_inspection_credentials_cannot_dispatch_other_purposes_or_correlations() {
-    let root = Root::new();
+    let root = root_with_bootstrap();
     let listener = listener(&root, AuthRole::Owner);
     listener.set_nonblocking(true).unwrap();
     for request in [

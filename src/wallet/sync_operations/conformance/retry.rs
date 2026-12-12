@@ -3,7 +3,7 @@
 use super::*;
 use crate::synchronization::conformance::retry as producer;
 
-fn ended(profile: Profile) -> (fixtures::Scratch, Wallet, ChainStore) {
+fn ended(profile: Profile) -> (ScratchDirectory, Wallet, ChainStore) {
     let network = if profile == Profile::Mainnet {
         "mainnet"
     } else {

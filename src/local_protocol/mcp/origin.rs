@@ -12,6 +12,14 @@ use crate::{
 pub(crate) struct IntentOrigin([u8; 16]);
 
 impl IntentOrigin {
+    pub(crate) fn local(scope: [u8; 32], intent: [u8; 32]) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"olivine/local-payment-intent/v1\0");
+        hash.update(&scope);
+        hash.update(&intent);
+        Self(hash.finalize()[..16].try_into().expect("fixed prefix"))
+    }
+
     pub(crate) fn new(
         scope: [u8; 32],
         caller: [u8; 32],
@@ -64,6 +72,14 @@ impl IntentOrigin {
         operation_origin(reply) == Some((id, "payment", self.tag()))
     }
 
+    pub(super) fn prepared_key(reply: &Reply) -> Option<[u8; 32]> {
+        let operation = operation_value(reply)?;
+        if text(operation, "kind")? != "payment" {
+            return None;
+        }
+        unhex(text(operation, "request_key")?).ok()
+    }
+
     pub(crate) fn allows_lookup(self, reply: &Reply) -> bool {
         reply.error().is_some()
             || match operation_origin(reply) {
@@ -71,6 +87,24 @@ impl IntentOrigin {
                 Some((_, "payment", origin)) => origin == self.tag(),
                 _ => false,
             }
+    }
+
+    pub(super) fn local_lookup(
+        origin: Option<Self>,
+        expected: Option<[u8; 16]>,
+        reply: &Reply,
+    ) -> bool {
+        let matches_id = |id| expected.is_none_or(|expected| expected == id);
+        if let Some(error) = reply.error() {
+            return error.operation_id.is_none_or(matches_id);
+        }
+        match operation_origin(reply) {
+            Some((id, "receive" | "synchronize", _)) => matches_id(id),
+            Some((id, "payment", tag)) => {
+                matches_id(id) && origin.is_some_and(|origin| tag == origin.tag())
+            }
+            _ => false,
+        }
     }
 }
 
@@ -85,14 +119,37 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn operation_origin(reply: &Reply) -> Option<([u8; 16], &str, [u8; 16])> {
-    let Value::Object(fields) = reply.data()? else {
-        return None;
-    };
-    let operation = &fields.iter().find(|(name, _)| name == "operation")?.1;
+    let operation = operation_value(reply)?;
     let id = unhex(text(operation, "operation_id")?).ok()?;
     let kind = text(operation, "kind")?;
     let key = text(operation, "request_key").and_then(|value| unhex::<32>(value).ok())?;
     Some((id, kind, key[..16].try_into().ok()?))
+}
+
+fn operation_value(reply: &Reply) -> Option<&Value> {
+    let Value::Object(fields) = reply.data()? else {
+        return None;
+    };
+    Some(&fields.iter().find(|(name, _)| name == "operation")?.1)
+}
+
+pub(super) fn expose_local_key(public: &mut Value, intent: [u8; 32]) {
+    fn field<'a>(value: &'a mut Value, key: &str) -> Option<&'a mut Value> {
+        let Value::Object(fields) = value else {
+            return None;
+        };
+        fields
+            .iter_mut()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value)
+    }
+    if let Some(data) = field(public, "data")
+        && let Some(operation) = field(data, "operation")
+        && text(operation, "kind") == Some("payment")
+        && let Some(key) = field(operation, "request_key")
+    {
+        *key = Value::String(crate::wallet_state::hex(&intent));
+    }
 }
 
 #[cfg(test)]
@@ -109,4 +166,35 @@ fn successful_payment_lookup_without_valid_origin_is_withheld() {
         assert!(!origin.allows_lookup(&reply));
         assert!(!origin.owns_payment(&reply, [9; 16]));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn local_payment_reply_must_name_the_requested_operation_and_intent() {
+    let key = [4; 32];
+    let origin = IntentOrigin::local([1; 32], key);
+    let other = IntentOrigin::local([1; 32], [5; 32]);
+    let mut scoped = key;
+    origin.scoped_key(&mut scoped);
+    let prepared = format!(
+        r#"{{"version":1,"id":"mcp","result":{{"operation":{{"kind":"payment","operation_id":"{}","request_key":"{}"}}}}}}"#,
+        crate::wallet_state::hex(&[9; 16]),
+        crate::wallet_state::hex(&scoped),
+    );
+    let reply = crate::local_protocol::decode_reply(prepared.as_bytes()).unwrap();
+    assert!(IntentOrigin::local_lookup(
+        Some(origin),
+        Some([9; 16]),
+        &reply
+    ));
+    assert!(!IntentOrigin::local_lookup(
+        Some(origin),
+        Some([8; 16]),
+        &reply
+    ));
+    assert!(!IntentOrigin::local_lookup(
+        Some(other),
+        Some([9; 16]),
+        &reply
+    ));
 }

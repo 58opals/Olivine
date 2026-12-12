@@ -51,7 +51,7 @@ fn payment_to(script: [u8; 25]) -> Vec<u8> {
 
 #[test]
 fn fresh_receiver_acquires_and_scans_without_a_synchronize_operation() {
-    let scratch = fixtures::Scratch::new();
+    let scratch = fixtures::scratch_directory();
     let mut wallet = Wallet::create(&scratch.path("wallet"), PROFILE, fixtures::PASS).unwrap();
     wallet.unlock(fixtures::PASS).unwrap();
     let account = wallet.info().unwrap().account_id;
@@ -153,7 +153,7 @@ fn fresh_receiver_acquires_and_scans_without_a_synchronize_operation() {
 
 #[test]
 fn words_restore_catches_up_its_watches_in_bounded_background_runs() {
-    let scratch = fixtures::Scratch::new();
+    let scratch = fixtures::scratch_directory();
     let (mut wallet, _) = Wallet::recover_bip39_after_validation(
         || Ok(scratch.path("wallet")),
         PROFILE,

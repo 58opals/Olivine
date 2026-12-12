@@ -73,6 +73,19 @@ Usage:
   olivine setup agent-enrollment-report --directory ABS [--operation-id ID] [--access-socket ABS]
   olivine setup agent-enrollment-mcp --directory ABS [--access-socket ABS]
   olivine setup agent-enrollment-serve --directory ABS --access-socket ABS
+  olivine setup local-enrollment-create --directory ABS --profile mainnet|chipnet --review owner|full-delegation --executable-sha256 HEX [--account-path M] [--peer IP:PORT] [--expires-at UTC_SECONDS]
+  olivine setup local-enrollment-words --directory ABS
+  olivine setup local-enrollment-recovery --directory ABS_OWNER_COPY
+  olivine setup local-enrollment-verify --directory ABS
+  olivine setup local-enrollment-activate --directory ABS [--acknowledge-local-spending yes]
+  olivine setup local-enrollment-stop --directory ABS
+  olivine setup local-enrollment-revoke --directory ABS
+  olivine setup local-enrollment-upgrade --directory ABS --previous-sha256 HEX --executable-sha256 HEX
+  olivine setup local-enrollment-payment --directory ABS --operation-id ID
+  olivine setup local-enrollment-approve --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
+  olivine setup local-enrollment-reject --directory ABS --operation-id ID --preview-digest HEX --request-key HEX
+  Local owner input uses pipe EOF. Create takes three little-endian u16-length fields (vault password, confirmation, optional BIP39 passphrase). Verify takes vault password, offline words and BIP39 passphrase in the same format. Other owner actions take the raw vault password. Recovery opens a private directory containing the encrypted vault and sends four u16-length fields (network, account path, words, BIP39 passphrase) through an owner-operated output pipe.
+  Every client with access to a local registration can use the eligible account. This puts the eligible balance, including future deposits, within the trusted local login. The owner review setting requires a separate decision on the exact payment preview. Same-login access and copies of account keys can survive revocation.
   olivine setup install --archive ABS --sha256 HEX [--destination ABS] [--format text]
   olivine setup uninstall --archive ABS --sha256 HEX [--destination ABS]
   olivine setup onboard [--directory ABS] [--client NAME] [--passphrase-stdin] [--discover-peers | --offline | --peer IP:PORT]
@@ -239,6 +252,8 @@ enum Invocation {
     MonitorRecovery(monitor_recovery::Enrollment),
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     AgentEnrollment(String, OsString, Option<[u8; 16]>, Option<PathBuf>),
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    LocalEnrollment(agent_enrollment::local::Action, PathBuf),
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     ProtectedInstallation(agent_enrollment::selector::Action, PathBuf),
     Install(InstallAction, PathBuf, [u8; 32], Option<PathBuf>),
@@ -536,6 +551,16 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Invocation> {
             return Err(USAGE);
         }
         return Ok(Invocation::ProtectedInstallation(action, directory));
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(action) = action.to_str()
+        && let Some(action) = agent_enrollment::local::Action::parse(action, &mut options)?
+    {
+        let directory = PathBuf::from(options.required("--directory")?);
+        if !options.is_empty() {
+            return Err(USAGE);
+        }
+        return Ok(Invocation::LocalEnrollment(action, directory));
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if matches!(
@@ -1214,6 +1239,8 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
             return agent_enrollment::run(&action, directory, operation, access_socket);
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Invocation::LocalEnrollment(action, directory) => return action.run(directory),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         Invocation::ProtectedInstallation(action, directory) => return action.run(&directory),
         Invocation::Install(InstallAction::Install { text }, archive, digest, destination) => {
             return install::install(&archive, digest, destination.as_deref(), text);
@@ -1228,6 +1255,15 @@ fn execute(invocation: Invocation, terminal: first_run::TerminalInput<'_>) -> Re
         Some(directory) => setup_path(&directory)?,
         None => MacLocations::current()?.default_directory()?,
     };
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !use_default && agent_enrollment::local::is_enrollment(&directory) {
+        use agent_enrollment::local;
+        return match action {
+            Action::Mcp(name, expected, None, false) => local::serve(directory, &name, expected),
+            Action::Launcher(name, None, _) => local::launcher(directory, &name),
+            _ => Err("Use the local enrollment commands for this delegated wallet."),
+        };
+    }
     if action.needs_unix_socket_path() {
         layout::check_socket_path(&directory)?;
     }

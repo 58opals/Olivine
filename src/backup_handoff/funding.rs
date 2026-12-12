@@ -234,25 +234,14 @@ pub(crate) fn verify_retained_funding_evidence(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{backup_handoff as handoff, wallet_state::hex};
+    use crate::{backup_handoff as handoff, test_fixture::ScratchDirectory, wallet_state::hex};
     use std::fs;
-
-    struct Scratch(PathBuf);
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
 
     #[test]
     fn retained_words_proof_cannot_be_rebound_or_reuse_deleted_pairing() {
-        let suffix = hex(handoff::random().unwrap().as_bytes());
-        let scratch =
-            Scratch(std::env::temp_dir().join(format!("olivine-funding-evidence-{suffix}")));
-        let wallet = scratch.0.join("wallet");
-        let pairing = scratch.0.join("pairing");
-        handoff::ensure_private_directory(&scratch.0).unwrap();
+        let scratch = ScratchDirectory::new("olivine-funding-evidence");
+        let wallet = scratch.path("wallet");
+        let pairing = scratch.path("pairing");
         handoff::ensure_private_directory(&wallet).unwrap();
         handoff::ensure_private_directory(&pairing).unwrap();
         let source = handoff::Identity::from_secret(handoff::Secret::from_bytes([7; 32])).unwrap();

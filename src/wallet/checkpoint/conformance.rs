@@ -1,5 +1,5 @@
 use super::*;
-use crate::wallet::read_sync_conformance::{Scratch, bytes};
+use crate::wallet::read_sync_conformance::{bytes, scratch_directory};
 use std::{fs, os::unix::fs::DirBuilderExt};
 
 const PROFILE: Profile = Profile::Mainnet;
@@ -84,7 +84,7 @@ fn restore_preflight_pairs_the_saved_chipnet_marker_before_retiring_authority() 
 
 #[test]
 fn interrupted_terminal_replacement_releases_only_from_the_bound_canonical_slot() {
-    let scratch = Scratch::new();
+    let scratch = scratch_directory();
     let root = scratch.path("source");
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     let wallet = root.join("wallet");

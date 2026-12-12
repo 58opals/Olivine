@@ -19,7 +19,7 @@ use super::layout::{Layout, PrivateDirectory};
 
 const ENROLLMENT: &str = "enrollment";
 const CONNECTION: &str = "connection";
-const KEY: &str = "credential";
+pub(super) const KEY: &str = "credential";
 const BAD_RECORD: &str =
     "The client setup files are incomplete or invalid. Keep them and inspect the selected setup.";
 const KEY_MISSING: &str = "This grant's credential is missing. Run setup revoke for this client, then setup connect with a different --client name to create a replacement.";
@@ -185,7 +185,7 @@ impl Binding {
         Ok(self.grant(owner)?.status)
     }
 
-    fn grant(self, owner: &Owner<'_>) -> Result<SetupGrant> {
+    pub(super) fn grant(self, owner: &Owner<'_>) -> Result<SetupGrant> {
         owner
             .call(Command::Read(ReadRequest::ListIntegrations {
                 wallet_id: owner.wallet_id,
@@ -844,14 +844,51 @@ pub(super) fn serve_platform_mcp(
     {
         return Err(BAD_RECORD);
     }
-    mcp::run_stdio_bound(
+    mcp::run_stdio_protected(
         layout.wallet(),
         layout.profile,
         intent.wallet_id,
         intent.recovery_generation,
         credential_file(&client, binding)?,
-        None,
-        Some(authorize),
+        authorize,
     )
     .map_err(|_| "The shared local client session ended.")
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn serve_local_mcp(
+    layout: &Layout,
+    name: &str,
+    ids: [[u8; 16]; 3],
+    binding: Binding,
+    connection: mcp::LocalConnection,
+) -> Result<()> {
+    let client = enrolled_client(layout, name)?;
+    let credential = credential_file(&client, binding)?;
+    let wallet = layout.wallet();
+    runtime_client::bridge_integration_with(
+        ConnectionTarget::for_wallet(&wallet, None),
+        layout.profile,
+        ids[0],
+        ids[1],
+        || credential.read(&wallet),
+        Request {
+            id: CorrelationId::new("local-enrollment").expect("fixed ASCII ID"),
+            command: Command::Read(ReadRequest::ListAccounts { wallet_id: ids[0] }),
+        },
+        BridgeControl {
+            stopped: &|| false,
+            claim_application: &|| (connection.check)(),
+        },
+    )
+    .ok()
+    .and_then(|reply| {
+        reply
+            .into_reply()
+            .into_setup_account(ids[0], ids[2], layout.profile)
+            .ok()
+    })
+    .ok_or("The local registration could not authenticate its bound account.")?;
+    mcp::run_stdio_local(wallet, layout.profile, ids, credential, connection)
+        .map_err(|_| "The local client session ended.")
 }

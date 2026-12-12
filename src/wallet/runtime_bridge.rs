@@ -33,7 +33,18 @@ impl Wallet {
         chain: Option<&crate::chain::Chain>,
         entropy: &mut dyn Entropy,
     ) -> Result<()> {
-        self.unlock_with_chain(phrase, chain, entropy, ordinary_publish)
+        self.unlock_with_chain(phrase, chain, entropy, ordinary_publish, |_| Ok(()))
+    }
+
+    pub(crate) fn runtime_unlock_local(
+        &mut self,
+        phrase: &[u8],
+        chain: Option<&crate::chain::Chain>,
+        entropy: &mut dyn Entropy,
+    ) -> Result<()> {
+        self.unlock_with_chain(phrase, chain, entropy, ordinary_publish, |state| {
+            effect_time(system_clock(), state.last_effect).map(|_| ())
+        })
     }
 
     /// Maintain only volatile elapsed evidence; this creates no spend authority.
@@ -237,6 +248,7 @@ impl Wallet {
         sample: &Sample,
         entropy: &mut dyn Entropy,
     ) -> Result<[u8; 16]> {
+        self.check_local_payment_target(session, &request)?;
         self.submit_intent_with(session, request, store, sample, entropy, ordinary_publish)
     }
 
@@ -266,7 +278,43 @@ impl Wallet {
         sample: Option<&Sample>,
         entropy: &mut dyn Entropy,
     ) -> Result<[u8; 16]> {
+        if let ReadSession::Integration(session) = actor {
+            self.check_local_payment_target(session, &request)?;
+        }
         self.cancel_with(actor, request, store, sample, entropy, ordinary_publish)
+    }
+
+    fn check_local_payment_target(
+        &self,
+        session: &IntegrationSession,
+        request: &OperationRequest,
+    ) -> Result<()> {
+        if !self.has_local_receive() {
+            return Ok(());
+        }
+        let state = &self.authority()?.state;
+        let operation = state
+            .authority
+            .find_operation(&request.operation_id)
+            .filter(|operation| {
+                operation.origin_principal_id == session.principal_id()
+                    && operation.account_id == state.account
+                    && operation.origin_recovery_generation == state.generation
+                    && operation.origin_credential_generation == session.credential_generation()
+                    && matches!(operation.detail, OperationDetail::Payment(_))
+            })
+            .ok_or(Error::AuthorityUnavailable)?;
+        let prepared = state
+            .authority
+            .find_binding_by_digest(&operation.request_binding_digest)
+            .ok_or(Error::AuthorityUnavailable)?;
+        if request.wallet_id != state.wallet_id
+            || prepared.effect_tag != EffectTag::Prepare
+            || prepared.request_key[..16] != request.request_key[..16]
+        {
+            return Err(Error::AuthorityUnavailable);
+        }
+        Ok(())
     }
 
     pub(crate) fn runtime_cancel_guard(
@@ -687,7 +735,9 @@ impl Wallet {
                     EffectOrigin::Owner,
                     *command,
                     sample.map_or(Clock::Unavailable, |s| Clock::Healthy(s.utc())),
-                    sample.map(|sample| (store.chain(), sample)),
+                    sample.map_or(ReceiveFreshness::Offline, |sample| {
+                        ReceiveFreshness::Chain(store.chain(), sample)
+                    }),
                     entropy,
                     ordinary_publish,
                 )

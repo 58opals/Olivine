@@ -402,6 +402,20 @@ pub struct Wallet {
     authentication: auth::Authentication,
     sync_work_lease: std::sync::Weak<()>,
     sync_controller_lease: std::sync::Weak<()>,
+    local_receive: Option<LocalReceive>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct LocalReceive {
+    pub(crate) operation: [u8; 16],
+    pub(crate) request: [u8; 32],
+    pub(crate) hash: [u8; 20],
+}
+
+enum ReceiveFreshness<'a> {
+    Offline,
+    Chain(&'a Chain, &'a Sample),
+    LocalReservation,
 }
 
 enum Initialization<'a> {
@@ -415,9 +429,22 @@ enum Initialization<'a> {
         bip32::Seed,
         wallet_state::paired_allocation::PairedAllocation,
     ),
-    Delegated(bip32::DelegatedAccount, [[u8; 16]; 3], authority::Policy),
+    Delegated(
+        bip32::DelegatedAccount,
+        [[u8; 16]; 3],
+        authority::Policy,
+        Option<LocalWalletCreation<'a>>,
+    ),
     #[cfg(test)]
     LegacyFixture,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct LocalWalletCreation<'a> {
+    pub(crate) created_at: u64,
+    pub(crate) owner: &'a Secret<32>,
+    pub(crate) salt: [u8; 16],
+    pub(crate) nonce: [u8; 24],
 }
 
 pub(crate) struct MnemonicOptions<'a> {
@@ -1538,7 +1565,27 @@ impl Wallet {
             || Ok(path),
             profile,
             phrase,
-            Initialization::Delegated(account, ids, policy),
+            Initialization::Delegated(account, ids, policy, None),
+            &mut OsEntropy,
+            system_clock(),
+        )
+        .map(|result| result.wallet)
+    }
+
+    pub(crate) fn create_local_delegated(
+        path: &Path,
+        profile: Profile,
+        phrase: &[u8],
+        account: bip32::DelegatedAccount,
+        ids: [[u8; 16]; 3],
+        policy: authority::Policy,
+        reservation: LocalWalletCreation<'_>,
+    ) -> Result<Self> {
+        Self::initialize_new(
+            || Ok(path),
+            profile,
+            phrase,
+            Initialization::Delegated(account, ids, policy, Some(reservation)),
             &mut OsEntropy,
             system_clock(),
         )
@@ -1586,18 +1633,19 @@ impl Wallet {
             Initialization::Fresh {
                 policy, fast_start, ..
             } => (*policy, *fast_start),
-            Initialization::Delegated(_, _, policy) => (*policy, false),
+            Initialization::Delegated(_, _, policy, _) => (*policy, false),
             _ => (authority::Policy::ApprovalRequired, false),
         };
-        let now = effect_time(clock, 0)?;
-        let delegated_ids = match &initialization {
-            Initialization::Delegated(_, ids, _) => Some(*ids),
-            _ => None,
+        let (delegated_ids, local) = match &initialization {
+            Initialization::Delegated(_, ids, _, local) => (Some(*ids), *local),
+            _ => (None, None),
         };
+        let now = effect_time(clock, local.map_or(0, |local| local.created_at))?;
+        let now = local.map_or(now, |local| local.created_at);
         let (seed, restricted, expected_receive, pairing) = match initialization {
             Initialization::RecoveryWords(seed, expected) => (seed, true, expected, None),
             Initialization::PairedOwner(seed, pairing) => (seed, false, None, Some(pairing)),
-            Initialization::Delegated(account, _, _) => {
+            Initialization::Delegated(account, _, _, _) => {
                 (bip32::Seed::Delegated(Box::new(account)), false, None, None)
             }
             Initialization::Fresh { account, .. } => {
@@ -1630,13 +1678,24 @@ impl Wallet {
             let account = identity(entropy, |id| *id == wallet_id || *id == generation)?;
             [wallet_id, generation, account]
         };
-        let owner = random::<32>(entropy)?;
+        let (owner, salt, nonce) = match local {
+            Some(local) => (
+                Secret::from_bytes(*local.owner.as_bytes()),
+                local.salt,
+                local.nonce,
+            ),
+            None => (
+                random::<32>(entropy)?,
+                random::<16>(entropy)?.0,
+                random::<24>(entropy)?.0,
+            ),
+        };
         let header = Header {
             profile,
             wallet_id,
             recovery_generation: generation,
-            salt: random::<16>(entropy)?.0,
-            nonce: random::<24>(entropy)?.0,
+            salt,
+            nonce,
             sequence: 1,
             kind: Kind::Snapshot,
             plaintext_schema: 5,
@@ -1708,7 +1767,14 @@ impl Wallet {
         } else {
             None
         };
-        let wallet = Self::initialize(destination, state, header, phrase, owner.as_bytes())?;
+        let wallet = Self::initialize_at(
+            destination,
+            state,
+            header,
+            phrase,
+            owner.as_bytes(),
+            local.is_some(),
+        )?;
         Ok(InitializedWallet {
             wallet,
             wallet_id,
@@ -1719,15 +1785,33 @@ impl Wallet {
     fn initialize<P: AsRef<Path>>(
         destination: impl FnOnce() -> io::Result<P>,
         state: State,
+        header: Header,
+        phrase: &[u8],
+        owner: &[u8; 32],
+    ) -> Result<Self> {
+        Self::initialize_at(destination, state, header, phrase, owner, false)
+    }
+
+    fn initialize_at<P: AsRef<Path>>(
+        destination: impl FnOnce() -> io::Result<P>,
+        state: State,
         mut header: Header,
         phrase: &[u8],
         owner: &[u8; 32],
+        reserved: bool,
     ) -> Result<Self> {
         let key = Key::derive(phrase, &header.salt)?;
         header.plaintext_schema = state.snapshot_schema();
         let plaintext = validated_snapshot(&state, &header)?;
         let bytes = key.seal(&header, &plaintext.0)?;
         let path = destination().map_err(Error::Storage)?;
+        if reserved {
+            let directory = Directory::open(path.as_ref()).map_err(Error::Storage)?;
+            directory
+                .resume_local_creation(owner, &bytes)
+                .map_err(Error::Storage)?;
+            return Ok(Self::locked_directory(directory, state.profile, &bytes));
+        }
         let directory = Directory::create(path.as_ref()).map_err(Error::Storage)?;
         // Interruption between these writes leaves an incomplete directory that
         // requires explicit recovery, never automatic credential regeneration.
@@ -1750,6 +1834,7 @@ impl Wallet {
             authentication: auth::Authentication::default(),
             sync_work_lease: std::sync::Weak::new(),
             sync_controller_lease: std::sync::Weak::new(),
+            local_receive: None,
         }
     }
 
@@ -1786,7 +1871,7 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         publish: Publisher,
     ) -> Result<()> {
-        self.unlock_with_chain(phrase, None, entropy, publish)
+        self.unlock_with_chain(phrase, None, entropy, publish, |_| Ok(()))
     }
 
     fn authenticate_locked_snapshot(&self, phrase: &[u8]) -> Result<(State, Header, Key)> {
@@ -1819,8 +1904,10 @@ impl Wallet {
         chain: Option<&Chain>,
         entropy: &mut dyn Entropy,
         publish: Publisher,
+        admit: impl FnOnce(&State) -> Result<()>,
     ) -> Result<()> {
         let (state, header, key) = self.authenticate_locked_snapshot(phrase)?;
+        admit(&state)?;
         self.unlocked = Some(Unlocked {
             state,
             header,
@@ -1896,6 +1983,51 @@ impl Wallet {
         let state = &self.authority()?.state;
         self.current_bytes()?;
         mnemonic_backup(state)
+    }
+
+    pub(crate) fn delegated_public_account(
+        &self,
+        ids: [[u8; 16]; 3],
+        policy: authority::Policy,
+    ) -> Result<(bip32::AccountPath, bip32::PublicKey)> {
+        self.current_bytes()?;
+        let state = &self.authority()?.state;
+        Self::delegated_account(state, ids, policy)
+    }
+
+    pub(crate) fn unlock_delegated_enrollment(
+        &mut self,
+        phrase: &[u8],
+        ids: [[u8; 16]; 3],
+        policy: authority::Policy,
+        verify: impl FnOnce(bip32::AccountPath, bip32::PublicKey) -> bool,
+    ) -> Result<()> {
+        self.unlock_with_chain(phrase, None, &mut OsEntropy, ordinary_publish, |state| {
+            let (path, key) = Self::delegated_account(state, ids, policy)?;
+            if verify(path, key) {
+                Ok(())
+            } else {
+                Err(Error::AccountMismatch)
+            }
+        })
+    }
+
+    fn delegated_account(
+        state: &State,
+        ids: [[u8; 16]; 3],
+        policy: authority::Policy,
+    ) -> Result<(bip32::AccountPath, bip32::PublicKey)> {
+        if ids != [state.wallet_id, state.generation, state.account]
+            || !matches!(state.seed, bip32::Seed::Delegated(_))
+            || state.default_policy != policy
+            || state.restricted
+        {
+            return Err(Error::AccountMismatch);
+        }
+        state
+            .seed
+            .public_account(state.profile == Profile::Chipnet)
+            .map_err(|_| Error::Derivation)
     }
 
     /// Authenticate the current encrypted snapshot while a separate local
@@ -2684,7 +2816,71 @@ impl Wallet {
             profile,
             request_key: request,
         };
-        self.receive_principal_with(EffectOrigin::Owner, command, clock, None, entropy, publish)
+        self.receive_principal_with(
+            EffectOrigin::Owner,
+            command,
+            clock,
+            ReceiveFreshness::Offline,
+            entropy,
+            publish,
+        )
+    }
+
+    pub(crate) fn reserve_local_receive(
+        &mut self,
+        enrollment: Enrollment,
+        grant: [u8; 16],
+        key: &Secret<32>,
+        request: [u8; 32],
+    ) -> Result<Receive> {
+        if !matches!(self.authority()?.state.seed, bip32::Seed::Delegated(_)) {
+            return Err(Error::InvalidState);
+        }
+        self.check_local_grant(enrollment, grant, 1, key)?;
+        self.receive_principal_with(
+            EffectOrigin::Integration {
+                principal: grant,
+                credential_generation: 1,
+            },
+            ReceiveRequest {
+                wallet_id: enrollment.wallet_id,
+                account_id: enrollment.account_id,
+                profile: enrollment.profile,
+                request_key: request,
+            },
+            system_clock(),
+            ReceiveFreshness::LocalReservation,
+            &mut OsEntropy,
+            ordinary_publish,
+        )
+    }
+
+    pub(crate) fn configure_local_receive(
+        &mut self,
+        reserved: LocalReceive,
+        principal: [u8; 16],
+    ) -> Result<()> {
+        let state = &self.authority()?.state;
+        let binding = state
+            .authority
+            .find_binding(&principal, EffectTag::Receive, &reserved.request)
+            .ok_or(Error::InvalidState)?;
+        if !matches!(binding.result, BindingResult::Operation { operation_id } if operation_id == reserved.operation)
+            || !state.allocations.iter().any(|row| {
+                row.index == 0
+                    && row.chain == DerivationChain::Receive
+                    && row.binding_digest == binding.payload_digest
+                    && row.script == cashaddr::p2pkh_script(&reserved.hash)
+            })
+        {
+            return Err(Error::InvalidState);
+        }
+        self.local_receive = Some(reserved);
+        Ok(())
+    }
+
+    pub(crate) fn has_local_receive(&self) -> bool {
+        self.local_receive.is_some()
     }
 
     /// Receives only through a currently authenticated integration. Maintenance
@@ -2758,7 +2954,7 @@ impl Wallet {
             origin,
             command,
             Clock::Healthy(sample.utc()),
-            Some((store.chain(), sample)),
+            ReceiveFreshness::Chain(store.chain(), sample),
             entropy,
             publish,
         )
@@ -2782,7 +2978,7 @@ impl Wallet {
         origin: EffectOrigin,
         command: ReceiveRequest,
         clock: Clock,
-        freshness: Option<(&Chain, &Sample)>,
+        freshness: ReceiveFreshness<'_>,
         entropy: &mut dyn Entropy,
         publish: Publisher,
     ) -> Result<Receive> {
@@ -2831,15 +3027,29 @@ impl Wallet {
         if unlocked.state.restricted {
             return Err(Error::Restricted);
         }
-        if unlocked.state.receive_next == 0
-            && unlocked.state.scan.start != wallet_scan::ScanStart::Checkpoint
-        {
-            let (chain, sample) = freshness.ok_or(Error::StaleState)?;
-            if self.scan_view_at(chain, Some(sample), None)?.availability != Availability::Current
-                && !self.https_first_receive_current(chain, sample)?
+        let first = unlocked.state.receive_next == 0;
+        match freshness {
+            ReceiveFreshness::LocalReservation if first => {}
+            ReceiveFreshness::LocalReservation => return Err(Error::InvalidState),
+            ReceiveFreshness::Chain(chain, sample)
+                if self.local_receive.is_some()
+                    || (first
+                        && unlocked.state.scan.start != wallet_scan::ScanStart::Checkpoint) =>
+            {
+                if self.scan_view_at(chain, Some(sample), None)?.availability
+                    != Availability::Current
+                    && !self.https_first_receive_current(chain, sample)?
+                {
+                    return Err(Error::StaleState);
+                }
+            }
+            ReceiveFreshness::Offline
+                if self.local_receive.is_some()
+                    || first && unlocked.state.scan.start != wallet_scan::ScanStart::Checkpoint =>
             {
                 return Err(Error::StaleState);
             }
+            _ => {}
         }
         let now = effect_time(clock, unlocked.state.last_effect)?;
         let mut state = unlocked.state.clone();
@@ -3566,12 +3776,8 @@ pub(crate) fn valid_filename(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
-    };
+    use crate::test_fixture::ScratchDirectory;
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     // These fixed, public, permanently disposable seeds/credentials are test
     // fixtures. Tests may draw fresh nonces through production paths; wallet
@@ -3579,27 +3785,6 @@ mod tests {
     const PASS: &[u8] = b"public synthetic fixture password";
     const ROTATED: &[u8] = b"\0public rotated fixture bytes\n";
     const RECOVERY: &[u8] = b"public recovery fixture bytes\xff";
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    struct Scratch(PathBuf);
-    impl Scratch {
-        fn new() -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "olivine-owner-unit-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&path).unwrap();
-            Self(path)
-        }
-        fn path(&self, name: &str) -> PathBuf {
-            self.0.join(name)
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
     struct FixtureEntropy(u8);
     impl Entropy for FixtureEntropy {
         fn fill(&mut self, out: &mut [u8]) -> io::Result<()> {
@@ -3676,7 +3861,7 @@ mod tests {
     }
 
     fn check_new_scan_start(mut chain: Chain, header: [u8; 80]) {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let profile = chain.profile();
         chain.replay_batch(&[header]).unwrap();
         let time = u64::from(u32::from_le_bytes(header[68..72].try_into().unwrap()));
@@ -3762,7 +3947,7 @@ mod tests {
 
     #[test]
     fn word_restore_preserves_derived_checks_but_starts_without_history_or_authority() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let profile = Profile::Chipnet;
         let entropy = [0; 32]; // Public BIP39 vector, never used as a live wallet.
         assert!(matches!(
@@ -3807,7 +3992,7 @@ mod tests {
 
     #[test]
     fn configured_account_reopens_and_encrypted_recovery_retains_identity_and_keys() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let source = scratch.path("configured-source");
         let restored = scratch.path("configured-recovery");
         let profile = Profile::Chipnet;
@@ -3902,7 +4087,7 @@ mod tests {
 
     #[test]
     fn active_backup_retains_its_first_address_and_starts_bounded_hd_discovery() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let source = scratch.path("active-source");
         let profile = Profile::Chipnet;
         let mut entropy = FixtureEntropy(17);
@@ -4036,7 +4221,7 @@ mod tests {
     fn approval_common_publisher_refuses_old_decisions_reactivation_and_history_erasure() {
         use authority::{ApprovalStatus, PublicErrorCode};
         for profile in ["mainnet", "chipnet"] {
-            let scratch = Scratch::new();
+            let scratch = ScratchDirectory::new("olivine-owner-unit");
             let mut wallet = approval_wallet(&scratch.path("wallet"), &format!("{profile}/R6"));
             let before = wallet.authority().unwrap().state.clone();
             let disk = wallet.directory.snapshot().unwrap();
@@ -4132,7 +4317,7 @@ mod tests {
     #[test]
     fn approval_intact_rekey_reopen_and_export_preserve_history_while_recovery_starts_empty() {
         for case in ["chipnet/R11", "chipnet/ownerD/ended"] {
-            let scratch = Scratch::new();
+            let scratch = ScratchDirectory::new("olivine-owner-unit");
             let path = scratch.path("wallet");
             let mut wallet = if case == "chipnet/R11" {
                 approval_wallet(&path, case)
@@ -4234,7 +4419,7 @@ mod tests {
         use crate::runtime_clock::ClockMonitor;
         use std::time::{Duration, Instant};
 
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("timed-wallet");
         // This independent prewatched model retains the original nonzero
         // conditional ledger and timing answers. It supplies completed scope;
@@ -4410,7 +4595,7 @@ mod tests {
         use crate::runtime_clock::ClockMonitor;
         use std::time::{Duration, Instant};
 
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("clocked-publication");
         let (mut wallet, passphrase) = exposed_wallet(
             &path,
@@ -4517,7 +4702,7 @@ mod tests {
 
     #[test]
     fn legacy_owner_unlock_is_read_only_and_normal_publication_upgrades_schema() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("legacy");
         let row = include_str!("../tests/fixtures/custody-envelope-v1.tsv")
             .lines()
@@ -4576,7 +4761,7 @@ mod tests {
         use crate::runtime_clock::ClockMonitor;
         use std::time::{Duration, Instant};
 
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("words-wallet");
         let chain = mainnet_chain();
         let profile = chain.profile();
@@ -4666,7 +4851,7 @@ mod tests {
 
     #[test]
     fn checkpoint_scan_publication_is_atomic_idempotent_and_restarts_locked() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("scan");
         let chain = mainnet_chain();
         let bytes = fixture_bytes(include_str!("../tests/fixtures/mainnet-970892.block.hex"));
@@ -4737,7 +4922,7 @@ mod tests {
 
     #[test]
     fn owned_scan_rows_reopen_and_new_watch_resets_only_chain_derived_state() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("funded-fixture");
         let mut entropy = FixtureEntropy(1);
         let mut wallet = new_wallet(&path, &mut entropy);
@@ -4823,7 +5008,7 @@ mod tests {
 
     #[test]
     fn owner_receive_replay_restart_and_authentication_fail_closed() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("live");
         let mut entropy = FixtureEntropy(1);
         let mut wallet = Wallet::create_with(
@@ -5048,7 +5233,7 @@ mod tests {
 
     #[test]
     fn rotation_publication_failures_preserve_old_key_or_require_new_key_after_reopen() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("rotation-faults");
         let mut entropy = FixtureEntropy(1);
         let mut wallet = new_wallet(&path, &mut entropy);
@@ -5112,7 +5297,7 @@ mod tests {
 
     #[test]
     fn publication_failures_preserve_or_stop_authority_until_locked_reopen() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("live");
         let mut entropy = FixtureEntropy(1);
         let mut wallet = new_wallet(&path, &mut entropy);
@@ -5221,7 +5406,7 @@ mod tests {
 
     #[test]
     fn rotation_and_package_recovery_keep_ranges_but_never_restore_authority() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("live");
         let recovered_path = scratch.path("recovered");
         let mut entropy = FixtureEntropy(1);
@@ -5405,7 +5590,7 @@ mod tests {
 
     #[test]
     fn invalid_initialization_inputs_do_not_create_a_directory() {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("invalid");
         assert!(matches!(
             Wallet::create_with(
@@ -5463,7 +5648,7 @@ mod tests {
             }
         }
 
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new("olivine-owner-unit");
         let path = scratch.path("partial-nonce");
         assert!(matches!(
             Wallet::create_with(
@@ -5543,7 +5728,7 @@ mod tests {
     #[test]
     fn canonical_authority_owner_namespace_rotation_reopen_and_recovery() {
         for (name, profile) in [("mainnet", Profile::Mainnet), ("chipnet", Profile::Chipnet)] {
-            let scratch = Scratch::new();
+            let scratch = ScratchDirectory::new("olivine-owner-unit");
             let path = scratch.path(name);
             let (mut wallet, original_phrase) = exposed_authority_wallet(&path, profile);
             let state = &wallet.authority().unwrap().state;

@@ -240,7 +240,6 @@ impl Seed {
         Ok((path, PublicKey::new(node.public_key(), node.chain_code)?))
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub(crate) fn delegate(&self, chipnet: bool) -> Result<DelegatedAccount, Error> {
         let (path, _) = self.public_account(chipnet)?;
         if !self.is_words() || !path.isolates_account() {

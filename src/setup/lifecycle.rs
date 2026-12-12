@@ -12,6 +12,7 @@ use std::{
         fd::OwnedFd,
         unix::{net::UnixStream, process::CommandExt},
     },
+    path::Path,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -19,7 +20,7 @@ use std::{
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-const START_READY: u8 = b'R';
+pub(super) const START_READY: u8 = b'R';
 const LOCKED: u8 = b'L';
 const UNLOCKED: u8 = b'U';
 const BUSY: u8 = b'B';
@@ -70,11 +71,7 @@ pub(super) fn ensure(layout: &Layout, peer: SocketAddr) -> Result<Selection> {
         Ok(None) => {
             // An owner prompt may keep the launcher alive. Reap the child
             // if it exits before the launcher returns to its caller.
-            thread::Builder::new()
-                .spawn(move || {
-                    let _ = authority.wait();
-                })
-                .map_err(|_| START_PENDING)?;
+            reap_in_background(authority)?;
         }
         Ok(Some(_)) if matches!(selection, Ok(Selection::Started(_))) => {
             return Err(START_PENDING);
@@ -149,20 +146,17 @@ pub(super) fn check_running(layout: &Layout) -> Result<ProcessState> {
 }
 
 fn spawn(layout: &Layout, peer: Option<SocketAddr>) -> Result<(Child, UnixStream)> {
-    let executable = env::current_exe().map_err(|_| CANNOT_LAUNCH)?;
-    let (reader, writer) = UnixStream::pair().map_err(|_| CANNOT_LAUNCH)?;
-    // Set the timeout while both endpoints are open. macOS can reject
-    // SO_RCVTIMEO after the child has closed the other endpoint.
     let timeout = if peer.is_some() {
         START_TIMEOUT
     } else {
         PROBE_TIMEOUT
     };
-    reader
-        .set_read_timeout(Some(timeout))
-        .map_err(|_| CANNOT_LAUNCH)?;
-    let mut command = Command::new(executable);
-    let work_dir = std::path::Path::new("/");
+    let action = if peer.is_some() {
+        "__authority-serve"
+    } else {
+        "__authority-probe"
+    };
+    let work_dir = Path::new("/");
     #[cfg(target_os = "macos")]
     let work_dir =
         if std::os::unix::net::SocketAddr::from_pathname(layout.wallet().join("owner.sock"))
@@ -173,6 +167,27 @@ fn spawn(layout: &Layout, peer: Option<SocketAddr>) -> Result<(Child, UnixStream
         } else {
             work_dir
         };
+    spawn_setup_child(layout.root.path(), work_dir, action, timeout, |command| {
+        if let Some(peer) = peer {
+            command.arg("--peer").arg(peer.to_string()).process_group(0);
+        }
+    })
+}
+
+fn spawn_setup_child(
+    root: &Path,
+    work_dir: &Path,
+    action: &str,
+    timeout: Duration,
+    configure: impl FnOnce(&mut Command),
+) -> Result<(Child, UnixStream)> {
+    let executable = env::current_exe().map_err(|_| CANNOT_LAUNCH)?;
+    let (reader, writer) = UnixStream::pair().map_err(|_| CANNOT_LAUNCH)?;
+    // macOS can reject SO_RCVTIMEO after the child exits. Set it before spawn.
+    reader
+        .set_read_timeout(Some(timeout))
+        .map_err(|_| CANNOT_LAUNCH)?;
+    let mut command = Command::new(executable);
     command
         .env_clear()
         .current_dir(work_dir)
@@ -180,26 +195,63 @@ fn spawn(layout: &Layout, peer: Option<SocketAddr>) -> Result<(Child, UnixStream
         .stdout(Stdio::from(OwnedFd::from(writer)))
         .stderr(Stdio::null())
         .arg("setup")
-        .arg(if peer.is_some() {
-            "__authority-serve"
-        } else {
-            "__authority-probe"
-        })
+        .arg(action)
         .arg("--directory")
-        .arg(layout.root.path());
-    if let Some(peer) = peer {
-        command.arg("--peer").arg(peer.to_string()).process_group(0);
-    }
-    command
-        .spawn()
-        .map(|child| (child, reader))
-        .map_err(|_| CANNOT_LAUNCH)
+        .arg(root);
+    configure(&mut command);
+    // The command keeps its stdout descriptor. Drop it before polling for
+    // the child's readiness so an early exit reports EOF.
+    let child = command.spawn().map_err(|_| CANNOT_LAUNCH)?;
+    drop(command);
+    Ok((child, reader))
+}
+
+fn reap_in_background(mut child: Child) -> Result<()> {
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = child.wait();
+        })
+        .map_err(|_| START_PENDING)?;
+    Ok(())
 }
 
 fn read_receipt(stream: &mut UnixStream) -> io::Result<Option<u8>> {
     let mut byte = [0];
     let count = stream.read(&mut byte)?;
     Ok((count == 1).then_some(byte[0]))
+}
+
+/// The wake helper owns the startup lock. The writer survives its launcher
+/// and stdio clients and uses the ordinary authority sockets and disk locks.
+pub(super) fn wake_local(root: &Path, pin: [u8; 32]) -> Result<()> {
+    run_local_child(root, pin, "__local-enrollment-wake", false)
+}
+
+pub(super) fn local_writer(root: &Path, pin: [u8; 32]) -> Result<()> {
+    run_local_child(root, pin, "__local-enrollment-writer", true)
+}
+
+fn run_local_child(root: &Path, pin: [u8; 32], action: &str, detached: bool) -> Result<()> {
+    let (mut child, mut receipt) =
+        spawn_setup_child(root, root, action, START_TIMEOUT, |command| {
+            command
+                .arg("--expected-connection")
+                .arg(crate::wallet_state::hex(&pin));
+            if detached {
+                command.process_group(0);
+            }
+        })?;
+    if read_receipt(&mut receipt).ok().flatten() != Some(START_READY) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(START_PENDING);
+    }
+    if detached {
+        reap_in_background(child)?;
+    } else if !child.wait().is_ok_and(|status| status.success()) {
+        return Err(START_PENDING);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

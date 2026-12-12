@@ -17,6 +17,9 @@ const STDIO: &[u8] = include_bytes!("../fixtures/runtime-mcp-stdio-v2.json");
 const HELP: &[u8] = include_bytes!("../fixtures/runtime-mcp-help-v1.txt");
 const WAIT: Duration = Duration::from_secs(8);
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "mcp/local.rs"]
+mod local;
 #[path = "mcp/modern.rs"]
 pub(super) mod modern;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

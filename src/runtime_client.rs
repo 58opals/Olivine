@@ -270,8 +270,45 @@ pub(crate) fn bridge_integration_with(
     request: Request,
     control: BridgeControl<'_>,
 ) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
-    use BridgeExchangeError::{InvalidReply, Unavailable};
+    bridge_integration_frame(
+        |credentials| target.connect(credentials),
+        profile,
+        (wallet_id, recovery_generation),
+        credentials,
+        request,
+        control,
+    )
+}
 
+pub(crate) fn bridge_integration_local(
+    directory: &Path,
+    profile: Profile,
+    wallet: ([u8; 16], [u8; 16]),
+    credentials: impl FnOnce() -> Result<IntegrationCredentials>,
+    request: Request,
+    control: BridgeControl<'_>,
+    wake: impl FnOnce() -> bool,
+) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
+    let stopped = control.stopped;
+    let connect = |credentials: &Credentials| {
+        let target = ConnectionTarget::Socket(directory);
+        match target.connect(credentials) {
+            Err(_) if !stopped() && wake() && !stopped() => target.connect(credentials),
+            result => result,
+        }
+    };
+    bridge_integration_frame(connect, profile, wallet, credentials, request, control)
+}
+
+fn bridge_integration_frame(
+    connect: impl FnOnce(&Credentials) -> Result<FramedStream>,
+    profile: Profile,
+    (wallet_id, recovery_generation): ([u8; 16], [u8; 16]),
+    credentials: impl FnOnce() -> Result<IntegrationCredentials>,
+    request: Request,
+    control: BridgeControl<'_>,
+) -> std::result::Result<VerifiedIntegrationReply, BridgeExchangeError> {
+    use BridgeExchangeError::{InvalidReply, Unavailable};
     if (control.stopped)() {
         return Err(Unavailable);
     }
@@ -281,8 +318,8 @@ pub(crate) fn bridge_integration_with(
     let id = request.id.clone();
     let body = wire::encode_request(&request, profile).map_err(|_| Unavailable)?;
     drop(request);
-    let (response, _) = exchange_frame(
-        target,
+    let (response, _) = exchange_frame_with(
+        connect,
         profile,
         Credentials::Integration(credential, wallet_id, recovery_generation),
         body,
@@ -418,6 +455,24 @@ fn exchange_frame(
     response_timeout: Option<Duration>,
     control: Option<BridgeControl<'_>>,
 ) -> Result<(Frame, Option<wire::AuthenticatedOwner>)> {
+    exchange_frame_with(
+        |credentials| target.connect(credentials),
+        profile,
+        credentials,
+        body,
+        response_timeout,
+        control,
+    )
+}
+
+fn exchange_frame_with(
+    connect: impl FnOnce(&Credentials) -> Result<FramedStream>,
+    profile: Profile,
+    credentials: Credentials,
+    body: Frame,
+    response_timeout: Option<Duration>,
+    control: Option<BridgeControl<'_>>,
+) -> Result<(Frame, Option<wire::AuthenticatedOwner>)> {
     let stopped = || control.as_ref().is_some_and(|control| (control.stopped)());
     if stopped() {
         return Err(ClientError);
@@ -427,7 +482,7 @@ fn exchange_frame(
     if stopped() {
         return Err(ClientError);
     }
-    let mut stream = target.connect(&credentials)?;
+    let mut stream = connect(&credentials)?;
     write(
         &mut stream,
         wire::encode_auth(&AuthMessage::Hello(hello.clone())).map_err(|_| ClientError)?,

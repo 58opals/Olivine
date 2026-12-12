@@ -13,7 +13,7 @@ fn chipnet() -> (chain::Chain, Vec<[u8; 80]>) {
 
 #[test]
 fn directory_header_snapshot_selects_the_requested_branch_and_refuses_an_older_head() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let path = scratch.0.join("headers.bin");
     let (mut chain, headers) = chipnet();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -45,7 +45,7 @@ fn directory_header_snapshot_selects_the_requested_branch_and_refuses_an_older_h
 
 #[test]
 fn directory_header_snapshot_checks_linkage_beyond_the_first_batch() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let path = scratch.0.join("headers.bin");
     let (chain, _) = chipnet();
     let anchor = header_download::Request::prepare(&chain, &chain.selected_tip().hash).unwrap();

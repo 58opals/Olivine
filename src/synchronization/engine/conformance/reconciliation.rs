@@ -162,7 +162,7 @@ fn sealed_successor_rotation_reaches_beyond_one_budget_and_handles_changed_sets(
 
 #[test]
 fn historical_dispatch_charges_shared_budget_and_failure_keeps_advanced_cursor() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let (mut wallet, mut store) = current_held_wallet(&scratch.0);
     let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
     let points = historical_points(&store, &wallet).unwrap();
@@ -220,7 +220,7 @@ fn historical_dispatch_charges_shared_budget_and_failure_keeps_advanced_cursor()
 
 #[test]
 fn each_body_needs_its_probe_and_last_probe_preserves_public_progress() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let (mut wallet, mut store) = current_held_wallet(&scratch.0);
     let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
     let raw = bytes(include_str!(
@@ -412,7 +412,7 @@ impl HistoricalBodyPeer {
 
 #[test]
 fn actual_work_acquires_authentic_body_then_private_current_kernel_matches_conditional_claim() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let (mut wallet, mut store) = current_held_wallet(&scratch.0);
     let peer = HistoricalBodyPeer::start();
     let header = peer.header;
@@ -511,7 +511,7 @@ fn historical_apply_keeps_original_terminal_at_sixty_seconds_and_rejects_one_nan
         ) else {
             panic!("sealed release decision")
         };
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         let (mut wallet, mut store) = current_held_wallet(&scratch.0);
         let before = historical_payment(&saved(&scratch.0, Profile::Mainnet)).clone();
         let peer = HistoricalBodyPeer::start();

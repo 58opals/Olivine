@@ -14,7 +14,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const PROFILE: &str = "profile";
+pub(super) const PROFILE: &str = "profile";
 const MAGIC: [u8; 8] = *b"OLIVSET1";
 const INCOMPLETE: &str = "This directory is not a complete Olivine setup. Keep its files. Choose a new directory for fresh setup, or use the owner recovery procedure for existing wallet data.";
 
@@ -103,6 +103,13 @@ impl PrivateDirectory {
         Ok(())
     }
 
+    pub(super) fn lock_wait(&mut self) -> io::Result<()> {
+        self.verify()?;
+        self.file.lock()?;
+        self.locked = true;
+        self.verify()
+    }
+
     pub(super) fn path(&self) -> &Path {
         &self.path
     }
@@ -130,6 +137,13 @@ impl PrivateDirectory {
         self.verify()?;
         publish_private_new(&self.path, name, bytes)?;
         self.verify()
+    }
+
+    pub(super) fn complete_reserved(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        crate::wallet_disk::resume_reserved_file(&self.path, self.owner, name, bytes, || {
+            self.verify()
+        })?;
+        self.sync()
     }
 
     pub(super) fn replace(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -195,6 +209,15 @@ impl Layout {
     }
 
     pub(super) fn open(path: PathBuf) -> Result<Self> {
+        let layout = Self::open_with_local_writer(path)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if super::agent_enrollment::local::is_writer(&layout.root)? {
+            return Err("Use the local enrollment commands for this delegated writer.");
+        }
+        Ok(layout)
+    }
+
+    pub(in crate::setup) fn open_with_local_writer(path: PathBuf) -> Result<Self> {
         let root = PrivateDirectory::open(path).map_err(|_| {
             "Cannot open the setup directory. Use the intended existing owner-private directory or run setup init for a fresh path."
         })?;

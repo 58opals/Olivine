@@ -410,6 +410,25 @@ impl Wallet {
                 selector,
             } => {
                 check_scope(state, wallet_id, None)?;
+                if let Some(reserved) = self.local_receive
+                    && match selector {
+                        OperationSelector::ById(id) => *id == reserved.operation,
+                        OperationSelector::ByRequest {
+                            effect_kind: EffectKind::CreateReceiveRequest,
+                            request_key,
+                        } => *request_key == reserved.request,
+                        _ => false,
+                    }
+                {
+                    let store = store.ok_or(Error::AuthorityUnavailable)?;
+                    if self
+                        .funding_status(session, store, context)?
+                        .check(state.profile)
+                        .is_err()
+                    {
+                        return Err(Error::StaleState);
+                    }
+                }
                 operation_json(self, session, store, context, selector, false)?
             }
             ReadRequest::FundingAddress {
@@ -628,8 +647,7 @@ impl Wallet {
         context: &ReadContext,
         operation_id: [u8; 16],
     ) -> Result<Value> {
-        use crate::{backup_handoff, funding::FundingStatus, local_protocol::FundingSync};
-        const PAYMENT_CAPABILITIES: u32 = 1 | 4 | 8 | 16 | 32;
+        use crate::backup_handoff;
         if !matches!(session, ReadSession::Integration(_)) {
             return Err(Error::AuthorityUnavailable);
         }
@@ -651,9 +669,44 @@ impl Wallet {
         )
         .map_err(|_| Error::AuthorityUnavailable)?;
 
+        let status = self.funding_status(session, store, context)?;
+        let address = status.check(profile).and_then(|()| {
+            if let Some(reserved) = self.local_receive {
+                if reserved.operation != operation_id || reserved.hash != address_hash {
+                    return Err("ownerEvidenceUnverified");
+                }
+            } else {
+                backup_handoff::verify_retained_funding_evidence(
+                    &self.directory.path,
+                    profile,
+                    state.wallet_id,
+                    state.account,
+                    state.generation,
+                    operation_id,
+                    address_hash,
+                )
+                .map_err(|_| "ownerEvidenceUnverified")?;
+            }
+            Ok(crate::cashaddr::encode(
+                crate::wallet_state::address_network(profile),
+                &address_hash,
+            ))
+        });
+        Ok(status.reply(profile, Some(operation_id), address))
+    }
+
+    fn funding_status(
+        &self,
+        session: ReadSession<'_>,
+        store: &ChainStore,
+        context: &ReadContext,
+    ) -> Result<crate::funding::FundingStatus> {
+        use crate::{funding::FundingStatus, local_protocol::FundingSync};
+        const PAYMENT_CAPABILITIES: u32 = 1 | 4 | 8 | 16 | 32;
+        let state = &self.authority()?.state;
         let sample = context.sample.as_ref();
         let evaluation = evaluate(self, store, context)?;
-        let status = FundingStatus {
+        Ok(FundingStatus {
             grant: Some(
                 validate_session(self, session, Some(store), sample, PAYMENT_CAPABILITIES).is_ok(),
             ),
@@ -666,24 +719,7 @@ impl Wallet {
                 spend_blocker: evaluation.blocker,
                 peer_error: self.sync_peer_error()?,
             }),
-        };
-        let address = status.check(profile).and_then(|()| {
-            backup_handoff::verify_retained_funding_evidence(
-                &self.directory.path,
-                profile,
-                state.wallet_id,
-                state.account,
-                state.generation,
-                operation_id,
-                address_hash,
-            )
-            .map_err(|_| "ownerEvidenceUnverified")?;
-            Ok(crate::cashaddr::encode(
-                crate::wallet_state::address_network(profile),
-                &address_hash,
-            ))
-        });
-        Ok(status.reply(profile, Some(operation_id), address))
+        })
     }
 
     /// Final disclosure rechecks authority/time and reprojects the typed request.

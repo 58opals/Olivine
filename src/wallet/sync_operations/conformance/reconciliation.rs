@@ -32,7 +32,7 @@ fn scheduling_case(id: &str) -> Value {
         .unwrap()
         .clone()
 }
-fn known(profile: Profile, legacy: bool) -> (fixtures::Scratch, Wallet, ChainStore) {
+fn known(profile: Profile, legacy: bool) -> (ScratchDirectory, Wallet, ChainStore) {
     let network = if profile == Profile::Mainnet {
         "mainnet"
     } else {
@@ -49,7 +49,7 @@ pub(super) fn protected_source(
     profile: Profile,
     file: &str,
     schema: u32,
-) -> (fixtures::Scratch, Wallet, ChainStore) {
+) -> (ScratchDirectory, Wallet, ChainStore) {
     protected_source_with_receive_scope(profile, file, schema, false)
 }
 
@@ -57,7 +57,7 @@ pub(super) fn protected_receive_covered_source(
     profile: Profile,
     file: &str,
     schema: u32,
-) -> (fixtures::Scratch, Wallet, ChainStore) {
+) -> (ScratchDirectory, Wallet, ChainStore) {
     protected_source_with_receive_scope(profile, file, schema, true)
 }
 
@@ -66,8 +66,8 @@ fn protected_source_with_receive_scope(
     file: &str,
     schema: u32,
     receive_covered: bool,
-) -> (fixtures::Scratch, Wallet, ChainStore) {
-    let scratch = fixtures::Scratch::new();
+) -> (ScratchDirectory, Wallet, ChainStore) {
+    let scratch = fixtures::scratch_directory();
     let sealed =
         reconciliation_snapshot(profile, file, schema, 0xe7, receive_covered.then_some(0xe5));
     publish_snapshot(&scratch.path("wallet"), || sealed);

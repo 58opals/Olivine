@@ -5,53 +5,26 @@ use crate::{
     hmac::HmacSha256,
     json::{self, Limits},
     local_protocol::conformance::{array, field, text_field},
+    test_fixture::ScratchDirectory,
 };
 use std::{
     cell::Cell,
     fs,
     io::{Read, Write},
-    os::unix::{
-        fs::{DirBuilderExt, PermissionsExt},
-        net::UnixListener,
-    },
-    path::PathBuf,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    os::unix::{fs::PermissionsExt, net::UnixListener},
+    path::Path,
+    sync::mpsc,
 };
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Root(PathBuf);
-impl Root {
-    fn empty() -> Self {
-        let p = PathBuf::from(format!(
-            "/tmp/o-e3c-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::DirBuilder::new().mode(0o700).create(&p).unwrap();
-        Self(p)
-    }
-    fn new() -> Self {
-        let root = Self::empty();
-        fs::write(
-            root.0.join("owner.bootstrap"),
-            std::array::from_fn::<_, 32, _>(|i| i as u8),
-        )
-        .unwrap();
-        fs::set_permissions(
-            root.0.join("owner.bootstrap"),
-            fs::Permissions::from_mode(0o600),
-        )
-        .unwrap();
-        root
-    }
+const SCRATCH_PREFIX: &str = "o-e3c";
+
+fn root_with_bootstrap() -> ScratchDirectory {
+    let root = ScratchDirectory::in_parent(Path::new("/tmp"), SCRATCH_PREFIX);
+    let bootstrap = root.path("owner.bootstrap");
+    fs::write(&bootstrap, std::array::from_fn::<_, 32, _>(|i| i as u8)).unwrap();
+    fs::set_permissions(&bootstrap, fs::Permissions::from_mode(0o600)).unwrap();
+    root
 }
-impl Drop for Root {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -234,7 +207,7 @@ fn authenticated_peer(
         after_auth(s);
     })
 }
-fn listener(root: &Root, role: AuthRole) -> UnixListener {
+fn listener(root: &ScratchDirectory, role: AuthRole) -> UnixListener {
     let p = root.0.join(if role == AuthRole::Owner {
         "owner.sock"
     } else {
@@ -276,7 +249,7 @@ fn framed_hex(value: &str) -> Vec<u8> {
 }
 
 fn bridge_request(
-    root: &Root,
+    root: &ScratchDirectory,
     profile: Profile,
     payload: &str,
     control: BridgeControl<'_>,
@@ -302,7 +275,7 @@ fn bridge_denied_claim_sends_nothing_and_stop_after_prefix_sends_no_body() {
     let ready = framed_hex(text_field(field(auth, "ready"), "framed_hex"));
     let profile = Profile::Mainnet;
     for allow_claim in [false, true] {
-        let root = Root::empty();
+        let root = ScratchDirectory::in_parent(Path::new("/tmp"), SCRATCH_PREFIX);
         let (prefix_seen, prefix_notice) = mpsc::sync_channel(1);
         let ready = ready.clone();
         let peer = authenticated_peer(
@@ -360,7 +333,7 @@ fn bridge_incomplete_ready_never_reaches_application_claim() {
             panic!("partial Ready frame hex");
         };
         let ready = framed_hex(partial);
-        let root = Root::empty();
+        let root = ScratchDirectory::in_parent(Path::new("/tmp"), SCRATCH_PREFIX);
         let peer = authenticated_peer(
             listener(&root, AuthRole::Integration),
             profile,
@@ -408,7 +381,7 @@ fn bridge_classifies_only_complete_bad_authenticated_replies_as_invalid() {
                 Some(Unavailable),
             ),
         ] {
-            let root = Root::empty();
+            let root = ScratchDirectory::in_parent(Path::new("/tmp"), SCRATCH_PREFIX);
             let ready = ready.clone();
             let expected_request = expected_request.clone();
             let reply = framed_hex(reply_hex);
@@ -456,7 +429,7 @@ fn real_pinned_one_shot_exchange_both_profiles_and_all_three_role_contexts() {
             (AuthRole::Owner, false),
             (AuthRole::Integration, false),
         ] {
-            let root = Root::new();
+            let root = root_with_bootstrap();
             let l = listener(&root, role);
             let peer = server(l, profile, role, locked, "ok");
             let reply = if role == AuthRole::Owner {
@@ -513,7 +486,7 @@ fn valid_server_mac_wrong_context_and_incomplete_exchange_never_return_data() {
         "missing-ready",
         "reply-id",
     ] {
-        let root = Root::new();
+        let root = root_with_bootstrap();
         let peer = server(
             listener(&root, AuthRole::Integration),
             Profile::Mainnet,
@@ -536,7 +509,7 @@ fn valid_server_mac_wrong_context_and_incomplete_exchange_never_return_data() {
 #[test]
 fn endpoint_type_mode_and_missing_keys_refuse_before_connect() {
     for mode in [0o644, 0o666] {
-        let root = Root::new();
+        let root = root_with_bootstrap();
         let l = listener(&root, AuthRole::Owner);
         l.set_nonblocking(true).unwrap();
         fs::set_permissions(root.0.join("owner.sock"), fs::Permissions::from_mode(mode)).unwrap();
@@ -551,7 +524,7 @@ fn endpoint_type_mode_and_missing_keys_refuse_before_connect() {
         );
         assert!(matches!(l.accept(),Err(e)if e.kind()==std::io::ErrorKind::WouldBlock));
     }
-    let root = Root::new();
+    let root = root_with_bootstrap();
     let l = listener(&root, AuthRole::Owner);
     l.set_nonblocking(true).unwrap();
     fs::remove_file(root.0.join("owner.bootstrap")).unwrap();

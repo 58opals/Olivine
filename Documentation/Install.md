@@ -385,6 +385,48 @@ Continue after the `Verified executable` message. Check `BUILD-INFO.txt` against
 
 If macOS blocks launch, preserve the files and ask the publisher for the supported Developer ID-signed and notarized installer for this platform. Local launch verifies this rehearsal path only.
 
+## Opt in to a delegated local wallet
+
+Use this mode for a fresh wallet dedicated to one trusted operating-system login. Every client with access to its registration can use the eligible account, including clients that gain access later. The full eligible balance, including future deposits, is within that trust boundary. Other processes running under the same login can reach the same local files. Revocation cannot withdraw copied account keys or equivalent same-login access. Existing guided, protected and remote enrollments keep their own setup and recovery procedures.
+
+Choose an independently verified executable at an absolute path and an absolute, new wallet directory on local storage. Set `EXECUTABLE_SHA256` to the verified executable's lowercase SHA-256 digest. Keep the enrollment at that path. Use `mainnet` or `chipnet` for `PROFILE`. Select `--review owner` to require the owner to decide on each exact payment preview, or `--review full-delegation` to permit submission without an Olivine owner decision. The wallet retains the chosen policy. `--account-path` can select a BIP32 account path with a hardened final component. `--expires-at` can set the grant's expiry as UTC Unix seconds. Supply `--peer IP:PORT` for the selected network if you intend to synchronize. Omitting the peer keeps the initial exercise offline.
+
+```sh
+"$OLIVINE" setup local-enrollment-create --directory "$WALLET_DIR" \
+  --profile "$PROFILE" --review owner --executable-sha256 "$EXECUTABLE_SHA256"
+```
+
+Run owner commands from an owner-controlled process with a pipe on stdin and close the input at the end of the frame. For creation, send three fields in order, each preceded by its unsigned two-byte little-endian byte length. Supply a vault password of 16–1024 bytes, a matching confirmation, and an optional UTF-8 BIP39 passphrase. Send a zero-length third field for an empty passphrase. The owner vault encrypts the entropy for the fresh 24 recovery words and the optional passphrase. The wallet writer receives only the hardened account key after activation and uses a separate local unlock secret.
+
+Use `setup local-enrollment-words --directory "$WALLET_DIR"` with the raw vault password on the pipe to read the recovery words in an owner terminal or owner-operated pipe. Record the words, optional BIP39 passphrase, network and account path on your independent offline recovery copy. For `setup local-enrollment-verify` with the same directory, send three length-prefixed fields with the vault password, words entered from the offline copy, and BIP39 passphrase from that copy. Use raw password bytes without a trailing newline for `words`, `activate`, `stop`, `revoke`, `upgrade` and the local owner payment commands. Keep recovery words, passwords, unlock material and credentials out of arguments, host settings and logs.
+
+After verifying the recovery copy, explicitly confirm delegation. If activation is interrupted after recording consent, use the original vault and directory to resume. The reservation binds one writer location. An interrupted initial snapshot can continue in place when its saved bytes match the reservation. Activation reopens and checks the wallet, grant and receive operation before publishing the unattended writer key. A substituted directory, mismatched file or unresolved temporary wallet write stops activation. Preserve those files and the owner vault for inspection.
+
+Keep an independent encrypted copy of `o/vault` in a mode-0700 owner directory with mode-0600 file permissions. To recover from that copy, open the directory containing the copied `vault` file with `setup local-enrollment-recovery --directory ABS_OWNER_COPY` and the raw vault password on stdin. Capture its four little-endian length-prefixed fields (network, account path, words and BIP39 passphrase) through a private owner-operated output pipe. Use those inputs with the [owner recovery procedure](#back-up-and-restore-recovery-words).
+
+```sh
+"$OLIVINE" setup local-enrollment-activate --directory "$WALLET_DIR" \
+  --acknowledge-local-spending yes
+"$OLIVINE" setup launcher --directory "$WALLET_DIR" --client mcp --format json
+```
+
+The launcher returns the executable and exact argument array, including the required connection pin. Use those values in a compatible stdio client. The entry contains no wallet or client secret. The first funding request uses the original reservation and withholds the address until the local owner checks and current funding checks pass. Verify independently that the selected peer and chain are suitable before funding. Setting up or qualifying a particular client remains a separate step. [Use the delegated registration](MCP.md#use-a-delegated-local-registration)
+
+### Restart, revoke or upgrade a delegated wallet
+
+Closing a client leaves the shared writer and the other sessions available. A new client starts or reuses the writer on demand. After a crash, the next connection can recover recorded stale socket endpoints once the old writer has released its locks. If clock acceptance fails after sleep or a clock change, correct the system clock and use the owner stop and reconnect procedure. Keep the same launcher and saved payment requests.
+
+For a planned stop, use `setup local-enrollment-stop --directory "$WALLET_DIR"` with owner input and allow the writer to exit. Close the client sessions if the writer needs to stay stopped, since a later call can wake it. Stop and restart retain the wallet, grant, receipt history, operation journal and admitted liabilities. Provably unsubmitted preparations, including pending approvals, close on shutdown or restart. Look up the original operation after reconnecting and reconcile admitted or uncertain work before preparing a replacement.
+
+Use `setup local-enrollment-revoke --directory "$WALLET_DIR"` with owner input to retire the registration's grant. Revocation and expiry block use by open and new clients. Preserve the wallet and its operation records for reconciliation. Stopping the writer alone leaves the grant in place.
+
+For an upgrade, stop the selected writer before changing the executable. Put the verified, strictly newer executable at the same configured path. Using the new executable and owner input, run the following command with the exact previously selected and replacement digests. Preserve both digests until the result is confirmed. If interrupted, repeat the same command. It completes an unpublished selection or returns the retained approval while that replacement remains selected. A different predecessor, a different target or a downgrade fails. The selection change retains the wallet and grant. Reconnect both clients using the original launcher and fresh stdio sessions.
+
+```sh
+"$OLIVINE" setup local-enrollment-upgrade --directory "$WALLET_DIR" \
+  --previous-sha256 "$PREVIOUS_SHA256" --executable-sha256 "$REPLACEMENT_SHA256"
+```
+
 ## Provision a dedicated payment wallet
 
 Run `setup dedicated` from the verified installation when you intend to give one named local client payment access to its own wallet. A wallet created this way starts in **Yolo Mode** (`autonomous`). The named payment grant lets the client spend the wallet’s full eligible BCH, including later receipts, without an Olivine per-payment approval. Use a fresh, absent wallet path under an existing local parent that you control. The wallet, authority and stdio host run under the same OS account.

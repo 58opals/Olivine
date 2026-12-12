@@ -537,19 +537,17 @@ pub(crate) fn receive_monitor_update_https(
 mod tests {
     use super::*;
     use crate::{
-        authority::Policy,
         backup_handoff::{
             Binding, Identity, InvitationId, SignedRequest, WORDS_REQUEST, create_identity, hpke,
             monitor, pin_peer,
         },
-        bip32::Seed,
         contextual::Profile,
         test_fixture::ScratchDirectory,
         wallet::{
             Secret,
-            monitor::{Account, GrantStatus, Payment, Permissions, ReviewPreference},
+            monitor::{Account, GrantStatus, Payment, ReviewPreference},
         },
-        wallet_state::{hex, unhex},
+        wallet_state::hex,
     };
     use std::{fs, os::unix::fs::DirBuilderExt};
 
@@ -583,28 +581,7 @@ mod tests {
         .unwrap();
 
         let profile = Profile::Chipnet;
-        let (path, key) = Seed::Raw(std::array::from_fn(|i| i as u8))
-            .public_account(true)
-            .unwrap();
-        let mut account = Account {
-            wallet_id: [1; 16],
-            account_id: [2; 16],
-            generation: [3; 16],
-            operation_id: [4; 16],
-            child_index: 0,
-            address_hash: unhex("a5ef72f023487561f3611a3e8d002689547e7c73").unwrap(),
-            path,
-            key,
-            history_start: Some(profile.checkpoint_height()),
-            principal: Some([5; 16]),
-            permissions: Some(Permissions {
-                reported_at: 100,
-                policy: Policy::ApprovalRequired,
-                status: GrantStatus::Active,
-                capabilities: 5,
-                review: Some(ReviewPreference::Ask),
-            }),
-        };
+        let mut account = monitor::chipnet_offer_account(Some(ReviewPreference::Ask));
         let binding = Binding {
             profile,
             wallet_id: account.wallet_id,

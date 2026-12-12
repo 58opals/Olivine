@@ -624,9 +624,36 @@ pub(crate) fn export_receipt(
 }
 
 #[cfg(test)]
+pub(super) fn chipnet_offer_account(review: Option<ReviewPreference>) -> Account {
+    let (path, key) = crate::bip32::Seed::Raw(std::array::from_fn(|i| i as u8))
+        .public_account(true)
+        .unwrap();
+    Account {
+        wallet_id: [1; 16],
+        account_id: [2; 16],
+        generation: [3; 16],
+        operation_id: [4; 16],
+        child_index: 0,
+        address_hash: crate::wallet_state::unhex("a5ef72f023487561f3611a3e8d002689547e7c73")
+            .unwrap(),
+        path,
+        key,
+        history_start: Some(Profile::Chipnet.checkpoint_height()),
+        principal: Some([5; 16]),
+        permissions: Some(Permissions {
+            reported_at: 100,
+            policy: Policy::ApprovalRequired,
+            status: GrantStatus::Active,
+            capabilities: 5,
+            review,
+        }),
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bip32::Seed, test_fixture::ScratchDirectory, wallet_state::unhex};
+    use crate::test_fixture::ScratchDirectory;
     use std::fs;
 
     #[test]
@@ -637,29 +664,8 @@ mod tests {
         super::super::ensure_private_directory(&pairing).unwrap();
         let pin = super::super::create_identity(&pairing).unwrap();
         let identity = Identity::load(&pairing).unwrap();
-        let (path, key) = Seed::Raw(std::array::from_fn(|i| i as u8))
-            .public_account(true)
-            .unwrap();
         let profile = Profile::Chipnet;
-        let mut account = Account {
-            wallet_id: [1; 16],
-            account_id: [2; 16],
-            generation: [3; 16],
-            operation_id: [4; 16],
-            child_index: 0,
-            address_hash: unhex("a5ef72f023487561f3611a3e8d002689547e7c73").unwrap(),
-            path,
-            key,
-            history_start: Some(profile.checkpoint_height()),
-            principal: Some([5; 16]),
-            permissions: Some(Permissions {
-                reported_at: 100,
-                policy: Policy::ApprovalRequired,
-                status: GrantStatus::Active,
-                capabilities: 5,
-                review: None,
-            }),
-        };
+        let mut account = chipnet_offer_account(None);
         let export_offer = |name, account: &Account| {
             let outbox = scratch.path(name);
             super::super::ensure_private_directory(&outbox).unwrap();

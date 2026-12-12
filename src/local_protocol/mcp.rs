@@ -8,7 +8,10 @@ mod catalogue;
 mod origin;
 mod resources;
 
-pub(crate) use bridge::{AuthorizeFrame, run_stdio_bound, run_stdio_with_credential_file_via};
+pub(crate) use bridge::{
+    AuthorizeFrame, LocalConnection, run_stdio_local, run_stdio_protected,
+    run_stdio_with_credential_file_via,
+};
 pub use bridge::{run_stdio, run_stdio_with_credential_file};
 pub(crate) use origin::IntentOrigin;
 pub use resources::Resource;
@@ -115,13 +118,20 @@ impl RequestId {
 
     /// Project only the correlated reply from the pinned integration exchange.
     fn complete_call(&self, reply: Reply) -> Output {
+        self.complete_call_with_intent(reply, None)
+    }
+
+    fn complete_call_with_intent(&self, reply: Reply, intent: Option<[u8; 32]>) -> Output {
         if reply.id().as_str() != LOCAL_ID {
             return self.internal_error();
         }
         let is_error = reply.error().is_some();
-        let Ok(data) = reply.into_public_value() else {
+        let Ok(mut data) = reply.into_public_value() else {
             return self.internal_error();
         };
+        if let Some(intent) = intent {
+            origin::expose_local_key(&mut data, intent);
+        }
         tool_result(self, is_error, data)
             .unwrap_or_else(|_| self.tool_refusal(RefusalCode::UnsupportedData))
     }
@@ -176,19 +186,23 @@ pub struct Session {
     phase: Phase,
     subscriptions: bool,
     modern_seen: bool,
+    local: bool,
+    admitted_intent: Option<[u8; 32]>,
 }
 
 impl Session {
     pub fn new(profile: Profile) -> Self {
-        Self::with_subscriptions(profile, true)
+        Self::with_access(profile, true, false)
     }
 
-    fn with_subscriptions(profile: Profile, subscriptions: bool) -> Self {
+    fn with_access(profile: Profile, subscriptions: bool, local: bool) -> Self {
         Self {
             profile,
             phase: Phase::New,
             subscriptions,
             modern_seen: false,
+            local,
+            admitted_intent: None,
         }
     }
 
@@ -205,6 +219,7 @@ impl Session {
         payload: &[u8],
         live_tool: impl FnOnce(&RequestId) -> LiveId,
     ) -> Option<Event> {
+        self.admitted_intent = None;
         self.decode(payload, live_tool)
             .unwrap_or_else(|(error, id)| Some(Event::Reply(error.output(id.as_ref()))))
     }
@@ -318,7 +333,7 @@ impl Session {
             }
             "tools/list" => {
                 no_params(params)?;
-                catalogue::list(id.modern())
+                catalogue::list(id.modern(), self.local)
             }
             "resources/list" => {
                 no_params(params)?;
@@ -350,7 +365,46 @@ impl Session {
                 if !catalogue::contains(&name) {
                     return Err(Error::InvalidParams);
                 }
-                let command = request::parse_command(&name, Obj::new(args)?, self.profile)?;
+                let mut args = Obj::new(args)?;
+                let mut intent = None;
+                if self.local
+                    && matches!(
+                        name.as_str(),
+                        "submit_payment" | "cancel_operation" | "get_operation"
+                    )
+                {
+                    intent = args.optional_as(catalogue::INTENT_REQUEST_KEY, local_intent)?;
+                    if intent.is_none() && name != "get_operation" {
+                        return Err(Error::InvalidParams);
+                    }
+                }
+                let command = request::parse_command(&name, args, self.profile)?;
+                if self.local {
+                    use crate::wallet::{EffectKind, OperationSelector, ReadRequest};
+                    intent = match &command {
+                        Command::PreparePayment(payment) => Some(payment.request_key),
+                        Command::Read(ReadRequest::GetOperation {
+                            selector:
+                                OperationSelector::ByRequest {
+                                    effect_kind: EffectKind::PreparePayment,
+                                    request_key,
+                                },
+                            ..
+                        }) if intent.is_none_or(|intent| intent == *request_key) => {
+                            Some(*request_key)
+                        }
+                        Command::Read(ReadRequest::GetOperation {
+                            selector:
+                                OperationSelector::ByRequest {
+                                    effect_kind: EffectKind::PreparePayment,
+                                    ..
+                                },
+                            ..
+                        }) => return Err(Error::InvalidParams),
+                        _ => intent,
+                    };
+                }
+                self.admitted_intent = intent;
                 return Ok(Event::Call {
                     id: id.clone(),
                     request: Request {
@@ -446,6 +500,13 @@ fn protocol(method: &str, params: Option<&Value>) -> std::result::Result<Protoco
         version if version.len() <= 128 => Err(Error::UnsupportedVersion(version.into())),
         _ => Err(Error::InvalidParams),
     }
+}
+
+fn local_intent(value: Value) -> Result<[u8; 32]> {
+    crate::wallet_state::unhex(&text(value)?)
+        .ok()
+        .filter(|key| *key != [0; 32])
+        .ok_or(CodecError::InvalidArguments)
 }
 
 fn param_object(params: Option<Value>) -> Result<Obj> {

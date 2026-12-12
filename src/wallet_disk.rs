@@ -530,6 +530,31 @@ impl Directory {
                 uncertain: true,
             })
     }
+    /// Complete the two reserved files of a local writer before publication of
+    /// its setup. A killed creator can leave an exact prefix at either leaf.
+    pub(crate) fn resume_local_creation(
+        &self,
+        owner: &[u8; 32],
+        snapshot: &[u8],
+    ) -> io::Result<()> {
+        if self.lock.0.metadata()?.len() != 0 {
+            return Err(invalid());
+        }
+        let mut sources = self.sources.lock().map_err(|_| invalid())?;
+        for (name, bytes) in [
+            ("owner.bootstrap", owner.as_slice()),
+            ("wallet.oliv", snapshot),
+        ] {
+            self.ensure_current()?;
+            self.verify_destination(&sources, name, true)?;
+            let held = resume_reserved_file(&self.path, self.owner, name, bytes, || {
+                self.ensure_current()
+            })?;
+            self.adopt_owned_source(&mut sources, name, held)?;
+        }
+        self.directory.sync_all()?;
+        self.ensure_current()
+    }
     pub fn publish(&self, bytes: &[u8], create_only: bool) -> Result<(), PublishError> {
         self.publish_with(bytes, create_only, || self.directory.sync_all())
     }
@@ -592,6 +617,57 @@ impl Directory {
                 uncertain: true,
             })
     }
+}
+
+/// Complete one immutable, exclusively reserved leaf. Consumers must remain
+/// gated until the caller commits its enclosing state. No second leaf carries
+/// these bytes, and an existing nonmatching prefix remains untouched.
+pub(crate) fn resume_reserved_file(
+    directory: &Path,
+    owner: u32,
+    name: &str,
+    expected: &[u8],
+    verify_scope: impl Fn() -> io::Result<()>,
+) -> io::Result<File> {
+    credential_output::CredentialName::new(name.to_owned())?;
+    verify_scope()?;
+    let path = directory.join(name);
+    let mut file = match fs::symlink_metadata(&path) {
+        Ok(metadata) => {
+            private_file(&metadata, owner)?;
+            let file = OpenOptions::new().read(true).write(true).open(&path)?;
+            if !same_read(&metadata, &check_named_leaf(&path, owner, &file)?) {
+                return Err(invalid());
+            }
+            file
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?,
+        Err(error) => return Err(error),
+    };
+    let before = check_named_leaf(&path, owner, &file)?;
+    if before.len() > expected.len() as u64 || before.nlink() != 1 {
+        return Err(invalid());
+    }
+    let mut prefix = vec![0; before.len() as usize];
+    let matching = file.read_exact(&mut prefix).is_ok() && expected.starts_with(&prefix);
+    prefix.fill(0);
+    std::hint::black_box(&mut prefix);
+    if !matching || !same_read(&before, &check_named_leaf(&path, owner, &file)?) {
+        return Err(invalid());
+    }
+    verify_scope()?;
+    // Newly created leaves may now be visible. The verified descriptor still
+    // has the original name and the caller retains the enclosing lease.
+    file.write_all(&expected[before.len() as usize..])?;
+    file.sync_all()?;
+    check_named_leaf(&path, owner, &file)?;
+    verify_scope()?;
+    Ok(file)
 }
 
 /// One bounded state file in an exclusively held, owner-private directory.

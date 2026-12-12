@@ -23,6 +23,7 @@ pub(super) fn load() -> io::Result<Vec<Vec<u8>>> {
 
 #[cfg(target_os = "linux")]
 mod ubuntu {
+    use crate::file_metadata::same_inode;
     use std::{
         collections::BTreeSet,
         ffi::OsString,
@@ -78,7 +79,7 @@ mod ubuntu {
         }
         let standard = fs::metadata(expected).map_err(|_| policy_changed())?;
         let chosen = fs::metadata(path).map_err(|_| policy_changed())?;
-        if standard.dev() == chosen.dev() && standard.ino() == chosen.ino() {
+        if same_inode(&standard, &chosen) {
             Ok(())
         } else {
             Err(policy_changed())
@@ -159,7 +160,7 @@ mod ubuntu {
         let bundle = certificate_bundle(|name| std::env::var_os(name))?;
         let bundle_metadata = fs::metadata(&bundle)?;
         let is_system_bundle = bundle == Path::new(BUNDLE)
-            || fs::metadata(BUNDLE).is_ok_and(|standard| same_file(&standard, &bundle_metadata));
+            || fs::metadata(BUNDLE).is_ok_and(|standard| same_inode(&standard, &bundle_metadata));
         let (active, _) = read_protected(&bundle, MAX_BUNDLE, is_system_bundle)?;
         let anchors = certificates(&active)?;
         let pins: BTreeSet<_> = anchors.iter().map(|der| sha256(der)).collect();
@@ -240,12 +241,8 @@ mod ubuntu {
         name == format!("{hash:08x}.0").as_bytes()
     }
 
-    fn same_file(first: &fs::Metadata, second: &fs::Metadata) -> bool {
-        first.dev() == second.dev() && first.ino() == second.ino()
-    }
-
     fn same_version(first: &fs::Metadata, second: &fs::Metadata) -> bool {
-        same_file(first, second)
+        same_inode(first, second)
             && first.ctime() == second.ctime()
             && first.ctime_nsec() == second.ctime_nsec()
     }

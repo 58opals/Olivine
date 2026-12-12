@@ -766,3 +766,198 @@ fn failed_unlock_publication_keeps_locked_context_and_no_tentative_key_authority
     assert!(auth::validate_owner_control(&wallet, &own, auth::OwnerControl::Status).is_ok());
     assert!(wallet.info().is_err());
 }
+
+#[test]
+fn local_payment_intent_reopens_the_original_journal_and_keeps_owner_review() {
+    use crate::{
+        local_protocol::{Command, PaymentPolicy, PolicyRequest, mcp::IntentOrigin},
+        wallet_state::hex,
+    };
+
+    let profile = Profile::Chipnet;
+    // Archived chain and accepted clock isolate fixture spending authority from live peers.
+    let mut fixture = Fixture::new(profile);
+    let now = fixture.sample(1_000_000_000);
+    let mut entropy = FixedEntropy::new();
+    let owner = owner(&mut fixture.wallet);
+    let mut command = request(profile, "no-change");
+    let revision = fixture.wallet.authority().unwrap().state.policy_revision;
+    fixture
+        .wallet
+        .runtime_effect(
+            ReadSession::Owner(&owner),
+            &Command::SetPaymentPolicy(PolicyRequest {
+                wallet_id: command.wallet_id,
+                request_key: [0x3e; 32],
+                expected_policy_revision: revision,
+                policy: PaymentPolicy::ApprovalRequired,
+            }),
+            Some(&fixture.store),
+            Some(&now),
+            &mut entropy,
+        )
+        .unwrap();
+
+    // Use the archived first allocation to exercise the writer's local-mode
+    // guards. The subprocess tests separately verify real enrollment and reservation.
+    let state = &fixture.wallet.authority().unwrap().state;
+    let allocation = state
+        .allocations
+        .iter()
+        .find(|row| row.index == 0 && row.chain == DerivationChain::Receive)
+        .unwrap();
+    let binding = state
+        .authority
+        .find_binding_by_digest(&allocation.binding_digest)
+        .unwrap();
+    let BindingResult::Operation { operation_id } = binding.result else {
+        panic!("first receive must have a retained operation");
+    };
+    let reserved = LocalReceive {
+        operation: operation_id,
+        request: binding.request_key,
+        hash: cashaddr::hash160(&allocation.public_key),
+    };
+    let principal = binding.principal_id;
+    fixture
+        .wallet
+        .configure_local_receive(reserved, principal)
+        .unwrap();
+
+    let origin = IntentOrigin::local([0x30; 32], command.request_key);
+    let other = IntentOrigin::local([0x30; 32], [0x32; 32]);
+    let mut prepared = Command::PreparePayment(command);
+    origin.scope(&mut prepared);
+    let Command::PreparePayment(scoped) = prepared else {
+        unreachable!()
+    };
+    command = scoped;
+    let client = agent(&mut fixture.wallet, &fixture.store, &now);
+    let admission = fixture
+        .wallet
+        .runtime_prepare_start(&client, command, &fixture.store, &now, &mut entropy)
+        .unwrap();
+    let PrepareAdmission::Planned(work) = admission else {
+        panic!("expected original quote");
+    };
+    let now = fixture.sample(2_000_000_000);
+    let operation = fixture
+        .wallet
+        .runtime_prepare_finish(&client, work, &fixture.store, &now, &mut entropy)
+        .unwrap();
+    let journal = fixture.scratch.0.join("w/wallet.oliv");
+    let original = fs::read(&journal).unwrap();
+
+    let other_client = agent(&mut fixture.wallet, &fixture.store, &now);
+    assert!(
+        matches!(fixture.wallet.runtime_prepare_start(&other_client, command, &fixture.store, &now, &mut entropy), Ok(PrepareAdmission::Retained(id)) if id == operation)
+    );
+    let conflict = PrepareRequest {
+        amount_sat: command.amount_sat + 1,
+        ..command
+    };
+    assert!(matches!(
+        fixture.wallet.runtime_prepare_start(
+            &other_client,
+            conflict,
+            &fixture.store,
+            &now,
+            &mut entropy
+        ),
+        Err(Error::RequestConflict)
+    ));
+
+    let effect = OperationRequest {
+        wallet_id: command.wallet_id,
+        operation_id: operation,
+        request_key: [0x3f; 32],
+    };
+    let mut wrong = Command::CancelOperation(effect);
+    other.scope(&mut wrong);
+    let Command::CancelOperation(wrong) = wrong else {
+        unreachable!()
+    };
+    assert!(matches!(
+        fixture.wallet.runtime_cancel(
+            ReadSession::Integration(&other_client),
+            wrong,
+            Some(&fixture.store),
+            Some(&now),
+            &mut entropy
+        ),
+        Err(Error::AuthorityUnavailable)
+    ));
+    assert!(
+        fs::read(&journal).unwrap() == original,
+        "duplicate and rejected effects did not publish"
+    );
+
+    let mut submit = Command::SubmitPayment(effect);
+    origin.scope(&mut submit);
+    let Command::SubmitPayment(submit) = submit else {
+        unreachable!()
+    };
+    assert_eq!(
+        fixture
+            .wallet
+            .runtime_submit_intent(&other_client, submit, &fixture.store, &now, &mut entropy)
+            .unwrap(),
+        operation
+    );
+    assert!(
+        fixture
+            .wallet
+            .runtime_sign_ready_start(&fixture.store, &now)
+            .unwrap()
+            .is_none()
+    );
+    let retained = fs::read(&journal).unwrap();
+    assert!(retained != original);
+    drop(fixture.wallet);
+    fixture.wallet = Wallet::open(&fixture.scratch.0.join("w"), profile).unwrap();
+    fixture
+        .wallet
+        .runtime_unlock(PASS, Some(fixture.store.chain()), &mut entropy)
+        .unwrap();
+    fixture
+        .wallet
+        .configure_local_receive(reserved, principal)
+        .unwrap();
+    let reopened = fs::read(&journal).unwrap();
+    let now = fixture.sample(3_000_000_000);
+    let replacement = agent(&mut fixture.wallet, &fixture.store, &now);
+    let lookup = ReadRequest::GetOperation {
+        wallet_id: command.wallet_id,
+        selector: OperationSelector::ByRequest {
+            effect_kind: EffectKind::SubmitPayment,
+            request_key: submit.request_key,
+        },
+    };
+    let session = ReadSession::Integration(&replacement);
+    let barrier = fixture
+        .wallet
+        .runtime_read_begin(session, Some(&fixture.store), Some(&now), &mut entropy)
+        .unwrap();
+    let record = fixture
+        .wallet
+        .project_read(session, Some(&fixture.store), &barrier, &lookup)
+        .unwrap()
+        .into_data();
+    let rendered = json::encode(&record, Limits::WIRE).unwrap();
+    assert!(
+        rendered
+            .windows(32)
+            .any(|value| value == hex(&operation).as_bytes())
+    );
+    assert_eq!(
+        fixture
+            .wallet
+            .runtime_submit_intent(&replacement, submit, &fixture.store, &now, &mut entropy)
+            .unwrap(),
+        operation
+    );
+    assert!(
+        fs::read(&journal).unwrap() == reopened,
+        "durable reply recovery did not repeat submission"
+    );
+}

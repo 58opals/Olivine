@@ -31,7 +31,7 @@ fn payment(wallet: &Wallet) -> &PaymentDetail {
     detail
 }
 struct Trace {
-    _scratch: Option<fixtures::Scratch>,
+    _scratch: Option<ScratchDirectory>,
     _ready_scratch: Option<pc::Scratch>,
     wallet: Wallet,
     store: ChainStore,

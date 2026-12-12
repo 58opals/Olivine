@@ -1646,3 +1646,58 @@ fn post_work_accepted_time_consumes_all_independent_boundary_rows() {
     }
     assert_eq!(count, 24);
 }
+
+#[test]
+fn local_cold_wake_with_a_backwards_clock_leaves_wallet_untouched() {
+    let profile = Profile::Chipnet;
+    let (scratch, store) = crate::wallet::payments::conformance::directory(profile, false);
+    let wallet = scratch.0.join("w");
+    let path = wallet.join("wallet.oliv");
+    let raw = fs::read(&path).unwrap();
+    let (mut header, plaintext) = decrypt_snapshot(profile, &raw);
+    let mut state = State::decode(&plaintext, &header).unwrap();
+    // Place a valid durable time floor beyond the host clock without
+    // changing the operating-system clock.
+    state.last_effect = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 3_600;
+    header.nonce = [0xf9; 24];
+    let plaintext = state.encode().unwrap();
+    State::decode(&plaintext, &header).unwrap();
+    let sealed = seal_snapshot(&header, &plaintext);
+    fs::write(&path, &sealed).unwrap();
+    fs::write(wallet.join(crate::runtime::LOCAL_MARKER), []).unwrap();
+    let material = wire::UnlockMaterial::from_raw(PASS.to_vec()).unwrap();
+    let mut locked = Wallet::open(&wallet, profile).unwrap();
+    assert!(matches!(
+        locked.runtime_unlock_local(PASS, Some(store.chain()), &mut FixtureEntropy::new()),
+        Err(wallet::Error::ClockBackwards)
+    ));
+    assert!(locked.is_locked());
+    drop(locked);
+
+    let reached = std::cell::Cell::new(false);
+    let rejected = Runtime::open_local(
+        Config {
+            profile,
+            state_dir: wallet.clone(),
+            peer: "127.0.0.1:0".parse().unwrap(),
+            headers: Some(store),
+        },
+        &material,
+        |_| {
+            reached.set(true);
+            true
+        },
+    );
+    assert!(rejected.is_err());
+    assert!(
+        !reached.get(),
+        "a stale wake must stop before writer admission"
+    );
+    assert!(fs::read(path).unwrap() == sealed);
+    assert!(!wallet.join("owner.sock").exists());
+    assert!(!wallet.join("agent.sock").exists());
+}

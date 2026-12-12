@@ -1,5 +1,6 @@
 //! A dedicated account exchange over an owner-controlled transport.
 
+pub(super) mod local;
 #[cfg(target_os = "macos")]
 pub(super) mod owner;
 mod platform;
@@ -289,6 +290,10 @@ impl Reservation {
         let (path, account) = seed
             .public_account(profile == Profile::Chipnet)
             .map_err(|_| BAD_RECORD)?;
+        Self::from_public(ids, path, account)
+    }
+
+    fn from_public(ids: [[u8; 16]; 3], path: AccountPath, account: PublicKey) -> Result<Self> {
         if !path.isolates_account()
             || ids.contains(&[0; 16])
             || ids[0] == ids[1]

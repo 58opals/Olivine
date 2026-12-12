@@ -1,9 +1,10 @@
 //! Permanent public fixture credentials; no public wallet/key enrollment is invoked.
 use super::read_sync_conformance::{
-    FixtureEntropy, PASS, Scratch, auth_entropy, bytes, checkpoint_store as chain_store,
-    client_proof, integration, monitor as start_monitor, open_locked_envelope, owner_session,
+    FixtureEntropy, PASS, auth_entropy, bytes, checkpoint_store as chain_store, client_proof,
+    integration, monitor as start_monitor, open_locked_envelope, owner_session,
 };
 use super::*;
+use crate::test_fixture::ScratchDirectory;
 use crate::{json, runtime_clock::ClockMonitor};
 use std::{
     fs,
@@ -145,7 +146,7 @@ fn after(
 #[test]
 fn endpoint_roles_locked_context_and_current_source_barriers() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::with_prefix("olivine-authority-conformance");
+        let scratch = ScratchDirectory::new("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, profile, false);
         let store = chain_store(&scratch.path("headers"), profile);
@@ -260,27 +261,31 @@ fn endpoint_roles_locked_context_and_current_source_barriers() {
         );
         assert!(wallet.authority().unwrap().proof.is_none());
         assert!(auth::validate_integration(&wallet, &store, &session, &sample, 4).is_ok());
-        let attempt = wallet
-            .auth_attempt_with(auth::AuthRole::Integration, &mut entropy, Instant::now())
-            .unwrap();
-        let pending = wallet
-            .integration_challenge_with(
-                attempt,
-                &store,
-                auth::IntegrationHello {
-                    principal_id: [0x11; 16],
-                    credential_generation: 2,
-                    client_nonce: [0x65; 32],
-                },
-                &sample,
-                &mut entropy,
-                ordinary_publish,
-            )
-            .unwrap();
-        let response = client_proof(
-            pending.challenge(),
-            &std::array::from_fn(|i| 0xe0 + i as u8),
-        );
+        let fresh_challenge = |wallet: &mut Wallet, entropy: &mut FixtureEntropy| {
+            let attempt = wallet
+                .auth_attempt_with(auth::AuthRole::Integration, entropy, Instant::now())
+                .unwrap();
+            let pending = wallet
+                .integration_challenge_with(
+                    attempt,
+                    &store,
+                    auth::IntegrationHello {
+                        principal_id: [0x11; 16],
+                        credential_generation: 2,
+                        client_nonce: [0x65; 32],
+                    },
+                    &sample,
+                    entropy,
+                    ordinary_publish,
+                )
+                .unwrap();
+            let response = client_proof(
+                pending.challenge(),
+                &std::array::from_fn(|i| 0xe0 + i as u8),
+            );
+            (pending, response)
+        };
+        let (pending, response) = fresh_challenge(&mut wallet, &mut entropy);
         let mut corrupted = source.clone();
         *corrupted.last_mut().unwrap() ^= 1;
         fs::write(path.join("wallet.oliv"), &corrupted).unwrap();
@@ -301,27 +306,7 @@ fn endpoint_roles_locked_context_and_current_source_barriers() {
         ));
         assert_eq!(fs::read(path.join("wallet.oliv")).unwrap(), corrupted);
         fs::write(path.join("wallet.oliv"), source).unwrap();
-        let attempt = wallet
-            .auth_attempt_with(auth::AuthRole::Integration, &mut entropy, Instant::now())
-            .unwrap();
-        let pending = wallet
-            .integration_challenge_with(
-                attempt,
-                &store,
-                auth::IntegrationHello {
-                    principal_id: [0x11; 16],
-                    credential_generation: 2,
-                    client_nonce: [0x65; 32],
-                },
-                &sample,
-                &mut entropy,
-                ordinary_publish,
-            )
-            .unwrap();
-        let response = client_proof(
-            pending.challenge(),
-            &std::array::from_fn(|i| 0xe0 + i as u8),
-        );
+        let (pending, response) = fresh_challenge(&mut wallet, &mut entropy);
         let header_bytes = fs::read(scratch.path("headers")).unwrap();
         let mut corrupted = header_bytes.clone();
         *corrupted.last_mut().unwrap() ^= 1;
@@ -541,7 +526,7 @@ fn assert_keyless_rotation(
 #[test]
 fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::with_prefix("olivine-authority-conformance");
+        let scratch = ScratchDirectory::new("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, profile, false);
         wallet.unlock(PASS).unwrap();
@@ -1106,7 +1091,7 @@ fn both_network_lifecycle_namespace_retirement_and_consumed_delivery() {
 #[test]
 fn a_new_rotation_at_expiry_persists_retirement_before_refusing() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::with_prefix("olivine-authority-conformance");
+        let scratch = ScratchDirectory::new("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, profile, false);
         wallet.unlock(PASS).unwrap();
@@ -1241,7 +1226,7 @@ fn non_authority(state: &State) -> json::Value {
 #[test]
 fn metadata_publication_preserves_only_existing_original_proof() {
     for mode in ["preserve", "before", "after", "receive", "cold"] {
-        let scratch = Scratch::with_prefix("olivine-authority-conformance");
+        let scratch = ScratchDirectory::new("olivine-authority-conformance");
         let path = scratch.path("wallet");
         let mut wallet = protected_fixture(&path, Profile::Mainnet, true);
         wallet.unlock(PASS).unwrap();
@@ -1413,7 +1398,7 @@ fn metadata_publication_preserves_only_existing_original_proof() {
 fn expiry_maintenance_publication_failures_preserve_receipts_and_error_types() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         for disclosure in [false, true] {
-            let scratch = Scratch::with_prefix("olivine-authority-conformance");
+            let scratch = ScratchDirectory::new("olivine-authority-conformance");
             let path = scratch.path("wallet");
             let mut wallet = protected_fixture(&path, profile, false);
             wallet.unlock(PASS).unwrap();
@@ -1560,7 +1545,7 @@ impl Entropy for CandidateEntropy {
 }
 #[test]
 fn invalid_credential_entropy_discloses_no_key_and_publishes_no_record() {
-    let scratch = Scratch::with_prefix("olivine-authority-conformance");
+    let scratch = ScratchDirectory::new("olivine-authority-conformance");
     let mut wallet = protected_fixture(&scratch.path("wallet"), Profile::Mainnet, false);
     wallet.unlock(PASS).unwrap();
     let mut ae = auth_entropy();

@@ -27,6 +27,7 @@ pub(crate) enum Kind {
     MonitorRecovery = 5,
     #[cfg(target_os = "macos")]
     OwnerUpdateIdentity = 6,
+    LocalOwnerVault = 7,
 }
 impl Kind {
     fn plaintext_limit(self) -> usize {
@@ -38,6 +39,7 @@ impl Kind {
             Self::MonitorRecovery => 8 * 1024,
             #[cfg(target_os = "macos")]
             Self::OwnerUpdateIdentity => 160,
+            Self::LocalOwnerVault => 8 * 1024,
         }
     }
 }
@@ -383,7 +385,10 @@ impl Header {
             (self.kind, self.plaintext_schema),
             (Kind::Snapshot, 1..=PAIRED_SNAPSHOT_SCHEMA)
                 | (Kind::Recovery, 1..=4)
-                | (Kind::CheckpointStage | Kind::CheckpointReleased, 1)
+                | (
+                    Kind::CheckpointStage | Kind::CheckpointReleased | Kind::LocalOwnerVault,
+                    1
+                )
         )
     }
     pub fn parse(bytes: &[u8], profile: Profile, kind: Kind) -> Result<Self, Error> {
@@ -455,6 +460,7 @@ impl Key {
             Kind::MonitorRecovery => b"olivine/custody/v1/monitor-recovery\0",
             #[cfg(target_os = "macos")]
             Kind::OwnerUpdateIdentity => b"olivine/custody/v1/owner-update-identity\0",
+            Kind::LocalOwnerVault => b"olivine/custody/v1/local-owner-vault\0",
         };
         let mut info = label.to_vec();
         info.extend_from_slice(&network(header.profile).to_le_bytes());

@@ -1,9 +1,9 @@
 //! Shared bounded regular-file input for offline recovery creators.
 
+use crate::file_metadata::same_node;
 use std::{
     fs::{self, File, Metadata},
     io::{self, Read},
-    os::unix::fs::MetadataExt,
     path::Path,
 };
 
@@ -14,10 +14,7 @@ fn invalid() -> io::Error {
 }
 
 fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    left.is_file()
-        && right.is_file()
-        && (left.dev(), left.ino(), left.uid(), left.mode())
-            == (right.dev(), right.ino(), right.uid(), right.mode())
+    left.is_file() && right.is_file() && same_node(left, right)
 }
 
 fn bounded(reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {

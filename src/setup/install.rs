@@ -2,6 +2,7 @@
 
 use super::{Result, connection::shell_quote, layout::PrivateDirectory, output};
 use crate::{
+    file_metadata::same_inode,
     hash::{Sha256, sha256},
     json::{self, Limits, Value},
     macos_paths::MacLocations,
@@ -358,7 +359,7 @@ fn open_archive(path: &Path) -> Result<File> {
 }
 
 fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
-    a.is_file() && b.is_file() && a.dev() == b.dev() && a.ino() == b.ino()
+    a.is_file() && b.is_file() && same_inode(a, b)
 }
 
 fn check_archive_identity(path: &Path, held: &File) -> Result<()> {

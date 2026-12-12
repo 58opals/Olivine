@@ -5,6 +5,9 @@ use crate::wallet::EffectKind;
 
 type Field = (&'static str, fn() -> Value);
 
+pub(super) const INTENT_REQUEST_KEY: &str = "intent_request_key";
+const INTENT: Field = (INTENT_REQUEST_KEY, || hex_schema(wire::REQUEST_KEY_BYTES));
+
 const WALLET_ID: Field = (wire::WALLET_ID, identifier_schema);
 const ACCOUNT_ID: Field = (wire::ACCOUNT_ID, identifier_schema);
 const OPERATION_ID: Field = (wire::OPERATION_ID, identifier_schema);
@@ -123,7 +126,7 @@ pub(super) fn contains(name: &str) -> bool {
     TOOLS.iter().any(|(tool, _, _)| *tool == name)
 }
 
-pub(super) fn list(modern: bool) -> Value {
+pub(super) fn list(modern: bool, local: bool) -> Value {
     let tools = TOOLS
         .iter()
         .map(|(name, description, schema)| {
@@ -136,10 +139,30 @@ pub(super) fn list(modern: bool) -> Value {
                 }
                 _ => (*description).into(),
             };
+            let (description, schema) = if local {
+                match *name {
+                    "prepare_payment" => (format!("{description} Keep its request_key as the intent_request_key for this payment."), schema.value()),
+                    "submit_payment" | "cancel_operation" => (
+                        format!("{description} Set intent_request_key to the original prepare_payment request_key for this operation."),
+                        closed_schema(&[WALLET_ID, OPERATION_ID, REQUEST_KEY, INTENT], &[]),
+                    ),
+                    "get_operation" => (
+                        "Look up the original prepare_payment by its saved request_key. For a payment lookup by operation_id, or by a submit or cancel request_key, also pass the original prepare_payment key as intent_request_key. For receive and synchronization lookups, omit it.".into(),
+                        schema.operation_lookup(&[INTENT]),
+                    ),
+                    "request_funding_address" => (
+                        "Get the original reserved first receive address after verified owner completion and current funding readiness. Save the request key and reuse it if the reply is pending or lost.".into(),
+                        schema.value(),
+                    ),
+                    _ => (description, schema.value()),
+                }
+            } else {
+                (description, schema.value())
+            };
             let mut fields = vec![
                 ("name", string(*name)),
                 ("description", string(description)),
-                ("inputSchema", schema.value()),
+                ("inputSchema", schema),
             ];
             if modern {
                 let read_only = matches!(
@@ -168,17 +191,21 @@ impl InputSchema {
     fn value(&self) -> Value {
         match self {
             Self::Fields(required, optional) => closed_schema(required, optional),
-            Self::OperationLookup => object([
-                ("type", string("object")),
-                (
-                    "oneOf",
-                    Value::Array(vec![
-                        closed_schema(&[WALLET_ID, OPERATION_ID], &[]),
-                        closed_schema(&[WALLET_ID, EFFECT_KIND, REQUEST_KEY], &[]),
-                    ]),
-                ),
-            ]),
+            Self::OperationLookup => self.operation_lookup(&[]),
         }
+    }
+
+    fn operation_lookup(&self, optional: &[Field]) -> Value {
+        object([
+            ("type", string("object")),
+            (
+                "oneOf",
+                Value::Array(vec![
+                    closed_schema(&[WALLET_ID, OPERATION_ID], optional),
+                    closed_schema(&[WALLET_ID, EFFECT_KIND, REQUEST_KEY], optional),
+                ]),
+            ),
+        ])
     }
 }
 

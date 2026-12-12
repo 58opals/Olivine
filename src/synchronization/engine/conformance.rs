@@ -6,38 +6,17 @@ use crate::test_fixture::archived_wallet::{
 };
 use crate::{
     custody::{Header, Key, Kind},
+    test_fixture::ScratchDirectory,
     wallet_disk::Directory,
 };
-use std::{
-    fs,
-    sync::atomic::{AtomicU64, Ordering},
-};
-static NEXT: AtomicU64 = AtomicU64::new(0);
+use std::fs;
+const SCRATCH_PREFIX: &str = "olivine-receipt-engine";
 const PASS: &[u8] = b"olivine synthetic passphrase";
 mod directory;
 mod https;
 pub(crate) mod m4e;
 mod reconciliation;
 pub(crate) mod retry;
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        use std::os::unix::fs::PermissionsExt;
-        let p = std::env::temp_dir().join(format!(
-            "olivine-receipt-engine-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&p).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(p)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 fn bytes(h: &str) -> Vec<u8> {
     h.trim()
         .as_bytes()
@@ -79,7 +58,7 @@ fn original_receipt_time_anchor_and_effect_floor_are_independent() {
         .skip(1)
     {
         let c: Vec<_> = line.split('\t').collect();
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         let (mut wallet, mut store, utc) = fixture(&scratch.0);
         let start = Instant::now();
         let duration = |s: &str| Duration::from_nanos(s.parse().unwrap());
@@ -182,7 +161,7 @@ fn original_receipt_time_anchor_and_effect_floor_are_independent() {
 }
 #[test]
 fn stale_cursor_and_scan_position_refuse_before_engine_store_mutation() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let (mut wallet, mut store, utc) = fixture(&scratch.0);
     // Use the real private acceptance sample rather than an OS refresh against
     // this old historical anchor.
@@ -253,7 +232,7 @@ fn completion(work: &Work) -> Completion {
 
 #[test]
 fn pending_start_resumes_headers_without_requesting_a_historical_body() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let root = &scratch.0;
     let wallet_path = root.join("wallet");
     let headers_path = root.join("headers");
@@ -348,7 +327,7 @@ fn pending_start_resumes_headers_without_requesting_a_historical_body() {
 
 #[test]
 fn work_identity_lease_deadline_and_lifecycle_are_enforced_at_actual_engine_boundaries() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let (mut wallet, mut store, _) = fixture(&scratch.0);
     let mut clock = ClockMonitor::new(wallet.effect_floor().unwrap()).unwrap();
     let mut run = SyncRun::new(
@@ -469,7 +448,7 @@ fn work_identity_lease_deadline_and_lifecycle_are_enforced_at_actual_engine_boun
 #[test]
 fn changed_sources_and_old_terminal_never_apply_or_mint_new_evidence() {
     for source in ["wallet", "headers", "old-terminal"] {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         let (mut wallet, mut store, utc) = fixture(&scratch.0);
         let start = Instant::now();
         let mut clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), start).unwrap();
@@ -530,7 +509,7 @@ fn changed_sources_and_old_terminal_never_apply_or_mint_new_evidence() {
 }
 #[test]
 fn matching_complete_body_uses_new_receive_frontier_and_then_rejects_duplicate_position() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let (mut wallet, mut store, utc) = fixture_with(&scratch.0, true);
     let start = Instant::now();
     let mut clock = ClockMonitor::start_at(utc, Some(Duration::from_secs(utc)), start).unwrap();

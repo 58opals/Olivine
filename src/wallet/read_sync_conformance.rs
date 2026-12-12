@@ -5,39 +5,15 @@ pub(super) use crate::test_fixture::{
     archived_wallet::{archived_store as store, checkpoint_store},
     trimmed_hex_pairs as bytes,
 };
-use crate::{json, runtime_clock::ClockMonitor};
+use crate::{json, runtime_clock::ClockMonitor, test_fixture::ScratchDirectory};
 use std::{
     fs,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    path::Path,
     time::{Duration, Instant},
 };
 pub(super) const PASS: &[u8] = b"olivine synthetic passphrase";
-static NEXT: AtomicU64 = AtomicU64::new(0);
-pub(super) struct Scratch(PathBuf);
-impl Scratch {
-    pub(super) fn new() -> Self {
-        Self::with_prefix("olivine-read-sync-conformance")
-    }
-    pub(super) fn with_prefix(prefix: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!(
-            "{prefix}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(path)
-    }
-    pub(super) fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
+pub(super) fn scratch_directory() -> ScratchDirectory {
+    ScratchDirectory::new("olivine-read-sync-conformance")
 }
 
 pub(super) struct FixtureEntropy {
@@ -341,7 +317,7 @@ fn both_network_exact_read_json_preserves_null_subsets_pages_and_final_freshness
     let mut checked = 0;
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         for partial in [false, true] {
-            let scratch = Scratch::new();
+            let scratch = scratch_directory();
             let path = scratch.path("wallet");
             let (mut wallet, utc) = protected_fixture(&path, profile, partial);
             let store = store(&scratch.path("headers"), profile);
@@ -452,7 +428,7 @@ pub(super) fn protected_extra(path: &Path, profile: Profile, variant: &str) -> (
 fn current_zero_is_known_zero_and_empty_pages_are_not_unknown() {
     let mut count = 0;
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = scratch_directory();
         let (mut wallet, utc) = protected_extra(&scratch.path("wallet"), profile, "zero");
         let store = store(&scratch.path("headers"), profile);
         let (mut clock, start) = monitor(utc);
@@ -503,7 +479,7 @@ fn exact_operations_keep_origin_scope_and_all_five_refused_selectors() {
     let mut cases = 0;
     let mut refusals = 0;
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = scratch_directory();
         let (mut wallet, utc) = protected_fixture(&scratch.path("wallet"), profile, false);
         let store = store(&scratch.path("headers"), profile);
         let (mut clock, start) = monitor(utc);
@@ -733,7 +709,7 @@ fn exact_operations_keep_origin_scope_and_all_five_refused_selectors() {
 }
 #[test]
 fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
-    let scratch = Scratch::new();
+    let scratch = scratch_directory();
     let path = scratch.path("wallet");
     let (mut wallet, utc) = protected_fixture(&path, Profile::Mainnet, false);
     let store = store(&scratch.path("headers"), Profile::Mainnet);
@@ -931,7 +907,7 @@ fn final_read_reprojects_age_and_rejects_metadata_or_authority_changes() {
 fn effect_only_grants_can_lookup_their_own_receipts_without_read_capability() {
     let mut checked = 0;
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = scratch_directory();
         let (mut wallet, utc) = protected_fixture(&scratch.path("wallet"), profile, false);
         let store = store(&scratch.path("headers"), profile);
         let (mut clock, start) = monitor(utc);
@@ -1260,7 +1236,7 @@ fn detached_loopback_keeps_owner_available_and_rechecks_origin_before_applying()
         (Profile::Mainnet, "disconnect"),
         (Profile::Chipnet, "metadata"),
     ] {
-        let scratch = Scratch::new();
+        let scratch = scratch_directory();
         let (mut wallet, utc) = protected_receive_covered_fixture(&scratch.path("wallet"), profile);
         let mut store = store(&scratch.path("headers"), profile);
         let (mut literal_clock, start) = monitor(utc);
@@ -1442,7 +1418,7 @@ fn detached_loopback_keeps_owner_available_and_rechecks_origin_before_applying()
 #[test]
 fn cold_owner_metadata_has_no_header_handle_but_data_and_integration_reads_require_it() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = scratch_directory();
         let (mut wallet, utc) = protected_fixture(&scratch.path("wallet"), profile, false);
         let store = store(&scratch.path("headers"), profile);
         let (mut clock, start) = monitor(utc);

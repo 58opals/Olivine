@@ -545,14 +545,45 @@ mod tests {
 
     #[test]
     fn presentation_restart_recovers_only_the_stale_socket() {
-        use std::os::unix::fs::symlink;
+        use std::{os::unix::fs::symlink, time::Instant};
+
+        const LISTENER: &str = "OLIVINE_TEST_PRESENTATION_LISTENER";
+        if let Some(path) = std::env::var_os(LISTENER) {
+            let path = PathBuf::from(path);
+            let _listener = UnixListener::bind(&path).unwrap();
+            fs::write(path.with_extension("ready"), []).unwrap();
+            assert_eq!(io::stdin().read(&mut [0]).unwrap(), 0);
+            return;
+        }
 
         let scratch = crate::test_fixture::ScratchDirectory::new("owner-restart");
         let path = scratch.path("s");
-        let active = UnixListener::bind(&path).unwrap();
+        // A sibling spawn in the test runner can inherit its descriptors
+        // until exec. Wait for the actual listener process to exit to prove
+        // the stale case, just as the supervisor's lifecycle requires.
+        let mut active = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "setup::agent_enrollment::owner::launch::tests::presentation_restart_recovers_only_the_stale_socket",
+            ])
+            .env(LISTENER, &path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + WAIT;
+        while !path.with_extension("ready").exists() {
+            assert!(
+                active.try_wait().unwrap().is_none(),
+                "listener exited before it was ready"
+            );
+            assert!(Instant::now() < deadline, "listener was not ready");
+            thread::sleep(Duration::from_millis(5));
+        }
         assert!(presentation_pair(&path).is_err());
         assert!(fs::symlink_metadata(&path).unwrap().file_type().is_socket());
-        drop(active);
+        drop(active.stdin.take());
+        assert!(active.wait().unwrap().success());
         let (front, back) = presentation_pair(&path).unwrap();
         assert!(!path.exists());
         assert!(verify_end(front.as_fd(), &path, End::Presentation).is_ok());

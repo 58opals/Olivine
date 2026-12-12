@@ -18,6 +18,18 @@ Add a server with an available name and **STDIO** transport. Enter the returned 
 
 Verify live access in the intended connection. Call `list_wallets` and `list_accounts`, then compare the wallet and account IDs with `expected_identity` from `setup dedicated` or `setup prepare`, or with the IDs from onboarding or owner `setup status`. When the host exposes `initialize`, compare `serverInfo.version` with `--version` from the verified executable. Use `get_sync_status` and `get_balance` for coverage and funds. A fresh offline wallet has incomplete coverage, unavailable balances and blocked spending. [Check coverage and balances](#inspect-status-and-coverage)
 
+## Use a delegated local registration
+
+For the opt-in delegated local wallet, register the exact command and argument array returned by `setup launcher --directory "$WALLET_DIR" --client mcp --format json`. The connection pin is required and can be stored in the host entry. The bridge reads its integration credential from private local storage. Leave credentials, owner material, and environment overrides out of the registration. Concurrent clients under the same login use one writer. Access to the registration covers the eligible account for every participating client. A session or conversation identifier supplies no authorization. [Enroll and manage the delegated wallet](Install.md#opt-in-to-a-delegated-local-wallet)
+
+Use `list_wallets` and `list_accounts` from the intended client to verify authenticated access to the selected wallet and account. For first funding, use `request_funding_address` and retain the request and operation ID. On this registration it resolves the original receive reservation. A `fundingNotReady` result omits the address. The original reservation remains withheld from low-level receive replay and lookup until the funding checks pass. Keep the same request key after a lost reply. A successful identity check establishes connectivity. Independent chain and payment-route checks are required before funding.
+
+For `prepare_payment`, save the recipient, amount, limits and generated `request_key` before sending. That original key identifies the preparation. When submitting or cancelling, provide the retained `operation_id`, the original preparation key as `intent_request_key`, and a separately generated `request_key` for the submit or cancel effect. For a payment lookup by operation ID, supply the preparation key as `intent_request_key`. A lookup by the original `prepare_payment` key uses that key directly. A lookup by a submit or cancel key also requires `intent_request_key`. Receive and synchronization lookups omit it. The tool schemas advertise these fields on both MCP protocol versions.
+
+Use the exact method, operation, intent key and other arguments after a lost reply. A changed payload under the same effect key conflicts. A decision or reply associated with a different payment operation cannot authorize this one. Under `--review owner`, a submission request waits for an owner decision on the retained preview. In the owner terminal, use `setup local-enrollment-payment` with the operation ID, then `setup local-enrollment-approve` or `setup local-enrollment-reject` with that operation ID, the reviewed preview digest and a separately saved decision key. These owner commands take the raw vault password on a protected input pipe. A host confirmation alone supplies no Olivine owner approval. Under `--review full-delegation`, the local registration permits signing once the wallet's ordinary payment prerequisites pass.
+
+After restart, inspect the original payment operation before attempting another payment. Unsubmitted work may have closed, and admitted or uncertain liabilities remain in the journal. After an executable upgrade, launch fresh stdio sessions using the original entry. Revocation or expiry prevents use from both existing and new clients. [Restart, revoke or upgrade](Install.md#restart-revoke-or-upgrade-a-delegated-wallet)
+
 ## Understand connection and wallet state
 
 | Observation | Next action |
@@ -122,7 +134,7 @@ A legacy `2025-11-25` client waits for the `initialize` reply before sending `no
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 ```
 
-Both modes advertise the same fourteen tool names and argument schemas. Modern discovery and tool annotations describe capabilities. A successful wallet call depends on the current grant and a fresh authenticated exchange. [Legacy stdio](LocalProtocol.md#mcp-2025-11-25-profile) · [Modern stdio](LocalProtocol.md#mcp-2026-07-28-profile)
+Both protocol versions advertise fourteen tool names. The registration selects the argument schemas, including the delegated local payment fields where applicable. Modern discovery and tool annotations describe capabilities. A successful wallet call depends on the current grant and a fresh authenticated exchange. [Legacy stdio](LocalProtocol.md#mcp-2025-11-25-profile) · [Modern stdio](LocalProtocol.md#mcp-2026-07-28-profile)
 
 ## Inspect status and coverage
 

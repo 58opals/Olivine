@@ -216,7 +216,7 @@ fn completion_requires_actual_start_terminal_success_and_preserves_original_samp
             RunPurpose::Passive { resume: None },
             RunPurpose::Receive,
         ] {
-            let scratch = Scratch::new();
+            let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
             let network = if profile == Profile::Mainnet {
                 "mainnet"
             } else {
@@ -295,7 +295,7 @@ fn completion_requires_actual_start_terminal_success_and_preserves_original_samp
 #[test]
 fn nonterminal_stale_incomplete_and_failed_finishes_never_mint_completion() {
     for scenario in ["nonterminal", "stale", "incomplete", "failed", "no-start"] {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         // The partial scan belongs to the same real validated selected graph
         // as protected()'s Store. The synthetic 970901 discovery fixture needs
         // its owning conditional graph and cannot be paired with this Store.
@@ -393,7 +393,7 @@ fn nonterminal_stale_incomplete_and_failed_finishes_never_mint_completion() {
 fn actual_named_start_selects_owner_target_after_ordinary_budget_is_exhausted() {
     let operation = std::array::from_fn(|i| 0xa0 + i as u8);
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         let network = if profile == Profile::Mainnet {
             "mainnet"
         } else {

@@ -34,7 +34,7 @@ fn mainnet_https_requires_relay_and_a_post_scan_tip_check_for_spending_proof() {
         (true, false, false),
         (true, true, true),
     ] {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         let (mut wallet, mut store, utc) = fixture(&scratch.0);
         let instant = Instant::now();
         let time = Some(Duration::from_secs(utc));
@@ -102,7 +102,7 @@ fn mainnet_https_first_receive_requires_the_starting_body_and_a_new_tip_check() 
         wallet::{OsEntropy, ReadSession, ReceiveRequest},
     };
 
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let profile = Profile::Mainnet;
     let context = context_headers(profile);
     let raw = bytes(include_str!(
@@ -261,7 +261,7 @@ fn mainnet_https_first_receive_requires_the_starting_body_and_a_new_tip_check() 
 fn mainnet_https_refuses_a_pending_scan_start_for_a_payment_wallet() {
     use crate::wallet::{Enrollment, IntegrationHello, ReceiveRequest};
 
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let profile = Profile::Mainnet;
     let context = context_headers(profile);
     let mut store = ChainStore::create(&scratch.0.join("headers"), profile, &context).unwrap();
@@ -369,7 +369,7 @@ fn respond(
 
 #[test]
 fn mainnet_https_publishes_history_only_with_a_valid_continuation() {
-    let scratch = Scratch::new();
+    let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
     let profile = Profile::Mainnet;
     let context = context_headers(profile);
     let headers_path = scratch.0.join("headers");
@@ -490,7 +490,7 @@ fn https_scan_needs_a_new_tip_check_even_when_the_body_budget_is_exactly_spent()
     )
     .unwrap();
     for max_header_batches in [1, 2] {
-        let scratch = Scratch::new();
+        let scratch = ScratchDirectory::new(SCRATCH_PREFIX);
         let mut store =
             ChainStore::create(&scratch.0.join("headers"), Profile::Chipnet, &context).unwrap();
         let mut wallet = Wallet::create(&scratch.0.join("wallet"), Profile::Chipnet, PASS).unwrap();

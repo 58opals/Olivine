@@ -775,6 +775,16 @@ impl Wallet {
     pub fn owner_auth_attempt(&mut self) -> Result<AuthAttempt> {
         self.auth_attempt_with(AuthRole::Owner, &mut OsEntropy, Instant::now())
     }
+
+    pub(crate) fn local_owner_session(&mut self) -> Result<OwnerSession> {
+        let key = owner_key(self)?;
+        let attempt = self.owner_auth_attempt()?;
+        let pending = self.owner_challenge(attempt, fresh_client_nonce()?)?;
+        let response = pending
+            .challenge()
+            .client_proof_after_server_check(&key.0)?;
+        self.authenticate_owner(pending, response)
+    }
     pub fn integration_auth_attempt(&mut self) -> Result<AuthAttempt> {
         self.auth_attempt_with(AuthRole::Integration, &mut OsEntropy, Instant::now())
     }

@@ -7,13 +7,13 @@ use crate::{
     contextual::Profile,
     hash::sha256,
     local_client::{self, ClientError, IntegrationCredentials},
-    local_protocol::{Command, RefusalCode, Request},
+    local_protocol::{Command, RefusalCode, Reply, Request},
     runtime::EmbeddedClient,
     runtime_client::{
         self, BridgeControl, BridgeExchangeError, ConnectionTarget, IntegrationCredentialFile,
         VerifiedIntegrationReply,
     },
-    wallet::{OperationSelector, ReadRequest},
+    wallet::{EffectKind, OperationRequest, OperationSelector, ReadRequest},
 };
 use std::{
     io::{self, Write},
@@ -63,7 +63,7 @@ struct Subscription {
 }
 
 enum ReplyKind {
-    Tool,
+    Tool(Option<[u8; 32]>),
     Resource(Resource),
     Subscribe(Resource),
 }
@@ -78,12 +78,39 @@ struct Flight {
 struct CallJob {
     request: Request,
     frame: [u8; 32],
+    intent: Option<[u8; 32]>,
     call: Arc<Call>,
 }
 
 type Cancellation = (Arc<Call>, [u8; 32]);
 type Credential = dyn Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync;
 pub(crate) type AuthorizeFrame = dyn Fn([u8; 32]) -> Option<IntentOrigin> + Send + Sync;
+
+pub(crate) struct LocalConnection {
+    pub(crate) scope: [u8; 32],
+    pub(crate) check: Box<dyn Fn() -> bool + Send + Sync>,
+    pub(crate) wake: Box<dyn Fn() -> bool + Send + Sync>,
+}
+
+#[derive(Default)]
+enum Access {
+    #[default]
+    Ordinary,
+    Protected(Box<AuthorizeFrame>),
+    Local(LocalConnection),
+}
+
+impl Access {
+    fn origin(&self, frame: [u8; 32], intent: Option<[u8; 32]>) -> Option<IntentOrigin> {
+        match self {
+            Self::Ordinary => None,
+            Self::Protected(authorize) => authorize(frame),
+            Self::Local(settings) => {
+                intent.map(|intent| IntentOrigin::local(settings.scope, intent))
+            }
+        }
+    }
+}
 
 struct Bridge {
     directory: PathBuf,
@@ -92,7 +119,7 @@ struct Bridge {
     recovery_generation: [u8; 16],
     credential: Box<Credential>,
     embedded: Option<EmbeddedClient>,
-    authorize: Option<Box<AuthorizeFrame>>,
+    access: Access,
 }
 
 impl Bridge {
@@ -102,52 +129,139 @@ impl Bridge {
         origin: Option<IntentOrigin>,
         control: BridgeControl<'_>,
     ) -> Exchange {
-        if self.authorize.is_none() {
+        if matches!(self.access, Access::Ordinary) {
             return self.call(request, control);
         }
-        let origin = origin.ok_or(BridgeExchangeError::Unavailable)?;
-        origin.scope(&mut request.command);
-        if let Command::SubmitPayment(operation) | Command::CancelOperation(operation) =
-            &request.command
-        {
-            let preliminary = self.call(
-                Request {
-                    id: request.id.clone(),
-                    command: Command::Read(ReadRequest::GetOperation {
-                        wallet_id: operation.wallet_id,
-                        selector: OperationSelector::ById(operation.operation_id),
-                    }),
-                },
-                BridgeControl {
-                    stopped: control.stopped,
-                    claim_application: &|| !(control.stopped)(),
-                },
-            )?;
-            if !origin.owns_payment(preliminary.reply(), operation.operation_id) {
-                return Err(BridgeExchangeError::Unavailable);
-            }
+        let local = matches!(self.access, Access::Local(_));
+        let scoped = match &request.command {
+            Command::PreparePayment(_) => true,
+            Command::SubmitPayment(_) | Command::CancelOperation(_) => true,
+            Command::Read(ReadRequest::GetOperation {
+                selector: OperationSelector::ByRequest { effect_kind, .. },
+                ..
+            }) => !matches!(
+                effect_kind,
+                EffectKind::CreateReceiveRequest | EffectKind::SynchronizeAccount
+            ),
+            _ => false,
+        };
+        if !local || scoped {
+            origin
+                .ok_or(BridgeExchangeError::Unavailable)?
+                .scope(&mut request.command);
         }
-        let lookup = matches!(
-            request.command,
-            Command::Read(ReadRequest::GetOperation { .. })
-        );
+        let reply_binding = match &request.command {
+            Command::SubmitPayment(operation) | Command::CancelOperation(operation) => {
+                self.authorize_operation(&request, operation, origin, control.stopped)?;
+                if local {
+                    ReplyBinding::Operation(operation.operation_id)
+                } else {
+                    ReplyBinding::Unchecked
+                }
+            }
+            Command::PreparePayment(payment) if local => {
+                ReplyBinding::Prepared(payment.request_key)
+            }
+            Command::Read(ReadRequest::GetOperation { selector, .. }) if local => {
+                ReplyBinding::LocalLookup(match selector {
+                    OperationSelector::ById(id) => Some(*id),
+                    OperationSelector::ByRequest { .. } => None,
+                })
+            }
+            Command::Read(ReadRequest::GetOperation { .. }) => ReplyBinding::ProtectedLookup,
+            _ => ReplyBinding::Unchecked,
+        };
         let reply = self.call(request, control)?;
-        if lookup && !origin.allows_lookup(reply.reply()) {
+        if !reply_binding.accepts(origin, reply.reply()) {
             return Err(BridgeExchangeError::Unavailable);
         }
         Ok(reply)
     }
 
+    fn authorize_operation(
+        &self,
+        request: &Request,
+        operation: &OperationRequest,
+        origin: Option<IntentOrigin>,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(), BridgeExchangeError> {
+        let preliminary = self.call(
+            Request {
+                id: request.id.clone(),
+                command: Command::Read(ReadRequest::GetOperation {
+                    wallet_id: operation.wallet_id,
+                    selector: OperationSelector::ById(operation.operation_id),
+                }),
+            },
+            BridgeControl {
+                stopped,
+                claim_application: &|| !stopped(),
+            },
+        )?;
+        if !origin
+            .is_some_and(|origin| origin.owns_payment(preliminary.reply(), operation.operation_id))
+        {
+            return Err(BridgeExchangeError::Unavailable);
+        }
+        Ok(())
+    }
+
     fn call(&self, request: Request, control: BridgeControl<'_>) -> Exchange {
-        runtime_client::bridge_integration_with(
-            ConnectionTarget::for_wallet(&self.directory, self.embedded.as_ref()),
+        let send = |request, control| {
+            runtime_client::bridge_integration_with(
+                ConnectionTarget::for_wallet(&self.directory, self.embedded.as_ref()),
+                self.profile,
+                self.wallet_id,
+                self.recovery_generation,
+                || (self.credential)(&self.directory),
+                request,
+                control,
+            )
+        };
+        let Access::Local(local) = &self.access else {
+            return send(request, control);
+        };
+        if !(local.check)() {
+            return Err(BridgeExchangeError::Unavailable);
+        }
+        runtime_client::bridge_integration_local(
+            &self.directory,
             self.profile,
-            self.wallet_id,
-            self.recovery_generation,
+            (self.wallet_id, self.recovery_generation),
             || (self.credential)(&self.directory),
             request,
-            control,
+            BridgeControl {
+                stopped: control.stopped,
+                claim_application: &|| (local.check)() && (control.claim_application)(),
+            },
+            || (local.check)() && (local.wake)(),
         )
+    }
+}
+
+// Keep the association required of a reply after moving the request to the writer.
+enum ReplyBinding {
+    Unchecked,
+    Prepared([u8; 32]),
+    Operation([u8; 16]),
+    LocalLookup(Option<[u8; 16]>),
+    ProtectedLookup,
+}
+
+impl ReplyBinding {
+    fn accepts(self, origin: Option<IntentOrigin>, reply: &Reply) -> bool {
+        match self {
+            Self::Unchecked => true,
+            Self::Prepared(key) => {
+                reply.error().is_some() || IntentOrigin::prepared_key(reply) == Some(key)
+            }
+            Self::Operation(id) => match reply.error() {
+                Some(error) => error.operation_id.is_none_or(|operation| operation == id),
+                None => origin.is_some_and(|origin| origin.owns_payment(reply, id)),
+            },
+            Self::LocalLookup(id) => IntentOrigin::local_lookup(origin, id, reply),
+            Self::ProtectedLookup => origin.is_some_and(|origin| origin.allows_lookup(reply)),
+        }
     }
 }
 
@@ -188,7 +302,7 @@ pub fn run_stdio(
         wallet_id,
         recovery_generation,
         None,
-        None,
+        Access::Ordinary,
         |_| local_client::integration_credentials(),
     )
 }
@@ -220,33 +334,50 @@ pub(crate) fn run_stdio_with_credential_file_via(
     credential: IntegrationCredentialFile,
     embedded: Option<EmbeddedClient>,
 ) -> io::Result<()> {
-    run_stdio_bound(
-        directory,
-        profile,
-        wallet_id,
-        recovery_generation,
-        credential,
-        embedded,
-        None,
-    )
-}
-
-pub(crate) fn run_stdio_bound(
-    directory: PathBuf,
-    profile: Profile,
-    wallet_id: [u8; 16],
-    recovery_generation: [u8; 16],
-    credential: IntegrationCredentialFile,
-    embedded: Option<EmbeddedClient>,
-    authorize: Option<Box<AuthorizeFrame>>,
-) -> io::Result<()> {
     run_stdio_with(
         directory,
         profile,
         wallet_id,
         recovery_generation,
         embedded,
-        authorize,
+        Access::Ordinary,
+        move |state| credential.read(state),
+    )
+}
+
+pub(crate) fn run_stdio_protected(
+    directory: PathBuf,
+    profile: Profile,
+    wallet_id: [u8; 16],
+    recovery_generation: [u8; 16],
+    credential: IntegrationCredentialFile,
+    authorize: Box<AuthorizeFrame>,
+) -> io::Result<()> {
+    run_stdio_with(
+        directory,
+        profile,
+        wallet_id,
+        recovery_generation,
+        None,
+        Access::Protected(authorize),
+        move |state| credential.read(state),
+    )
+}
+
+pub(crate) fn run_stdio_local(
+    directory: PathBuf,
+    profile: Profile,
+    ids: [[u8; 16]; 3],
+    credential: IntegrationCredentialFile,
+    connection: LocalConnection,
+) -> io::Result<()> {
+    run_stdio_with(
+        directory,
+        profile,
+        ids[0],
+        ids[1],
+        None,
+        Access::Local(connection),
         move |state| credential.read(state),
     )
 }
@@ -257,11 +388,12 @@ fn run_stdio_with(
     wallet_id: [u8; 16],
     recovery_generation: [u8; 16],
     embedded: Option<EmbeddedClient>,
-    authorize: Option<Box<AuthorizeFrame>>,
+    access: Access,
     credential: impl Fn(&Path) -> Result<IntegrationCredentials, ClientError> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let gate = Arc::new(Gate::default());
-    let scoped = authorize.is_some();
+    let protected = matches!(access, Access::Protected(_));
+    let local = matches!(access, Access::Local(_));
     let bridge = Arc::new(Bridge {
         directory,
         profile,
@@ -269,7 +401,7 @@ fn run_stdio_with(
         recovery_generation,
         credential: Box::new(credential),
         embedded,
-        authorize,
+        access,
     });
     let (events, ingress) = sync_channel(MAILBOX);
     let (outbox, output) = sync_channel(MAILBOX);
@@ -289,12 +421,11 @@ fn run_stdio_with(
         let events = events.clone();
         drop(thread::Builder::new().spawn(move || run_calls(&bridge, &requests, &events))?);
     }
-    if scoped {
+    if protected {
         drop(thread::Builder::new().spawn(move || {
-            let authorize = bridge.authorize.as_ref().expect("scoped bridge");
             while let Ok((call, frame)) = cancellation_checks.recv() {
                 if !call.exchange_stopped()
-                    && let Some(origin) = authorize(frame)
+                    && let Some(origin) = bridge.access.origin(frame, None)
                 {
                     call.cancel(Some(origin));
                 }
@@ -307,13 +438,13 @@ fn run_stdio_with(
     })?);
 
     Controller {
-        session: Session::with_subscriptions(profile, !scoped),
+        session: Session::with_access(profile, !protected, local),
         gate,
         flights: Vec::new(),
         rate: Rate::default(),
         outbox,
         jobs,
-        cancellations: scoped.then_some(cancellations),
+        cancellations: protected.then_some(cancellations),
     }
     .run(ingress)
 }
@@ -324,6 +455,7 @@ fn run_calls(bridge: &Bridge, requests: &Mutex<Receiver<CallJob>>, events: &Sync
         let Ok(CallJob {
             request,
             frame,
+            intent,
             call,
         }) = job
         else {
@@ -332,11 +464,10 @@ fn run_calls(bridge: &Bridge, requests: &Mutex<Receiver<CallJob>>, events: &Sync
         let exchange = if call.exchange_stopped() {
             Err(BridgeExchangeError::Unavailable)
         } else {
-            let origin = bridge
-                .authorize
-                .as_ref()
-                .and_then(|authorize| authorize(frame));
-            if let Some(origin) = origin {
+            let origin = bridge.access.origin(frame, intent);
+            if let Access::Protected(_) = bridge.access
+                && let Some(origin) = origin
+            {
                 call.bind_origin(origin);
             }
             bridge.exchange(
@@ -552,18 +683,23 @@ impl Controller {
         match message {
             Message::Ignore => Ok(()),
             Message::Reply(output) => self.write(output, SubscriptionChange::None),
-            Message::Call { id, request } => self.call(id, ReplyKind::Tool, request, payload),
+            Message::Call { id, request } => {
+                let intent = self.session.admitted_intent.take();
+                self.call(id, ReplyKind::Tool(intent), request, payload, intent)
+            }
             Message::ReadResource(id, resource) => self.call(
                 id,
                 ReplyKind::Resource(resource),
                 resource.request(),
                 payload,
+                None,
             ),
             Message::Subscribe(id, resource) => self.call(
                 id,
                 ReplyKind::Subscribe(resource),
                 resource.request(),
                 payload,
+                None,
             ),
             Message::Unsubscribe(id, resource) => self.write(
                 result_output(&id, object([])).map_err(|_| ())?,
@@ -594,6 +730,7 @@ impl Controller {
         kind: ReplyKind,
         request: Request,
         payload: &[u8],
+        intent: Option<[u8; 32]>,
     ) -> Result<(), ()> {
         self.flights.retain(|flight| !flight.call.finished());
         let mut active = self.flights.iter().filter(|flight| flight.active);
@@ -616,6 +753,7 @@ impl Controller {
             .try_send(CallJob {
                 request,
                 frame: sha256(payload),
+                intent,
                 call,
             })
             .map_err(|_| ())
@@ -668,7 +806,7 @@ impl Controller {
 impl ReplyKind {
     fn refusal(&self, id: &RequestId, code: RefusalCode) -> Output {
         match self {
-            Self::Tool => id.tool_refusal(code),
+            Self::Tool(_) => id.tool_refusal(code),
             _ if id.modern() && code == RefusalCode::Busy => Error::ResourceBusy.output(Some(id)),
             _ if id.modern() => Error::InvalidParams.output(Some(id)),
             _ => Error::ResourceUnavailable.output(Some(id)),
@@ -689,8 +827,12 @@ impl ReplyKind {
             }
         };
         let reply = reply.into_reply();
-        if matches!(self, Self::Tool) {
-            return (id.complete_call(reply), SubscriptionChange::None);
+        if let Self::Tool(intent) = self {
+            let output = match intent {
+                Some(_) => id.complete_call_with_intent(reply, intent),
+                None => id.complete_call(reply),
+            };
+            return (output, SubscriptionChange::None);
         }
         let Ok(data) = reply.into_data() else {
             return (
@@ -699,7 +841,7 @@ impl ReplyKind {
             );
         };
         match self {
-            Self::Tool => unreachable!("tool replies handled above"),
+            Self::Tool(_) => unreachable!("tool replies handled above"),
             Self::Resource(resource) => (
                 resource
                     .content(id, data)
@@ -772,12 +914,13 @@ mod tests {
             controller
                 .call(
                     id(next),
-                    ReplyKind::Tool,
+                    ReplyKind::Tool(None),
                     Request {
                         id: CorrelationId::new("mcp").unwrap(),
                         command: Command::Read(ReadRequest::ListWallets),
                     },
                     b"",
+                    None,
                 )
                 .unwrap();
         };

@@ -161,7 +161,7 @@ impl Authority {
         config: Config,
         receive_directory: Option<PathBuf>,
     ) -> Result<Self> {
-        Self::open_with_transport(config, receive_directory, None)
+        Self::open_with_transport(config, receive_directory, None, false)
     }
 
     pub(super) fn open_https(
@@ -169,7 +169,11 @@ impl Authority {
         source: crate::chain_https::ChainSource,
         broadcast: Option<crate::https::Endpoint>,
     ) -> Result<Self> {
-        Self::open_with_transport(config, None, Some((source, broadcast)))
+        Self::open_with_transport(config, None, Some((source, broadcast)), false)
+    }
+
+    pub(super) fn open_local(config: Config) -> Result<Self> {
+        Self::open_with_transport(config, None, None, true)
     }
 
     fn open_with_transport(
@@ -179,7 +183,13 @@ impl Authority {
             crate::chain_https::ChainSource,
             Option<crate::https::Endpoint>,
         )>,
+        local: bool,
     ) -> Result<Self> {
+        match std::fs::symlink_metadata(config.state_dir.join(super::LOCAL_MARKER)) {
+            Ok(_) if local => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !local => {}
+            _ => return Err(Error),
+        }
         if (receive_directory.is_some() || https.is_some())
             && (config.headers.is_none()
                 || config.peer.port() != 0
@@ -232,6 +242,29 @@ impl Authority {
 
     pub(super) fn set_public_receipt_fallback(&mut self, enabled: bool) {
         self.public_receipt_fallback = enabled;
+    }
+
+    pub(super) fn start_local(
+        &mut self,
+        material: &crate::local_protocol::UnlockMaterial,
+        verify: impl FnOnce(&mut Wallet) -> bool,
+    ) -> Result<()> {
+        self.wallet
+            .runtime_unlock_local(
+                material.as_bytes(),
+                self.headers.as_ref().map(ChainStore::chain),
+                &mut crate::wallet::OsEntropy,
+            )
+            .map_err(|_| Error)?;
+        if !verify(&mut self.wallet) {
+            return Err(Error);
+        }
+        self.phase = ProcessState::Unlocking;
+        self.startup().map_err(|_| Error)?;
+        if self.phase != ProcessState::Unlocked || self.sample().is_none() {
+            return Err(Error);
+        }
+        Ok(())
     }
 
     pub(super) fn bind_local_endpoints(&self) -> Result<LocalEndpoints> {
@@ -534,7 +567,11 @@ impl Authority {
         sample: Option<&Sample>,
         entropy: &mut dyn Entropy,
     ) -> BoundaryResult<(Frame, ReplyRecipe)> {
-        if self.receive_only() && !receive_only_command(&request.command) {
+        if (self.receive_only() && !receive_only_command(&request.command))
+            || (self.wallet.has_local_receive()
+                && matches!(session, Session::Owner(_))
+                && !local_owner_command(&request.command))
+        {
             self.check_session_with(session, sample, entropy)?;
             return self.make_reply(
                 session,
@@ -642,6 +679,15 @@ impl Authority {
             self.check_session_with(session, sample, entropy)?;
         }
         let Request { id, command } = request;
+        let command = match command {
+            Command::FundingAddress(receive) if self.wallet.has_local_receive() => {
+                Command::Read(ReadRequest::FirstFundingAddress {
+                    wallet_id: receive.wallet_id,
+                    account_id: receive.account_id,
+                })
+            }
+            command => command,
+        };
         let kind = match command {
             Command::GetOwnerStatus | Command::GetRuntimeVersion => {
                 if let Ok(owner) = session.owner() {
@@ -1671,6 +1717,25 @@ impl Authority {
         self.sources().map_err(|_| Error)?;
         Ok(outcome.is_ok())
     }
+}
+
+fn local_owner_command(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::GetOwnerStatus
+            | Command::GetRuntimeVersion
+            | Command::GetClockStatus
+            | Command::Shutdown
+            | Command::RevokeIntegration(_)
+            | Command::ApprovePayment(_)
+            | Command::RejectPayment(_)
+            | Command::Read(
+                ReadRequest::ListAccounts { .. }
+                    | ReadRequest::GetRecoveryStatus { .. }
+                    | ReadRequest::ListIntegrations { .. }
+                    | ReadRequest::GetOperation { .. }
+            )
+    )
 }
 
 fn receive_only_command(command: &Command) -> bool {

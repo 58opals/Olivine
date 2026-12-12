@@ -1,7 +1,7 @@
 //! Retained controller policy at its real private transition boundary. The
 //! hypothetical ledgers are sealed fixture states, not historical body funding.
 use super::*;
-use crate::wallet::read_sync_conformance as fixtures;
+use crate::{test_fixture::ScratchDirectory, wallet::read_sync_conformance as fixtures};
 use std::fs;
 mod owner_relay;
 mod receive;
@@ -17,7 +17,7 @@ fn command(wallet: &Wallet, key: u8) -> SynchronizeRequest {
         request_key: [key; 32],
     }
 }
-fn controller(wallet: &mut Wallet, scratch: &fixtures::Scratch) -> RetainedSynchronizer {
+fn controller(wallet: &mut Wallet, scratch: &ScratchDirectory) -> RetainedSynchronizer {
     RetainedSynchronizer::open(
         wallet,
         "127.0.0.1:1".parse().unwrap(),
@@ -41,7 +41,7 @@ fn sync_details(wallet: &Wallet) -> Vec<([u8; 16], OperationDetail)> {
 #[test]
 fn ordinary_open_is_read_only_and_explicit_startup_preserves_admission_provenance() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
-        let scratch = fixtures::Scratch::new();
+        let scratch = fixtures::scratch_directory();
         let path = scratch.path("wallet");
         let (mut wallet, utc) = fixtures::protected_fixture(&path, profile, false);
         let store = fixtures::store(&scratch.path("headers"), profile);
@@ -241,7 +241,7 @@ fn ordinary_open_is_read_only_and_explicit_startup_preserves_admission_provenanc
 }
 #[test]
 fn requested_sync_retains_profile_boundary_refusal_and_delivers_it_on_replay() {
-    let scratch = fixtures::Scratch::new();
+    let scratch = fixtures::scratch_directory();
     let profile = Profile::Chipnet;
     let path = scratch.path("wallet");
     let (mut wallet, utc) = fixtures::protected_fixture(&path, profile, false);
@@ -349,7 +349,7 @@ fn requested_sync_retains_profile_boundary_refusal_and_delivers_it_on_replay() {
 fn complete_requires_fresh_actual_view_zero_funds_succeed_and_partial_stays_running() {
     for profile in [Profile::Mainnet, Profile::Chipnet] {
         for scenario in ["current-zero", "stale", "partial"] {
-            let scratch = fixtures::Scratch::new();
+            let scratch = fixtures::scratch_directory();
             let (mut wallet, utc) = if scenario == "current-zero" {
                 fixtures::protected_extra(&scratch.path("wallet"), profile, "zero")
             } else {
@@ -447,7 +447,7 @@ fn complete_requires_fresh_actual_view_zero_funds_succeed_and_partial_stays_runn
 #[test]
 fn credential_rotation_and_expiry_invalidate_queued_origin_before_dispatch() {
     for event in ["rotation", "expiry"] {
-        let scratch = fixtures::Scratch::new();
+        let scratch = fixtures::scratch_directory();
         let (mut wallet, utc) =
             fixtures::protected_fixture(&scratch.path("wallet"), Profile::Mainnet, false);
         let store = fixtures::store(&scratch.path("headers"), Profile::Mainnet);

@@ -26,6 +26,7 @@ const OWNER_CONNECTIONS: usize = 2;
 const AGENT_CONNECTIONS: usize = 8;
 const CONNECTIONS: usize = OWNER_CONNECTIONS + AGENT_CONNECTIONS;
 const IDLE_SLEEP: Duration = Duration::from_millis(5);
+pub(crate) const LOCAL_MARKER: &str = "local-authority";
 
 /// Explicit existing storage and selected peer; opening performs no acquisition.
 pub struct Config {
@@ -130,6 +131,16 @@ impl Runtime {
     /// Acquires the existing writer and binds absent, checked endpoint names.
     pub fn open(config: Config) -> Result<Self> {
         Self::with_unix(Authority::open_with_directory(config, None)?)
+    }
+
+    pub(crate) fn open_local(
+        config: Config,
+        material: &crate::local_protocol::UnlockMaterial,
+        verify: impl FnOnce(&mut Wallet) -> bool,
+    ) -> Result<Self> {
+        let mut authority = Authority::open_local(config)?;
+        authority.start_local(material, verify)?;
+        Self::with_unix(authority)
     }
 
     pub(crate) fn open_receive_directory(config: Config, directory: PathBuf) -> Result<Self> {

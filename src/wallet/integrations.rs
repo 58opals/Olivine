@@ -15,6 +15,14 @@ pub struct Enrollment {
     pub expires_at: Option<u64>,
 }
 
+fn enrollment_payload(command: Enrollment) -> Vec<u8> {
+    let mut payload = authority::account_payload(&command.account_id, command.profile).to_vec();
+    payload.extend_from_slice(&command.capabilities.to_le_bytes());
+    payload.push(u8::from(command.expires_at.is_some()));
+    payload.extend_from_slice(&command.expires_at.unwrap_or(0).to_le_bytes());
+    payload
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rotation {
     pub wallet_id: [u8; 16],
@@ -734,15 +742,114 @@ impl Wallet {
         entropy: &mut dyn Entropy,
         publish: Publisher,
     ) -> Result<CredentialIssue> {
+        self.enroll_with_key(owner, command, sample, entropy, publish, None)
+    }
+
+    /// Local enrollment retains its credential before issuing the grant.
+    /// Reopening the same intent can therefore recover a lost issue reply.
+    pub(crate) fn enroll_local_integration(
+        &mut self,
+        command: Enrollment,
+        key: &Secret<32>,
+    ) -> Result<CredentialIssue> {
+        if !matches!(self.authority()?.state.seed, bip32::Seed::Delegated(_)) {
+            return Err(Error::InvalidState);
+        }
+        let owner = self.local_owner_session()?;
+        let floor = self.effect_floor()?;
+        let sample = ClockMonitor::new(floor)
+            .and_then(|mut clock| clock.sample(floor))
+            .map_err(|_| Error::StaleState)?;
+        let issue = self.enroll_with_key(
+            &owner,
+            command,
+            Some(&sample),
+            &mut OsEntropy,
+            ordinary_publish,
+            Some(key),
+        )?;
+        self.check_local_grant(
+            command,
+            issue.integration_id,
+            issue.credential_generation,
+            key,
+        )?;
+        Ok(issue)
+    }
+
+    pub(crate) fn check_local_grant(
+        &self,
+        command: Enrollment,
+        id: [u8; 16],
+        generation: u64,
+        key: &Secret<32>,
+    ) -> Result<()> {
+        self.current_bytes()?;
+        let state = self.lifecycle_wallet(&command.wallet_id)?;
+        let now = effect_time(system_clock(), state.last_effect)?;
+        let issued = replay(
+            state,
+            EffectTag::EnrollIntegration,
+            &command.request_key,
+            &enrollment_payload(command),
+        )?
+        .ok_or(Error::AuthorityUnavailable)?;
+        let issue = issue_receipt(issued)?;
+        if issue.integration_id != id
+            || issue.grant_id != id
+            || issue.credential_generation != generation
+        {
+            return Err(Error::AuthorityUnavailable);
+        }
+        let grant = state
+            .authority
+            .grants
+            .iter()
+            .find(|grant| grant.grant_id == id);
+        let credential = state
+            .authority
+            .integrations
+            .iter()
+            .find(|row| row.integration_id == id);
+        if !grant.is_some_and(|grant| {
+            grant.integration_id == id
+                && grant.account_id == command.account_id
+                && grant.network == command.profile
+                && grant.recovery_generation == state.generation
+                && grant.capabilities == command.capabilities
+                && grant.expires_at == command.expires_at
+                && grant.expires_at.is_none_or(|expiry| expiry > now)
+                && !grant.revoked
+                && !grant.expired
+        }) || !credential.is_some_and(|row| {
+            row.credential_generation == generation
+                && row.recovery_generation == state.generation
+                && row.status == IntegrationStatus::Active
+                && row
+                    .mac_key
+                    .as_ref()
+                    .is_some_and(|mac| mac.as_bytes() == key.as_bytes())
+        }) {
+            return Err(Error::AuthorityUnavailable);
+        }
+        Ok(())
+    }
+
+    fn enroll_with_key(
+        &mut self,
+        owner: &auth::OwnerSession,
+        command: Enrollment,
+        sample: Option<&Sample>,
+        entropy: &mut dyn Entropy,
+        publish: Publisher,
+        retained_key: Option<&Secret<32>>,
+    ) -> Result<CredentialIssue> {
         auth::validate_owner(self, owner)?;
         let state = self.lifecycle_wallet(&command.wallet_id)?;
         if command.capabilities & !63 != 0 || command.account_id == [0; 16] {
             return Err(Error::InvalidArguments);
         }
-        let mut payload = authority::account_payload(&command.account_id, command.profile).to_vec();
-        payload.extend_from_slice(&command.capabilities.to_le_bytes());
-        payload.push(u8::from(command.expires_at.is_some()));
-        payload.extend_from_slice(&command.expires_at.unwrap_or(0).to_le_bytes());
+        let payload = enrollment_payload(command);
         if let Some(result) = replay(
             state,
             EffectTag::EnrollIntegration,
@@ -759,7 +866,11 @@ impl Wallet {
             return Err(Error::InvalidArguments);
         }
         let integration_id = identity(entropy, |id| retained_identity_in_use(state, id))?;
-        let key = self.credential_key(entropy)?;
+        let key = match retained_key {
+            Some(key) if *key.as_bytes() != [0; 32] => Secret::from_bytes(*key.as_bytes()),
+            Some(_) => return Err(Error::InvalidArguments),
+            None => self.credential_key(entropy)?,
+        };
         let mut authority = state.authority.clone();
         authority.integrations.push(Integration {
             integration_id,
@@ -799,7 +910,7 @@ impl Wallet {
             integration_id,
             grant_id: integration_id,
             credential_generation: 1,
-            credential_key: Some(CredentialKey(key.0)),
+            credential_key: retained_key.is_none().then(|| CredentialKey(key.0)),
         })
     }
 
