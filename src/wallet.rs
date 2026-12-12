@@ -403,6 +403,7 @@ pub struct Wallet {
     sync_work_lease: std::sync::Weak<()>,
     sync_controller_lease: std::sync::Weak<()>,
     local_receive: Option<LocalReceive>,
+    receive_publication: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
 #[derive(Clone, Copy)]
@@ -1835,6 +1836,7 @@ impl Wallet {
             sync_work_lease: std::sync::Weak::new(),
             sync_controller_lease: std::sync::Weak::new(),
             local_receive: None,
+            receive_publication: None,
         }
     }
 
@@ -2883,6 +2885,25 @@ impl Wallet {
         self.local_receive.is_some()
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn set_receive_publication(
+        &mut self,
+        allowed: impl Fn() -> bool + Send + Sync + 'static,
+    ) {
+        self.receive_publication = Some(Box::new(allowed));
+    }
+
+    fn check_receive_publication(&self) -> Result<()> {
+        if self
+            .receive_publication
+            .as_ref()
+            .is_some_and(|allowed| !allowed())
+        {
+            return Err(Error::AuthorityUnavailable);
+        }
+        Ok(())
+    }
+
     /// Receives only through a currently authenticated integration. Maintenance
     /// and current authority are checked before replay and before disclosure.
     pub fn receive_authenticated(
@@ -2936,6 +2957,7 @@ impl Wallet {
         self.maintain_expiry_with(sample, entropy, publish)
             .map_err(authority_maintenance_error)?;
         auth::validate_integration(self, store, session, sample, 4)?;
+        self.check_receive_publication()?;
         let state = &self
             .authority()
             .map_err(|_| Error::AuthorityUnavailable)?
@@ -2970,7 +2992,8 @@ impl Wallet {
     ) -> Result<()> {
         self.maintain_expiry_with(sample, entropy, publish)
             .map_err(authority_maintenance_error)?;
-        auth::validate_integration(self, store, session, sample, 4)
+        auth::validate_integration(self, store, session, sample, 4)?;
+        self.check_receive_publication()
     }
 
     fn receive_principal_with(

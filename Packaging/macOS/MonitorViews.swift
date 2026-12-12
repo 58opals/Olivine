@@ -418,6 +418,8 @@ struct MonitorWindow: View {
                     if let encoded = updated.encoded() { savedSymbolColors = encoded }
                 },
                 combined: session.allActivity,
+                localRecoveryAvailable: !session.usesProtectedLaunch,
+                isBusy: session.isBusy,
                 send: { action, fields in
                     guard session.monitor?.name == monitor.name else { return }
                     session.send(action, fields)
@@ -432,6 +434,9 @@ struct MonitorWindow: View {
                 } description: {
                     Text("Add an agent to follow its Bitcoin Cash activity.")
                 } actions: {
+                    if !session.hiddenMonitors.isEmpty {
+                        Button("Hidden Monitors…") { navigation.sheet = .management(.hiddenMonitors) }
+                    }
                     Button("Review Earlier Pairing…") { navigation.sheet = .management(.earlierMonitors) }
                     Button("Restore a Restricted Wallet…") { navigation.sheet = .management(.restoreWallet) }
                 }
@@ -475,6 +480,10 @@ struct MonitorWindow: View {
             switch route {
             case .earlierMonitors, .importMonitor:
                 MonitorAdmissionsView(route: route, session: session, showAllActivity: { select(.allActivity) })
+            case .hiddenMonitors:
+                HiddenMonitorsView(session: session)
+            case .stopAccess:
+                StopAccessView(session: session)
             case .manageWallet, .restoreWallet, .pairWallet:
                 if let access = session.ownerAccess {
                     OwnerWalletForm(route: route, session: session, access: access)
@@ -613,6 +622,8 @@ private struct MonitorAccountView: View {
     let symbolColor: MonitorSymbolAssignment
     let chooseSymbolColor: @MainActor @Sendable (MonitorSymbolColor?) -> Void
     let combined: AllMonitorActivity?
+    let localRecoveryAvailable: Bool
+    let isBusy: Bool
     let send: (String, [String: String]) -> Void
     let lockRecovery: () -> Void
 
@@ -620,6 +631,8 @@ private struct MonitorAccountView: View {
     @State private var choosingReceipt = false
     @State private var settingPeer = false
     @State private var editingPlatform = false
+    @State private var confirmingRemoval = false
+    @State private var confirmingRetirement = false
     @State private var platform = ""
 
     var body: some View {
@@ -648,6 +661,14 @@ private struct MonitorAccountView: View {
             if case let .success(url) = result {
                 send("monitor_receipt_import", ["receipt": url.path])
             }
+        }
+        .confirmationDialog("Remove Monitor?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            Button("Remove Monitor", role: .destructive) {
+                send("monitor_remove", ["name": monitor.name, "confirm": "yes"])
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This hides \(monitor.title) from the sidebar and All Activity. Its saved history stays on this Mac. To show it again, choose Management → Hidden Monitors.")
         }
     }
 
@@ -705,7 +726,9 @@ private struct MonitorAccountView: View {
                 if monitor.canSetPeer == true && monitor.status != .connected {
                     Button("Set BCH Peer…") { settingPeer = true }
                 }
-                Button("Import Payment Receipt…") { choosingReceipt = true }
+                if monitor.localWallet != true {
+                    Button("Import Payment Receipt…") { choosingReceipt = true }
+                }
             } label: {
                 Label("Chain Coverage", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
@@ -735,6 +758,9 @@ private struct MonitorAccountView: View {
             Section("Wallet") {
                 LabeledContent("Network", value: networkTitle(monitor.network))
                 LabeledContent("Derivation path") { selectable(monitor.path) }
+                if let retirement = monitor.retirement {
+                    LabeledContent("Funding", value: retirement == .retired ? "Retired" : "Unavailable")
+                }
                 if !monitor.receiveAddress.isEmpty {
                     DisclosureGroup("Recorded Addresses") {
                         LabeledContent("Original receive address") { selectable(monitor.receiveAddress) }
@@ -751,9 +777,15 @@ private struct MonitorAccountView: View {
             }
             Section {
                 LabeledContent("Access on this Mac", value: "Watch-only")
+                if let access = monitor.localAccess {
+                    LabeledContent("Local client access", value: access.title)
+                }
                 if let report = monitor.permissions {
-                    LabeledContent("Last reported spending access", value: report.clientGrant?.capitalized ?? "Unknown")
-                    LabeledContent("Last reported chat review", value: report.chatReviewLabel)
+                    LabeledContent(
+                        monitor.localAccess?.revocationConfirmed == true ? "Grant" : "Last reported spending access",
+                        value: report.clientGrant?.capitalized ?? "Unknown"
+                    )
+                    LabeledContent("Chat review", value: report.chatReviewLabel)
                     DisclosureGroup("Reported Wallet Policy") {
                         LabeledContent("Reported wallet policy", value: report.spending)
                         if let capabilities = report.capabilityNames, !capabilities.isEmpty {
@@ -762,7 +794,7 @@ private struct MonitorAccountView: View {
                     }
                 } else {
                     LabeledContent("Spending access", value: "Unknown")
-                    LabeledContent("Review in chat", value: "Unknown")
+                    LabeledContent("Chat review", value: "Unreported")
                 }
             } header: {
                 Text("Permissions")
@@ -774,19 +806,32 @@ private struct MonitorAccountView: View {
                             systemImage: "checkmark.seal"
                         )
                         if report.stale {
-                            Label("Current spending access and chat review are unknown.", systemImage: "clock")
+                            Label(
+                                monitor.localAccess?.revocationConfirmed == true
+                                    ? "The last authenticated report is stale."
+                                    : "The last authenticated report is stale. Current access is unknown.",
+                                systemImage: "clock"
+                            )
                         }
                     } else {
                         Text("No authenticated report is available.")
                     }
-                    PasteButton(payloadType: String.self) { records in
-                        guard records.count == 1, let report = records.first else { return }
-                        send("monitor_report_paste", ["record": report])
+                    if monitor.localWallet != true {
+                        PasteButton(payloadType: String.self) { records in
+                            guard records.count == 1, let report = records.first else { return }
+                            send("monitor_report_paste", ["record": report])
+                        }
+                        .accessibilityLabel("Paste Signed Report")
                     }
-                    .accessibilityLabel("Paste Signed Report")
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            }
+            if monitor.localWallet == true {
+                pendingPayments
+            }
+            Section {
+                Button("Remove Monitor…", role: .destructive) { confirmingRemoval = true }
             }
         }
         .formStyle(.grouped)
@@ -794,7 +839,9 @@ private struct MonitorAccountView: View {
 
     @ViewBuilder
     private var recovery: some View {
-        if monitor.recoveryConfigured && proof == nil {
+        if monitor.localWallet == true {
+            localRecovery
+        } else if monitor.recoveryConfigured && proof == nil {
             ContentUnavailableView {
                 Label("Recovery Is Locked", systemImage: "lock.fill")
             } description: {
@@ -840,6 +887,68 @@ private struct MonitorAccountView: View {
                 }
             }
             .formStyle(.grouped)
+        }
+    }
+
+    private var localRecovery: some View {
+        Form {
+            pendingPayments
+            Section("Owner Backup") {
+                Label("Recovery Is Locked", systemImage: "lock.fill")
+                if localRecoveryAvailable {
+                    Button("Verify Backup…") { recoveryForm = .verify }
+                    Button("Restore Restricted Wallet…") { recoveryForm = .restore }
+                }
+            }
+            Section("Retirement") {
+                switch monitor.retirement {
+                case .retired:
+                    Label("Account Retired", systemImage: "checkmark.circle")
+                    Text("Keep monitoring this account for payments that confirm and deposits to old addresses.")
+                case .unavailable:
+                    Label("Retirement Status Unavailable", systemImage: "exclamationmark.triangle")
+                    Text("Olivine will withhold receive addresses until it can verify this account’s retirement status.")
+                case nil:
+                    Text("Retire the account to stop Olivine from providing its receive addresses. Keep its monitor to follow past activity and late deposits.")
+                    if localRecoveryAvailable {
+                        Button("Retire Account…", role: .destructive) { confirmingRetirement = true }
+                    }
+                }
+                Text("To revoke the local client’s grant, use Stop Access in Management. If the original installation is lost, the last report can’t confirm access has stopped. Copied account keys can still spend.")
+                    .foregroundStyle(.secondary)
+            }
+            if monitor.network == "mainnet" {
+                Section("Remaining Funds") {
+                    Text("Restore a restricted wallet, then use Management → Recover Wallet Funds. Check pending payments and verified coverage before approving a recovery payment. A later deposit needs a new review and approval.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .disabled(isBusy)
+        .confirmationDialog("Retire This Account?", isPresented: $confirmingRetirement, titleVisibility: .visible) {
+            Button("Retire Account", role: .destructive) {
+                send("monitor_retire", ["monitor": monitor.name, "confirm": "yes"])
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Olivine will stop providing this account’s receive addresses. Retirement keeps your monitor and history. Moving funds requires separate approval.")
+        }
+    }
+
+    private var pendingPayments: some View {
+        let evidence = monitor.paymentEvidence ?? .unavailable
+        return Section("Pending Payments") {
+            Label(evidence.title, systemImage: evidence.retainedAdmission ? "clock" : "questionmark.circle")
+            if evidence.retainedAdmission {
+                Text("Olivine recorded a payment that this monitor hasn’t seen confirmed. It could still go through after you stop access or retire this account.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("The monitor can’t determine whether any payments are still pending.")
+                    .foregroundStyle(.secondary)
+            }
+            Text(evidence.chainCoverage.title)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -913,11 +1022,16 @@ private enum RecoveryFormMode: String, Identifiable {
 }
 
 private struct MonitorRecoveryForm: View {
+    private enum LocalSource: String {
+        case saved, words
+    }
+
     let mode: RecoveryFormMode
     let monitor: MonitorOverview
     let send: (String, [String: String]) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var source = LocalSource.saved
     @State private var vault = ""
     @State private var confirmation = ""
     @State private var vaultFormat = "single-line"
@@ -959,18 +1073,27 @@ private struct MonitorRecoveryForm: View {
                     MonitorPathField("Separate recovery code folder", path: $recoveryCodeDirectory, kind: .folder)
                 }
             }
-            Section(mode.createsVault ? "Local Recovery Vault" : mode.title) {
+            Section(mode.createsVault ? "Local Recovery Vault" : title) {
                 LabeledContent("Network", value: monitor.network.capitalized)
                 LabeledContent("BIP32 account path", value: monitor.path)
-                SecureField(
-                    mode.createsVault ? "New recovery vault passphrase" : "Recovery vault passphrase",
-                    text: $vault
-                )
-                .privacySensitive()
-                if mode.createsVault {
-                    SecureField("Confirm recovery vault passphrase", text: $confirmation).privacySensitive()
+                if isLocal {
+                    LabeledContent("Account", value: monitor.title)
+                    Picker("Backup", selection: $source) {
+                        Text("Saved Owner Vault").tag(LocalSource.saved)
+                        Text("Original Recovery Words").tag(LocalSource.words)
+                    }
+                    .onChange(of: source) { clearBackupInput() }
                 }
-                VaultFormatControl(format: $vaultFormat)
+                if isLocal && source == .words {
+                    mnemonicFields
+                } else {
+                    SecureField(vaultLabel, text: $vault).privacySensitive()
+                    if mode.createsVault {
+                        SecureField("Confirm recovery vault passphrase", text: $confirmation)
+                            .privacySensitive()
+                    }
+                    VaultFormatControl(format: $vaultFormat)
+                }
             }
             if mode == .restore {
                 Section("New Wallet") {
@@ -983,12 +1106,7 @@ private struct MonitorRecoveryForm: View {
                 }
             } else if mode == .save {
                 Section("Backup") {
-                    SecureField("English recovery words", text: $words).privacySensitive()
-                    SecureField("BIP39 seed passphrase (optional)", text: $seed).privacySensitive()
-                    Picker("Seed passphrase format", selection: $seedFormat) {
-                        Text("Single line").tag("single-line")
-                        Text("Exact UTF-8 hex").tag("utf8-hex")
-                    }
+                    mnemonicFields
                 }
                 if monitor.recoveryHandoffAvailable != true {
                     Section("Private Handoff") {
@@ -1006,7 +1124,7 @@ private struct MonitorRecoveryForm: View {
                 HStack {
                     Spacer()
                     Button("Cancel", role: .cancel) { dismiss() }
-                    Button(mode.title, action: submit)
+                    Button(title, action: submit)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canSubmit)
                 }
@@ -1015,10 +1133,30 @@ private struct MonitorRecoveryForm: View {
             .background(.background)
         }
         .presentationSizing(.form)
+        .onDisappear(perform: clearInputs)
+    }
+
+    private var isLocal: Bool { monitor.localWallet == true }
+    private var title: String { isLocal && mode == .verify ? "Verify Backup" : mode.title }
+
+    private var vaultLabel: String {
+        if isLocal { return "Owner vault passphrase" }
+        return mode.createsVault ? "New recovery vault passphrase" : "Recovery vault passphrase"
+    }
+
+    @ViewBuilder
+    private var mnemonicFields: some View {
+        SecureField("English recovery words", text: $words).privacySensitive()
+        SecureField("BIP39 seed passphrase (optional)", text: $seed).privacySensitive()
+        Picker("Seed passphrase format", selection: $seedFormat) {
+            Text("Single line").tag("single-line")
+            Text("Exact UTF-8 hex").tag("utf8-hex")
+        }
     }
 
     private var canSubmit: Bool {
-        guard !vault.isEmpty else { return false }
+        let hasBackupInput = isLocal && source == .words ? !words.isEmpty : !vault.isEmpty
+        guard hasBackupInput else { return false }
         switch mode {
         case .verify:
             return true
@@ -1039,6 +1177,18 @@ private struct MonitorRecoveryForm: View {
 
     private func submit() {
         var fields = ["vault": vault, "vault-format": vaultFormat]
+        if isLocal {
+            fields = ["monitor": monitor.name, "source": source.rawValue]
+            switch source {
+            case .saved:
+                fields["vault"] = vault
+                fields["vault-format"] = vaultFormat
+            case .words:
+                fields["words"] = words
+                fields["seed-passphrase"] = seed
+                fields["seed-format"] = seedFormat
+            }
+        }
         switch mode {
         case .importBackup:
             fields["backup-file"] = backupFile
@@ -1068,15 +1218,24 @@ private struct MonitorRecoveryForm: View {
         case .verify:
             break
         }
-        send("monitor_recovery_\(mode.rawValue)", fields)
+        let prefix = isLocal ? "monitor_local_recovery" : "monitor_recovery"
+        clearInputs()
+        send("\(prefix)_\(mode.rawValue)", fields)
+        dismiss()
+    }
+
+    private func clearBackupInput() {
         vault = ""
-        confirmation = ""
         words = ""
         seed = ""
+    }
+
+    private func clearInputs() {
+        clearBackupInput()
+        confirmation = ""
         newVault = ""
         newVaultConfirmation = ""
         recoveryCode = ""
-        dismiss()
     }
 }
 

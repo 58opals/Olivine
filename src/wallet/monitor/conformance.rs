@@ -216,12 +216,12 @@ fn receipt_cli_retains_real_client_provenance_after_rotation_and_rejects_mismatc
         let current = report_client(0x11, 0x91, 2);
         let clock = Clock::Healthy(OBSERVED);
         assert!(matches!(
-            wallet.monitor_observations(&current, clock, true, |_| false),
+            wallet.monitor_observations(&current, clock, true, |_, _| false),
             Err(Error::Locked)
         ));
         wallet.unlock(PASS).unwrap();
         let (report, payment) = wallet
-            .monitor_observations(&current, clock, true, |_| false)
+            .monitor_observations(&current, clock, true, |_, _| false)
             .unwrap();
         assert_eq!(report.unwrap().status, GrantStatus::Active);
         let (operation_id, payment) =
@@ -231,28 +231,30 @@ fn receipt_cli_retains_real_client_provenance_after_rotation_and_rejects_mismatc
         assert_eq!(payment.recipient, RECIPIENT);
         assert_eq!((payment.amount_sat, payment.fee_sat), (1000, 360));
         let (report, newer_payment) = wallet
-            .monitor_observations(&report_client(0x11, 0x91, 1), clock, true, |_| false)
+            .monitor_observations(&report_client(0x11, 0x91, 1), clock, true, |_, _| false)
             .unwrap();
         assert_eq!(report.unwrap().status, GrantStatus::Unavailable);
         assert!(newer_payment.is_none());
         let (report, remaining) = wallet
-            .monitor_observations(&current, Clock::Unavailable, true, |id| id == operation_id)
+            .monitor_observations(&current, Clock::Unavailable, true, |id, txid| {
+                id == operation_id && txid == payment.txid
+            })
             .unwrap();
         assert!(report.is_none() && remaining.is_none());
         let (report, skipped) = wallet
-            .monitor_observations(&current, clock, false, |_| {
+            .monitor_observations(&current, clock, false, |_, _| {
                 panic!("unexpected payment scan")
             })
             .unwrap();
         assert_eq!(report.unwrap().status, GrantStatus::Active);
         assert!(skipped.is_none());
         let (report, other_payment) = wallet
-            .monitor_observations(&report_client(0x22, 0x96, 2), clock, true, |_| false)
+            .monitor_observations(&report_client(0x22, 0x96, 2), clock, true, |_, _| false)
             .unwrap();
         assert_eq!(report.unwrap().status, GrantStatus::Revoked);
         assert!(other_payment.is_none());
         assert!(matches!(
-            wallet.monitor_observations(&report_client(0x11, 0x96, 2), clock, true, |_| false),
+            wallet.monitor_observations(&report_client(0x11, 0x96, 2), clock, true, |_, _| false),
             Err(Error::AccountMismatch)
         ));
     }

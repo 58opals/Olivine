@@ -155,6 +155,14 @@ impl Seed {
         {
             return Self::Words(bytes);
         }
+        Self::configured_mnemonic(entropy, passphrase, path)
+    }
+
+    pub(crate) fn configured_mnemonic(
+        entropy: bip39::Entropy,
+        passphrase: &str,
+        path: AccountPath,
+    ) -> Self {
         let derived = bip39::seed_with_passphrase(&entropy, passphrase);
         Self::Configured(Box::new(ConfiguredSeed {
             entropy,

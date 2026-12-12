@@ -26,11 +26,15 @@ use std::{io::ErrorKind, ops::Range, path::Path};
 
 const OFFER_V1_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v1\0";
 const OFFER_V2_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v2\0";
+const LOCAL_OFFER_DOMAIN: &[u8] = b"olivine/local-monitor/offer/v1\0";
+const LOCAL_OFFER: u8 = 3;
 const RECEIPT_DOMAIN: &[u8] = b"olivine/hd-monitor/payment-receipt/v1\0";
 const SIGNATURE_LEN: usize = 64;
 const MAX_OFFER: usize = 4096;
 const MAX_RECEIPT: usize = 256;
 const MAX_INSTALLATION: usize = 80;
+#[cfg(target_os = "macos")]
+const LOCAL_INSTALLATION: &str = "Local Agent Wallet";
 pub(crate) const OFFER_FILE: &str = "monitor-offer";
 pub(crate) const RECEIPT_FILE: &str = "monitor-receipt";
 
@@ -55,6 +59,7 @@ fn offer_domain(version: u8) -> Result<&'static [u8]> {
     match version {
         1 => Ok(OFFER_V1_DOMAIN),
         2 => Ok(OFFER_V2_DOMAIN),
+        LOCAL_OFFER => Ok(LOCAL_OFFER_DOMAIN),
         _ => Err(Unavailable),
     }
 }
@@ -155,10 +160,18 @@ pub(crate) struct Offer {
     permission_bytes: Range<usize>,
     pub(crate) history_start: Option<u32>,
     principal: Option<[u8; 16]>,
+    credential_generation: Option<u64>,
 }
 
 impl Offer {
     pub(crate) fn verify(bytes: &[u8], source_pin: &[u8; 33]) -> Result<Self> {
+        if bytes.first() == Some(&LOCAL_OFFER) {
+            return Err(Unavailable);
+        }
+        Self::verify_catalog(bytes, source_pin)
+    }
+
+    pub(crate) fn verify_catalog(bytes: &[u8], source_pin: &[u8; 33]) -> Result<Self> {
         let domain = offer_domain(*bytes.first().ok_or(Unavailable)?)?;
         let mut reader = authenticate(bytes, MAX_OFFER, domain, source_pin)?;
         let body_length = reader.tail().len();
@@ -188,6 +201,15 @@ impl Offer {
         }
         let account = PublicKey::new(reader.array()?, reader.array()?).map_err(|_| Unavailable)?;
         let principal = reader.array()?;
+        let credential_generation = if version == LOCAL_OFFER {
+            let generation = u64::from_be_bytes(reader.array()?);
+            if generation == 0 || principal == [0; 16] {
+                return Err(Unavailable);
+            }
+            Some(generation)
+        } else {
+            None
+        };
         let permission_start = body_length - reader.tail().len();
         let reported_at = u64::from_be_bytes(reader.array()?);
         let policy = reader.byte()?;
@@ -247,6 +269,8 @@ impl Offer {
         if !valid_installation(installation)
             || path.to_string() != path_text
             || cashaddr::hash160(&receive.public_key()) != address_hash
+            || (credential_generation.is_some()
+                && (!path.isolates_account() || permissions.is_none() || child_index != 0))
         {
             return Err(Unavailable);
         }
@@ -270,7 +294,13 @@ impl Offer {
             permission_bytes: permission_start..permission_end,
             history_start: (start != 0).then_some(start),
             principal: (principal != [0; 16]).then_some(principal),
+            credential_generation,
         })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn is_local(&self) -> bool {
+        self.credential_generation.is_some()
     }
 
     #[cfg(target_os = "macos")]
@@ -349,13 +379,20 @@ impl Offer {
         if source.public != self.source_pin {
             return Err(Unavailable);
         }
-        let version = offer_version(Some(permissions));
+        let version = if self.credential_generation.is_some() {
+            if permissions.review.is_some() {
+                return Err(Unavailable);
+            }
+            LOCAL_OFFER
+        } else {
+            offer_version(Some(permissions))
+        };
         let mut body = self.bytes[..self.permission_bytes.start].to_vec();
         body[0] = version;
         append_permissions(&mut body, Some(permissions));
         body.extend(&self.bytes[self.permission_bytes.end..self.bytes.len() - SIGNATURE_LEN]);
         let bytes = signed(source, offer_domain(version)?, body)?;
-        Self::verify(&bytes, &self.source_pin)?;
+        Self::verify_catalog(&bytes, &self.source_pin)?;
         Ok(bytes)
     }
 
@@ -440,6 +477,7 @@ impl Offer {
             && self.installation == other.installation
             && self.client == other.client
             && self.principal == other.principal
+            && self.credential_generation == other.credential_generation
     }
 
     fn same_terms(&self, other: &Self) -> bool {
@@ -456,6 +494,38 @@ impl Offer {
             && self.change_end == other.change_end
             && self.history_start == other.history_start
             && self.permissions.map(permission_terms) == other.permissions.map(permission_terms)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct LocalMonitorSigner(Identity);
+
+#[cfg(target_os = "macos")]
+impl LocalMonitorSigner {
+    pub(crate) fn new(signing: crate::wallet::Secret<32>) -> Result<Self> {
+        Identity::from_secret(signing).map(Self)
+    }
+
+    pub(crate) fn matches(&self, offer: &Offer, client: &crate::wallet::monitor::Client) -> bool {
+        offer.source_pin == self.0.public
+            && offer.installation == LOCAL_INSTALLATION
+            && (offer.wallet_id, offer.account_id, offer.generation)
+                == (client.wallet_id, client.account_id, client.generation)
+            && offer.principal == Some(client.principal)
+            && offer.credential_generation == Some(client.credential_generation)
+    }
+
+    pub(crate) fn permissions(&self, offer: &Offer, report: Permissions) -> Result<Vec<u8>> {
+        offer.sign_permissions(&self.0, report)
+    }
+
+    pub(crate) fn receipt(
+        &self,
+        offer: &Offer,
+        operation: [u8; 16],
+        payment: &Payment,
+    ) -> Result<Receipt> {
+        offer.sign_receipt(&self.0, operation, payment)
     }
 }
 
@@ -521,7 +591,15 @@ fn signed_offer(
     account: &Account,
 ) -> Result<Offer> {
     let source = Identity::load(pairing)?;
-    make_offer(&source, profile, installation, client, bounds, account)
+    make_offer(
+        &source,
+        profile,
+        installation,
+        client,
+        bounds,
+        account,
+        None,
+    )
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -540,6 +618,33 @@ pub(crate) fn delegated_offer(
         Some(client),
         (RECOVERY_BRANCH_LIMIT, RECOVERY_BRANCH_LIMIT),
         account,
+        None,
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn local_offer(
+    signing: crate::wallet::Secret<32>,
+    profile: Profile,
+    client: &str,
+    account: &Account,
+    credential_generation: u64,
+) -> Result<Offer> {
+    if account
+        .permissions
+        .is_none_or(|report| report.review.is_some())
+    {
+        return Err(Unavailable);
+    }
+    let source = Identity::from_secret(signing)?;
+    make_offer(
+        &source,
+        profile,
+        LOCAL_INSTALLATION,
+        Some(client),
+        (RECOVERY_BRANCH_LIMIT, RECOVERY_BRANCH_LIMIT),
+        account,
+        Some(credential_generation),
     )
 }
 
@@ -560,6 +665,7 @@ fn make_offer(
     client: Option<&str>,
     bounds: (u32, u32),
     account: &Account,
+    credential_generation: Option<u64>,
 ) -> Result<Offer> {
     if !valid_installation(installation) {
         return Err(Unavailable);
@@ -568,7 +674,8 @@ fn make_offer(
         Profile::Mainnet => 1,
         Profile::Chipnet => 2,
     };
-    let version = offer_version(account.permissions);
+    let version =
+        credential_generation.map_or_else(|| offer_version(account.permissions), |_| LOCAL_OFFER);
     let mut body = Vec::new();
     body.extend([version, profile_byte]);
     body.extend(account.wallet_id);
@@ -583,6 +690,9 @@ fn make_offer(
     body.extend(account.key.public_key());
     body.extend(account.key.chain_code());
     body.extend(account.principal.unwrap_or_default());
+    if let Some(generation) = credential_generation {
+        body.extend(generation.to_be_bytes());
+    }
     append_permissions(&mut body, account.permissions);
     body.push(installation.len() as u8);
     body.extend(installation.as_bytes());
@@ -591,7 +701,7 @@ fn make_offer(
     body.extend(client.as_bytes());
     body.extend(account.path.to_string().as_bytes());
     let bytes = signed(source, offer_domain(version)?, body)?;
-    Offer::verify(&bytes, &source.public)
+    Offer::verify_catalog(&bytes, &source.public)
 }
 
 fn retain_offer(

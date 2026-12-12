@@ -1,5 +1,6 @@
 //! Private public-account profiles for the native monitor.
 
+mod access;
 mod activity;
 mod all;
 mod cache;
@@ -7,6 +8,7 @@ mod delivery;
 mod inbox;
 mod recovery;
 mod relay;
+mod retirement;
 mod updates;
 
 use super::super::{FORM, ProtectedForm, Result, UNAVAILABLE, field};
@@ -26,9 +28,12 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
 };
+pub(in crate::setup) use {delivery::local_monitor_publisher, retirement::local_receive_gate};
 
 const DIRECTORY: &str = ".monitors";
 const PROFILE: &str = "profile";
+const VISIBILITY: &str = "visibility";
+const HIDDEN: &str = "This monitor is hidden. Show it again from Management.";
 const PEER: &str = "peer";
 const PLATFORM: &str = "platform";
 const RECEIPTS: &str = "receipts";
@@ -93,6 +98,16 @@ impl Session {
             }
             return self.enrollment.apply(root, action, form);
         }
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|selected| selected.offer.is_local())
+            && (action.starts_with("monitor_recovery_")
+                || action.starts_with("monitor_update_")
+                || matches!(action, "monitor_receipt_import" | "monitor_report_paste"))
+        {
+            return Err(FORM);
+        }
         match action {
             "monitor_watch_all" if form.has_only(&["action"]) => self.watching_all = true,
             "monitor_confirm_pairing"
@@ -149,22 +164,75 @@ impl Session {
                     && (self.selected.is_none() || self.watching_all) =>
             {
                 let name = name(form)?;
+                let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
+                if visibility(&catalog.child(name))? {
+                    return Err(HIDDEN);
+                }
                 if self
                     .selected
                     .as_ref()
                     .is_none_or(|selected| selected.name != name)
                 {
-                    let selected = match self.others.remove(name) {
+                    let mut selected = match self.others.remove(name) {
                         Some(Ok(selected)) => selected,
-                        _ => {
-                            let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
-                            Selected::load(&catalog, name)?
-                        }
+                        _ => Selected::load(&catalog, name)?,
                     };
+                    if selected.activity.is_none() {
+                        selected.start_activity();
+                    }
                     self.select(selected);
                 }
             }
             "monitor_close" if form.has_only(&["action"]) => self.clear_selection(),
+            "monitor_remove"
+                if form.has_only(&["action", "name", "confirm"])
+                    && form.get("confirm") == Some("yes") =>
+            {
+                let name = name(form)?;
+                let selected = self.selected()?;
+                if selected.name != name {
+                    return Err(FORM);
+                }
+                set_visibility(&selected.directory, true)?;
+                self.selected = None;
+            }
+            "monitor_show" if self.watching_all && form.has_only(&["action", "name"]) => {
+                let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
+                let selected = Selected::load(&catalog, name(form)?)?;
+                set_visibility(&selected.directory, false)?;
+            }
+            "monitor_stop_access"
+                if form.has_only(&["action", "name", "confirm", "vault", "vault-format"])
+                    && form.get("confirm") == Some("yes") =>
+            {
+                let selected = self.selected()?;
+                if selected.name != name(form)? || !selected.offer.is_local() {
+                    return Err(FORM);
+                }
+                access::stop(root, selected, form)?;
+                self.notice = Some("Client access stopped. The monitor remains available.");
+            }
+            "monitor_retry_stop_cleanup" if form.has_only(&["action", "name"]) => {
+                let selected = self.selected()?;
+                if selected.name != name(form)? || !selected.offer.is_local() {
+                    return Err(FORM);
+                }
+                access::cleanup(root, selected)?;
+                self.notice = Some("Client registration removed.");
+            }
+            "monitor_retire"
+                if form.has_only(&["action", "monitor", "confirm"])
+                    && form.get("confirm") == Some("yes") =>
+            {
+                let selected = self.selected()?;
+                if selected.name != required(form, "monitor")? || !selected.offer.is_local() {
+                    return Err(FORM);
+                }
+                root.verify().map_err(|_| PROFILE_ERROR)?;
+                retirement::retire(selected)?;
+                self.notice =
+                    Some("Account retired. Keep this monitor to check for late deposits.");
+            }
             "monitor_platform" if form.has_only(&["action", "platform"]) => {
                 let label = required(form, "platform")?.trim();
                 if label.len() > 96 || label.chars().any(char::is_control) {
@@ -180,6 +248,24 @@ impl Session {
                 let peer = parse_peer(required(form, "peer")?)
                     .ok_or("Use a numeric BCH peer address and port.")?;
                 self.selected.as_mut().ok_or(UNAVAILABLE)?.connect(peer)?;
+            }
+            "monitor_local_recovery_verify" | "monitor_local_recovery_restore" => {
+                let selected = self.selected()?;
+                root.verify().map_err(|_| PROFILE_ERROR)?;
+                let destination = if action == "monitor_local_recovery_restore" {
+                    Some(root.child(name(form)?))
+                } else {
+                    None
+                };
+                let restoring = destination.is_some();
+                selected.local_recovery(root, form, destination)?;
+                self.notice = Some(if restoring && selected.offer.profile == Profile::Mainnet {
+                    "The restored wallet is locked and restricted. Use Recover Wallet Funds in Management to continue."
+                } else if restoring {
+                    "The restored Chipnet wallet is locked and restricted."
+                } else {
+                    "Backup verified for this account, its original receive request and both address branches."
+                });
             }
             "monitor_recovery_save"
             | "monitor_recovery_import"
@@ -274,7 +360,8 @@ impl Session {
 
     fn select(&mut self, mut selected: Selected) {
         self.clear_selection();
-        if selected.updates.is_none()
+        if !selected.offer.is_local()
+            && selected.updates.is_none()
             && let Some(home) = self.home.as_deref()
         {
             selected.updates = updates::Worker::start(&selected, home);
@@ -305,10 +392,17 @@ impl Session {
             self.relay = relay::Worker::start(root, home);
         }
         let catalog = catalog(root, false)?;
-        let names = match &catalog {
+        let (names, hidden) = match &catalog {
             Some(catalog) => names(catalog)?,
-            None => Vec::new(),
+            None => (Vec::new(), Vec::new()),
         };
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|selected| hidden.binary_search(&selected.name).is_ok())
+        {
+            self.selected = None;
+        }
         let view = self.selected.as_ref().and_then(Selected::activity_snapshot);
         if self.watching_all {
             self.others
@@ -324,7 +418,10 @@ impl Session {
                     }
                     self.others.entry(name.clone()).or_insert_with(|| {
                         let mut selected = Selected::load(catalog, name)?;
-                        if let Some(home) = self.home.as_deref() {
+                        selected.start_activity();
+                        if !selected.offer.is_local()
+                            && let Some(home) = self.home.as_deref()
+                        {
                             selected.updates = updates::Worker::start(&selected, home);
                         }
                         Ok(selected)
@@ -341,6 +438,17 @@ impl Session {
                         .map(|selected| (selected, view.clone())),
                 ),
             ));
+            let hidden = catalog.as_ref().into_iter().flat_map(|catalog| {
+                hidden.iter().filter_map(|name| {
+                    let monitor = Selected::load(catalog, name).ok()?;
+                    Some(object([
+                        ("name", string(&monitor.name)),
+                        ("displayName", string(monitor.display_name())),
+                        ("network", string(monitor.offer.profile.name())),
+                    ]))
+                })
+            });
+            fields.push(("hiddenMonitors", Value::Array(hidden.collect())));
         }
         let has_monitors = !names.is_empty();
         if has_monitors {
@@ -477,6 +585,41 @@ struct Selected {
     updates: Option<updates::Worker>,
 }
 
+fn local_name(wallet_id: [u8; 16]) -> String {
+    format!("local-{}", hex(&wallet_id))
+}
+
+pub(in crate::setup) fn install_local_monitor(root: &PrivateDirectory, offer: Offer) -> Result<()> {
+    if !offer.is_local() {
+        return Err(PROFILE_ERROR);
+    }
+    let catalog = catalog(root, true)?.ok_or(PROFILE_ERROR)?;
+    let name = local_name(offer.wallet_id);
+    let mut directory =
+        PrivateDirectory::open_or_create(catalog.child(&name)).map_err(|_| PROFILE_ERROR)?;
+    if directory.owner() != catalog.owner() {
+        return Err(PROFILE_ERROR);
+    }
+    directory.lock()?;
+    if directory.present(PROFILE).map_err(|_| PROFILE_ERROR)? {
+        let previous = Selected::load(&catalog, &name)?;
+        if !previous.offer.same_account(&offer) {
+            return Err(PROFILE_ERROR);
+        }
+        return directory.sync().map_err(|_| PROFILE_ERROR);
+    }
+    if fs::read_dir(directory.path())
+        .map_err(|_| PROFILE_ERROR)?
+        .next()
+        .is_some()
+    {
+        return Err(PROFILE_ERROR);
+    }
+    let mut monitor = Selected::new(&name, directory, offer, None)?;
+    monitor.label = Some(monitor.offer.installation.clone());
+    monitor.persist()
+}
+
 impl Selected {
     fn new(
         name: &str,
@@ -484,15 +627,24 @@ impl Selected {
         offer: Offer,
         peer: Option<SocketAddr>,
     ) -> Result<Self> {
+        let addresses = if offer.is_local() {
+            (String::new(), None, None)
+        } else {
+            (
+                offer
+                    .address(false, offer.child_index)
+                    .map_err(|_| PROFILE_ERROR)?,
+                offer.address(false, 0).ok(),
+                offer.address(true, 0).ok(),
+            )
+        };
         Ok(Self {
             name: name.into(),
             label: None,
             directory,
-            receive: offer
-                .address(false, offer.child_index)
-                .map_err(|_| PROFILE_ERROR)?,
-            receive_preview: offer.address(false, 0).ok(),
-            change_preview: offer.address(true, 0).ok(),
+            receive: addresses.0,
+            receive_preview: addresses.1,
+            change_preview: addresses.2,
             offer,
             peer,
             activity: None,
@@ -502,6 +654,9 @@ impl Selected {
     }
 
     fn persist(&self) -> Result<()> {
+        if visibility(self.directory.path())? {
+            return Err(HIDDEN);
+        }
         let mut fields = vec![
             ("source", string(hex(&self.offer.source_pin))),
             (
@@ -550,7 +705,11 @@ impl Selected {
             value => Some(parse_peer(value).ok_or(PROFILE_ERROR)?),
         };
         let wire = decode_hex(text("offer")?).ok_or(PROFILE_ERROR)?;
-        let offer = Offer::verify(&wire, &source).map_err(|_| PROFILE_ERROR)?;
+        let offer = Offer::verify_catalog(&wire, &source).map_err(|_| PROFILE_ERROR)?;
+        let local = offer.is_local();
+        if local && (local_name(offer.wallet_id) != name || field(&value, "handoff").is_some()) {
+            return Err(PROFILE_ERROR);
+        }
         let mut selected = Self::new(name, directory, offer, peer)?;
         if let Some(Value::String(label)) = field(&value, "displayName") {
             selected.label = Some(owner::label(label, false)?);
@@ -558,7 +717,6 @@ impl Selected {
         selected.handoff = field(&value, "handoff")
             .map(inbox::Handoff::decode)
             .transpose()?;
-        selected.start_activity();
         Ok(selected)
     }
 
@@ -586,6 +744,12 @@ impl Selected {
                 Value::Bool(self.handoff.is_some()),
             ),
         ];
+        if self.offer.is_local() {
+            fields.push(("localWallet", Value::Bool(true)));
+            if let Some(status) = retirement::status(self) {
+                fields.push(("retirement", string(status)));
+            }
+        }
         if let Some(home) = home
             && self.delivered_backup(root, home).is_ok()
         {
@@ -604,7 +768,11 @@ impl Selected {
         if let Some(change) = &self.change_preview {
             fields.push(("changePreview", string(change)));
         }
-        if let Some(report) = delivery::permissions(root, self) {
+        let report = delivery::permissions(root, self);
+        if self.offer.is_local() {
+            fields.push(("localAccess", string(access::status(self, report))));
+        }
+        if let Some(report) = report {
             let mut permissions = vec![
                 ("observedAt", number(report.reported_at)),
                 (
@@ -730,8 +898,9 @@ fn catalog(root: &PrivateDirectory, create: bool) -> Result<Option<PrivateDirect
     Ok(Some(directory))
 }
 
-fn names(catalog: &PrivateDirectory) -> Result<Vec<String>> {
-    let mut names = Vec::new();
+fn names(catalog: &PrivateDirectory) -> Result<(Vec<String>, Vec<String>)> {
+    let mut visible = Vec::new();
+    let mut hidden = Vec::new();
     for entry in fs::read_dir(catalog.path()).map_err(|_| PROFILE_ERROR)? {
         let entry = entry.map_err(|_| PROFILE_ERROR)?;
         let Ok(name) = entry.file_name().into_string() else {
@@ -741,12 +910,48 @@ fn names(catalog: &PrivateDirectory) -> Result<Vec<String>> {
             && entry.file_type().is_ok_and(|kind| kind.is_dir())
             && fs::symlink_metadata(entry.path().join(PROFILE)).is_ok_and(|meta| meta.is_file())
         {
-            names.push(name);
+            if visibility(&entry.path())? {
+                hidden.push(name);
+            } else {
+                visible.push(name);
+            }
         }
     }
     catalog.verify().map_err(|_| PROFILE_ERROR)?;
-    names.sort_unstable();
-    Ok(names)
+    visible.sort_unstable();
+    hidden.sort_unstable();
+    Ok((visible, hidden))
+}
+
+fn visibility(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path.join(VISIBILITY)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Ok(_) => (),
+        Err(_) => return Err(PROFILE_ERROR),
+    }
+    match read_private_bounded(path, VISIBILITY, 1) {
+        Ok(bytes) => match bytes.as_slice() {
+            [0] => Ok(false),
+            [1] => Ok(true),
+            _ => Err(PROFILE_ERROR),
+        },
+        Err(_) => Err(PROFILE_ERROR),
+    }
+}
+
+fn set_visibility(directory: &PrivateDirectory, hidden: bool) -> Result<()> {
+    directory.verify().map_err(|_| PROFILE_ERROR)?;
+    let mut state = crate::wallet_disk::PrivateStateFile::open(&directory.child(VISIBILITY))
+        .map_err(|_| PROFILE_ERROR)?;
+    let previous = state.read_bounded(1).map_err(|_| PROFILE_ERROR)?;
+    match previous.as_deref() {
+        Some([1]) if hidden => directory.sync().map_err(|_| PROFILE_ERROR),
+        None | Some([0]) if !hidden => directory.sync().map_err(|_| PROFILE_ERROR),
+        None | Some([0] | [1]) => state
+            .publish(&[u8::from(hidden)])
+            .map_err(|_| PROFILE_ERROR),
+        Some(_) => Err(PROFILE_ERROR),
+    }
 }
 
 fn name(form: &ProtectedForm) -> Result<&str> {

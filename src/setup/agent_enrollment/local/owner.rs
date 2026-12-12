@@ -133,12 +133,41 @@ impl Vault {
     }
 
     #[cfg(target_os = "macos")]
+    pub(super) fn matches_monitor_account(
+        &self,
+        offer: &crate::backup_handoff::monitor::Offer,
+    ) -> bool {
+        self.config.hosted
+            && self.config.profile == offer.profile
+            && self.config.ids == [offer.wallet_id, offer.generation, offer.account_id]
+            && offer.child_index == 0
+            && self.reservation.receive == offer.address_hash
+            && self.reservation.path == offer.path
+            && (self.reservation.public, self.reservation.chain_code)
+                == offer.public_account_parts()
+    }
+
+    #[cfg(target_os = "macos")]
     pub(super) fn backup(&self) -> Result<crate::wallet::MnemonicBackup> {
         Ok(crate::wallet::MnemonicBackup {
             words: self.seed.mnemonic().ok_or(OWNER_PASSWORD)?,
             path: self.reservation.path.clone(),
             uses_passphrase: !self.seed_passphrase.0.is_empty(),
         })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn into_recovery_seed(mut self) -> Result<Seed> {
+        if matches!(self.seed, Seed::Configured(_)) {
+            return Ok(std::mem::replace(&mut self.seed, Seed::Words([0; 32])));
+        }
+        let entropy =
+            bip39::Entropy::from_slice(self.entropy.as_bytes()).map_err(|_| OWNER_PASSWORD)?;
+        Ok(Seed::configured_mnemonic(
+            entropy,
+            "",
+            self.reservation.path.clone(),
+        ))
     }
 
     pub(super) fn delegate_account(&self) -> Result<DelegatedAccount> {

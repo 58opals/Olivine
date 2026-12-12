@@ -301,7 +301,7 @@ impl Wallet {
         client: &Client,
         clock: Clock,
         include_payment: bool,
-        mut seen_payment: impl FnMut([u8; 16]) -> bool,
+        mut seen_payment: impl FnMut([u8; 16], [u8; 32]) -> bool,
     ) -> Result<Observations> {
         let state = &self.authority()?.state;
         if state.restricted || !state.authority_complete {
@@ -320,7 +320,8 @@ impl Wallet {
                 .find_map(|operation| {
                     let (preview, signed) = admitted_payment(state, principal, operation)?;
                     let id = operation.operation_id;
-                    (!seen_payment(id)).then(|| (id, Payment::from_admitted(preview, signed)))
+                    (!seen_payment(id, signed.txid))
+                        .then(|| (id, Payment::from_admitted(preview, signed)))
                 })
         } else {
             None

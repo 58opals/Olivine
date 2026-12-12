@@ -23,12 +23,15 @@ fn completed_hosted_wallet_cannot_launch_before_its_bound_registration() {
 
     let path = scratch.path("hosted");
     let active = Active::load(path.clone()).unwrap();
+    let catalog = PrivateDirectory::create(scratch.path("catalog")).unwrap();
     assert!(active.config.hosted);
     assert!(!active.registration_ready().unwrap());
     assert!(launcher(path.clone(), CLIENT).is_err());
     assert!(Active::open(path.clone(), active.pin).is_err());
     assert!(!active.layout.wallet().join("agent.sock").exists());
     assert!(!active.layout.wallet().join("owner.sock").exists());
+    assert!(active.install_monitor(&catalog).is_err());
+    assert!(!catalog.child(".monitors").exists());
 
     // A substituted receipt must not make any connection eligible.
     active
@@ -45,6 +48,33 @@ fn completed_hosted_wallet_cannot_launch_before_its_bound_registration() {
     active.record_registration().unwrap();
     assert!(Active::open(path, active.pin).is_ok());
     active.check_hosted_grant().unwrap();
+    let directory = PrivateDirectory::create(catalog.child(".monitors")).unwrap();
+    let profile = directory.child(&format!(
+        "local-{}",
+        crate::wallet_state::hex(&active.config.ids[0])
+    ));
+    let foreign = PrivateDirectory::create(profile.clone()).unwrap();
+    foreign
+        .publish("unrelated", b"keep existing contents")
+        .unwrap();
+    assert!(active.install_monitor(&catalog).is_err());
+    assert_eq!(
+        fs::read(foreign.child("unrelated")).unwrap(),
+        b"keep existing contents"
+    );
+    assert!(!active.monitor_installed().unwrap());
+    fs::remove_file(foreign.child("unrelated")).unwrap();
+    active.install_monitor(&catalog).unwrap();
+    assert!(active.monitor_installed().unwrap());
+    let original_profile = fs::read(profile.join("profile")).unwrap();
+    // The catalog entry was saved but the enrollment did not acknowledge it.
+    fs::remove_file(active.root.child("monitor-installed")).unwrap();
+    active.install_monitor(&catalog).unwrap();
+    assert!(active.monitor_installed().unwrap());
+    assert_eq!(fs::read(profile.join("profile")).unwrap(), original_profile);
+    fs::rename(&profile, scratch.path("removed-monitor")).unwrap();
+    active.install_monitor(&catalog).unwrap();
+    assert!(!profile.exists());
     assert_eq!(fs::read(&wallet).unwrap(), original);
     active.revoke().unwrap();
     let revoked = fs::read(&wallet).unwrap();

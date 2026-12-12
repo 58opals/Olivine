@@ -30,6 +30,9 @@ const MAX_PATH: usize = 4096;
 const REGISTRATION_PREFIX: usize = 169;
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
+#[cfg(target_os = "macos")]
+type LocalPublication = Box<dyn FnMut(&Wallet, Clock) + Send>;
+
 struct Registration {
     pairing: PathBuf,
     client: Client,
@@ -168,6 +171,8 @@ fn review(directory: &Path, initial: Option<ReviewPreference>) -> Result<Option<
 
 pub(crate) struct Publisher {
     directory: PathBuf,
+    #[cfg(target_os = "macos")]
+    local: Option<LocalPublication>,
     enrollment: Option<(Registration, Arc<MonitorUpdateSender>)>,
     worker: Option<JoinHandle<()>>,
     next_check: Instant,
@@ -178,6 +183,8 @@ impl Publisher {
     pub(crate) fn new(directory: PathBuf) -> Self {
         Self {
             directory,
+            #[cfg(target_os = "macos")]
+            local: None,
             enrollment: None,
             worker: None,
             next_check: Instant::now(),
@@ -187,6 +194,11 @@ impl Publisher {
 
     pub(crate) fn due(&self) -> bool {
         Instant::now() >= self.next_check
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_local(&mut self, publish: impl FnMut(&Wallet, Clock) + Send + 'static) {
+        self.local = Some(Box::new(publish));
     }
 
     pub(crate) fn ready_to_exit(&self) -> bool {
@@ -203,6 +215,11 @@ impl Publisher {
     /// from wallet effects, and its acknowledgment changes only the outbox.
     pub(crate) fn poll(&mut self, wallet: &Wallet, clock: Clock, after_revocation: bool) {
         self.next_check = Instant::now() + CHECK_INTERVAL;
+        #[cfg(target_os = "macos")]
+        if let Some(publish) = &mut self.local {
+            publish(wallet, clock);
+            return;
+        }
         let sending = self
             .worker
             .as_ref()
@@ -260,7 +277,7 @@ impl Publisher {
         include_payment: bool,
     ) {
         let Ok((permissions, payment)) =
-            wallet.monitor_observations(&registration.client, clock, include_payment, |id| {
+            wallet.monitor_observations(&registration.client, clock, include_payment, |id, _| {
                 sender.payment_seen(id)
             })
         else {

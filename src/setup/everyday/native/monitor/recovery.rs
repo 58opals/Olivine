@@ -12,10 +12,11 @@ use crate::{
     custody::{ENVELOPE_OVERHEAD, Header, Key, Kind},
     hash::sha256,
     setup::{
+        agent_enrollment::local::onboarding,
         everyday::{BrowserSecret, FORM, ProtectedForm, Result, confirm_vault, vault},
         layout::check_socket_path,
         owner_browser::http::ProtectedBytes,
-        recovery::create_words_wallet,
+        recovery::{create_words_wallet, require_fresh_destination},
         setup_path,
     },
     wallet::fresh_client_nonce,
@@ -60,6 +61,74 @@ impl<'a> Request<'a> {
 }
 
 impl Selected {
+    pub(super) fn local_recovery(
+        &self,
+        root: &PrivateDirectory,
+        form: &ProtectedForm,
+        destination: Option<PathBuf>,
+    ) -> Result<()> {
+        self.directory.verify().map_err(|_| UNLOCK)?;
+        if !self.offer.is_local() || required(form, "monitor")? != self.name {
+            return Err(FORM);
+        }
+        let mut fields = vec!["action", "monitor", "source"];
+        let new = if let Some(path) = &destination {
+            fields.extend(["name", "new-vault", "new-vault-confirm", "new-vault-format"]);
+            check_socket_path(path)?;
+            require_fresh_destination(path)?;
+            Some(restore_phrase(form)?)
+        } else {
+            None
+        };
+        let mut seed = match form.get("source") {
+            Some("saved") => {
+                fields.extend(["vault", "vault-format"]);
+                if !form.has_only(&fields) {
+                    return Err(FORM);
+                }
+                let phrase = vault(form)?;
+                onboarding::recovery_seed(root, &self.offer, phrase.as_bytes())?
+            }
+            Some("words") => {
+                fields.extend(["words", "seed-passphrase", "seed-format"]);
+                if !form.has_only(&fields) {
+                    return Err(FORM);
+                }
+                let entropy = bip39::parse_entropy(required(form, "words")?.as_bytes())
+                    .map_err(|_| "Enter a checksum-valid English BIP39 backup.")?;
+                let passphrase = BrowserSecret::read_seed(
+                    form.get("seed-format"),
+                    form.get("seed-passphrase").unwrap_or_default(),
+                )?;
+                let text = std::str::from_utf8(passphrase.as_bytes()).map_err(|_| FORM)?;
+                Seed::configured_mnemonic(entropy, text, self.offer.path.clone())
+            }
+            _ => return Err(FORM),
+        };
+        // The authenticated offer binds the original receive operation and
+        // child. Matching its extended account key binds both branches.
+        if !self.offer.matches_recovery_seed(&seed)
+            || self.offer.address(false, self.offer.child_index).is_err()
+            || self.offer.address(true, 0).is_err()
+        {
+            seed.clear();
+            return Err(REPRODUCE);
+        }
+        if let Some((path, phrase)) = destination.zip(new) {
+            root.verify().map_err(|_| STORE)?;
+            create_words_wallet(
+                path,
+                self.offer.profile,
+                seed,
+                phrase.as_bytes(),
+                Some(self.offer.address_hash),
+            )?;
+        } else {
+            seed.clear();
+        }
+        Ok(())
+    }
+
     pub(super) fn recovery_configured(&self) -> Result<bool> {
         if self.directory.present(owner::BACKUP).map_err(|_| UNLOCK)? {
             return Ok(true);
@@ -414,12 +483,7 @@ impl Selected {
         }
         check_socket_path(&path)?;
         let phrase = vault(form)?;
-        let format = form.get("new-vault-format");
-        let new = BrowserSecret::read_vault(format, required(form, "new-vault")?)?;
-        let confirmation = BrowserSecret::read_vault(format, required(form, "new-vault-confirm")?)?;
-        if new.as_bytes() != confirmation.as_bytes() {
-            return Err("The new wallet passphrases did not match.");
-        }
+        let new = restore_phrase(form)?;
         let seed = if self.directory.present(owner::BACKUP).map_err(|_| UNLOCK)? {
             owner::reopen_backup(&self.directory, &self.offer, phrase.as_bytes())?
         } else {
@@ -526,6 +590,16 @@ impl Selected {
             },
         ))
     }
+}
+
+fn restore_phrase<'a>(form: &'a ProtectedForm) -> Result<BrowserSecret<'a>> {
+    let format = form.get("new-vault-format");
+    let new = BrowserSecret::read_vault(format, required(form, "new-vault")?)?;
+    let confirmation = BrowserSecret::read_vault(format, required(form, "new-vault-confirm")?)?;
+    if new.as_bytes() != confirmation.as_bytes() {
+        return Err("The new wallet passphrases did not match.");
+    }
+    Ok(new)
 }
 
 fn take<'a>(fields: &mut &'a [u8]) -> Result<&'a [u8]> {

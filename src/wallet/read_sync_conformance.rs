@@ -1106,6 +1106,63 @@ fn effect_only_grants_can_lookup_their_own_receipts_without_read_capability() {
                 format!("{{\"ok\":true,\"data\":{expected}}}").as_bytes()
             );
         }
+        // A live writer must recheck the owner’s decision after a read was
+        // prepared. The address journal itself remains intact.
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        let allowed = Arc::new(AtomicBool::new(true));
+        let check = Arc::clone(&allowed);
+        wallet.set_receive_publication(move || check.load(Ordering::Acquire));
+        let journal = wallet.info().unwrap();
+        allowed.store(false, Ordering::Release);
+        for request in [
+            ReadRequest::GetOperation {
+                wallet_id: w,
+                selector: OperationSelector::ById(received.operation_id),
+            },
+            ReadRequest::GetOperation {
+                wallet_id: w,
+                selector: OperationSelector::ByRequest {
+                    effect_kind: EffectKind::CreateReceiveRequest,
+                    request_key: [0x71; 32],
+                },
+            },
+            ReadRequest::FundingAddress {
+                wallet_id: w,
+                account_id: account,
+                operation_id: received.operation_id,
+            },
+        ] {
+            assert!(matches!(
+                wallet.project_read(actor, Some(&store), &context, &request),
+                Err(Error::AuthorityUnavailable)
+            ));
+            assert!(matches!(
+                wallet.runtime_read_time(Some(&store), &context, &request, Some(&at)),
+                Err(Error::AuthorityUnavailable)
+            ));
+        }
+        for request_key in [[0x71; 32], [0x72; 32]] {
+            assert!(matches!(
+                wallet.receive_authenticated_with(
+                    &receive_only,
+                    ReceiveRequest {
+                        wallet_id: w,
+                        account_id: account,
+                        profile,
+                        request_key
+                    },
+                    &store,
+                    &at,
+                    &mut re,
+                    ordinary_publish,
+                ),
+                Err(Error::AuthorityUnavailable)
+            ));
+        }
+        assert_eq!(wallet.info().unwrap(), journal);
         checked += 1;
     }
     assert_eq!(checked, 4);

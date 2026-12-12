@@ -143,6 +143,15 @@ impl Runtime {
         Self::with_unix(authority)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn with_local_monitor(
+        mut self,
+        publish: impl FnMut(&Wallet, crate::contextual::Clock) + Send + 'static,
+    ) -> Self {
+        self.authority.publish_local_monitor(publish);
+        self
+    }
+
     pub(crate) fn open_receive_directory(config: Config, directory: PathBuf) -> Result<Self> {
         Self::with_unix(Authority::open_with_directory(config, Some(directory))?)
     }

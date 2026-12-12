@@ -77,7 +77,7 @@ impl Activity {
         directory: &PrivateDirectory,
         peer: Option<SocketAddr>,
     ) -> Option<Self> {
-        let offer = Offer::verify(offer.bytes(), &offer.source_pin).ok()?;
+        let offer = Offer::verify_catalog(offer.bytes(), &offer.source_pin).ok()?;
         let last_verified = cache::load(directory, &offer);
         let mut saved = last_verified
             .as_ref()
@@ -397,6 +397,23 @@ impl Selected {
             .zip(last)
             .is_some_and(|(view, last)| self.complete_at(view, last));
         fields.push(("historyComplete", Value::Bool(complete)));
+        if self.offer.is_local() {
+            let history = last.map_or(&[][..], |view| view.history.as_ref());
+            let retained = delivery::has_unmatched_admission(self, history);
+            let coverage = match (last, status, complete) {
+                (None, _, _) => "unavailable",
+                (Some(_), "connected", true) => "current",
+                (Some(_), "connected", false) => "incomplete",
+                (Some(_), _, _) => "stale",
+            };
+            fields.push((
+                "paymentEvidence",
+                object([
+                    ("retainedAdmission", Value::Bool(retained)),
+                    ("chainCoverage", string(coverage)),
+                ]),
+            ));
+        }
         let (receive_end, change_end) = if self.activity.is_some() {
             (RECOVERY_BRANCH_LIMIT, RECOVERY_BRANCH_LIMIT)
         } else {

@@ -804,6 +804,12 @@ impl Wallet {
         request: &ReadRequest,
         sample: Option<&Sample>,
     ) -> Result<()> {
+        if matches!(
+            request,
+            ReadRequest::FundingAddress { .. } | ReadRequest::FirstFundingAddress { .. }
+        ) {
+            self.check_receive_publication()?;
+        }
         if let ReadRequest::GetOperation { selector, .. } = request {
             let state = &self.authority()?.state;
             let id = match selector {
@@ -825,22 +831,25 @@ impl Wallet {
                         })
                 }
             };
-            if let Some(operation) = state
-                .authority
-                .operations
-                .iter()
-                .find(|op| Some(op.operation_id) == id)
-                && let OperationDetail::Payment(detail) = &operation.detail
-                && detail.state == PaymentState::Ready
-                && ready_blocker(
-                    self,
-                    store,
-                    operation.operation_id,
-                    detail,
-                    context.sample.as_ref(),
-                )? != ready_blocker(self, store, operation.operation_id, detail, sample)?
-            {
-                return Err(Error::StaleState);
+            if let Some(operation) = id.and_then(|id| state.authority.find_operation(&id)) {
+                match &operation.detail {
+                    OperationDetail::Receive { .. } => self.check_receive_publication()?,
+                    OperationDetail::Payment(detail) if detail.state == PaymentState::Ready => {
+                        let before = ready_blocker(
+                            self,
+                            store,
+                            operation.operation_id,
+                            detail,
+                            context.sample.as_ref(),
+                        )?;
+                        if before
+                            != ready_blocker(self, store, operation.operation_id, detail, sample)?
+                        {
+                            return Err(Error::StaleState);
+                        }
+                    }
+                    _ => {}
+                }
             }
             return Ok(());
         }
@@ -1026,6 +1035,7 @@ fn operation_json(
         }
         OperationDetail::Synchronize { .. } => sync_json(&sync_operation_view(state, operation)?),
         OperationDetail::Receive { allocation_id, .. } => {
+            wallet.check_receive_publication()?;
             let allocation = state
                 .allocations
                 .iter()

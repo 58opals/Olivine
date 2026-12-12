@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MonitorManagementRoute: String, CaseIterable, Identifiable {
-    case earlierMonitors, importMonitor, manageWallet, restoreWallet, recoverFunds, reviewUpdate, pairWallet
+    case earlierMonitors, importMonitor, hiddenMonitors, stopAccess, manageWallet, restoreWallet, recoverFunds, reviewUpdate, pairWallet
 
     var id: Self { self }
 
@@ -9,12 +9,119 @@ enum MonitorManagementRoute: String, CaseIterable, Identifiable {
         switch self {
         case .earlierMonitors: "Review Earlier Pairing"
         case .importMonitor: "Import Monitor Offer"
+        case .hiddenMonitors: "Hidden Monitors"
+        case .stopAccess: "Stop Access"
         case .manageWallet: "Manage a Named Wallet"
         case .restoreWallet: "Restore a Restricted Wallet"
         case .recoverFunds: "Recover Wallet Funds"
         case .reviewUpdate: "Review Executable Update"
         case .pairWallet: "Pair an Earlier Runner Wallet"
         }
+    }
+}
+
+struct StopAccessView: View {
+    let session: WalletSession
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var vault = ""
+    @State private var format = "single-line"
+
+    var body: some View {
+        Form {
+            if let error = session.monitorError ?? session.error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+            }
+            if let monitor = session.monitor, let access = monitor.localAccess {
+                Section("Stop Access") {
+                    LabeledContent("Account", value: monitor.title)
+                    LabeledContent("Status", value: access.title)
+                    switch access {
+                    case .lastReported, .unavailable, .stopUnconfirmed:
+                        Text("Stopping access revokes the local client's wallet grant and keeps the monitor and its history. Copies of the account key remain usable.")
+                            .foregroundStyle(.secondary)
+                        SecureField("Owner vault passphrase", text: $vault).privacySensitive()
+                        VaultFormatControl(format: $format)
+                        Button("Stop Client Access", role: .destructive) {
+                            let fields = ["name": monitor.name, "confirm": "yes", "vault": vault, "vault-format": format]
+                            vault = ""
+                            session.send("monitor_stop_access", fields)
+                        }
+                        .disabled(vault.isEmpty || session.isBusy)
+                    case .cleanupPending:
+                        Text("The grant is revoked. Retry to remove the matching registration from the local client.")
+                            .foregroundStyle(.secondary)
+                        Button("Retry Registration Cleanup") {
+                            session.send("monitor_retry_stop_cleanup", ["name": monitor.name])
+                        }
+                        .disabled(session.isBusy)
+                    case .stopped:
+                        Text("The grant is revoked and the registration was removed.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Text("Select a local agent wallet to manage its client access.")
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                if session.isBusy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button(session.monitor?.localAccess?.revocationConfirmed == true ? "Done" : "Cancel", role: .cancel) {
+                    vault = ""
+                    dismiss()
+                }
+                .disabled(session.isBusy)
+            }
+        }
+        .formStyle(.grouped)
+        .presentationSizing(.form)
+        .interactiveDismissDisabled(session.isBusy)
+        .onChange(of: session.monitor?.name) { vault = ""; dismiss() }
+        .onDisappear { vault = "" }
+    }
+}
+
+struct HiddenMonitorsView: View {
+    let session: WalletSession
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Form {
+                if let error = session.monitorError ?? session.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+                if session.hiddenMonitors.isEmpty {
+                    Text("No hidden monitors.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Section("Hidden Monitors") {
+                        ForEach(session.hiddenMonitors) { monitor in
+                            LabeledContent {
+                                Button("Show in Sidebar") { session.send("monitor_show", ["name": monitor.id]) }
+                                    .accessibilityLabel("Show \(monitor.displayName) in Sidebar")
+                            } label: {
+                                Text(monitor.displayName)
+                                Text(monitor.network == "mainnet" ? "Mainnet" : "Chipnet")
+                            }
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(session.isBusy)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding([.horizontal, .bottom])
+        }
+        .presentationSizing(.form)
     }
 }
 

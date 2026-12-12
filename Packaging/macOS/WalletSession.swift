@@ -13,6 +13,7 @@ struct WalletReply: Decodable {
     let pairedMonitor: String?
     let pairingStatus: String?
     let monitor: MonitorOverview?
+    let hiddenMonitors: [HiddenMonitor]?
     let allActivity: AllMonitorActivity?
     let enrollment: AgentEnrollment?
     let protectedEnrollment: ProtectedEnrollment?
@@ -24,6 +25,13 @@ struct WalletReply: Decodable {
     let recoveryProof: String?
     let executableUpdate: ExecutableUpdateReview?
     let executableUpdateAutomatic: Bool?
+}
+
+struct HiddenMonitor: Decodable, Identifiable {
+    let name: String
+    let displayName: String
+    let network: String
+    var id: String { name }
 }
 
 struct ExecutableUpdateReview: Decodable {
@@ -108,6 +116,10 @@ struct MonitorOverview: Decodable {
     let platform: String?
     let identity: String
     let receiveAddress: String
+    let localWallet: Bool?
+    let localAccess: LocalAccess?
+    let retirement: Retirement?
+    let paymentEvidence: PaymentEvidence?
     let canSetPeer: Bool?
     let receivePreview: String?
     let changePreview: String?
@@ -128,6 +140,48 @@ struct MonitorOverview: Decodable {
     let recoveryHandoffAvailable: Bool?
     let deliveredBackupAvailable: Bool?
     var title: String { displayName ?? name }
+
+    enum Retirement: String, Decodable {
+        case retired, unavailable
+    }
+
+    struct PaymentEvidence: Decodable {
+        let retainedAdmission: Bool
+        let chainCoverage: ChainCoverage
+
+        static let unavailable = Self(retainedAdmission: false, chainCoverage: .unavailable)
+
+        var title: String { retainedAdmission ? "Payment confirmation unknown" : "Pending status unavailable" }
+
+        enum ChainCoverage: String, Decodable {
+            case current, incomplete, stale, unavailable
+
+            var title: String {
+                switch self {
+                case .current: "Chain coverage verified"
+                case .incomplete: "Chain coverage incomplete"
+                case .stale: "Chain evidence is stale"
+                case .unavailable: "Chain evidence unavailable"
+                }
+            }
+        }
+    }
+
+    enum LocalAccess: String, Decodable {
+        case lastReported, unavailable, stopUnconfirmed, cleanupPending, stopped
+
+        var title: String {
+            switch self {
+            case .lastReported: "Last reported"
+            case .unavailable: "No authenticated report"
+            case .stopUnconfirmed: "Stop unconfirmed"
+            case .cleanupPending: "Access stopped, cleanup pending"
+            case .stopped: "Access stopped"
+            }
+        }
+
+        var revocationConfirmed: Bool { self == .cleanupPending || self == .stopped }
+    }
 
     struct ChainProgress: Decodable {
         struct Tip: Decodable {
@@ -172,7 +226,10 @@ struct MonitorOverview: Decodable {
         let capabilityNames: [String]?
         let stale: Bool
 
-        var chatReviewLabel: String { review?.label ?? "Unavailable" }
+        var chatReviewLabel: String {
+            guard let review else { return "Unreported" }
+            return review.label ?? "Unavailable"
+        }
 
         private struct ReviewPreference: Decodable {
             let label: String?
@@ -326,6 +383,7 @@ final class WalletSession {
     private(set) var pairedMonitor: String?
     private(set) var pairingStatus: String?
     private(set) var monitor: MonitorOverview?
+    private(set) var hiddenMonitors: [HiddenMonitor] = []
     private(set) var allActivity: AllMonitorActivity?
     private(set) var enrollment: AgentEnrollment?
     private(set) var localEnrollment: LocalAgentEnrollment?
@@ -501,6 +559,7 @@ final class WalletSession {
         var request = fields
         request["action"] = action
         let arguments = request
+        let selection = fields.filter { $0.key == "name" || $0.key == "monitor" }
         isBusy = true
         actionVersion &+= 1
         if local { localEnrollmentError = nil } else { error = nil }
@@ -524,7 +583,7 @@ final class WalletSession {
                     if let words { showWords?(words) }
                     return
                 }
-                let applied = applyReply(reply, action: action, fields: fields, accepting: installation)
+                let applied = applyReply(reply, action: action, fields: selection, accepting: installation)
                 isBusy = false
                 if (applied || monitorError != nil)
                     && (action == "monitor_enrollment_allow" || action == "monitor_enrollment_copy") {
@@ -540,7 +599,8 @@ final class WalletSession {
                 error = reply.error
                 notices = reply.messages
                 if reply.error == nil {
-                    if action != "snapshot", recoveryContext == recoveryContextAtRequest {
+                    if action != "snapshot", !action.hasPrefix("monitor_local_recovery_"),
+                       recoveryContext == recoveryContextAtRequest {
                         recoveryProof = reply.recoveryProof
                     }
                     if action == "monitor_enrollment_words", presentationAtRequest == addAgentPresentation,
@@ -617,6 +677,7 @@ final class WalletSession {
             monitorError = reply.error ?? "Could not load the monitor activity."
             unavailableMonitor = monitor?.name ?? unavailableMonitor
             monitor = nil
+            hiddenMonitors = []
             allActivity = nil
             pairingConfirmation = nil
             pairedMonitor = nil
@@ -633,6 +694,7 @@ final class WalletSession {
         }
         unavailableMonitor = nil
         monitorError = nil
+        if monitor != nil && reply.monitor == nil { lockRecovery() }
         if monitor?.name != reply.monitor?.name { clearExecutableUpdate() }
         switch action {
         case "monitor_update_open", "monitor_update_stage":
@@ -644,6 +706,7 @@ final class WalletSession {
         default: break
         }
         monitor = reply.monitor
+        hiddenMonitors = reply.hiddenMonitors ?? []
         allActivity = activity
         enrollment = reply.enrollment
         protectedEnrollment = reply.protectedEnrollment
@@ -662,8 +725,23 @@ final class WalletSession {
         if reply.error == nil {
             switch action {
             case "monitor_close": return selected == nil
+            case "monitor_remove":
+                guard let name = fields["name"], previous == name else { return false }
+                return selected == nil && isHidden(name, in: reply)
+            case "monitor_show":
+                guard let name = fields["name"] else { return false }
+                return previous == selected
+                    && reply.allActivity?.accounts.filter { $0.id == name }.count == 1
+                    && reply.hiddenMonitors?.contains { $0.id == name } == false
             case "monitor_open": return selected != nil && selected == fields["name"]
             case "monitor_enroll": return previous == nil && selected != nil && selected == fields["name"]
+            case "monitor_local_recovery_verify", "monitor_local_recovery_restore":
+                guard let name = fields["monitor"] else { return false }
+                return previous == name && selected == name && reply.monitor?.localWallet == true
+            case "monitor_retire":
+                guard let name = fields["monitor"] else { return false }
+                return previous == name && selected == name
+                    && reply.monitor?.retirement == .retired && reply.monitor?.localWallet == true
             case "monitor_accept_paired":
                 return previous == nil && selected != nil && installation != nil
                     && reply.monitor?.runnerName == installation
@@ -671,6 +749,9 @@ final class WalletSession {
             }
         }
         if previous == selected { return true }
+        if action == "snapshot", selected == nil, let previous, isHidden(previous, in: reply) {
+            return true
+        }
         // Rust selects a newly verified enrollment when the pending activation completes.
         guard reply.error == nil, let ready = reply.enrollment, ready.stage == .ready,
               let selected, let opened = reply.monitor, ready.monitorId == selected,
@@ -679,6 +760,11 @@ final class WalletSession {
         guard action == "snapshot" || action.hasPrefix("monitor_enrollment_"),
               let pending = enrollment, pending.stage == .reply || pending.stage == .checkingChain else { return false }
         return pending.name == ready.name && pending.network == ready.network
+    }
+
+    private func isHidden(_ name: String, in reply: WalletReply) -> Bool {
+        reply.hiddenMonitors?.contains { $0.id == name } == true
+            && reply.allActivity?.accounts.contains { $0.id == name } == false
     }
 
     func stop() {
@@ -692,6 +778,7 @@ final class WalletSession {
         connection = nil
         names = []
         monitor = nil
+        hiddenMonitors = []
         monitorError = nil
         allActivity = nil
         enrollment = nil

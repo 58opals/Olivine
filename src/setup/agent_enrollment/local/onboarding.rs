@@ -6,15 +6,19 @@ use super::{
     DENIED, STORAGE, activate, lock_owner,
     owner::{self, Create, PROOF, VAULT, Vault, owner_directory},
     records::{Configuration, image_digest},
-    writer::{ACTIVE, Active},
+    writer::{ACTIVE, Active, WRITER, check_monitor_without_writer},
 };
 use crate::{
     authority::Policy,
-    bip32::AccountPath,
+    backup_handoff::monitor::Offer,
+    bip32::{AccountPath, Seed},
     contextual::Profile,
     json::{Value, object, string},
-    setup::{PrivateDirectory, Result, first_run, owner_browser::http::ProtectedForm},
-    wallet::MnemonicBackup,
+    setup::{
+        PrivateDirectory, Result, connection::HostEntry, first_run,
+        owner_browser::http::ProtectedForm,
+    },
+    wallet::{MnemonicBackup, monitor::GrantStatus},
     wallet_state::{hex, unhex},
 };
 use host::{CONFLICT, Host, Registration};
@@ -24,6 +28,94 @@ const SLOT: &str = ".local-agent";
 const FORM: &str = "Check the local enrollment fields and try again.";
 const NO_HOST: &str = "This app does not include a verified local client adapter.";
 const NO_GRANT: &str = "The saved wallet grant is inactive or cannot be verified.";
+
+pub(in crate::setup) fn stop_access(
+    catalog: &PrivateDirectory,
+    original: &Offer,
+    phrase: &[u8],
+    record_request: impl FnOnce() -> Result<()>,
+) -> Result<Offer> {
+    catalog.verify().map_err(|_| STORAGE)?;
+    let (root, owner) = lock_owner(catalog.child(SLOT))?;
+    let vault = Vault::read(&root, &owner, phrase)?;
+    let active = active(&root, &vault.config)?;
+    drop(vault);
+    active.check_current()?;
+    let before = active.monitor_offer()?;
+    if !original.is_local() || !original.same_account(&before) {
+        return Err(DENIED);
+    }
+    record_request()?;
+    if !revoked(&before) {
+        active.revoke_grant()?;
+    }
+    confirmed_stop(&active, original)
+}
+
+fn revoked(offer: &Offer) -> bool {
+    offer
+        .permissions
+        .is_some_and(|report| report.status == GrantStatus::Revoked)
+}
+
+fn confirmed_stop(active: &Active, original: &Offer) -> Result<Offer> {
+    let current = active.monitor_offer()?;
+    if !original.is_local() || !original.same_account(&current) || !revoked(&current) {
+        return Err("The wallet has not confirmed that this client's access stopped.");
+    }
+    Ok(current)
+}
+
+pub(in crate::setup) fn detach_stopped(catalog: &PrivateDirectory, original: &Offer) -> Result<()> {
+    detach_confirmed(catalog, original, |entry| {
+        let host = Host::discover()?.ok_or(NO_HOST)?;
+        host.remove(entry)
+    })
+}
+
+fn detach_confirmed(
+    catalog: &PrivateDirectory,
+    original: &Offer,
+    remove: impl FnOnce(&HostEntry) -> Result<()>,
+) -> Result<()> {
+    catalog.verify().map_err(|_| STORAGE)?;
+    let mut active = Active::load(catalog.child(SLOT))?;
+    active.root.lock()?;
+    confirmed_stop(&active, original)?;
+    remove(&active.entry()?)
+}
+
+pub(in crate::setup) fn recovery_seed(
+    catalog: &PrivateDirectory,
+    offer: &Offer,
+    phrase: &[u8],
+) -> Result<Seed> {
+    const WRONG_BACKUP: &str = "The saved owner vault does not match this monitored account.";
+    catalog.verify().map_err(|_| STORAGE)?;
+    let root = PrivateDirectory::open(catalog.child(SLOT))
+        .map_err(|_| "The saved owner vault is unavailable. Use the original recovery words.")?;
+    if root.owner() != catalog.owner() || !offer.is_local() {
+        return Err(WRONG_BACKUP);
+    }
+    let owner = owner_directory(&root, false)?;
+    let vault = Vault::read(&root, &owner, phrase)?;
+    if !vault.matches_monitor_account(offer) {
+        return Err(WRONG_BACKUP);
+    }
+    const REQUEST: &str =
+        "Could not authenticate the saved receive request. Use the original recovery words.";
+    if root.present(WRITER).map_err(|_| STORAGE)? {
+        let original = active(&root, &vault.config)
+            .and_then(|active| active.monitor_offer())
+            .map_err(|_| REQUEST)?;
+        if !original.same_account(offer) {
+            return Err(WRONG_BACKUP);
+        }
+    } else {
+        check_monitor_without_writer(&root, &owner, &vault, offer).map_err(|_| REQUEST)?;
+    }
+    vault.into_recovery_seed()
+}
 
 #[derive(Default)]
 pub(in crate::setup) struct Session {
@@ -147,7 +239,7 @@ impl Session {
         if action == "local_enrollment_register" && form.has_only(&["action"]) {
             let (root, owner) = lock_owner(path)?;
             let config = hosted(Vault::configuration(&root, &owner)?)?;
-            return register(host, &active(&root, &config)?);
+            return register(catalog, host, &active(&root, &config)?);
         }
         let (root, owner) = lock_owner(path)?;
         let vault = Vault::read(&root, &owner, required(form, "vault")?.as_bytes())?;
@@ -181,7 +273,7 @@ impl Session {
                 let path = root.path().to_owned();
                 activate(root, &owner, &vault, consent)?;
                 let (root, _) = lock_owner(path)?;
-                register(host, &active(&root, &vault.config)?)
+                register(catalog, host, &active(&root, &vault.config)?)
             }
             "local_enrollment_upgrade"
                 if form.has_only(&["action", "vault", "previous", "replacement"]) =>
@@ -197,7 +289,7 @@ impl Session {
                     _ => return Err(CONFLICT),
                 }
                 active.approve_hosted_update(from, to)?;
-                register(host, &active)
+                register(catalog, host, &active)
             }
             _ => Err(FORM),
         }
@@ -224,11 +316,12 @@ fn hosted(config: Configuration) -> Result<Configuration> {
     }
 }
 
-fn register(host: &Host, active: &Active) -> Result<()> {
+fn register(catalog: &PrivateDirectory, host: &Host, active: &Active) -> Result<()> {
     active.check_current()?;
     active.check_hosted_grant().map_err(|_| NO_GRANT)?;
     host.ensure(&active.entry()?)?;
-    active.record_registration()
+    active.record_registration()?;
+    active.install_monitor(catalog)
 }
 
 fn stored(
@@ -324,7 +417,10 @@ fn observe(catalog: &PrivateDirectory, host: &Host) -> Result<Value> {
                     ]),
                 ));
                 ("upgrade", None)
-            } else if matches!(registered, Registration::Entry(_)) && active.registration_ready()? {
+            } else if matches!(registered, Registration::Entry(_))
+                && active.registration_ready()?
+                && active.monitor_installed()?
+            {
                 ("registered", None)
             } else {
                 ("register", None)
@@ -336,4 +432,123 @@ fn observe(catalog: &PrivateDirectory, host: &Host) -> Result<Value> {
         fields.push(("detail", string(detail)));
     }
     Ok(object(fields))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_fixture::ScratchDirectory;
+    use std::cell::Cell;
+
+    const PHRASE: &[u8] = b"disposable owner vault fixture";
+
+    fn activated(catalog: &PrivateDirectory) -> Active {
+        let path = catalog.child(SLOT);
+        owner::save_vault(
+            path.clone(),
+            Create {
+                hosted: true,
+                profile: Profile::Chipnet,
+                peer: first_run::OFFLINE,
+                path: AccountPath::for_network(true),
+                policy: Policy::Autonomous,
+                expires: None,
+                executable: image_digest().unwrap(),
+            },
+            [PHRASE, PHRASE, b""],
+        )
+        .unwrap();
+        let (root, owner) = lock_owner(path.clone()).unwrap();
+        let vault = Vault::read(&root, &owner, PHRASE).unwrap();
+        let copy = vault.backup().unwrap();
+        owner::verify(&owner, &vault, copy.words.as_bytes(), b"").unwrap();
+        drop(copy);
+        activate(root, &owner, &vault, true).unwrap();
+        drop(vault);
+        let active = Active::load(path).unwrap();
+        active.record_registration().unwrap();
+        active
+    }
+
+    #[test]
+    fn saved_recovery_matches_the_completed_request_after_stop() {
+        let scratch =
+            ScratchDirectory::in_parent(std::path::Path::new("/private/tmp"), "local-recovery");
+        let catalog = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        let active = activated(&catalog);
+        active.install_monitor(&catalog).unwrap();
+        let mut original = active.monitor_offer().unwrap();
+        active.revoke_grant().unwrap();
+        let mut recovered = recovery_seed(&catalog, &original, PHRASE).unwrap();
+        assert!(original.matches_recovery_seed(&recovered));
+        recovered.clear();
+
+        let root = PrivateDirectory::open(catalog.child(SLOT)).unwrap();
+        drop(active);
+        fs::rename(root.child(WRITER), catalog.child("offline-writer-fixture")).unwrap();
+        let mut recovered = recovery_seed(&catalog, &original, PHRASE).unwrap();
+        assert!(original.matches_recovery_seed(&recovered));
+        recovered.clear();
+        assert!(!root.present(WRITER).unwrap());
+
+        original.operation_id[0] ^= 1;
+        assert!(recovery_seed(&catalog, &original, PHRASE).is_err());
+        original.operation_id[0] ^= 1;
+        original.source_pin[0] ^= 1;
+        assert!(recovery_seed(&catalog, &original, PHRASE).is_err());
+        original.source_pin[0] ^= 1;
+
+        let mut completion = fs::read(root.child(ACTIVE)).unwrap();
+        *completion.last_mut().unwrap() ^= 1;
+        root.replace(ACTIVE, &completion).unwrap();
+        assert!(recovery_seed(&catalog, &original, PHRASE).is_err());
+        assert!(!root.present(WRITER).unwrap());
+    }
+
+    #[test]
+    fn cleanup_requires_confirmed_revocation_and_can_retry_after_reopen() {
+        let scratch =
+            ScratchDirectory::in_parent(std::path::Path::new("/private/tmp"), "local-stop-access");
+        let catalog = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        let active = activated(&catalog);
+        let original = active.monitor_offer().unwrap();
+        assert!(!revoked(&original));
+        let expected = active.entry().unwrap();
+        drop(active);
+
+        assert!(
+            detach_confirmed(&catalog, &original, |_| panic!("cleanup before revocation")).is_err()
+        );
+        assert!(
+            stop_access(&catalog, &original, b"invalid owner vault fixture", || {
+                panic!("request retained without owner authentication")
+            })
+            .is_err()
+        );
+        let requested = Cell::new(false);
+        let stopped = stop_access(&catalog, &original, PHRASE, || {
+            requested.set(true);
+            Ok(())
+        })
+        .unwrap();
+        assert!(requested.get() && revoked(&stopped));
+        assert!(stopped.same_account(&original));
+
+        assert!(
+            detach_confirmed(&catalog, &original, |entry| {
+                assert!(entry == &expected);
+                Err("Fixture adapter unavailable")
+            })
+            .is_err()
+        );
+        let reopened = Active::load(catalog.child(SLOT)).unwrap();
+        assert!(reopened.check_hosted_grant().is_err());
+        assert!(revoked(&reopened.monitor_offer().unwrap()));
+        detach_confirmed(&catalog, &original, |entry| {
+            assert!(entry == &expected);
+            Ok(())
+        })
+        .unwrap();
+        assert!(reopened.check_hosted_grant().is_err());
+    }
 }

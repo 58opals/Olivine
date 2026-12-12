@@ -28,6 +28,8 @@ pub(super) const BUILD: &str = "local-build";
 const MAX_BUILD: usize = 112;
 const MAX_RECORD: usize = 512;
 const REGISTERED: &str = "host-registration";
+#[cfg(target_os = "macos")]
+const MONITORED: &str = "monitor-installed";
 
 pub(super) fn saved_secret(directory: &PrivateDirectory, name: &str) -> Result<Secret<32>> {
     directory
@@ -89,30 +91,23 @@ pub(super) struct Active {
     record: Vec<u8>,
 }
 
-impl Active {
-    pub(super) fn open(path: PathBuf, expected: [u8; 32]) -> Result<Self> {
-        let active = Self::load(path)?;
-        if expected != active.pin {
-            return Err(DENIED);
-        }
-        active.require_registration()?;
-        Ok(active)
-    }
+struct Completion {
+    config: Configuration,
+    writer_directory: [u8; 32],
+    wallet_directory: [u8; 32],
+    binding: connection::Binding,
+    reserved: LocalReceive,
+    record: Vec<u8>,
+}
 
-    pub(super) fn load(path: PathBuf) -> Result<Self> {
-        let root = PrivateDirectory::open(path).map_err(|_| STORAGE)?;
-        let record = read(&root, ACTIVE, MAX_RECORD)?.ok_or(DENIED)?;
+impl Completion {
+    fn read(root: &PrivateDirectory) -> Result<Self> {
+        let record = read(root, ACTIVE, MAX_RECORD)?.ok_or(DENIED)?;
         let mut bytes = record.as_slice();
         let config = Configuration::decode(part(&mut bytes)?)?;
-        config.check_location(&root)?;
-        let layout = writer_layout(&root, &config)?;
-        let wallet = PrivateDirectory::open(layout.wallet()).map_err(|_| STORAGE)?;
-        check_wallet_marker(&wallet, &config)?;
-        if *take::<32>(&mut bytes)? != bind_directory(&layout.root)?
-            || *take::<32>(&mut bytes)? != bind_directory(&wallet)?
-        {
-            return Err(DENIED);
-        }
+        config.check_location(root)?;
+        let writer_directory = *take(&mut bytes)?;
+        let wallet_directory = *take(&mut bytes)?;
         let id = *take(&mut bytes)?;
         let generation = u64::from_le_bytes(*take(&mut bytes)?);
         let reserved = LocalReceive {
@@ -130,12 +125,125 @@ impl Active {
         {
             return Err(BAD_RECORD);
         }
+        Ok(Self {
+            config,
+            writer_directory,
+            wallet_directory,
+            binding: connection::Binding { id, generation },
+            reserved,
+            record,
+        })
+    }
+}
+
+fn verify_completion(record: &[u8], unlock: &Secret<32>) -> Result<()> {
+    let (body, tag) = record.split_at(record.len() - 32);
+    if mac(unlock.as_bytes(), b"owner-complete", body) != tag {
+        return Err(DENIED);
+    }
+    Ok(())
+}
+
+fn registration_tag(unlock: &Secret<32>, pin: &[u8; 32]) -> [u8; 32] {
+    mac(unlock.as_bytes(), b"host-registration", pin)
+}
+
+#[cfg(target_os = "macos")]
+fn monitor_client(
+    config: &Configuration,
+    binding: connection::Binding,
+) -> crate::wallet::monitor::Client {
+    let [wallet_id, generation, account_id] = config.ids;
+    crate::wallet::monitor::Client {
+        wallet_id,
+        account_id,
+        generation,
+        principal: binding.id,
+        credential_generation: binding.generation,
+        enrollment_key: config.request,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn monitor_signing(unlock: &Secret<32>, pin: &[u8; 32]) -> Secret<32> {
+    Secret::from_bytes(mac(unlock.as_bytes(), b"monitor-signing", pin))
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn check_monitor_without_writer(
+    root: &PrivateDirectory,
+    owner: &PrivateDirectory,
+    vault: &super::Vault,
+    offer: &crate::backup_handoff::monitor::Offer,
+) -> Result<()> {
+    let completion = Completion::read(root)?;
+    if completion.config.encode() != vault.config.encode()
+        || completion.reserved.operation != offer.operation_id
+        || completion.reserved.hash != offer.address_hash
+        || offer.client.as_deref() != Some(CLIENT)
+        || offer
+            .permissions
+            .is_none_or(|report| report.policy != completion.config.policy)
+    {
+        return Err(DENIED);
+    }
+    let unlock = super::activation::retained_writer_unlock(
+        owner,
+        vault,
+        completion.writer_directory,
+        completion.wallet_directory,
+    )?;
+    verify_completion(&completion.record, &unlock)?;
+    let pin = sha256(&completion.record);
+    let signer =
+        crate::backup_handoff::monitor::LocalMonitorSigner::new(monitor_signing(&unlock, &pin))
+            .map_err(|_| DENIED)?;
+    if root.read(REGISTERED).map_err(|_| STORAGE)? != Some(registration_tag(&unlock, &pin))
+        || !signer.matches(
+            offer,
+            &monitor_client(&completion.config, completion.binding),
+        )
+        || root.present(WRITER).map_err(|_| STORAGE)?
+    {
+        return Err(DENIED);
+    }
+    Ok(())
+}
+
+impl Active {
+    pub(super) fn open(path: PathBuf, expected: [u8; 32]) -> Result<Self> {
+        let active = Self::load(path)?;
+        if expected != active.pin {
+            return Err(DENIED);
+        }
+        active.require_registration()?;
+        Ok(active)
+    }
+
+    pub(super) fn load(path: PathBuf) -> Result<Self> {
+        let root = PrivateDirectory::open(path).map_err(|_| STORAGE)?;
+        let Completion {
+            config,
+            writer_directory,
+            wallet_directory,
+            binding,
+            reserved,
+            record,
+        } = Completion::read(&root)?;
+        let layout = writer_layout(&root, &config)?;
+        let wallet = PrivateDirectory::open(layout.wallet()).map_err(|_| STORAGE)?;
+        check_wallet_marker(&wallet, &config)?;
+        if writer_directory != bind_directory(&layout.root)?
+            || wallet_directory != bind_directory(&wallet)?
+        {
+            return Err(DENIED);
+        }
         let pin = sha256(&record);
         Ok(Self {
             root,
             config,
             layout,
-            binding: connection::Binding { id, generation },
+            binding,
             reserved,
             pin,
             record,
@@ -144,19 +252,12 @@ impl Active {
 
     fn unlock(&self) -> Result<Secret<32>> {
         let unlock = saved_secret(&self.layout.root, UNLOCK)?;
-        let (body, tag) = self.record.split_at(self.record.len() - 32);
-        if mac(unlock.as_bytes(), b"owner-complete", body) != tag {
-            return Err(DENIED);
-        }
+        verify_completion(&self.record, &unlock)?;
         Ok(unlock)
     }
 
     fn registration_tag(&self) -> Result<[u8; 32]> {
-        Ok(mac(
-            self.unlock()?.as_bytes(),
-            b"host-registration",
-            &self.pin,
-        ))
+        Ok(registration_tag(&self.unlock()?, &self.pin))
     }
 
     fn require_registration(&self) -> Result<()> {
@@ -183,6 +284,103 @@ impl Active {
             Some(tag) if tag == self.registration_tag()? => Ok(true),
             Some(_) => Err(DENIED),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn monitor_installed(&self) -> Result<bool> {
+        let Some(tag) = self.root.read(MONITORED).map_err(|_| STORAGE)? else {
+            return Ok(false);
+        };
+        if tag != mac(self.unlock()?.as_bytes(), b"monitor-installed", &self.pin) {
+            return Err(DENIED);
+        }
+        Ok(true)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn install_monitor(&self, catalog: &PrivateDirectory) -> Result<()> {
+        self.require_registration()?;
+        if self.monitor_installed()? {
+            return Ok(());
+        }
+        let offer = self.monitor_offer()?;
+        if offer
+            .permissions
+            .is_none_or(|report| report.status != crate::wallet::monitor::GrantStatus::Active)
+        {
+            return Err(DENIED);
+        }
+        crate::setup::everyday::install_local_monitor(catalog, offer)?;
+        super::retain(
+            &self.root,
+            MONITORED,
+            &mac(self.unlock()?.as_bytes(), b"monitor-installed", &self.pin),
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn monitor_offer(&self) -> Result<crate::backup_handoff::monitor::Offer> {
+        use crate::{
+            backup_handoff::monitor::local_offer,
+            wallet::{monitor::GrantStatus, system_clock},
+            wallet_scan::RECOVERY_BRANCH_LIMIT,
+        };
+
+        self.require_registration()?;
+        let unlock = self.unlock()?;
+        let account = Wallet::monitor_account(
+            &self.layout.wallet(),
+            self.config.profile,
+            unlock.as_bytes(),
+            self.reserved.operation,
+            (RECOVERY_BRANCH_LIMIT, RECOVERY_BRANCH_LIMIT),
+            Some(monitor_client(&self.config, self.binding)),
+            system_clock(),
+        )
+        .map_err(|_| DENIED)?;
+        if [account.wallet_id, account.generation, account.account_id] != self.config.ids
+            || account.child_index != 0
+            || account.address_hash != self.reserved.hash
+            || !self
+                .config
+                .matches_account(account.path.clone(), account.key)
+            || account.permissions.is_none_or(|report| {
+                report.policy != self.config.policy
+                    || (report.status == GrantStatus::Active
+                        && report.capabilities != connection::Scope::Payments.capabilities())
+            })
+        {
+            return Err(DENIED);
+        }
+        // The watch-only record is verifiable without the writer or owner vault.
+        // Its signing key is scoped to the authenticated enrollment and this role.
+        local_offer(
+            monitor_signing(&unlock, &self.pin),
+            self.config.profile,
+            CLIENT,
+            &account,
+            self.binding.generation,
+        )
+        .map_err(|_| DENIED)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn monitor_publisher(
+        &self,
+        unlock: &Secret<32>,
+    ) -> Result<impl FnMut(&Wallet, crate::contextual::Clock) + Send + use<>> {
+        let catalog = self.root.path().parent().ok_or(STORAGE)?;
+        let key = crate::backup_handoff::monitor::LocalMonitorSigner::new(monitor_signing(
+            unlock, &self.pin,
+        ))
+        .map_err(|_| DENIED)?;
+        Ok(crate::setup::everyday::local_monitor_publisher(
+            catalog.to_owned(),
+            self.config.profile,
+            monitor_client(&self.config, self.binding),
+            self.reserved,
+            key,
+        ))
     }
 
     fn read_build(&self) -> Result<Vec<u8>> {
@@ -306,7 +504,7 @@ impl Active {
         let credential = saved_secret(&client, connection::KEY)?;
         let config = authority_config(&self.layout, self.config.peer)?;
         let runtime = crate::runtime::Runtime::open_local(config, &material, |wallet| {
-            self.config.check_wallet(wallet).is_ok()
+            let verified = self.config.check_wallet(wallet).is_ok()
                 && wallet
                     .check_local_grant(
                         self.config.enrollment(),
@@ -317,9 +515,29 @@ impl Active {
                     .is_ok()
                 && wallet
                     .configure_local_receive(self.reserved, self.binding.id)
-                    .is_ok()
+                    .is_ok();
+            #[cfg(target_os = "macos")]
+            if verified && self.config.hosted {
+                let Some(catalog) = self.root.path().parent() else {
+                    return false;
+                };
+                wallet.set_receive_publication(crate::setup::everyday::local_receive_gate(
+                    catalog.to_owned(),
+                    self.config.profile,
+                    self.config.ids,
+                    self.reserved.operation,
+                    self.binding.id,
+                ));
+            }
+            verified
         })
         .map_err(|_| DENIED)?;
+        #[cfg(target_os = "macos")]
+        let runtime = if self.config.hosted {
+            runtime.with_local_monitor(self.monitor_publisher(&unlock)?)
+        } else {
+            runtime
+        };
         output(&[lifecycle::START_READY])?;
         runtime.run().map_err(|_| DENIED)
     }
@@ -333,29 +551,39 @@ impl Active {
     }
 
     pub(super) fn revoke(&self) -> Result<()> {
+        self.revoke_grant()?;
+        output(b"Local grant revoked.\n")
+    }
+
+    pub(super) fn revoke_grant(&self) -> Result<()> {
         let request = crate::wallet::Revocation {
             wallet_id: self.config.ids[0],
             request_key: self.config.request,
             integration_id: self.binding.id,
         };
         if self.layout.require_idle_writers().is_ok() {
+            let unlock = self.unlock()?;
             let mut wallet =
                 Wallet::open(&self.layout.wallet(), self.config.profile).map_err(|_| DENIED)?;
-            wallet
-                .unlock(self.unlock()?.as_bytes())
-                .map_err(|_| DENIED)?;
+            wallet.unlock(unlock.as_bytes()).map_err(|_| DENIED)?;
             self.config.check_wallet(&wallet)?;
             let session = wallet.local_owner_session().map_err(|_| DENIED)?;
             wallet
                 .revoke_integration(&session, request, None)
                 .map_err(|_| DENIED)?;
+            #[cfg(target_os = "macos")]
+            if self.config.hosted
+                && let Ok(mut publish) = self.monitor_publisher(&unlock)
+            {
+                publish(&wallet, crate::wallet::system_clock());
+            }
         } else {
             let reply = self.owner()?.call(Command::RevokeIntegration(request))?;
             if reply.into_acknowledged().map_err(|_| DENIED)?.target_id != self.binding.id {
                 return Err(DENIED);
             }
         }
-        output(b"Local grant revoked.\n")
+        Ok(())
     }
 
     pub(super) fn upgrade(&self, from: [u8; 32], to: [u8; 32]) -> Result<()> {

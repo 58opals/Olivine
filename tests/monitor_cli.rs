@@ -747,6 +747,37 @@ fn check_native(
     assert_snapshot(&reopened, address);
     assert_eq!(text_field(&reopened, "changePreview"), change);
     assert_eq!(text_field(&reopened, "clientGrant"), "revoked");
+    let stored = catalog.join(".monitors/runner");
+    let retained = [
+        fs::read(stored.join("profile")).unwrap(),
+        fs::read(stored.join("permissions")).unwrap(),
+    ];
+    let watch = r#"{"action":"monitor_watch_all"}"#;
+    let cancel = session.request(r#"{"action":"monitor_remove","name":"runner"}"#);
+    assert!(cancel.contains(r#""error":"#));
+    assert_snapshot(&session.request(watch), address);
+    let removed = session.request(r#"{"action":"monitor_remove","name":"runner","confirm":"yes"}"#);
+    assert!(!removed.contains(r#""error":"#) && !removed.contains(r#""monitor":{"#));
+    assert!(removed.contains(r#""accounts":[]"#));
+    assert!(removed.contains(
+        r#""hiddenMonitors":[{"name":"runner","displayName":"runner","network":"chipnet"}]"#
+    ));
+    session.finish();
+
+    let mut session = NativeSession::open(&catalog);
+    let still_hidden = session.request(watch);
+    assert!(still_hidden.contains(r#""accounts":[]"#));
+    assert!(still_hidden.contains(r#""hiddenMonitors":[{"name":"runner""#));
+    let hidden_open = session.request(open);
+    assert!(hidden_open.contains(r#""error":"#) && !hidden_open.contains(r#""monitor":{"#));
+    let show = r#"{"action":"monitor_show","name":"runner"}"#;
+    let restored = session.request(show);
+    assert!(restored.contains(r#""hiddenMonitors":[]"#));
+    assert!(restored.contains(r#""accounts":[{"name":"runner""#));
+    assert_eq!(session.request(show), restored);
+    assert_eq!(fs::read(stored.join("profile")).unwrap(), retained[0]);
+    assert_eq!(fs::read(stored.join("permissions")).unwrap(), retained[1]);
+    assert_eq!(text_field(&session.request(open), "clientGrant"), "revoked");
     session.finish();
 }
 

@@ -462,8 +462,8 @@ func deliveredBackupAvailabilityIsOptionalAndExplicit(available: Bool?) throws {
 @Test(arguments: [
     (#""ask""#, "Ask in chat"),
     (#""default""#, "Use default"),
-    (nil, "Unavailable"),
-    ("null", "Unavailable"),
+    (nil, "Unreported"),
+    ("null", "Unreported"),
     (#""future""#, "Unavailable"),
     ("true", "Unavailable"),
 ] as [(String?, String)])
@@ -558,6 +558,126 @@ func earlierDeliveryOnlySelectsTheInstallationTheOwnerAccepted(matches: Bool) th
 
 @MainActor
 @Test
+func removingAndShowingAMonitorMovesTheSameAccountBetweenLists() throws {
+    let session = WalletSession(executable: nil)
+    let visible = """
+        "allActivity":{"accounts":[{"name":"Example Monitor","status":"offline"}],
+                       "networks":[],"transactions":[]}
+        """
+    let first = try monitorReply(status: "connected", complete: true, snapshotJSON: ", \(visible)")
+    let target = ["name": "Example Monitor"]
+    #expect(session.applyReply(first, action: "monitor_open", fields: target))
+    session.recoveryProof = "Open recovery fixture"
+
+    let hidden = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot),
+         "hiddenMonitors":[{"name":"Example Monitor","displayName":"Example Monitor","network":"chipnet"}]}
+        """.utf8))
+    #expect(session.applyReply(hidden, action: "monitor_remove", fields: target))
+    #expect(session.monitor == nil)
+    #expect(session.recoveryProof == nil)
+    #expect(session.allActivity?.accounts.isEmpty == true)
+    #expect(session.hiddenMonitors.map(\.id) == ["Example Monitor"])
+
+    let shown = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(visible), "hiddenMonitors":[]}
+        """.utf8))
+    #expect(session.applyReply(shown, action: "monitor_show", fields: target))
+    #expect(session.allActivity?.accounts.map(\.id) == ["Example Monitor"])
+    #expect(session.hiddenMonitors.isEmpty)
+    #expect(session.monitor == nil)
+}
+
+@MainActor
+@Test(arguments: ["monitor_local_recovery_verify", "monitor_local_recovery_restore"])
+func localRecoveryAcknowledgesOnlyTheSelectedLocalAccount(action: String) throws {
+    let session = WalletSession(executable: nil)
+    let selected = try monitorReply(
+        status: "offline", complete: false,
+        snapshotJSON: ", \(emptyActivitySnapshot)", localWallet: true
+    )
+    let paired = try monitorReply(
+        status: "offline", complete: false, snapshotJSON: ", \(emptyActivitySnapshot)"
+    )
+    let named = ["name": "Example Monitor"]
+    let scoped = ["monitor": "Example Monitor"]
+    #expect(session.applyReply(selected, action: "monitor_open", fields: named))
+    #expect(session.applyReply(selected, action: action, fields: scoped))
+    #expect(!session.applyReply(paired, action: action, fields: scoped))
+    #expect(session.monitor == nil)
+    #expect(session.applyReply(selected, action: "monitor_open", fields: named))
+    #expect(!session.applyReply(selected, action: action, fields: ["monitor": "Other Monitor"]))
+    #expect(session.recoveryProof == nil)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func localRetirementRequiresADurableStatusForTheSelectedAccount(retired: Bool) throws {
+    let session = WalletSession(executable: nil)
+    let activity = ", \(emptyActivitySnapshot)"
+    let original = try monitorReply(status: "offline", complete: false, snapshotJSON: activity, localWallet: true)
+    let reply = try monitorReply(
+        status: "offline", complete: false, snapshotJSON: activity, localWallet: true,
+        retirement: retired ? "retired" : "unavailable"
+    )
+    let name = "Example Monitor"
+    #expect(session.applyReply(original, action: "monitor_open", fields: ["name": name]))
+    #expect(session.applyReply(reply, action: "monitor_retire", fields: ["monitor": name]) == retired)
+    #expect(session.monitor?.retirement == (retired ? .retired : nil))
+    #expect(session.monitor?.localAccess?.revocationConfirmed != true)
+}
+
+@Test(arguments: [
+    (#"{"retainedAdmission":true,"chainCoverage":"stale"}"#, "Payment confirmation unknown", "Chain evidence is stale"),
+    (#"{"retainedAdmission":false,"chainCoverage":"current"}"#, "Pending status unavailable", "Chain coverage verified"),
+    (nil, "Pending status unavailable", "Chain evidence unavailable"),
+] as [(String?, String, String)])
+func pendingPaymentEvidenceStaysSeparateFromVerifiedActivity(evidenceJSON: String?, title: String, coverage: String) throws {
+    let reply = try monitorReply(
+        status: "offline", complete: false, activityJSON: #""transactions": []"#, localWallet: true,
+        retirement: "retired", paymentEvidence: evidenceJSON
+    )
+    let monitor = try #require(reply.monitor)
+    let evidence = monitor.paymentEvidence ?? .unavailable
+    #expect(evidence.title == title)
+    #expect(evidence.chainCoverage.title == coverage)
+    #expect(monitor.confirmed == nil)
+    #expect(monitor.transactions.isEmpty)
+    #expect(monitor.retirement == .retired)
+}
+
+@MainActor
+@Test
+func removingAMonitorCannotAcknowledgeAHiddenDifferentAccount() throws {
+    let session = WalletSession(executable: nil)
+    let first = try monitorReply(status: "connected", complete: true, snapshotJSON: ", \(emptyActivitySnapshot)")
+    let target = ["name": "Example Monitor"]
+    #expect(session.applyReply(first, action: "monitor_open", fields: target))
+    let reply = try JSONDecoder().decode(WalletReply.self, from: Data("""
+        {"names":[], "messages":[], \(emptyActivitySnapshot),
+         "hiddenMonitors":[{"name":"Other Monitor","displayName":"Other Monitor","network":"chipnet"}]}
+        """.utf8))
+    #expect(!session.applyReply(reply, action: "monitor_remove", fields: target))
+    #expect(session.hiddenMonitors.isEmpty)
+}
+
+@Test(arguments: [
+    ("lastReported", false, "Last reported"),
+    ("unavailable", false, "No authenticated report"),
+    ("stopUnconfirmed", false, "Stop unconfirmed"),
+    ("cleanupPending", true, "Access stopped, cleanup pending"),
+    ("stopped", true, "Access stopped"),
+])
+func localAccessStatusSeparatesGrantRevocationFromCleanup(status: String, revoked: Bool, title: String) throws {
+    let reply = try monitorReply(status: "offline", complete: false,
+        activityJSON: #""transactions":[],"localAccess":"\#(status)""#)
+    let access = try #require(reply.monitor?.localAccess)
+    #expect(access.revocationConfirmed == revoked)
+    #expect(access.title == title)
+}
+
+@MainActor
+@Test
 func theMonitorRejectsAnUnsolicitedSelectionEvenWithAReadyFlag() throws {
     let session = WalletSession(executable: nil)
     session.applyBackgroundSnapshot(try JSONDecoder().decode(WalletReply.self, from: Data("""
@@ -626,9 +746,12 @@ private let verifiedActivityJSON = """
 private func monitorReply(
     status: String, complete: Bool, reviewJSON: String? = nil,
     activityJSON: String = verifiedActivityJSON, recoveryConfigured: Bool = false,
-    snapshotJSON: String = "", name: String = "Example Monitor"
+    snapshotJSON: String = "", name: String = "Example Monitor", localWallet: Bool = false,
+    retirement: String? = nil, paymentEvidence: String? = nil
 ) throws -> WalletReply {
     let review = reviewJSON.map { ", \"review\": \($0)" } ?? ""
+    let retired = retirement.map { ", \"retirement\": \"\($0)\"" } ?? ""
+    let pending = paymentEvidence.map { ", \"paymentEvidence\": \($0)" } ?? ""
     return try JSONDecoder().decode(WalletReply.self, from: Data("""
         {
           "names":[], "messages":[], "monitors":["\(name)"],
@@ -636,7 +759,7 @@ private func monitorReply(
             "name":"\(name)", "runnerName":"Example Runner", "network":"chipnet",
             "path":"m/44'/1'/0'", "identity":"example-identity", "receiveAddress":"example-address",
             "status":"\(status)", "receiveEnd":64, "changeEnd":64,
-            "historyComplete":\(complete), "recoveryConfigured":\(recoveryConfigured),
+            "historyComplete":\(complete), "recoveryConfigured":\(recoveryConfigured), "localWallet":\(localWallet)\(retired)\(pending),
             "permissions":{
               "observedAt":1800000000, "source":"Example Runner", "spending":"Owner approval",
               "clientGrant":"active", "capabilityNames":["read","receive"], "stale":true\(review)

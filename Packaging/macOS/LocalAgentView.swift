@@ -113,7 +113,10 @@ private struct LocalAgentView: View {
             }
             HStack {
                 Spacer()
-                Button(state?.stage == .registered ? "Done" : "Close", action: finish)
+                Button(state?.stage == .registered ? "Done" : "Close") {
+                    if state?.stage == .registered { session.retryMonitor() }
+                    finish()
+                }
             }
         }
         .padding()
@@ -215,7 +218,7 @@ private struct LocalAgentView: View {
 
     private var registration: some View {
         VStack(alignment: .leading) {
-            Text("The wallet is saved. Retry to finish registering the same wallet.")
+            Text("The wallet is saved. Retry to finish setting up the same wallet and its monitor.")
             Button("Retry Registration") { session.send("local_enrollment_register") }
                 .disabled(session.isBusy)
         }
@@ -225,6 +228,7 @@ private struct LocalAgentView: View {
         VStack(alignment: .leading) {
             Label("Wallet registered", systemImage: "checkmark.circle")
             walletSettings
+            Text("Find this account in the sidebar.")
             Text("This wallet is offline and not ready to fund.")
                 .foregroundStyle(.secondary)
         }

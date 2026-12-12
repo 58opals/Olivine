@@ -43,6 +43,7 @@ struct OlivineApp: App {
                 ForEach(MonitorManagementRoute.allCases) { route in
                     Button("\(route.title)…") { navigation.sheet = .management(route) }
                         .disabled(navigation.sheet != nil || (monitor.usesProtectedLaunch && !monitor.isOpen))
+                        .disabled(route == .stopAccess && (monitor.usesProtectedLaunch || monitor.monitor?.localWallet != true))
                 }
             }
         }

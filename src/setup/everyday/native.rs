@@ -25,6 +25,12 @@ use std::{
 
 mod monitor;
 mod recovery;
+pub(in crate::setup) use monitor::{
+    install_local_monitor, local_monitor_publisher, local_receive_gate,
+};
+
+#[cfg(test)]
+mod tests;
 
 const MAX_REQUEST: usize = 16 * 1024;
 const MAX_RESPONSE: usize = 128 * 1024;
@@ -175,6 +181,13 @@ fn apply(
             }
             local.apply(&session.root, action, &form)
         }
+        Some(
+            "monitor_stop_access"
+            | "monitor_retry_stop_cleanup"
+            | "monitor_retire"
+            | "monitor_local_recovery_verify"
+            | "monitor_local_recovery_restore",
+        ) if protected_connection => Err(FORM),
         Some(action) if action.starts_with("monitor_") && session.selected.is_none() => {
             monitors.apply(&session.root, action, &form)
         }

@@ -244,6 +244,14 @@ impl Authority {
         self.public_receipt_fallback = enabled;
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn publish_local_monitor(
+        &mut self,
+        publish: impl FnMut(&Wallet, Clock) + Send + 'static,
+    ) {
+        self.monitor_delivery.set_local(publish);
+    }
+
     pub(super) fn start_local(
         &mut self,
         material: &crate::local_protocol::UnlockMaterial,

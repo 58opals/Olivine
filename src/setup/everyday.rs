@@ -24,6 +24,10 @@ use std::{
 
 #[cfg(target_os = "macos")]
 mod native;
+#[cfg(target_os = "macos")]
+pub(in crate::setup) use native::{
+    install_local_monitor, local_monitor_publisher, local_receive_gate,
+};
 mod network;
 mod send;
 mod view;

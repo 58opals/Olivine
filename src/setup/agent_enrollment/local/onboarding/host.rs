@@ -169,6 +169,10 @@ impl Host {
         }
     }
 
+    pub(super) fn remove(&self, expected: &HostEntry) -> Result<()> {
+        remove_matching(expected, |action, entry| self.call(action, entry))
+    }
+
     fn call(&self, action: &str, entry: Option<&HostEntry>) -> Result<Registration> {
         let mut fields = vec![
             ("version", Value::Number("1".into())),
@@ -202,6 +206,27 @@ impl Host {
             return Err(TRUST);
         }
         response(&bytes)
+    }
+}
+
+fn remove_matching(
+    expected: &HostEntry,
+    mut call: impl FnMut(&str, Option<&HostEntry>) -> Result<Registration>,
+) -> Result<()> {
+    match call("read", None)? {
+        Registration::Entry(entry) if entry == *expected => (),
+        Registration::Missing => return Ok(()),
+        _ => return Err(CONFLICT),
+    }
+    match call("remove", Some(expected))? {
+        Registration::Missing => (),
+        Registration::Conflict => return Err(CONFLICT),
+        Registration::Entry(_) => return Err(UNAVAILABLE),
+    }
+    match call("read", None)? {
+        Registration::Missing => Ok(()),
+        Registration::Entry(entry) if entry == *expected => Err(UNAVAILABLE),
+        _ => Err(CONFLICT),
     }
 }
 
@@ -335,6 +360,43 @@ fn trusted_mode(metadata: &fs::Metadata, uid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
+
+    #[test]
+    fn adapter_removal_checks_the_entry_and_reads_back_absence() {
+        let expected = HostEntry {
+            command: "/app/olivine".into(),
+            args: vec!["setup".into(), "mcp".into()],
+        };
+        let mut replies = VecDeque::from([
+            ("read", Registration::Entry(expected.clone())),
+            ("remove", Registration::Missing),
+            ("read", Registration::Missing),
+        ]);
+        remove_matching(&expected, |action, entry| {
+            let (next, response) = replies.pop_front().unwrap();
+            assert_eq!(action, next);
+            assert!(entry == (next == "remove").then_some(&expected));
+            Ok(response)
+        })
+        .unwrap();
+        assert!(replies.is_empty());
+
+        assert_eq!(
+            remove_matching(&expected, |action, _| {
+                assert_eq!(action, "read");
+                Ok(Registration::Conflict)
+            }),
+            Err(CONFLICT),
+        );
+        assert!(
+            remove_matching(&expected, |action, _| {
+                assert_eq!(action, "read");
+                Ok(Registration::Missing)
+            })
+            .is_ok()
+        );
+    }
 
     #[test]
     fn adapter_needs_an_exact_versioned_registration_projection() {

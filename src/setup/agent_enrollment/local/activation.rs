@@ -25,6 +25,7 @@ const INITIAL_WALLET_LEAVES: &[&str] = &[
     crate::runtime::LOCAL_MARKER,
 ];
 const WRITER_RESERVATION: &str = "writer-reservation";
+const RESERVED_WRITER_UNLOCK: &[u8] = b"reserved-writer-unlock";
 const CONSENT_REQUIRED: &str = "Confirm that all clients with access to this registration can spend eligible current and future deposits. This delegates the full account balance to the trusted local login.";
 
 fn retain_secret(directory: &PrivateDirectory, name: &str) -> Result<Secret<32>> {
@@ -139,6 +140,26 @@ impl WriterReservation {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn retained_writer_unlock(
+    owner: &PrivateDirectory,
+    vault: &Vault,
+    writer: [u8; 32],
+    wallet: [u8; 32],
+) -> Result<Secret<32>> {
+    let reservation = WriterReservation::read(owner, vault)?.ok_or(DENIED)?;
+    if (reservation.writer, reservation.wallet) != (writer, wallet)
+        || writer == [0; 32]
+        || wallet == [0; 32]
+        || owner.read(PROOF).map_err(|_| STORAGE)? != Some(vault.attestation(b"offline-recovery"))
+        || owner.read(CONSENT).map_err(|_| STORAGE)?
+            != Some(vault.attestation(b"full-local-delegation"))
+    {
+        return Err(DENIED);
+    }
+    Ok(vault.writer_material(RESERVED_WRITER_UNLOCK, &reservation.record(vault)))
+}
+
 // Empty files left by an interrupted ownership probe carry no authority.
 // A nonempty temporary wallet publication requires explicit inspection.
 fn check_creation_leaves(directory: &PrivateDirectory, allowed: &[&str]) -> Result<()> {
@@ -215,7 +236,7 @@ pub(super) fn make_writer(
 
     let sealed_reservation = reservation.record(vault);
     let material = |purpose| vault.writer_material(purpose, &sealed_reservation);
-    let unlock = material(b"reserved-writer-unlock".as_slice());
+    let unlock = material(RESERVED_WRITER_UNLOCK);
     let credential = material(b"reserved-integration-credential");
     if !writer
         .present(crate::setup::layout::PROFILE)

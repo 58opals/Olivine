@@ -1,16 +1,24 @@
 //! Refresh a selected account from its authenticated private delivery inbox.
 
-use super::{MAX_PROFILE, PrivateDirectory, RECEIPTS, Selected, now, publish_exact};
+use super::{
+    MAX_PROFILE, PrivateDirectory, RECEIPTS, Selected, catalog, local_name, now, publish_exact,
+};
 use crate::{
-    backup_handoff::monitor::{Offer, Receipt},
-    wallet::monitor::{GrantStatus, Permissions},
+    backup_handoff::monitor::{LocalMonitorSigner, Offer, Receipt},
+    contextual::{Clock, Profile},
+    wallet::{
+        LocalReceive, Wallet,
+        monitor::{Client, GrantStatus, Permissions},
+    },
     wallet_disk::{PrivateStateFile, read_private_bounded},
     wallet_scan::TransactionRecord,
-    wallet_state::hex,
+    wallet_state::{hex, unhex},
 };
 use std::{
+    collections::HashSet,
+    fs,
     io::{self, ErrorKind},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 const INBOX: &str = ".monitor-inbox";
@@ -18,6 +26,7 @@ const PERMISSIONS: &str = "permissions";
 const CONFLICT_TAG: &[u8] = b"OLIVINE-PERMISSIONS-CONFLICT-v1\0";
 const MAX_SAVED_PERMISSIONS: usize = 2 * MAX_PROFILE + CONFLICT_TAG.len() + 2;
 const MAX_RECEIPT: usize = 1024;
+const REFRESH_REPORT_SECONDS: u64 = 12 * 60 * 60;
 
 #[derive(Clone, Copy)]
 struct SignedReport<'a> {
@@ -27,7 +36,12 @@ struct SignedReport<'a> {
 
 impl<'a> SignedReport<'a> {
     fn read(original: &Offer, bytes: &'a [u8]) -> Option<Self> {
-        let delivery = Offer::verify(bytes, &original.source_pin).ok()?;
+        let delivery = if original.is_local() {
+            Offer::verify_catalog(bytes, &original.source_pin)
+        } else {
+            Offer::verify(bytes, &original.source_pin)
+        }
+        .ok()?;
         if !original.same_account(&delivery) {
             return None;
         }
@@ -192,17 +206,12 @@ pub(super) fn retain_permissions(
 
 pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Option<Permissions> {
     selected.directory.verify().ok()?;
-    let read_current = || match read_private_bounded(
-        selected.directory.path(),
-        PERMISSIONS,
-        MAX_SAVED_PERMISSIONS,
-    ) {
-        Ok(bytes) => Some(Some(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
-        Err(_) => None,
-    };
+    let read_current = || saved_permissions(&selected.directory).ok();
     let saved = read_current()?;
     let current = RetainedReports::read(&selected.offer, saved.as_deref()).ok()?;
+    if selected.offer.is_local() {
+        return current.map(RetainedReports::effective);
+    }
     let Some(bytes) = read_inbox(root, &root.child(INBOX), PERMISSIONS, MAX_PROFILE) else {
         return current.map(RetainedReports::effective);
     };
@@ -223,6 +232,101 @@ pub(super) fn permissions(root: &PrivateDirectory, selected: &Selected) -> Optio
     let latest = RetainedReports::read(&selected.offer, saved.as_deref()).ok()?;
     apply_report(&selected.directory, &mut state, latest, delivered)
         .unwrap_or_else(|_| while_pending(latest, delivered))
+}
+
+fn saved_permissions(directory: &PrivateDirectory) -> io::Result<Option<Vec<u8>>> {
+    match read_private_bounded(directory.path(), PERMISSIONS, MAX_SAVED_PERMISSIONS) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn report_due(current: Permissions, report: Permissions) -> bool {
+    can_replace(current, report)
+        && (report.reported_at - current.reported_at >= REFRESH_REPORT_SECONDS
+            || (
+                report.status,
+                report.policy,
+                report.capabilities,
+                report.review,
+            ) != (
+                current.status,
+                current.policy,
+                current.capabilities,
+                current.review,
+            ))
+}
+
+pub(in crate::setup) fn local_monitor_publisher(
+    root: PathBuf,
+    profile: Profile,
+    client: Client,
+    reserved: LocalReceive,
+    signer: LocalMonitorSigner,
+) -> impl FnMut(&Wallet, Clock) + Send {
+    let name = local_name(client.wallet_id);
+    let mut selected: Option<Selected> = None;
+    move |wallet, clock| {
+        if selected
+            .as_ref()
+            .is_some_and(|target| target.directory.verify().is_err())
+        {
+            selected = None;
+        }
+        if selected.is_none() {
+            selected = PrivateDirectory::open(root.clone())
+                .ok()
+                .and_then(|root| catalog(&root, false).ok().flatten())
+                .and_then(|catalog| Selected::load(&catalog, &name).ok())
+                .filter(|target| {
+                    let offer = &target.offer;
+                    signer.matches(offer, &client)
+                        && offer.profile == profile
+                        && offer.operation_id == reserved.operation
+                        && offer.address_hash == reserved.hash
+                });
+        }
+        if let Some(target) = &selected {
+            publish_local(target, &signer, &client, wallet, clock);
+        }
+    }
+}
+
+fn publish_local(
+    selected: &Selected,
+    signer: &LocalMonitorSigner,
+    client: &Client,
+    wallet: &Wallet,
+    clock: Clock,
+) {
+    let directory = &selected.directory;
+    let offer = &selected.offer;
+    let receipts = directory.child(RECEIPTS);
+    // The receipt file itself records delivery. A missing file can always be
+    // regenerated from the committed journal, without resetting a cursor.
+    let observed = wallet.monitor_observations(client, clock, true, |_, txid| {
+        !matches!(
+            fs::symlink_metadata(receipts.join(hex(&txid))),
+            Err(error) if error.kind() == ErrorKind::NotFound
+        )
+    });
+    let Ok((report, payment)) = observed else {
+        return;
+    };
+    if let Some(report) = report
+        && let Ok(saved) = saved_permissions(directory)
+        && let Ok(retained) = RetainedReports::read(offer, saved.as_deref())
+        && retained.is_none_or(|retained| report_due(retained.effective(), report))
+        && let Ok(bytes) = signer.permissions(offer, report)
+    {
+        let _ = retain_permissions(directory, offer, &bytes);
+    }
+    if let Some((id, payment)) = payment
+        && let Ok(receipt) = signer.receipt(offer, id, &payment)
+    {
+        let _ = retain_receipt(directory, &receipt);
+    }
 }
 
 fn read_inbox(root: &PrivateDirectory, path: &Path, name: &str, limit: usize) -> Option<Vec<u8>> {
@@ -247,6 +351,39 @@ pub(super) fn retain_receipt(directory: &PrivateDirectory, receipt: &Receipt) ->
     publish_exact(&receipts, &hex(&receipt.txid), receipt.bytes(), MAX_RECEIPT)
 }
 
+/// Positive evidence only. A receipt proves admission, and the available
+/// independently verified rows can corroborate a confirmation.
+pub(super) fn has_unmatched_admission(selected: &Selected, history: &[TransactionRecord]) -> bool {
+    let Ok(receipts) = PrivateDirectory::open(selected.directory.child(RECEIPTS)) else {
+        return false;
+    };
+    if receipts.owner() != selected.directory.owner() || selected.directory.verify().is_err() {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(receipts.path()) else {
+        return false;
+    };
+    let confirmed: HashSet<_> = history.iter().map(|row| row.txid).collect();
+    entries.filter_map(std::result::Result::ok).any(|entry| {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return false;
+        };
+        let Ok(txid) = unhex::<32>(name) else {
+            return false;
+        };
+        if confirmed.contains(&txid) || hex(&txid) != name {
+            return false;
+        }
+        read_private_bounded(receipts.path(), name, MAX_RECEIPT)
+            .ok()
+            .and_then(|bytes| selected.offer.verify_receipt(&bytes).ok())
+            .is_some_and(|receipt| receipt.txid == txid)
+            && receipts.verify().is_ok()
+            && selected.directory.verify().is_ok()
+    })
+}
+
 pub(super) fn payment(
     root: &PrivateDirectory,
     selected: &Selected,
@@ -260,6 +397,9 @@ pub(super) fn payment(
         .and_then(|bytes| match_payment(&selected.offer, row, &bytes))
     {
         return Some(receipt.amount_sat);
+    }
+    if selected.offer.is_local() {
+        return None;
     }
     let mut display_txid = row.txid;
     display_txid.reverse();
@@ -285,9 +425,127 @@ mod tests {
         test_fixture::ScratchDirectory,
         wallet::monitor::{Account, Payment, ReviewPreference},
         wallet_scan::ChainPoint,
-        wallet_state::unhex,
     };
     use std::{fs, path::Path};
+
+    #[test]
+    fn local_writer_publishes_revocation_and_recreates_missing_admitted_receipt() {
+        use super::super::install_local_monitor;
+        use crate::{
+            backup_handoff::monitor::local_offer,
+            test_fixture::archived_wallet::{publish_snapshot, reconciliation_snapshot},
+            wallet::{Revocation, Secret},
+        };
+
+        let scratch = ScratchDirectory::new("local-monitor-publication");
+        let root = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        let profile = Profile::Chipnet;
+        let path = root.child("writer");
+        let pass = b"olivine synthetic passphrase";
+        publish_snapshot(&path, || {
+            reconciliation_snapshot(
+                profile,
+                "confirmation-chipnet-confirmed-plaintext-v1.json",
+                3,
+                0x53,
+                None,
+            )
+        });
+        let mut wallet = Wallet::open(&path, profile).unwrap();
+        wallet.unlock(pass).unwrap();
+        let info = wallet.info().unwrap();
+        let client = || Client {
+            wallet_id: info.wallet_id,
+            account_id: info.account_id,
+            generation: info.recovery_generation,
+            principal: [0x11; 16],
+            credential_generation: 2,
+            enrollment_key: [0x91; 32],
+        };
+        let clock = Clock::Healthy(1_790_719_705);
+        let first = unhex("707172737475767778797a7b7c7d7e7f").unwrap();
+        let account =
+            Wallet::monitor_account(&path, profile, pass, first, (3, 1), Some(client()), clock)
+                .unwrap();
+        let signing = || Secret::from_bytes([6; 32]);
+        let original = local_offer(signing(), profile, "mcp", &account, 2).unwrap();
+        let publisher = || {
+            local_monitor_publisher(
+                scratch.0.clone(),
+                profile,
+                client(),
+                LocalReceive {
+                    operation: first,
+                    request: [0; 32],
+                    hash: account.address_hash,
+                },
+                LocalMonitorSigner::new(signing()).unwrap(),
+            )
+        };
+        let mut publish = publisher();
+        publish(&wallet, clock);
+        install_local_monitor(&root, original).unwrap();
+        let catalog = catalog(&root, false).unwrap().unwrap();
+        let name = local_name(account.wallet_id);
+        let selected = Selected::load(&catalog, &name).unwrap();
+        let row = TransactionRecord {
+            txid: unhex("3e6f3c73268f1d8c15cf4b0e5a7b5abc7307a6db33a9934595df65c65dde9b3d")
+                .unwrap(),
+            chain_point: ChainPoint {
+                height: profile.checkpoint_height(),
+                hash: profile.checkpoint_hash(),
+            },
+            incoming_sat: 400,
+            outgoing_sat: 1_760,
+            fee_sat: Some(360),
+        };
+        let receipt_path = selected.directory.child(RECEIPTS).join(hex(&row.txid));
+        assert_eq!(payment(&root, &selected, &row), None);
+        publish(&wallet, clock);
+        assert_eq!(payment(&root, &selected, &row), Some(1_000));
+        let unbound = TransactionRecord {
+            fee_sat: Some(361),
+            ..row.clone()
+        };
+        assert_eq!(payment(&root, &selected, &unbound), None);
+
+        drop(publish);
+        drop(wallet);
+        fs::remove_file(&receipt_path).unwrap();
+        assert_eq!(payment(&root, &selected, &row), None);
+        let mut wallet = Wallet::open(&path, profile).unwrap();
+        wallet.unlock(pass).unwrap();
+        let mut publish = publisher();
+        publish(&wallet, clock);
+        assert_eq!(payment(&root, &selected, &row), Some(1_000));
+        let initial = permissions(&root, &selected).unwrap();
+        assert_eq!(initial.status, GrantStatus::Active);
+        let owner = wallet.local_owner_session().unwrap();
+        wallet
+            .revoke_integration(
+                &owner,
+                Revocation {
+                    wallet_id: info.wallet_id,
+                    request_key: [0x77; 32],
+                    integration_id: [0x11; 16],
+                },
+                None,
+            )
+            .unwrap();
+        publish(&wallet, clock);
+        drop(wallet);
+        drop(selected);
+        let reopened = Selected::load(&catalog, &name).unwrap();
+        retain_permissions(&reopened.directory, &reopened.offer, reopened.offer.bytes()).unwrap();
+        let revoked = permissions(&root, &reopened).unwrap();
+        assert_eq!(
+            (revoked.status, revoked.reported_at),
+            (GrantStatus::Revoked, initial.reported_at)
+        );
+        assert_eq!(revoked.review, None);
+        assert!(has_unmatched_admission(&reopened, &[]));
+        assert_eq!(payment(&root, &reopened, &row), Some(1_000));
+    }
 
     fn account() -> Account {
         let seed = Seed::Raw(std::array::from_fn(|i| i as u8));
