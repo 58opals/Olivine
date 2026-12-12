@@ -31,6 +31,8 @@ use std::{
 };
 
 pub(super) mod discovery;
+#[cfg(target_os = "macos")]
+mod local_route;
 mod relay;
 use relay::{RelayProbe, RelaySlot};
 
@@ -146,6 +148,8 @@ pub(super) struct Authority {
     relay: Option<RelaySlot>,
     relay_probe: Option<RelayProbe>,
     monitor_delivery: Publisher,
+    #[cfg(target_os = "macos")]
+    local_route: Option<local_route::Discovery>,
     next_idle_source_check: Instant,
     phase: ProcessState,
     failure: Option<Error>,
@@ -229,6 +233,8 @@ impl Authority {
             receive_directory,
             https,
             monitor_delivery: Publisher::new(config.state_dir.clone()),
+            #[cfg(target_os = "macos")]
+            local_route: None,
             spool: config.state_dir,
             controller: None,
             worker: None,
@@ -1551,6 +1557,8 @@ impl Authority {
         if self.phase == ProcessState::Stopping {
             return Ok(progress);
         }
+        #[cfg(target_os = "macos")]
+        self.poll_local_mainnet_route()?;
         if self.monitor_delivery.due() {
             self.poll_monitor_delivery(false);
         }

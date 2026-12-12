@@ -1163,6 +1163,68 @@ fn effect_only_grants_can_lookup_their_own_receipts_without_read_capability() {
             ));
         }
         assert_eq!(wallet.info().unwrap(), journal);
+        #[cfg(target_os = "macos")]
+        if profile == Profile::Mainnet {
+            allowed.store(true, Ordering::Release);
+            wallet.require_local_funding(|_| false);
+            let context = entropy
+                .admit_read(&mut wallet, actor, Some(&store), Some(&at))
+                .unwrap();
+            for selector in [
+                OperationSelector::ById(received.operation_id),
+                OperationSelector::ByRequest {
+                    effect_kind: EffectKind::CreateReceiveRequest,
+                    request_key: [0x71; 32],
+                },
+            ] {
+                assert!(matches!(
+                    wallet.project_read(
+                        actor,
+                        Some(&store),
+                        &context,
+                        &ReadRequest::GetOperation {
+                            wallet_id: w,
+                            selector
+                        },
+                    ),
+                    Err(Error::StaleState)
+                ));
+            }
+            let hidden = wallet
+                .project_read(
+                    actor,
+                    Some(&store),
+                    &context,
+                    &ReadRequest::FundingAddress {
+                        wallet_id: w,
+                        account_id: account,
+                        operation_id: received.operation_id,
+                    },
+                )
+                .unwrap()
+                .to_json()
+                .unwrap();
+            let hidden = std::str::from_utf8(&hidden).unwrap();
+            assert!(hidden.contains("\"reason\":\"firstFundingPending\""));
+            assert!(!hidden.contains("\"address\":"));
+            assert!(matches!(
+                wallet.receive_authenticated_with(
+                    &receive_only,
+                    ReceiveRequest {
+                        wallet_id: w,
+                        account_id: account,
+                        profile,
+                        request_key: [0x71; 32],
+                    },
+                    &store,
+                    &at,
+                    &mut re,
+                    ordinary_publish,
+                ),
+                Err(Error::StaleState)
+            ));
+            assert_eq!(wallet.info().unwrap(), journal);
+        }
         checked += 1;
     }
     assert_eq!(checked, 4);

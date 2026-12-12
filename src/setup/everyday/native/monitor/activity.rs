@@ -42,6 +42,7 @@ pub(super) struct Snapshot {
     pub(super) last_verified: Option<Observation>,
     pub(super) progress: Option<MonitorProgress>,
     current: Option<CurrentHeaderObservation>,
+    pub(super) peer: Option<SocketAddr>,
 }
 
 #[derive(Clone)]
@@ -76,6 +77,7 @@ impl Activity {
         offer: &Offer,
         directory: &PrivateDirectory,
         peer: Option<SocketAddr>,
+        exclude: Option<SocketAddr>,
     ) -> Option<Self> {
         let offer = Offer::verify_catalog(offer.bytes(), &offer.source_pin).ok()?;
         let last_verified = cache::load(directory, &offer);
@@ -94,6 +96,7 @@ impl Activity {
             last_verified,
             progress: None,
             current: None,
+            peer: None,
         }));
         let signal = Arc::clone(&stop);
         let output = Arc::clone(&snapshot);
@@ -104,8 +107,9 @@ impl Activity {
                     &offer,
                     &directory,
                     peer,
+                    exclude,
                     &signal,
-                    |next, ledger, current| {
+                    |next, ledger, current, peer| {
                         let observation = next
                             .last_verified
                             .as_ref()
@@ -129,6 +133,7 @@ impl Activity {
                             };
                             snapshot.progress = next.progress;
                             snapshot.current = current;
+                            snapshot.peer = peer;
                             if let Some(mut view) = observation {
                                 if let Some(previous) = &snapshot.last_verified
                                     && previous.selected_tip == view.selected_tip
@@ -176,11 +181,13 @@ fn run(
     offer: &Offer,
     directory: &Path,
     pinned_peer: Option<SocketAddr>,
+    exclude: Option<SocketAddr>,
     stop: &AtomicBool,
     mut update: impl FnMut(
         MonitorActivity,
         Option<Arc<MonitorLedger>>,
         Option<CurrentHeaderObservation>,
+        Option<SocketAddr>,
     ),
 ) {
     let unavailable = || MonitorActivity {
@@ -190,16 +197,19 @@ fn run(
         made_progress: false,
     };
     let Ok(scripts) = scripts(offer, stop) else {
-        update(unavailable(), None, None);
+        update(unavailable(), None, None, None);
         return;
     };
     let Ok(scratch) = Scratch::create(directory) else {
-        update(unavailable(), None, None);
+        update(unavailable(), None, None, None);
         return;
     };
 
     let automatic = pinned_peer.is_none();
-    let mut cached = automatic.then(|| cached_peer(directory)).flatten();
+    let mut cached = automatic
+        .then(|| cached_peer(directory))
+        .flatten()
+        .filter(|peer| exclude.is_none_or(|primary| primary.ip() != peer.ip()));
     let mut peer = pinned_peer.or(cached);
     let mut disconnected = None;
     let mut monitor = None;
@@ -218,16 +228,18 @@ fn run(
                 } else {
                     MonitorStatus::Incomplete
                 };
-                update(monitor.activity(status), monitor.ledger(), None);
+                update(monitor.activity(status), monitor.ledger(), None, None);
             }
         }
         let (next, current) = if let Some(monitor) = &mut monitor {
             peer = peer.or_else(|| {
                 // Try another peer first, then retry the previous peer if no
                 // usable replacement is available.
-                peer_discovery::select_available(disconnected, || stop.load(Ordering::Relaxed))
-                    .ok()
-                    .or(disconnected)
+                peer_discovery::select_available(exclude.or(disconnected), || {
+                    stop.load(Ordering::Relaxed)
+                })
+                .ok()
+                .or(disconnected)
             });
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -245,6 +257,7 @@ fn run(
             break;
         }
         let status = next.status;
+        let observed_peer = peer.filter(|_| current.is_some());
         if automatic {
             if status == MonitorStatus::Disconnected && !next.made_progress && peer.is_some() {
                 disconnected = peer.take();
@@ -258,7 +271,12 @@ fn run(
                 cached = Some(address);
             }
         }
-        update(next, monitor.as_ref().and_then(Monitor::ledger), current);
+        update(
+            next,
+            monitor.as_ref().and_then(Monitor::ledger),
+            current,
+            observed_peer,
+        );
         if !stop.load(Ordering::Relaxed) {
             thread::park_timeout(PAUSE);
         }
@@ -315,7 +333,7 @@ fn open(
         spool.to_owned(),
         store.path().to_owned(),
         create,
-        scripts,
+        (scripts, offer.birth),
     )
 }
 
@@ -361,7 +379,8 @@ impl Selected {
             Some(MonitorStatus::Incomplete) => "syncing",
             Some(MonitorStatus::Disconnected) => "disconnected",
             Some(MonitorStatus::Unavailable) => "unavailable",
-            None if self.peer.is_none() => "offline",
+            None if self.peer.is_none() && self.offer.birth.is_none() => "offline",
+            None if self.offer.birth.is_some() => "syncing",
             None => "unavailable",
         }
     }

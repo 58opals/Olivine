@@ -651,6 +651,10 @@ final class WalletSession {
 
     func applyBackgroundSnapshot(_ reply: WalletReply) {
         _ = applyReply(reply, action: "snapshot")
+        if addAgentPresentation != nil, localEnrollment?.stage == .registered,
+           reply.localEnrollment?.stage == .registered {
+            localEnrollment = reply.localEnrollment
+        }
     }
 
     func applyLocalEnrollmentReply(_ reply: WalletReply, action: String) -> RecoveryBackup? {

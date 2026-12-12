@@ -40,6 +40,7 @@ fn local_words_restore_keeps_the_monitor_and_creates_a_locked_grant_free_wallet(
         path,
         key: public,
         history_start: None,
+        birth: None,
         principal: Some([5; 16]),
         permissions: Some(Permissions {
             reported_at: 1,

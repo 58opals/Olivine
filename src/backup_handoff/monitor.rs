@@ -28,6 +28,8 @@ const OFFER_V1_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v1\0";
 const OFFER_V2_DOMAIN: &[u8] = b"olivine/hd-monitor/offer/v2\0";
 const LOCAL_OFFER_DOMAIN: &[u8] = b"olivine/local-monitor/offer/v1\0";
 const LOCAL_OFFER: u8 = 3;
+const LOCAL_BIRTH_OFFER_DOMAIN: &[u8] = b"olivine/local-monitor/offer/v2\0";
+const LOCAL_BIRTH_OFFER: u8 = 4;
 const RECEIPT_DOMAIN: &[u8] = b"olivine/hd-monitor/payment-receipt/v1\0";
 const SIGNATURE_LEN: usize = 64;
 const MAX_OFFER: usize = 4096;
@@ -60,6 +62,7 @@ fn offer_domain(version: u8) -> Result<&'static [u8]> {
         1 => Ok(OFFER_V1_DOMAIN),
         2 => Ok(OFFER_V2_DOMAIN),
         LOCAL_OFFER => Ok(LOCAL_OFFER_DOMAIN),
+        LOCAL_BIRTH_OFFER => Ok(LOCAL_BIRTH_OFFER_DOMAIN),
         _ => Err(Unavailable),
     }
 }
@@ -159,13 +162,17 @@ pub(crate) struct Offer {
     pub(crate) permissions: Option<Permissions>,
     permission_bytes: Range<usize>,
     pub(crate) history_start: Option<u32>,
+    pub(crate) birth: Option<crate::wallet_scan::ChainPoint>,
     principal: Option<[u8; 16]>,
     credential_generation: Option<u64>,
 }
 
 impl Offer {
     pub(crate) fn verify(bytes: &[u8], source_pin: &[u8; 33]) -> Result<Self> {
-        if bytes.first() == Some(&LOCAL_OFFER) {
+        if matches!(
+            bytes.first().copied(),
+            Some(LOCAL_OFFER | LOCAL_BIRTH_OFFER)
+        ) {
             return Err(Unavailable);
         }
         Self::verify_catalog(bytes, source_pin)
@@ -190,6 +197,22 @@ impl Offer {
         let receive_end = u32::from_be_bytes(reader.array()?);
         let change_end = u32::from_be_bytes(reader.array()?);
         let start = u32::from_be_bytes(reader.array()?);
+        let birth = if version == LOCAL_BIRTH_OFFER {
+            let hash = reader.array()?;
+            if profile != Profile::Mainnet
+                || start <= profile.checkpoint_height()
+                || start > i32::MAX as u32
+                || hash == [0; 32]
+            {
+                return Err(Unavailable);
+            }
+            Some(crate::wallet_scan::ChainPoint {
+                height: start,
+                hash,
+            })
+        } else {
+            None
+        };
         if [wallet_id, account_id, generation, operation_id].contains(&[0; 16])
             || child_index >= receive_end
             || change_end == 0
@@ -201,7 +224,7 @@ impl Offer {
         }
         let account = PublicKey::new(reader.array()?, reader.array()?).map_err(|_| Unavailable)?;
         let principal = reader.array()?;
-        let credential_generation = if version == LOCAL_OFFER {
+        let credential_generation = if matches!(version, LOCAL_OFFER | LOCAL_BIRTH_OFFER) {
             let generation = u64::from_be_bytes(reader.array()?);
             if generation == 0 || principal == [0; 16] {
                 return Err(Unavailable);
@@ -293,6 +316,7 @@ impl Offer {
             permissions,
             permission_bytes: permission_start..permission_end,
             history_start: (start != 0).then_some(start),
+            birth,
             principal: (principal != [0; 16]).then_some(principal),
             credential_generation,
         })
@@ -383,7 +407,7 @@ impl Offer {
             if permissions.review.is_some() {
                 return Err(Unavailable);
             }
-            LOCAL_OFFER
+            self.bytes[0]
         } else {
             offer_version(Some(permissions))
         };
@@ -478,6 +502,7 @@ impl Offer {
             && self.client == other.client
             && self.principal == other.principal
             && self.credential_generation == other.credential_generation
+            && self.birth == other.birth
     }
 
     fn same_terms(&self, other: &Self) -> bool {
@@ -674,8 +699,12 @@ fn make_offer(
         Profile::Mainnet => 1,
         Profile::Chipnet => 2,
     };
-    let version =
-        credential_generation.map_or_else(|| offer_version(account.permissions), |_| LOCAL_OFFER);
+    let birth = credential_generation.and(account.birth);
+    let version = match (credential_generation, birth) {
+        (Some(_), Some(_)) => LOCAL_BIRTH_OFFER,
+        (Some(_), None) => LOCAL_OFFER,
+        (None, _) => offer_version(account.permissions),
+    };
     let mut body = Vec::new();
     body.extend([version, profile_byte]);
     body.extend(account.wallet_id);
@@ -686,7 +715,16 @@ fn make_offer(
     body.extend(account.address_hash);
     body.extend(bounds.0.to_be_bytes());
     body.extend(bounds.1.to_be_bytes());
-    body.extend(account.history_start.unwrap_or_default().to_be_bytes());
+    body.extend(
+        birth
+            .map(|point| point.height)
+            .or(account.history_start)
+            .unwrap_or_default()
+            .to_be_bytes(),
+    );
+    if let Some(birth) = birth {
+        body.extend(birth.hash);
+    }
     body.extend(account.key.public_key());
     body.extend(account.key.chain_code());
     body.extend(account.principal.unwrap_or_default());
@@ -749,6 +787,7 @@ pub(super) fn chipnet_offer_account(review: Option<ReviewPreference>) -> Account
         path,
         key,
         history_start: Some(Profile::Chipnet.checkpoint_height()),
+        birth: None,
         principal: Some([5; 16]),
         permissions: Some(Permissions {
             reported_at: 100,

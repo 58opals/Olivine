@@ -560,6 +560,7 @@ mod tests {
             path,
             key,
             history_start: Some(Profile::Chipnet.checkpoint_height()),
+            birth: None,
             principal: Some([5; 16]),
             permissions: None,
         }

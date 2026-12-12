@@ -134,22 +134,74 @@ pub(super) fn select_replacement(primary: SocketAddr) -> Result<SocketAddr> {
         })
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn verified_mainnet_birth() -> Result<Chain> {
+    find_current_chain(None, None)
+        .map(|(_, chain)| chain)
+        .map_err(|_| "Could not verify a current Mainnet starting block. Check access to public BCH peers and try again.")
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn select_local_route(previous: Option<SocketAddr>) -> Option<SocketAddr> {
+    let deadline = Instant::now() + TOTAL_TIMEOUT;
+    let profile = Profile::Mainnet;
+    let checkpoint = Chain::new(profile, &checkpoint_context(profile).ok()?).ok()?;
+    let mut clock = ClockMonitor::new(0).ok()?;
+    let resolved = resolve_seeds(deadline, || false);
+    let mut peers = candidates(&resolved, None).collect::<Vec<_>>();
+    if let Some(previous) = previous
+        && let Some(index) = peers.iter().position(|peer| peer.ip() == previous.ip())
+    {
+        peers.rotate_left(index + 1);
+    }
+    for peer in peers {
+        if Some(peer.ip()) == previous.map(|peer| peer.ip()) {
+            continue;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let attempt_end = deadline.min(now + WITNESS_PEER_TIMEOUT);
+        if observe_chain_with(
+            peer,
+            checkpoint.clone(),
+            None,
+            attempt_end,
+            &mut clock,
+            Connection::open_receipt_probe,
+        )
+        .is_ok()
+        {
+            return Some(peer);
+        }
+    }
+    None
+}
+
 fn find_current_peer(
     primary: SocketAddr,
     expected: Option<ChainPoint>,
 ) -> std::result::Result<Observation, WitnessError> {
+    find_current_chain(Some(primary), expected).map(|(observation, _)| observation)
+}
+
+fn find_current_chain(
+    primary: Option<SocketAddr>,
+    expected: Option<ChainPoint>,
+) -> std::result::Result<(Observation, Chain), WitnessError> {
     let deadline = Instant::now() + TOTAL_TIMEOUT;
     let profile = Profile::Mainnet;
     let context = checkpoint_context(profile).map_err(|_| WitnessError::Context)?;
     let checkpoint = Chain::new(profile, &context).map_err(|_| WitnessError::Context)?;
     let mut clock = ClockMonitor::new(0).map_err(|_| WitnessError::Clock)?;
     let resolved = resolve_seeds(deadline, || false);
-    for peer in candidates(&resolved, Some(primary)) {
+    for peer in candidates(&resolved, primary) {
         if Instant::now() >= deadline {
             break;
         }
         let attempt_end = deadline.min(Instant::now() + WITNESS_PEER_TIMEOUT);
-        match observe_candidate(peer, checkpoint.clone(), expected, attempt_end, &mut clock) {
+        match observe_chain(peer, checkpoint.clone(), expected, attempt_end, &mut clock) {
             Err(WitnessError::Unavailable) => continue,
             outcome => return outcome,
         }
@@ -159,14 +211,40 @@ fn find_current_peer(
 
 fn observe_candidate(
     peer: SocketAddr,
-    mut chain: Chain,
+    chain: Chain,
     expected: Option<ChainPoint>,
     deadline: Instant,
     clock: &mut ClockMonitor,
 ) -> std::result::Result<Observation, WitnessError> {
+    observe_chain(peer, chain, expected, deadline, clock).map(|(observation, _)| observation)
+}
+
+fn observe_chain(
+    peer: SocketAddr,
+    chain: Chain,
+    expected: Option<ChainPoint>,
+    deadline: Instant,
+    clock: &mut ClockMonitor,
+) -> std::result::Result<(Observation, Chain), WitnessError> {
+    observe_chain_with(peer, chain, expected, deadline, clock, Connection::open)
+}
+
+fn observe_chain_with(
+    peer: SocketAddr,
+    mut chain: Chain,
+    expected: Option<ChainPoint>,
+    deadline: Instant,
+    clock: &mut ClockMonitor,
+    open: impl FnOnce(
+        SocketAddr,
+        Profile,
+        Duration,
+        u64,
+    ) -> std::result::Result<Connection, AcquireError>,
+) -> std::result::Result<(Observation, Chain), WitnessError> {
     let timeout = deadline.saturating_duration_since(Instant::now());
-    let mut connection = Connection::open(peer, chain.profile(), timeout, MAX_WITNESS_BYTES)
-        .map_err(witness_acquire_error)?;
+    let mut connection =
+        open(peer, chain.profile(), timeout, MAX_WITNESS_BYTES).map_err(witness_acquire_error)?;
     // Retain the same deadline and receive budget through the terminal request.
     connection.limit_deadline(deadline);
     let mut cursor = chain.selected_tip().hash;
@@ -195,11 +273,14 @@ fn observe_candidate(
             let now = clock.sample(0).map_err(|_| WitnessError::Clock)?;
             let tip = corroborated_tip(&chain, expected, &observed, &now);
             check_deadline(deadline).map_err(witness_acquire_error)?;
-            return Ok(Observation {
-                peer,
-                tip: tip?,
-                observed_utc: observed.utc(),
-            });
+            return Ok((
+                Observation {
+                    peer,
+                    tip: tip?,
+                    observed_utc: observed.utc(),
+                },
+                chain,
+            ));
         }
     }
     Err(WitnessError::Unavailable)

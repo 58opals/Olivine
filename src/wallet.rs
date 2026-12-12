@@ -403,6 +403,7 @@ pub struct Wallet {
     sync_work_lease: std::sync::Weak<()>,
     sync_controller_lease: std::sync::Weak<()>,
     local_receive: Option<LocalReceive>,
+    local_funding: Option<Box<dyn Fn(ChainPoint) -> bool + Send + Sync>>,
     receive_publication: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
@@ -443,6 +444,7 @@ enum Initialization<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct LocalWalletCreation<'a> {
     pub(crate) created_at: u64,
+    pub(crate) first: Option<ChainPoint>,
     pub(crate) owner: &'a Secret<32>,
     pub(crate) salt: [u8; 16],
     pub(crate) nonce: [u8; 24],
@@ -1708,6 +1710,18 @@ impl Wallet {
         let mut scan = wallet_scan::ScanState::new(profile);
         if fast_start {
             scan.start = wallet_scan::ScanStart::Pending;
+        } else if let Some(first) = local.and_then(|local| local.first) {
+            if profile != Profile::Mainnet
+                || first.height <= profile.checkpoint_height()
+                || first.hash == [0; 32]
+            {
+                return Err(Error::InvalidState);
+            }
+            scan.start = wallet_scan::ScanStart::Bound {
+                original: first,
+                first,
+            };
+            scan.selected_tip = first;
         }
         let frontier = |chain| {
             pairing.map_or((0, None), |paired| {
@@ -1836,6 +1850,7 @@ impl Wallet {
             sync_work_lease: std::sync::Weak::new(),
             sync_controller_lease: std::sync::Weak::new(),
             local_receive: None,
+            local_funding: None,
             receive_publication: None,
         }
     }
@@ -2893,6 +2908,14 @@ impl Wallet {
         self.receive_publication = Some(Box::new(allowed));
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn require_local_funding(
+        &mut self,
+        qualified: impl Fn(ChainPoint) -> bool + Send + Sync + 'static,
+    ) {
+        self.local_funding = Some(Box::new(qualified));
+    }
+
     fn check_receive_publication(&self) -> Result<()> {
         if self
             .receive_publication
@@ -2900,6 +2923,30 @@ impl Wallet {
             .is_some_and(|allowed| !allowed())
         {
             return Err(Error::AuthorityUnavailable);
+        }
+        if let Some(qualified) = &self.local_funding
+            && (self.receive_peer_status() != crate::peer::observe::Status::Online
+                || !qualified(self.authority()?.state.scan.selected_tip))
+        {
+            return Err(Error::StaleState);
+        }
+        Ok(())
+    }
+
+    fn check_receive_at(&self, store: Option<&ChainStore>, sample: Option<&Sample>) -> Result<()> {
+        self.check_receive_publication()?;
+        if self.local_funding.is_none() {
+            return Ok(());
+        }
+        let store = store.ok_or(Error::StaleState)?;
+        let sample = sample.ok_or(Error::StaleState)?;
+        let view = self.scan_view_at(store.chain(), Some(sample), None)?;
+        if view.availability != Availability::Current
+            || !view.scan_complete
+            || !view.discovery_complete
+            || view.scan_tip != Some(view.selected_tip)
+        {
+            return Err(Error::StaleState);
         }
         Ok(())
     }
@@ -2957,7 +3004,7 @@ impl Wallet {
         self.maintain_expiry_with(sample, entropy, publish)
             .map_err(authority_maintenance_error)?;
         auth::validate_integration(self, store, session, sample, 4)?;
-        self.check_receive_publication()?;
+        self.check_receive_at(Some(store), Some(sample))?;
         let state = &self
             .authority()
             .map_err(|_| Error::AuthorityUnavailable)?
@@ -2993,7 +3040,7 @@ impl Wallet {
         self.maintain_expiry_with(sample, entropy, publish)
             .map_err(authority_maintenance_error)?;
         auth::validate_integration(self, store, session, sample, 4)?;
-        self.check_receive_publication()
+        self.check_receive_at(Some(store), Some(sample))
     }
 
     fn receive_principal_with(

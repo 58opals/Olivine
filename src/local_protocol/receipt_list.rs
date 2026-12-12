@@ -41,6 +41,24 @@ pub(crate) struct ReceiptPage {
     pub monitor: ReceiptMonitor,
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn receipt_cursor_position(cursor: &[u8; 41]) -> Option<u64> {
+    (cursor[0] == 1 && cursor[1..33] != [0; 32]).then(|| {
+        u64::from_be_bytes(
+            cursor[33..]
+                .try_into()
+                .expect("eight receipt position bytes"),
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn receipt_cursor_resumes(original: &[u8; 41], current: &[u8; 41]) -> bool {
+    original[..33] == current[..33]
+        && receipt_cursor_position(original)
+            .is_some_and(|old| receipt_cursor_position(current).is_some_and(|new| new >= old))
+}
+
 impl Reply {
     pub(crate) fn into_receipts(
         self,

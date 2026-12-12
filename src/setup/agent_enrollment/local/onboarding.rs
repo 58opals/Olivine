@@ -1,6 +1,8 @@
 //! The native owner flow for a dedicated wallet and its local host registration.
 
 mod host;
+mod preflight;
+pub(in crate::setup) use preflight::MonitorCheck;
 
 use super::{
     DENIED, STORAGE, activate, lock_owner,
@@ -121,6 +123,7 @@ pub(in crate::setup) fn recovery_seed(
 pub(in crate::setup) struct Session {
     state: Option<Value>,
     words: Option<(Profile, MnemonicBackup)>,
+    preflight: preflight::Progress,
 }
 
 impl Session {
@@ -130,6 +133,34 @@ impl Session {
 
     pub(in crate::setup) fn take_words(&mut self) -> Option<(Profile, MnemonicBackup)> {
         self.words.take()
+    }
+
+    pub(in crate::setup) fn advance_preflight(
+        &mut self,
+        catalog: &PrivateDirectory,
+        monitor: impl FnOnce(
+            MonitorCheck,
+            &dyn Fn(&Offer) -> bool,
+        ) -> Result<Option<(std::net::SocketAddr, u64)>>,
+    ) {
+        let Some(Value::Object(fields)) = self.state.as_mut() else {
+            return;
+        };
+        fields.retain(|(name, _)| name != "fundingAddress");
+        if !fields
+            .iter()
+            .any(|(name, value)| name == "stage" && value == &string("registered"))
+            || !fields
+                .iter()
+                .any(|(name, value)| name == "publicMainnet" && value == &Value::Bool(true))
+        {
+            return;
+        }
+        let address = Active::load(catalog.child(SLOT))
+            .and_then(|active| self.preflight.update(&active, monitor));
+        if let Ok(Some(address)) = address {
+            fields.push(("fundingAddress".into(), string(address)));
+        }
     }
 
     pub(in crate::setup) fn apply(
@@ -218,6 +249,7 @@ impl Session {
             }
             let settings = Create {
                 hosted: true,
+                public_mainnet: profile == Profile::Mainnet,
                 profile,
                 peer: first_run::OFFLINE,
                 path: account,
@@ -368,6 +400,9 @@ fn observe(catalog: &PrivateDirectory, host: &Host) -> Result<Value> {
         return Ok(object(fields));
     };
     fields.push(("network", string(config.profile.name())));
+    if config.public_mainnet() {
+        fields.push(("publicMainnet", Value::Bool(true)));
+    }
     fields.push((
         "review",
         string(match config.policy {
@@ -443,19 +478,25 @@ mod tests {
     const PHRASE: &[u8] = b"disposable owner vault fixture";
 
     fn activated(catalog: &PrivateDirectory) -> Active {
+        activated_for(catalog, Profile::Chipnet, false)
+    }
+
+    fn activated_for(catalog: &PrivateDirectory, profile: Profile, public_mainnet: bool) -> Active {
         let path = catalog.child(SLOT);
-        owner::save_vault(
+        owner::save_vault_after_birth(
             path.clone(),
             Create {
                 hosted: true,
-                profile: Profile::Chipnet,
+                public_mainnet,
+                profile,
                 peer: first_run::OFFLINE,
-                path: AccountPath::for_network(true),
+                path: AccountPath::for_network(profile == Profile::Chipnet),
                 policy: Policy::Autonomous,
                 expires: None,
                 executable: image_digest().unwrap(),
             },
             [PHRASE, PHRASE, b""],
+            || Ok(super::super::birth::Birth::fixture()),
         )
         .unwrap();
         let (root, owner) = lock_owner(path.clone()).unwrap();
@@ -468,6 +509,46 @@ mod tests {
         let active = Active::load(path).unwrap();
         active.record_registration().unwrap();
         active
+    }
+
+    #[test]
+    fn public_mainnet_keeps_the_unqualified_original_request_and_binds_the_owner_proof() {
+        let scratch =
+            ScratchDirectory::in_parent(std::path::Path::new("/private/tmp"), "local-mainnet");
+        let catalog = PrivateDirectory::open(scratch.0.clone()).unwrap();
+        let active = activated_for(&catalog, Profile::Mainnet, true);
+        let path = active.root.path().to_owned();
+        active.install_monitor(&catalog).unwrap();
+        let mut offer = active.monitor_offer().unwrap();
+        let reserved = active.reserved_receive();
+        assert!(active.config.public_mainnet());
+        let anchor = super::super::birth::Birth::fixture().point();
+        assert_eq!(offer.birth, Some(anchor));
+        assert_eq!(offer.history_start, Some(anchor.height));
+        assert!(Offer::verify(offer.bytes(), &offer.source_pin).is_err());
+        assert!(active.matches_funding_monitor(&offer));
+        assert!(!active.funding_journal().unwrap().qualified().unwrap());
+        let reopened = Active::load(path.clone()).unwrap();
+        assert_eq!(reopened.pin, active.pin);
+        assert_eq!(reopened.reserved_receive().operation, reserved.operation);
+        assert_eq!(reopened.reserved_receive().request, reserved.request);
+        let headers = crate::chain_store::ChainStore::open(
+            &reopened.layout.headers(),
+            Profile::Mainnet,
+            &crate::setup::checkpoint_context(Profile::Mainnet).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(headers.chain().selected_tip().hash, anchor.hash);
+        drop(headers);
+        offer.profile = Profile::Chipnet;
+        assert!(!reopened.matches_funding_monitor(&offer));
+
+        let owner = owner_directory(&active.root, false).unwrap();
+        let mut proof = owner.read::<32>(PROOF).unwrap().unwrap();
+        proof[0] ^= 1;
+        owner.replace(PROOF, &proof).unwrap();
+        assert!(Active::open(path, active.pin).is_err());
+        assert!(active.funding_journal().is_err());
     }
 
     #[test]

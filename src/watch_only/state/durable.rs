@@ -46,6 +46,11 @@ impl State {
             for script in &self.scripts {
                 identity.update(script);
             }
+            if let Some(point) = self.monitor.as_ref().and_then(|monitor| monitor.birth) {
+                identity.update(b"olivine HD monitor starting block 1\0");
+                identity.update(&point.height.to_be_bytes());
+                identity.update(&point.hash);
+            }
         } else {
             identity.update(b"olivine watch records 1\0");
         }
@@ -216,6 +221,10 @@ impl State {
         deadline: Instant,
     ) -> Result<(), Status> {
         let path = self.chain.selected_path();
+        if let Some(scan) = self.bound_monitor_start(&path) {
+            self.commit(b"A", false)?;
+            self.scan = scan;
+        }
         let profile = self.chain.profile();
         let start = scan_offset(&self.scan, profile, &path).ok_or(Status::Uncertain)?;
         let end = path.len().min(start + REFRESH_BODIES);
@@ -281,6 +290,27 @@ impl State {
         } else {
             Err(Status::Incomplete)
         }
+    }
+
+    fn bound_monitor_start(&self, path: &[Hash]) -> Option<ScanState> {
+        use crate::wallet_scan::ScanStart;
+
+        let original = self.monitor.as_ref()?.birth?;
+        let offset = original
+            .height
+            .checked_sub(self.chain.profile().checkpoint_height())? as usize;
+        if self.scan.start != ScanStart::Checkpoint
+            || self.scan.scan_tip.is_some()
+            || path.get(offset) != Some(&original.hash)
+        {
+            return None;
+        }
+        let mut scan = self.scan.clone();
+        scan.start = ScanStart::Bound {
+            original,
+            first: original,
+        };
+        Some(scan)
     }
 
     fn body_record(&self, ready: bool, count: u8) -> Vec<u8> {
@@ -372,6 +402,12 @@ impl State {
                 *ready = false;
             }
             Some((b'B', payload)) => *ready = self.replay_bodies(payload)?,
+            Some((b'A', [])) => {
+                self.scan = self
+                    .bound_monitor_start(&self.chain.selected_path())
+                    .ok_or(StoreError::Corrupt)?;
+                *ready = false;
+            }
             _ => return Err(StoreError::Corrupt),
         }
         Ok(())

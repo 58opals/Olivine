@@ -1,7 +1,9 @@
 //! Owner vault, independent recovery proof and protected input and output.
 
 use super::{
-    BAD_RECORD, DENIED, Reservation, STORAGE, nonce, read,
+    BAD_RECORD, DENIED, Reservation, STORAGE,
+    birth::{self, Birth},
+    nonce, read,
     records::{
         Configuration, Version, append_part, bind_directory, executable, image_digest, mac, part,
     },
@@ -32,10 +34,12 @@ pub(super) const PRIVATE_INPUT: &str = "Use the owner command with protected inp
 pub(super) const UNVERIFIED: &str =
     "Verify a separate offline copy of the recovery words before activating this wallet.";
 const MAX_VAULT: usize = 8192;
+const MAX_VAULT_RECORD: usize = MAX_VAULT + birth::MAX_BYTES + 4;
 const OWNER_PASSWORD: &str = "The local owner vault could not be opened.";
 
 pub(in crate::setup) struct Create {
     pub(super) hosted: bool,
+    pub(super) public_mainnet: bool,
     pub(super) profile: Profile,
     pub(super) peer: SocketAddr,
     pub(super) path: AccountPath,
@@ -64,6 +68,7 @@ pub(super) fn owner_directory(root: &PrivateDirectory, create: bool) -> Result<P
 
 pub(super) struct Vault {
     pub(super) config: Configuration,
+    pub(super) birth: Option<Birth>,
     reservation: Reservation,
     seed: Seed,
     entropy: Secret<32>,
@@ -77,8 +82,8 @@ impl Vault {
         root: &PrivateDirectory,
         owner: &PrivateDirectory,
     ) -> Result<Configuration> {
-        let bytes = read(owner, VAULT, MAX_VAULT)?.ok_or(OWNER_PASSWORD)?;
-        let (config, _, _) = vault_envelope(&bytes)?;
+        let bytes = read(owner, VAULT, MAX_VAULT_RECORD)?.ok_or(OWNER_PASSWORD)?;
+        let (config, _, _, _) = vault_envelope(&bytes)?;
         config.check_location(root)?;
         Ok(config)
     }
@@ -94,8 +99,8 @@ impl Vault {
     }
 
     pub(super) fn read_encrypted(owner: &PrivateDirectory, phrase: &[u8]) -> Result<Self> {
-        let bytes = read(owner, VAULT, MAX_VAULT)?.ok_or(OWNER_PASSWORD)?;
-        let (config, header, input) = vault_envelope(&bytes)?;
+        let bytes = read(owner, VAULT, MAX_VAULT_RECORD)?.ok_or(OWNER_PASSWORD)?;
+        let (config, birth, header, input) = vault_envelope(&bytes)?;
         let data = ProtectedBytes(
             Key::derive(phrase, &header.salt)
                 .and_then(|key| key.open(&header, input))
@@ -120,6 +125,7 @@ impl Vault {
             .inspect_err(|_| seed.clear())?;
         Ok(Self {
             config,
+            birth,
             reservation,
             seed,
             entropy,
@@ -143,6 +149,7 @@ impl Vault {
             && offer.child_index == 0
             && self.reservation.receive == offer.address_hash
             && self.reservation.path == offer.path
+            && self.birth.as_ref().map(Birth::point) == offer.birth
             && (self.reservation.public, self.reservation.chain_code)
                 == offer.public_account_parts()
     }
@@ -211,8 +218,23 @@ impl Vault {
     }
 }
 
-fn vault_envelope(mut bytes: &[u8]) -> Result<(Configuration, Header, &[u8])> {
+fn vault_envelope(mut bytes: &[u8]) -> Result<(Configuration, Option<Birth>, Header, &[u8])> {
+    let full_length = bytes.len();
     let config = Configuration::decode(part(&mut bytes)?)?;
+    let birth = if let Some(digest) = config.mainnet_birth {
+        let size = u32::from_le_bytes(*take(&mut bytes)?) as usize;
+        let (history, rest) = bytes.split_at_checked(size).ok_or(BAD_RECORD)?;
+        bytes = rest;
+        if full_length - size - 4 > MAX_VAULT {
+            return Err(BAD_RECORD);
+        }
+        Some(Birth::decode(history, digest)?)
+    } else {
+        if full_length > MAX_VAULT {
+            return Err(BAD_RECORD);
+        }
+        None
+    };
     let header =
         Header::parse(bytes, config.profile, Kind::LocalOwnerVault).map_err(|_| OWNER_PASSWORD)?;
     if header.wallet_id != config.ids[0]
@@ -221,7 +243,7 @@ fn vault_envelope(mut bytes: &[u8]) -> Result<(Configuration, Header, &[u8])> {
     {
         return Err(OWNER_PASSWORD);
     }
-    Ok((config, header, bytes))
+    Ok((config, birth, header, bytes))
 }
 
 impl Drop for Vault {
@@ -281,15 +303,36 @@ pub(super) fn check_creation(path: &Path, settings: &Create) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn save_vault(
+pub(super) fn save_vault(path: PathBuf, settings: Create, inputs: [&[u8]; 3]) -> Result<()> {
+    save_vault_after_birth(path, settings, inputs, || {
+        #[cfg(target_os = "macos")]
+        return Birth::capture();
+        #[cfg(not(target_os = "macos"))]
+        Err(DENIED)
+    })
+}
+
+pub(super) fn save_vault_after_birth(
     path: PathBuf,
     settings: Create,
     [phrase, confirmation, seed_passphrase]: [&[u8]; 3],
+    verified_birth: impl FnOnce() -> Result<Birth>,
 ) -> Result<()> {
     if !(16..=1024).contains(&phrase.len()) || phrase != confirmation {
         return Err(PRIVATE_INPUT);
     }
     check_create_destination(&path)?;
+    let birth = if settings.public_mainnet {
+        if !settings.hosted
+            || settings.profile != Profile::Mainnet
+            || settings.peer != crate::setup::first_run::OFFLINE
+        {
+            return Err(DENIED);
+        }
+        Some(verified_birth()?)
+    } else {
+        None
+    };
     let mut root = PrivateDirectory::open_or_create(path).map_err(|_| STORAGE)?;
     root.lock()?;
     check_create_destination(root.path())?;
@@ -311,6 +354,7 @@ pub(super) fn save_vault(
     seed.clear();
     let config = Configuration {
         hosted: settings.hosted,
+        mainnet_birth: birth.as_ref().map(|birth| sha256(birth.bytes())),
         profile: settings.profile,
         policy: settings.policy,
         expires: settings.expires,
@@ -345,6 +389,11 @@ pub(super) fn save_vault(
         .map_err(|_| OWNER_PASSWORD)?;
     let mut record = Vec::new();
     append_part(&mut record, &config);
+    if let Some(birth) = birth {
+        let bytes = birth.bytes();
+        record.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        record.extend_from_slice(bytes);
+    }
     record.extend_from_slice(&sealed);
     retain(&owner, VAULT, &record)?;
     root.sync().map_err(|_| STORAGE)
@@ -412,6 +461,7 @@ pub(super) fn construction_vault(root: &PrivateDirectory) -> Vault {
     Vault {
         config: Configuration {
             hosted: false,
+            mainnet_birth: None,
             profile,
             policy: Policy::ApprovalRequired,
             expires: None,
@@ -424,6 +474,7 @@ pub(super) fn construction_vault(root: &PrivateDirectory) -> Vault {
             reservation: sha256(&reservation.encode()),
             version: Version::current().unwrap(),
         },
+        birth: None,
         reservation,
         seed,
         entropy,

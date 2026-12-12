@@ -7,6 +7,55 @@ use std::{ffi::OsString, path::PathBuf, thread, time::Duration};
 mod bridge;
 mod state;
 
+#[cfg(target_os = "macos")]
+pub(in crate::setup) use bridge::ready_funding_address;
+
+#[cfg(target_os = "macos")]
+pub(in crate::setup) struct FundingProbe {
+    pub point: crate::wallet_scan::ChainPoint,
+    pub result: FundingProbeResult,
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::setup) enum FundingProbeResult {
+    Empty([u8; 41]),
+    Resumed {
+        original: [u8; 41],
+        current: [u8; 41],
+    },
+    Ready,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+pub(in crate::setup) enum FundingProbePhase {
+    Snapshot,
+    Resume([u8; 41]),
+    Published([u8; 41]),
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::setup) fn probe_local_funding(
+    entry: connection::HostEntry,
+    ids: [[u8; 16]; 3],
+    reserve: crate::wallet::LocalReceive,
+    policy: crate::authority::Policy,
+    phase: FundingProbePhase,
+) -> Result<Option<FundingProbe>> {
+    let mut bridge = bridge::Bridge::open(
+        entry,
+        Scope {
+            profile: Profile::Mainnet,
+            wallet: ids[0],
+            account: ids[2],
+            receive: reserve.operation,
+        },
+    )?;
+    let observed = bridge.funding_probe(reserve, policy, phase)?;
+    bridge.finish()?;
+    Ok(observed)
+}
+
 #[derive(Clone, Copy)]
 struct Scope {
     profile: Profile,

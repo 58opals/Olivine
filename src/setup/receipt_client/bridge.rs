@@ -161,6 +161,143 @@ impl Bridge {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn funding_probe(
+        &mut self,
+        reserve: crate::wallet::LocalReceive,
+        policy: crate::authority::Policy,
+        phase: super::FundingProbePhase,
+    ) -> Result<Option<super::FundingProbe>> {
+        use super::{FundingProbe, FundingProbePhase, FundingProbeResult};
+        use crate::{local_protocol::receipt_cursor_resumes, wallet_scan::ChainPoint};
+
+        let wallet = hex(&self.scope.wallet);
+        let account = hex(&self.scope.account);
+        let ToolReply::Data(accounts) =
+            self.tool("list_accounts", object([("wallet_id", string(&wallet))]))?
+        else {
+            return Err(IDENTITY);
+        };
+        check_identity(
+            &accounts,
+            "accounts",
+            &wallet,
+            &string(&account),
+            Profile::Mainnet,
+        )?;
+        let Value::Array(rows) = field(&accounts, "accounts")? else {
+            return Err(IDENTITY);
+        };
+        let [row] = rows.as_slice() else {
+            return Err(IDENTITY);
+        };
+        if !is_text(field(row, "policy")?, policy.as_str()) {
+            return Err(IDENTITY);
+        }
+        let ToolReply::Data(balance) = self.tool(
+            "get_balance",
+            object([
+                ("wallet_id", string(&wallet)),
+                ("account_id", string(&account)),
+            ]),
+        )?
+        else {
+            return Ok(None);
+        };
+        if !is_text(field(&balance, "wallet_id")?, &wallet)
+            || !is_text(field(&balance, "account_id")?, &account)
+            || field(&balance, "network")? != &Value::Number("1".into())
+        {
+            return Err(IDENTITY);
+        }
+        let view = field(&balance, "view")?;
+        if field(view, "scan_complete")? != &Value::Bool(true)
+            || field(view, "scan_tip")? != field(view, "selected_tip")?
+        {
+            return Ok(None);
+        }
+        let saved = match phase {
+            FundingProbePhase::Snapshot => None,
+            FundingProbePhase::Resume(cursor) | FundingProbePhase::Published(cursor) => {
+                Some(cursor)
+            }
+        };
+        let Page::Receipts(page) = self.page(saved)? else {
+            return Ok(None);
+        };
+        if let Some(saved) = saved
+            && !page
+                .change_position
+                .or(page.next_cursor)
+                .is_some_and(|position| receipt_cursor_resumes(&saved, &position))
+        {
+            return Err(BAD_REPLY);
+        }
+        let receipt = &page.monitor;
+        if receipt.peer != "online"
+            || receipt.catching_up
+            || receipt.rebuilding
+            || receipt.scan_tip.as_ref() != Some(&receipt.verified_tip)
+            || receipt
+                .source
+                .as_deref()
+                .is_some_and(|source| source != "native")
+            || receipt.last_checked_utc.is_none()
+        {
+            return Ok(None);
+        }
+        let mut hash = receipt.verified_tip.hash;
+        hash.reverse();
+        let point = ChainPoint {
+            height: receipt.verified_tip.height,
+            hash,
+        };
+        let selected = field(view, "selected_tip")?;
+        if !is_text(field(selected, "height")?, &point.height.to_string())
+            || !is_text(field(selected, "hash")?, &hex(&point.hash))
+        {
+            return Ok(None);
+        }
+        let ToolReply::Data(funding) = self.tool(
+            "request_funding_address",
+            object([
+                ("wallet_id", string(&wallet)),
+                ("account_id", string(&account)),
+                ("request_key", string(hex(&reserve.request))),
+            ]),
+        )?
+        else {
+            return Ok(None);
+        };
+        let result = if matches!(phase, FundingProbePhase::Published(_)) {
+            if ready_funding_address(&funding, reserve, point)?.is_none() {
+                return Ok(None);
+            }
+            FundingProbeResult::Ready
+        } else {
+            if !funding_matches(&funding, reserve.operation, point)?
+                || !is_text(field(&funding, "status")?, "fundingNotReady")
+                || !is_text(field(&funding, "reason")?, "firstFundingPending")
+                || field(&funding, "address").is_ok()
+                || !is_text(field(&funding, "spend_blocker")?, "insufficientFunds")
+                || !is_text(field(&balance, "confirmed_sat")?, "0")
+                || !is_text(field(&balance, "spendable_sat")?, "0")
+                || !is_text(field(&balance, "reserved_sat")?, "0")
+                || !page.payments.is_empty()
+                || page.next_cursor.is_some()
+            {
+                return Ok(None);
+            }
+            let current = page.change_position.ok_or(BAD_REPLY)?;
+            if let Some(original) = saved {
+                FundingProbeResult::Resumed { original, current }
+            } else {
+                FundingProbeResult::Empty(current)
+            }
+        };
+        Ok(Some(FundingProbe { point, result }))
+    }
+
     fn tool(&mut self, name: &str, arguments: Value) -> Result<ToolReply> {
         let params = object([("name", string(name)), ("arguments", arguments)]);
         match self.tool_once(params.clone())? {
@@ -262,6 +399,50 @@ impl Bridge {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn funding_matches(
+    funding: &Value,
+    operation: [u8; 16],
+    point: crate::wallet_scan::ChainPoint,
+) -> Result<bool> {
+    if !is_text(field(funding, "operation_id")?, &hex(&operation))
+        || !is_text(field(funding, "network")?, "mainnet")
+        || !is_text(field(funding, "payment_route")?, "native")
+        || field(funding, "payment_granted")? != &Value::Bool(true)
+        || !is_text(field(funding, "peer")?, "online")
+        || field(funding, "peer_error")? != &Value::Null
+    {
+        return Ok(false);
+    }
+    let tip = field(funding, "selected_tip")?;
+    let mut hash = point.hash;
+    hash.reverse();
+    Ok(is_text(field(tip, "height")?, &point.height.to_string())
+        && is_text(field(tip, "hash")?, &hex(&hash)))
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::setup) fn ready_funding_address(
+    funding: &Value,
+    reserve: crate::wallet::LocalReceive,
+    point: crate::wallet_scan::ChainPoint,
+) -> Result<Option<String>> {
+    use crate::cashaddr;
+
+    if !is_text(field(funding, "status")?, "fundingReady")
+        || !funding_matches(funding, reserve.operation, point)?
+    {
+        return Ok(None);
+    }
+    let Value::String(address) = field(funding, "address")? else {
+        return Err(BAD_REPLY);
+    };
+    if cashaddr::decode(cashaddr::Network::Mainnet, address) != Ok(reserve.hash) {
+        return Err(IDENTITY);
+    }
+    Ok(Some(address.clone()))
+}
+
 impl Drop for Bridge {
     fn drop(&mut self) {
         let _ = self.retire();
@@ -307,4 +488,52 @@ fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
 
 fn is_text(value: &Value, expected: &str) -> bool {
     matches!(value, Value::String(text) if text == expected)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_live_funding_reply_withholds_the_address_without_the_permit_even_at_the_same_tip() {
+    use crate::{
+        cashaddr,
+        funding::FundingStatus,
+        local_protocol::{ReceiptMonitor, ReceiptPoint},
+        wallet::LocalReceive,
+        wallet_scan::ChainPoint,
+    };
+
+    let reserve = LocalReceive {
+        request: [8; 32],
+        operation: [5; 16],
+        hash: [6; 20],
+    };
+    let mut hash = [7; 32];
+    hash[0] = 8;
+    let point = ChainPoint { height: 45, hash };
+    hash.reverse();
+    let reply = FundingStatus {
+        grant: Some(true),
+        monitor: Some(ReceiptMonitor {
+            peer: "online".into(),
+            source: None,
+            relay_reachable: None,
+            catching_up: false,
+            rebuilding: false,
+            observation_gap: false,
+            last_checked_utc: Some(50),
+            verified_tip: ReceiptPoint { height: 45, hash },
+            scan_tip: Some(ReceiptPoint { height: 45, hash }),
+        }),
+        sync: None,
+    };
+    let address = cashaddr::encode(cashaddr::Network::Mainnet, &reserve.hash);
+    let read = |release| {
+        ready_funding_address(
+            &reply.reply(Profile::Mainnet, Some(reserve.operation), release),
+            reserve,
+            point,
+        )
+    };
+    assert_eq!(read(Ok(address.clone())).unwrap(), Some(address.clone()));
+    assert_eq!(read(Err("firstFundingPending")).unwrap(), None);
+    assert_eq!(read(Ok(address.clone())).unwrap(), Some(address));
 }

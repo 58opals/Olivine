@@ -490,6 +490,28 @@ impl Wallet {
 }
 
 impl RetainedSynchronizer {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn select_local_peer(&mut self, wallet: &mut Wallet, peer: SocketAddr) -> bool {
+        let Source::Peer(previous) = self.source else {
+            return false;
+        };
+        if self.active.is_some()
+            || previous == peer
+            || peer.port() == 0
+            || wallet.unlocked.is_none()
+        {
+            return false;
+        }
+        wallet.clear_proof();
+        let unlocked = wallet.unlocked.as_mut().expect("checked unlocked wallet");
+        unlocked.receive_peer_status = observe::Status::Connecting;
+        unlocked.receive_observation_gap = true;
+        self.source = Source::Peer(peer);
+        self.receiving = None;
+        self.receive_start_due = Instant::now();
+        true
+    }
+
     pub fn open(
         wallet: &mut Wallet,
         peer: SocketAddr,

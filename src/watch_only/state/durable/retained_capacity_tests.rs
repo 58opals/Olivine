@@ -137,3 +137,71 @@ fn durable_replay_refuses_a_selected_body_beyond_retained_capacity() {
         }
     }
 }
+
+#[test]
+fn anchored_monitor_replays_the_full_starting_block_and_refuses_a_substitute_anchor() {
+    let scratch = ScratchDirectory::new("monitor-start-block");
+    let profile = Profile::Mainnet;
+    let context = crate::contextual::checkpoint_context(profile).unwrap();
+    let body = block_bytes(include_str!(
+        "../../../../tests/fixtures/mainnet-970893.block.hex"
+    ));
+    let header: [u8; 80] = body[..80].try_into().unwrap();
+    let anchor = ChainPoint {
+        height: 970_893,
+        hash: sha256d(&header),
+    };
+    let store = scratch.path("store");
+    let spool = scratch.path("spool");
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&store)
+        .unwrap();
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&spool)
+        .unwrap();
+
+    let open = |point, create| {
+        let mut state = State::open(profile, None, &context, spool.clone()).unwrap();
+        state.scripts = vec![decode_hex(WATCHED).unwrap()];
+        state.monitor = Some(super::super::monitor::Scope::new(
+            Rc::from(state.watches()),
+            Some(point),
+        ));
+        state.enable_store(store.clone(), create)?;
+        Ok::<_, StartError>(state)
+    };
+    let mut state = open(anchor, true).unwrap();
+    let mut ready = false;
+    assert!(state.replay_record(b"A", &mut ready).is_err());
+    let mut headers = vec![b'H', 0, 1];
+    headers.extend(header);
+    state.replay_record(&headers, &mut ready).unwrap();
+    assert!(state.commit(&headers, false).is_ok());
+    state.replay_record(b"A", &mut ready).unwrap();
+    assert!(state.commit(b"A", false).is_ok());
+    assert!(state.replay_record(b"A", &mut ready).is_err());
+    assert_eq!(state.scan.first(profile), Some(anchor));
+    assert_eq!(state.scan.scan_tip, None);
+
+    let mut record = state.body_record(true, 1);
+    record[3..11].copy_from_slice(&1u64.to_be_bytes());
+    record.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    record.extend_from_slice(&body);
+    assert!(state.replay_bodies(&record[1..]).unwrap());
+    assert!(state.commit(&record, true).is_ok());
+    assert_eq!(state.scan.scan_tip, Some(anchor));
+    assert_eq!(state.scan.totals().unwrap().confirmed_sat, 0);
+    drop(state);
+
+    let reopened = open(anchor, false).unwrap();
+    assert_eq!(reopened.scan.first(profile), Some(anchor));
+    assert_eq!(reopened.scan.scan_tip, Some(anchor));
+    assert!(reopened.scan.complete());
+    drop(reopened);
+    let mut changed = anchor;
+    changed.hash[0] ^= 1;
+    assert!(open(changed, false).is_err());
+}

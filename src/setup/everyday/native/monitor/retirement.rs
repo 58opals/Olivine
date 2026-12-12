@@ -114,6 +114,7 @@ mod tests {
             path,
             key,
             history_start: Some(first.height),
+            birth: None,
             principal: Some([5; 16]),
             permissions: Some(Permissions {
                 reported_at: 1,

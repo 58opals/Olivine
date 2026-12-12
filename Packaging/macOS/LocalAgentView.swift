@@ -14,6 +14,11 @@ struct LocalAgentEnrollment: Decodable {
         let replacementVersion: String
     }
 
+    enum Funding: Equatable {
+        case checking
+        case ready(String)
+    }
+
     let stage: Stage
     let target: String?
     let network: String?
@@ -21,6 +26,14 @@ struct LocalAgentEnrollment: Decodable {
     let consentRecorded: Bool?
     let update: Update?
     let detail: String?
+    let publicMainnet: Bool?
+    let fundingAddress: String?
+
+    var funding: Funding? {
+        guard stage == .registered, network == "mainnet", publicMainnet == true else { return nil }
+        guard let fundingAddress, !fundingAddress.isEmpty else { return .checking }
+        return .ready(fundingAddress)
+    }
 }
 
 struct AddAgentSheet: View {
@@ -143,6 +156,10 @@ private struct LocalAgentView: View {
                     Text("Mainnet").tag("mainnet")
                     Text("Chipnet").tag("chipnet")
                 }
+                if network == "mainnet" {
+                    Text("Olivine checks a starting block with public BCH peers before creating the Mainnet wallet.")
+                        .foregroundStyle(.secondary)
+                }
                 Picker("Wallet payment review", selection: $review) {
                     Text("Full delegation").tag("full-delegation")
                     Text("Require owner review").tag("owner")
@@ -170,6 +187,9 @@ private struct LocalAgentView: View {
                 ])
             }
             .disabled(session.isBusy || password.isEmpty || confirmation.isEmpty)
+            if network == "mainnet" && session.isBusy {
+                ProgressView("Checking the Mainnet starting block…")
+            }
         }
         .formStyle(.grouped)
     }
@@ -203,6 +223,10 @@ private struct LocalAgentView: View {
                 Text("Every client with this registration under the trusted Mac login can use this account. Access covers the full eligible balance and future deposits.")
                 sharingScope
                 Text("Revoking the grant blocks this registration. Copies of the account key and equivalent access under the same login can survive revocation.")
+                if state?.publicMainnet == true {
+                    Text("Olivine will verify the wallet and monitor over public Mainnet peers before showing a receive address.")
+                        .foregroundStyle(.secondary)
+                }
                 walletSettings
                 passwordField
                 Button(state?.consentRecorded == true ? "Resume Activation" : "Allow Spending and Register") {
@@ -229,8 +253,18 @@ private struct LocalAgentView: View {
             Label("Wallet registered", systemImage: "checkmark.circle")
             walletSettings
             Text("Find this account in the sidebar.")
-            Text("This wallet is offline and not ready to fund.")
-                .foregroundStyle(.secondary)
+            switch state?.funding {
+            case .checking:
+                ProgressView("Verifying Mainnet and the saved receive request…")
+                Text("Wait for Ready to Receive before funding this wallet.")
+                    .foregroundStyle(.secondary)
+            case let .ready(address):
+                Label("Ready to Receive", systemImage: "checkmark.circle")
+                Text(address).textSelection(.enabled)
+            case nil:
+                Text("This wallet is offline and not ready to fund.")
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

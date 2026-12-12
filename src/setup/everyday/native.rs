@@ -209,11 +209,24 @@ fn snapshot(
     if outcome.protected_launch {
         fields.push(("protectedLaunch", Value::Bool(true)));
     }
-    if outcome.local_enrollment {
-        if let Some(state) = local.state() {
-            fields.push(("localEnrollment", state.clone()));
-        }
-    } else if !outcome.done {
+    if !outcome.done {
+        local.advance_preflight(&session.root, |check, matches| {
+            monitors.local_funding_observation(
+                &session.root,
+                check.wallet,
+                check.point,
+                check.writer,
+                check.unfunded,
+                matches,
+            )
+        });
+    }
+    if !outcome.done
+        && let Some(state) = local.state()
+    {
+        fields.push(("localEnrollment", state.clone()));
+    }
+    if !outcome.local_enrollment && !outcome.done {
         if let Some(notice) = monitors.take_notice() {
             outcome.messages.push(notice.into());
         }

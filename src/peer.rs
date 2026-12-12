@@ -84,6 +84,16 @@ impl Connection {
         )
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn open_receipt_probe(
+        peer: SocketAddr,
+        profile: Profile,
+        timeout: Duration,
+        max_received_bytes: u64,
+    ) -> Result<Self, AcquireError> {
+        Self::open_with(peer, profile, timeout, max_received_bytes, true, |_| Ok(()))
+    }
+
     fn open_with(
         peer: SocketAddr,
         profile: Profile,

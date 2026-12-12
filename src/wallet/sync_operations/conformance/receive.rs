@@ -271,3 +271,87 @@ fn words_restore_catches_up_its_watches_in_bounded_background_runs() {
     assert!(state.restricted && !state.authority_complete && !state.discovery_complete);
     assert!(state.authority.grants.is_empty() && state.authority.operations.is_empty());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn replacing_a_lost_local_peer_reconnects_without_another_wallet_or_scan_proof() {
+    let scratch = fixtures::scratch_directory();
+    let mut wallet = Wallet::create(&scratch.path("wallet"), PROFILE, fixtures::PASS).unwrap();
+    wallet.unlock(fixtures::PASS).unwrap();
+    let before = wallet.info().unwrap();
+    let store =
+        ChainStore::create(&scratch.path("headers"), PROFILE, &context_headers(PROFILE)).unwrap();
+    let disconnected = TcpListener::bind("127.0.0.1:0").unwrap();
+    let previous = disconnected.local_addr().unwrap();
+    drop(disconnected);
+    let mut controller = RetainedSynchronizer::open(
+        &mut wallet,
+        previous,
+        scratch.path("wallet"),
+        SyncLimits::default(),
+    )
+    .unwrap();
+    let commitment = wallet.runtime_owner_commitment().unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !matches!(
+        wallet.receive_peer_status(),
+        observe::Status::Offline { .. }
+    ) {
+        assert!(Instant::now() < until);
+        controller
+            .poll_receiving(&mut wallet, &store, commitment)
+            .unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let replacement = listener.local_addr().unwrap();
+    let (accepted, received) = mpsc::channel();
+    let (leave, release) = mpsc::channel();
+    let peer = thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            match listener.accept() {
+                Ok((mut socket, _)) => {
+                    socket.set_nonblocking(false).unwrap();
+                    assert!(handshake(&mut socket));
+                    accepted.send(()).unwrap();
+                    release.recv_timeout(Duration::from_secs(5)).unwrap();
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < until);
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("fixture peer: {error}"),
+            }
+        }
+    });
+    assert!(controller.select_local_peer(&mut wallet, replacement));
+    assert_eq!(wallet.receive_peer_status(), observe::Status::Connecting);
+    controller
+        .poll_receiving(&mut wallet, &store, commitment)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while wallet.receive_peer_status() != observe::Status::Online {
+        assert!(Instant::now() < until);
+        controller
+            .poll_receiving(&mut wallet, &store, commitment)
+            .unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    let after = wallet.info().unwrap();
+    assert_eq!(
+        (after.wallet_id, after.account_id, after.recovery_generation),
+        (
+            before.wallet_id,
+            before.account_id,
+            before.recovery_generation
+        )
+    );
+    assert!(!wallet.sync_view(&store).unwrap().spend_ready);
+    leave.send(()).unwrap();
+    peer.join().unwrap();
+}

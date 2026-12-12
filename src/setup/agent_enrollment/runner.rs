@@ -1376,6 +1376,7 @@ mod tests {
                     path: AccountPath::for_network(true),
                     key,
                     history_start: Some(history_start),
+                    birth: None,
                     principal: Some([18; 16]),
                     permissions: Some(Permissions {
                         reported_at,

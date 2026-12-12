@@ -37,6 +37,8 @@ pub use discovery::{
     recovery_discovery_from_params,
 };
 pub(crate) use receipt_list::{ReceiptMonitor, ReceiptPage, ReceiptPoint};
+#[cfg(target_os = "macos")]
+pub(crate) use receipt_list::{receipt_cursor_position, receipt_cursor_resumes};
 pub use reply::*;
 pub use request::*;
 pub use request_encode::{encode_request, export_filename_from_params, request_from_params};

@@ -3,7 +3,7 @@
 use super::{DerivationChain, Error, OperationDetail, Result, State, Wallet, authority, bip32};
 use crate::{
     contextual::{Clock, Profile},
-    wallet_scan::{RECOVERY_BRANCH_LIMIT, ScanStart},
+    wallet_scan::{ChainPoint, RECOVERY_BRANCH_LIMIT, ScanStart},
 };
 use std::path::Path;
 
@@ -163,6 +163,7 @@ pub(crate) struct Account {
     pub(crate) path: bip32::AccountPath,
     pub(crate) key: bip32::PublicKey,
     pub(crate) history_start: Option<u32>,
+    pub(crate) birth: Option<ChainPoint>,
     pub(crate) principal: Option<[u8; 16]>,
     pub(crate) permissions: Option<Permissions>,
 }
@@ -259,6 +260,10 @@ impl Wallet {
             ScanStart::Bound { first, .. } => Some(first.height),
             ScanStart::Pending => None,
         };
+        let birth = match state.scan.start {
+            ScanStart::Bound { original, .. } => Some(original),
+            _ => None,
+        };
         Ok(Account {
             wallet_id: state.wallet_id,
             account_id: state.account,
@@ -269,6 +274,7 @@ impl Wallet {
             path,
             key,
             history_start,
+            birth,
             principal,
             permissions,
         })

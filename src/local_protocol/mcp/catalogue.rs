@@ -154,6 +154,10 @@ pub(super) fn list(modern: bool, local: bool) -> Value {
                         "Get the original reserved first receive address after verified owner completion and current funding readiness. Save the request key and reuse it if the reply is pending or lost.".into(),
                         schema.value(),
                     ),
+                    "create_receive_request" => (
+                        format!("Allocate or replay a receive request once this local wallet permits address disclosure. For first funding use request_funding_address and reuse the reserved first address. {NEW_REQUEST_KEY}"),
+                        schema.value(),
+                    ),
                     _ => (description, schema.value()),
                 }
             } else {

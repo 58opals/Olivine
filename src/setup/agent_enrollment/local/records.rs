@@ -13,6 +13,7 @@ use std::{env, fs, net::SocketAddr, os::unix::fs::MetadataExt, path::PathBuf};
 
 const MAGIC: &[u8; 8] = b"OLIVLOC1";
 const HOSTED_MAGIC: &[u8; 8] = b"OLIVLOC2";
+const PUBLIC_MAINNET_MAGIC: &[u8; 8] = b"OLIVLOC3";
 
 pub(super) fn executable() -> Result<PathBuf> {
     env::current_exe()
@@ -51,6 +52,7 @@ pub(super) fn mac(key: &[u8; 32], purpose: &[u8], bytes: &[u8]) -> [u8; 32] {
 
 pub(super) struct Configuration {
     pub(super) hosted: bool,
+    pub(super) mainnet_birth: Option<[u8; 32]>,
     pub(super) profile: Profile,
     pub(super) policy: Policy,
     pub(super) expires: Option<u64>,
@@ -65,8 +67,17 @@ pub(super) struct Configuration {
 }
 
 impl Configuration {
+    pub(super) fn public_mainnet(&self) -> bool {
+        self.mainnet_birth.is_some()
+    }
+
     pub(super) fn encode(&self) -> Vec<u8> {
-        let mut bytes = if self.hosted { HOSTED_MAGIC } else { MAGIC }.to_vec();
+        let mut bytes = match (self.hosted, self.public_mainnet()) {
+            (true, true) => PUBLIC_MAINNET_MAGIC,
+            (true, false) => HOSTED_MAGIC,
+            (false, _) => MAGIC,
+        }
+        .to_vec();
         bytes.push(match self.profile {
             Profile::Mainnet => 1,
             Profile::Chipnet => 2,
@@ -89,15 +100,24 @@ impl Configuration {
             bytes.extend_from_slice(&scope);
         }
         bytes.extend(self.version.encode());
+        if let Some(birth) = self.mainnet_birth {
+            bytes.extend(birth);
+        }
         bytes.extend_from_slice(self.peer.to_string().as_bytes());
         bytes
     }
 
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
-        let (hosted, mut input) = if let Some(input) = bytes.strip_prefix(MAGIC) {
-            (false, input)
+        let (hosted, public_mainnet, mut input) = if let Some(input) = bytes.strip_prefix(MAGIC) {
+            (false, false, input)
+        } else if let Some(input) = bytes.strip_prefix(HOSTED_MAGIC) {
+            (true, false, input)
         } else {
-            (true, bytes.strip_prefix(HOSTED_MAGIC).ok_or(BAD_RECORD)?)
+            (
+                true,
+                true,
+                bytes.strip_prefix(PUBLIC_MAINNET_MAGIC).ok_or(BAD_RECORD)?,
+            )
         };
         let profile = match *take::<1>(&mut input)? {
             [1] => Profile::Mainnet,
@@ -123,6 +143,11 @@ impl Configuration {
             request: *take(&mut input)?,
             reservation: *take(&mut input)?,
             version: Version::decode(&mut input)?,
+            mainnet_birth: if public_mainnet {
+                Some(*take(&mut input)?)
+            } else {
+                None
+            },
             peer: std::str::from_utf8(input)
                 .ok()
                 .and_then(|peer| peer.parse().ok())
@@ -141,6 +166,10 @@ impl Configuration {
             ]
             .contains(&[0; 32])
             || expires > 253_402_300_799
+            || (public_mainnet
+                && (profile != Profile::Mainnet
+                    || config.peer != first_run::OFFLINE
+                    || config.mainnet_birth == Some([0; 32])))
             || (config.peer.port() == 0 && config.peer != first_run::OFFLINE)
             || config.peer.ip().is_unspecified()
             || config.peer.ip().is_multicast()

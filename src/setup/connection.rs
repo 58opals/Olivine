@@ -665,7 +665,7 @@ pub(super) fn monitor_connection(
     )))
 }
 
-fn credential_file(
+pub(super) fn credential_file(
     client: &PrivateDirectory,
     binding: Binding,
 ) -> Result<IntegrationCredentialFile> {
@@ -866,6 +866,32 @@ pub(super) fn serve_local_mcp(
 ) -> Result<()> {
     let client = enrolled_client(layout, name)?;
     let credential = credential_file(&client, binding)?;
+    read_local(
+        layout,
+        ids,
+        &credential,
+        ReadRequest::ListAccounts { wallet_id: ids[0] },
+        &connection.check,
+    )
+    .ok()
+    .and_then(|reply| {
+        reply
+            .into_setup_account(ids[0], ids[2], layout.profile)
+            .ok()
+    })
+    .ok_or("The local registration could not authenticate its bound account.")?;
+    mcp::run_stdio_local(layout.wallet(), layout.profile, ids, credential, connection)
+        .map_err(|_| "The local client session ended.")
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn read_local(
+    layout: &Layout,
+    ids: [[u8; 16]; 3],
+    credential: &IntegrationCredentialFile,
+    request: ReadRequest,
+    current: &dyn Fn() -> bool,
+) -> Result<Reply> {
     let wallet = layout.wallet();
     runtime_client::bridge_integration_with(
         ConnectionTarget::for_wallet(&wallet, None),
@@ -875,21 +901,13 @@ pub(super) fn serve_local_mcp(
         || credential.read(&wallet),
         Request {
             id: CorrelationId::new("local-enrollment").expect("fixed ASCII ID"),
-            command: Command::Read(ReadRequest::ListAccounts { wallet_id: ids[0] }),
+            command: Command::Read(request),
         },
         BridgeControl {
             stopped: &|| false,
-            claim_application: &|| (connection.check)(),
+            claim_application: current,
         },
     )
-    .ok()
-    .and_then(|reply| {
-        reply
-            .into_reply()
-            .into_setup_account(ids[0], ids[2], layout.profile)
-            .ok()
-    })
-    .ok_or("The local registration could not authenticate its bound account.")?;
-    mcp::run_stdio_local(wallet, layout.profile, ids, credential, connection)
-        .map_err(|_| "The local client session ended.")
+    .map(|reply| reply.into_reply())
+    .map_err(|_| "The local registration could not authenticate its bound account.")
 }

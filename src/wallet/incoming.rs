@@ -30,6 +30,12 @@ pub(super) struct ConfirmedSourceStatus {
 }
 
 impl Wallet {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn empty_receipt_position(&self) -> Option<u64> {
+        let book = self.authority().ok()?.state.scan.receipts.as_ref()?;
+        (!book.rebuilding && !book.replay_pending && book.rows.is_empty()).then_some(book.position)
+    }
+
     pub(super) fn set_confirmed_source_status(
         &mut self,
         source: ConfirmedSource,

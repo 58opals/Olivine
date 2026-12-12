@@ -411,6 +411,7 @@ mod mac {
                 key: crate::bip32::PublicKey::new(reservation.public, reservation.chain_code)
                     .unwrap(),
                 history_start: Some(Profile::Chipnet.checkpoint_height()),
+                birth: None,
                 principal: Some([22; 16]),
                 permissions: Some(Permissions {
                     reported_at: checked_at,

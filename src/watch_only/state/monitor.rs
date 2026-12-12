@@ -54,10 +54,24 @@ pub struct MonitorProgress {
 
 pub(super) struct Scope {
     pub(super) watches: Rc<[Watch]>,
+    pub(super) birth: Option<ChainPoint>,
     observation: Option<MonitorObservation>,
     checked: Option<Sample>,
     #[cfg(target_os = "macos")]
     ledger: Option<Arc<MonitorLedger>>,
+}
+
+impl Scope {
+    pub(super) fn new(watches: Rc<[Watch]>, birth: Option<ChainPoint>) -> Self {
+        Self {
+            watches,
+            birth,
+            observation: None,
+            checked: None,
+            #[cfg(target_os = "macos")]
+            ledger: None,
+        }
+    }
 }
 
 pub struct Monitor(State);
@@ -73,7 +87,15 @@ impl Monitor {
         create: bool,
         scripts: Vec<[u8; 25]>,
     ) -> Result<Self, &'static str> {
-        Self::open_with_optional_peer(profile, Some(peer), context, spool, store, create, scripts)
+        Self::open_with_optional_peer(
+            profile,
+            Some(peer),
+            context,
+            spool,
+            store,
+            create,
+            (scripts, None),
+        )
     }
 
     pub(crate) fn open_with_optional_peer(
@@ -83,11 +105,16 @@ impl Monitor {
         spool: PathBuf,
         store: PathBuf,
         create: bool,
-        mut scripts: Vec<[u8; 25]>,
+        (mut scripts, birth): (Vec<[u8; 25]>, Option<ChainPoint>),
     ) -> Result<Self, &'static str> {
         if peer.is_some_and(|peer| {
             peer.port() == 0 || peer.ip().is_unspecified() || peer.ip().is_multicast()
         }) || scripts.is_empty()
+            || birth.is_some_and(|point| {
+                profile != Profile::Mainnet
+                    || point.height <= profile.checkpoint_height()
+                    || point.hash == [0; 32]
+            })
             || scripts.len() > 2 * crate::wallet_scan::RECOVERY_BRANCH_LIMIT as usize
             || scripts
                 .iter()
@@ -106,13 +133,7 @@ impl Monitor {
             state.scan.ownership = Some(BTreeMap::new());
         }
         state.scripts = scripts;
-        state.monitor = Some(Scope {
-            watches: Rc::from(state.watches()),
-            observation: None,
-            checked: None,
-            #[cfg(target_os = "macos")]
-            ledger: None,
-        });
+        state.monitor = Some(Scope::new(Rc::from(state.watches()), birth));
         state
             .enable_store(store, create)
             .map_err(super::super::startup_failure)?;

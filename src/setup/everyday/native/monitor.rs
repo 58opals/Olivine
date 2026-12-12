@@ -569,6 +569,63 @@ impl Session {
         self.select(selected);
         Ok(())
     }
+
+    pub(super) fn local_funding_observation(
+        &mut self,
+        root: &PrivateDirectory,
+        wallet: [u8; 16],
+        point: crate::wallet_scan::ChainPoint,
+        writer: SocketAddr,
+        unfunded: bool,
+        matches: impl FnOnce(&Offer) -> bool,
+    ) -> Result<Option<(SocketAddr, u64)>> {
+        let name = local_name(wallet);
+        let selected = if let Some(selected) = self
+            .selected
+            .as_mut()
+            .filter(|selected| selected.name == name)
+        {
+            selected
+        } else {
+            let catalog = catalog(root, false)?.ok_or(PROFILE_ERROR)?;
+            if visibility(&catalog.child(&name))? {
+                return Err(HIDDEN);
+            }
+            self.others
+                .entry(name.clone())
+                .or_insert_with(|| Selected::load(&catalog, &name))
+                .as_mut()
+                .map_err(|error| *error)?
+        };
+        if selected.offer.birth.is_none()
+            || selected.peer.is_some()
+            || retirement::status(selected).is_some()
+            || !matches(&selected.offer)
+        {
+            return Err(PROFILE_ERROR);
+        }
+        let view = selected.activity_snapshot();
+        if selected.activity.is_none()
+            || view
+                .as_ref()
+                .and_then(|view| view.peer)
+                .is_some_and(|peer| peer.ip() == writer.ip())
+        {
+            selected.activity = None;
+            selected.activity =
+                activity::Activity::start(&selected.offer, &selected.directory, None, Some(writer));
+            return Ok(None);
+        }
+        Ok(view.as_ref().and_then(|view| {
+            let peer = view.peer.filter(|peer| peer.ip() != writer.ip())?;
+            let verified = view.last_verified.as_ref()?;
+            (selected.verification_status(Some(view)) == "connected"
+                && selected.complete_at(view, verified)
+                && verified.selected_tip == point
+                && (!unfunded || (verified.confirmed == 0 && verified.history.is_empty())))
+            .then_some((peer, verified.checked_utc))
+        }))
+    }
 }
 
 struct Selected {
@@ -734,7 +791,10 @@ impl Selected {
             ("identity", string(hex(&self.offer.source_pin))),
             ("path", string(self.offer.path.to_string())),
             ("receiveAddress", string(&self.receive)),
-            ("canSetPeer", Value::Bool(self.peer.is_none())),
+            (
+                "canSetPeer",
+                Value::Bool(self.peer.is_none() && self.offer.birth.is_none()),
+            ),
             (
                 "recoveryConfigured",
                 Value::Bool(self.recovery_configured().unwrap_or(false)),
@@ -838,7 +898,7 @@ impl Selected {
     }
 
     fn connect(&mut self, peer: SocketAddr) -> Result<()> {
-        if self.peer.is_some() {
+        if self.peer.is_some() || self.offer.birth.is_some() {
             return Err("The monitor already has a saved connection.");
         }
         publish_exact(&self.directory, PEER, peer.to_string().as_bytes(), 64)
@@ -849,9 +909,12 @@ impl Selected {
     }
 
     fn start_activity(&mut self) {
-        if self.peer.is_some() || (self.handoff.is_some() && self.offer.profile == Profile::Mainnet)
+        if self.peer.is_some()
+            || self.offer.birth.is_some()
+            || (self.handoff.is_some() && self.offer.profile == Profile::Mainnet)
         {
-            self.activity = activity::Activity::start(&self.offer, &self.directory, self.peer);
+            self.activity =
+                activity::Activity::start(&self.offer, &self.directory, self.peer, None);
         }
     }
 }

@@ -136,6 +136,7 @@ mod tests {
             path,
             key,
             history_start: None,
+            birth: None,
             principal: Some([5; 16]),
             permissions: Some(permissions),
         };

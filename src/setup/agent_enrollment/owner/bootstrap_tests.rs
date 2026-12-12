@@ -261,6 +261,7 @@ fn protected_first_enrollment_creates_only_vault_sealed_keys_and_can_review_an_u
         path: reservation.path.clone(),
         key: PublicKey::new(reservation.public, reservation.chain_code).unwrap(),
         history_start: Some(Profile::Chipnet.checkpoint_height()),
+        birth: None,
         principal: Some([24; 16]),
         permissions: Some(Permissions {
             reported_at: time,

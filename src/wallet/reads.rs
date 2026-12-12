@@ -590,6 +590,9 @@ impl Wallet {
                         cursor,
                     } => {
                         check_scope(state, wallet_id, Some(account_id))?;
+                        if self.local_funding.is_some() {
+                            self.check_receive_at(Some(store), context.sample.as_ref())?;
+                        }
                         utxos_json(state, &evaluation, cursor.as_deref())?
                     }
                     ReadRequest::ListIncomingPayments {
@@ -653,6 +656,10 @@ impl Wallet {
         }
         let state = &self.authority()?.state;
         let profile = state.profile;
+        if self.local_funding.is_some() && self.check_receive_publication().is_err() {
+            let status = self.funding_status(session, store, context)?;
+            return Ok(status.reply(profile, Some(operation_id), Err("firstFundingPending")));
+        }
         let operation = operation_json(
             self,
             session,
@@ -807,7 +814,8 @@ impl Wallet {
         if matches!(
             request,
             ReadRequest::FundingAddress { .. } | ReadRequest::FirstFundingAddress { .. }
-        ) {
+        ) && self.local_funding.is_none()
+        {
             self.check_receive_publication()?;
         }
         if let ReadRequest::GetOperation { selector, .. } = request {
@@ -833,7 +841,9 @@ impl Wallet {
             };
             if let Some(operation) = id.and_then(|id| state.authority.find_operation(&id)) {
                 match &operation.detail {
-                    OperationDetail::Receive { .. } => self.check_receive_publication()?,
+                    OperationDetail::Receive { .. } => {
+                        self.check_receive_at(store, sample)?;
+                    }
                     OperationDetail::Payment(detail) if detail.state == PaymentState::Ready => {
                         let before = ready_blocker(
                             self,
@@ -1035,7 +1045,7 @@ fn operation_json(
         }
         OperationDetail::Synchronize { .. } => sync_json(&sync_operation_view(state, operation)?),
         OperationDetail::Receive { allocation_id, .. } => {
-            wallet.check_receive_publication()?;
+            wallet.check_receive_at(store, context.sample.as_ref())?;
             let allocation = state
                 .allocations
                 .iter()

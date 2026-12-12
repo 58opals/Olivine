@@ -36,6 +36,16 @@ pub struct Config {
     pub headers: Option<ChainStore>,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+pub(crate) struct LocalMainnetTip {
+    pub peer: SocketAddr,
+    pub point: crate::wallet_scan::ChainPoint,
+    pub header: [u8; 80],
+    pub utc: u64,
+    pub empty_receipt_position: Option<u64>,
+}
+
 impl fmt::Debug for Config {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("Config(<private>)")
@@ -149,6 +159,16 @@ impl Runtime {
         publish: impl FnMut(&Wallet, crate::contextual::Clock) + Send + 'static,
     ) -> Self {
         self.authority.publish_local_monitor(publish);
+        self
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn with_local_mainnet_route(
+        mut self,
+        discover: fn(Option<SocketAddr>) -> Option<SocketAddr>,
+        observe: impl FnMut(&Wallet, Option<LocalMainnetTip>) + Send + 'static,
+    ) -> Self {
+        self.authority.enable_local_mainnet_route(discover, observe);
         self
     }
 

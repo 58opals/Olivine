@@ -185,7 +185,11 @@ Choose **Local Client** when the app includes a verified adapter for the client 
 
 Other chats and desktop, command-line, and editor clients can use the same registration under the trusted login. Separate client profiles have their own settings and registrations.
 
-Open **Add Agent** again after an interruption. If the wallet is saved, **Retry Registration** verifies the existing entry or finishes registration for the same wallet. A conflicting entry requires inspection in the client. A successful registration confirms the client entry and an active wallet grant. The wallet starts offline and is not ready to fund. The first funding address remains private until its chain checks pass. A revoked grant is unavailable even when the previous client entry is still present. Copied account keys and equivalent access under the same Mac login can survive revocation.
+Open **Add Agent** again after an interruption. If the wallet is saved, **Retry Registration** verifies the existing entry or finishes registration for the same wallet. A conflicting entry requires inspection in the client. A successful registration confirms the client entry and an active wallet grant.
+
+For a new local Mainnet wallet, Olivine verifies and saves the starting block before generating the private recovery material. The writer and watch-only monitor independently verify the chain, scan that full block and its successors, and check the current tip through separate public BCH peers. Before showing the first address, Olivine verifies the zero balance and resumes the original receive request and its receipt position through a fresh registered connection. Keep the recovery copy private. Wait for **Ready to Receive** before using the address. When verification is incomplete, the app keeps the address private and retains the original request and starting block for retry. This path requires public BCH peer discovery and TCP port 8333. Earlier offline enrollments keep their configured route and scan history.
+
+A revoked grant is unavailable even when the previous client entry is still present. Copied account keys and equivalent access under the same Mac login can survive revocation.
 
 After **Done**, select **Local Agent Wallet** in the sidebar. Its watch-only profile and the permissions report from registration reopen with the owner vault locked. The activity pane shows chain coverage and leaves the balance unavailable until it has verified chain data.
 

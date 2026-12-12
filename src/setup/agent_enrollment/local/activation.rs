@@ -255,13 +255,23 @@ pub(super) fn make_writer(
         }
         check_creation_leaves(&clients, &[])?;
         let context = crate::setup::checkpoint_context(config.profile)?;
-        if layout.root.present("headers.dat").map_err(|_| STORAGE)? {
+        let mut headers = if layout.root.present("headers.dat").map_err(|_| STORAGE)? {
             crate::chain_store::ChainStore::open(&layout.headers(), config.profile, &context)
-                .map_err(|_| STORAGE)?;
+                .map_err(|_| STORAGE)?
         } else {
             crate::chain_store::ChainStore::create(&layout.headers(), config.profile, &context)
-                .map_err(|_| STORAGE)?;
+                .map_err(|_| STORAGE)?
+        };
+        let first = if let Some(birth) = &vault.birth {
+            birth.install(&mut headers)?;
+            Some(birth.point())
+        } else {
+            None
+        };
+        if config.public_mainnet() != first.is_some() {
+            return Err(DENIED);
         }
+        drop(headers);
         layout
             .root
             .complete_reserved(WRITER_MARKER, &writer_marker(config))
@@ -282,6 +292,7 @@ pub(super) fn make_writer(
             config.policy,
             LocalWalletCreation {
                 created_at: reservation.created_at,
+                first,
                 owner: &bootstrap,
                 salt: *salt.as_bytes().first_chunk().expect("fixed salt length"),
                 nonce: *nonce.as_bytes().first_chunk().expect("fixed nonce length"),
@@ -418,6 +429,9 @@ pub(super) fn activate(
     record.extend(reserved.operation);
     record.extend(reserved.request);
     record.extend(reserved.hash);
+    if config.public_mainnet() {
+        record.extend(super::writer::recovery_fingerprint(owner)?);
+    }
     record.extend(mac(unlock.as_bytes(), b"owner-complete", &record));
     let build = Build {
         version: config.version,

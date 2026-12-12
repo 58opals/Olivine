@@ -1,9 +1,12 @@
 //! Enrollment and activation for a wallet delegated to one trusted local login.
 
 mod activation;
+mod birth;
 #[cfg(target_os = "macos")]
 pub(in crate::setup) mod onboarding;
 mod owner;
+#[cfg(target_os = "macos")]
+mod qualification;
 mod records;
 mod writer;
 
@@ -84,6 +87,7 @@ impl Action {
                 })?;
                 Self::Create(Create {
                     hosted: false,
+                    public_mainnet: false,
                     profile,
                     peer,
                     path,
