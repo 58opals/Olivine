@@ -35,7 +35,8 @@ struct AddAgentView: View {
     @State private var review = false
     @State private var triedPair = false
     @State private var copied = false
-    @State private var recoveryWords: RecoveryBackup?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var reveal = RecoveryReveal()
     @State private var visible = false
 
     private let welcome = "Install Olivine and get ready for using BCH."
@@ -91,23 +92,27 @@ struct AddAgentView: View {
             footer
         }
         .padding(.horizontal)
-        .sheet(item: $recoveryWords) { backup in RecoveryWordsView(backup: backup) }
+        .sheet(item: $reveal.backup) { backup in RecoveryWordsView(backup: backup) }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { reveal.clear() }
+        }
         .onAppear {
             visible = true
             if name.isEmpty { name = session.enrollment?.name ?? "" }
         }
         .onDisappear {
             visible = false
-            recoveryWords = nil
+            reveal.clear()
             clearSecrets()
         }
         .onChange(of: session.isOpen) {
             if !session.isOpen {
-                recoveryWords = nil
+                reveal.clear()
                 clearSecrets()
             }
         }
         .onChange(of: stage) {
+            reveal.clear()
             clearSecrets()
             if name.isEmpty { name = session.enrollment?.name ?? "" }
         }
@@ -212,6 +217,7 @@ struct AddAgentView: View {
                     if seedEnabled {
                         SecureField("BIP39 seed passphrase", text: $seed).privacySensitive()
                         SecureField("Confirm seed passphrase", text: $confirmSeed).privacySensitive()
+                        seedCheck.feedback("Seed passphrases don’t match.")
                         Text("Keep the seed passphrase with your recovery instructions. It is separate from the vault passphrase.")
                             .foregroundStyle(.secondary)
                     }
@@ -223,7 +229,7 @@ struct AddAgentView: View {
             }
             Section {
                 vaultField
-                SecureField("Confirm vault passphrase", text: $confirmVault).privacySensitive()
+                vaultConfirmation
             } header: {
                 MonitorSectionTitle("Local Recovery Vault")
             }
@@ -245,7 +251,7 @@ struct AddAgentView: View {
                         LabeledContent("Network", value: networkTitle(network))
                     }
                     vaultField
-                    SecureField("Confirm vault passphrase", text: $confirmVault).privacySensitive()
+                    vaultConfirmation
                 }
             }
         }
@@ -263,8 +269,11 @@ struct AddAgentView: View {
                             Label("Recovery words", systemImage: "key")
                             Spacer()
                             Button("Show Words…") {
+                                guard scenePhase == .active, visible, session.isOpen, stage == .recovery else { return }
+                                let request = reveal.begin()
                                 session.showEnrollmentWords(vault: vault) { reply in
-                                    if visible && session.enrollment?.stage == .recovery { recoveryWords = reply }
+                                    let active = visible && session.isOpen && stage == .recovery && scenePhase == .active
+                                    reveal.finish(reply, for: request, active: active)
                                 }
                                 vault = ""
                             }
@@ -448,11 +457,12 @@ struct AddAgentView: View {
                         .disabled(session.isBusy)
                 } else {
                     Button("Create Local Vault") {
+                        guard vaultCheck == .ready else { return }
                         session.send("monitor_enrollment_identity", ["vault": vault, "confirm-vault": confirmVault])
                         clearSecrets()
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(session.isBusy || vault.isEmpty || vault != confirmVault)
+                    .disabled(session.isBusy || vaultCheck != .ready)
                 }
             } else {
                 PasteButton(payloadType: String.self) { records in
@@ -466,6 +476,7 @@ struct AddAgentView: View {
             }
         case .wallet:
             Button("Create Wallet") {
+                guard canCreate else { return }
                 session.send("monitor_enrollment_create", [
                     "name": name, "platform": platform, "vault": vault, "confirm-vault": confirmVault,
                     "seed-passphrase": seedEnabled ? seed : "",
@@ -474,8 +485,7 @@ struct AddAgentView: View {
                 clearSecrets()
             }
             .buttonStyle(.borderedProminent)
-            .disabled(session.isBusy || name.isEmpty || vault.isEmpty || vault != confirmVault
-                || (seedEnabled && (seed.isEmpty || seed != confirmSeed)))
+            .disabled(session.isBusy || !canCreate)
         case .recovery:
             Button("Verify Backup") {
                 session.send("monitor_enrollment_verify", [
@@ -523,6 +533,18 @@ struct AddAgentView: View {
             MonitorSectionTitle(title)
             Text(detail).foregroundStyle(.secondary)
         }
+    }
+
+    private var vaultCheck: PassphraseConfirmation { PassphraseConfirmation(vault, confirmVault) }
+    private var seedCheck: PassphraseConfirmation { PassphraseConfirmation(seed, confirmSeed) }
+    private var canCreate: Bool {
+        !name.isEmpty && vaultCheck == .ready && (!seedEnabled || seedCheck == .ready)
+    }
+
+    @ViewBuilder
+    private var vaultConfirmation: some View {
+        SecureField("Confirm vault passphrase", text: $confirmVault).privacySensitive()
+        vaultCheck.feedback("Vault passphrases don’t match.")
     }
 
     private var vaultField: some View {

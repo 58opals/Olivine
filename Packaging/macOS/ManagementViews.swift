@@ -146,10 +146,13 @@ struct ExecutableUpdateView: View {
                             LabeledContent("Installation", value: review.installation)
                             digest("Current revision \(review.previousRevision)", value: review.previousSha256)
                             digest("Replacement revision \(review.revision)", value: review.replacementSha256)
-                            decision(review)
-                            if session.executableUpdateAutomatic == true,
-                               review.status != .pending || session.error != nil || session.monitorError != nil {
-                                Button("Check for Update", action: openReview)
+                            ReviewTimeline(deadlines: review.status == .pending ? [TimeInterval(review.expiresAt)] : []) { now in
+                                let status = review.status(at: now)
+                                decision(review, status: status)
+                                if session.executableUpdateAutomatic == true,
+                                   status != .pending || session.error != nil || session.monitorError != nil {
+                                    Button("Check for Update", action: openReview)
+                                }
                             }
                         } else if session.executableUpdateAutomatic == false {
                             Text("Paste the signed proposal supplied by the protected installer.")
@@ -209,8 +212,8 @@ struct ExecutableUpdateView: View {
     }
 
     @ViewBuilder
-    private func decision(_ review: ExecutableUpdateReview) -> some View {
-        switch review.status {
+    private func decision(_ review: ExecutableUpdateReview, status: ExecutableUpdateReview.Status) -> some View {
+        switch status {
         case .pending:
             LabeledContent("Review Before") {
                 Text(Date(timeIntervalSince1970: TimeInterval(review.expiresAt)), format: .dateTime)
@@ -221,9 +224,12 @@ struct ExecutableUpdateView: View {
             }
             SecureField("Owner vault passphrase", text: $vault).privacySensitive()
             Button("Approve Update") {
-                guard let fields = review.confirmation(
-                    vault: vault, automatic: session.executableUpdateAutomatic == true
-                ) else { return }
+                guard session.executableUpdate == review,
+                      let fields = review.confirmation(vault: vault, automatic: session.executableUpdateAutomatic == true)
+                else {
+                    vault = ""
+                    return
+                }
                 vault = ""
                 session.send("monitor_update_approve", fields)
             }
@@ -243,6 +249,7 @@ struct ExecutableUpdateView: View {
         case .expired:
             Text("This proposal expired. Ask the protected installer for a fresh proposal.")
                 .foregroundStyle(.secondary)
+                .onAppear { vault = "" }
             if session.executableUpdateAutomatic == false {
                 pasteProposal
             }
@@ -267,8 +274,8 @@ struct MonitorAdmissionsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var network = "mainnet"
-    @State private var pairing = ""
-    @State private var offer = ""
+    @State private var pairing = FileSelection()
+    @State private var offer = FileSelection()
     @State private var expected = ""
     @State private var peer = ""
     @State private var submittedName: String?
@@ -364,13 +371,14 @@ struct MonitorAdmissionsView: View {
         Section("Chain Connection") {
             TextField("BCH peer IP:port (optional)", text: $peer, prompt: Text("Leave blank to work offline"))
             Button("Import Monitor") {
+                guard pairing.isReady, offer.isReady else { return }
                 submittedName = name
                 session.send("monitor_enroll", [
-                    "name": name, "network": network, "pairing": pairing, "offer": offer,
+                    "name": name, "network": network, "pairing": pairing.path, "offer": offer.path,
                     "expected": expected, "peer": peer
                 ])
             }
-            .disabled(name.isEmpty || pairing.isEmpty || offer.isEmpty || expected.isEmpty)
+            .disabled(name.isEmpty || !pairing.isReady || !offer.isReady || expected.isEmpty)
         }
     }
 
@@ -389,6 +397,8 @@ struct OwnerWalletForm: View {
     let access: OwnerWalletAccess
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var reveal = RecoveryReveal()
     @State private var purpose = OwnerWalletRequest.Purpose.status
     @State private var name = ""
     @State private var network = "mainnet"
@@ -402,9 +412,9 @@ struct OwnerWalletForm: View {
     @State private var expected = ""
     @State private var connection = "offline"
     @State private var peer = ""
-    @State private var pairing = ""
-    @State private var inbox = ""
-    @State private var acknowledgments = ""
+    @State private var pairing = FileSelection()
+    @State private var inbox = FileSelection()
+    @State private var acknowledgments = FileSelection()
     @State private var operation: Task<Void, Never>?
     @State private var leaving = false
     @State private var visible = false
@@ -420,7 +430,7 @@ struct OwnerWalletForm: View {
 
     var body: some View {
         VStack {
-            if let backup = result?.backup {
+            if let backup = reveal.backup, scenePhase == .active {
                 RecoveryWordsView(backup: backup)
             } else {
                 VStack(alignment: .leading) {
@@ -463,6 +473,9 @@ struct OwnerWalletForm: View {
         }
         .interactiveDismissDisabled(operation != nil)
         .onAppear { visible = true }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { reveal.clear() }
+        }
         .onChange(of: session.names, initial: true) {
             if existing && !name.isEmpty && !session.names.contains(name) {
                 changeTarget("")
@@ -470,6 +483,7 @@ struct OwnerWalletForm: View {
         }
         .onDisappear {
             visible = false
+            reveal.clear()
             operation?.cancel()
             clearSecrets()
             result = nil
@@ -507,7 +521,10 @@ struct OwnerWalletForm: View {
                 SecureField("Vault passphrase", text: $vault)
                     .privacySensitive()
                     .disabled(existing && name.isEmpty)
-                if !existing { SecureField("Confirm vault passphrase", text: $confirmation).privacySensitive() }
+                if !existing {
+                    SecureField("Confirm vault passphrase", text: $confirmation).privacySensitive()
+                    vaultCheck.feedback("Vault passphrases don’t match.")
+                }
                 VaultFormatControl(format: $vaultFormat)
                 Text("Olivine temporarily opens this wallet and locks it before showing the result.").foregroundStyle(.secondary)
             }
@@ -571,12 +588,14 @@ struct OwnerWalletForm: View {
         }
     }
 
+    private var vaultCheck: PassphraseConfirmation { PassphraseConfirmation(vault, confirmation) }
+
     private var canSubmit: Bool {
         guard !name.isEmpty && !vault.isEmpty else { return false }
         if existing { return session.names.contains(name) }
-        guard vault == confirmation, connection != "peer" || !peer.isEmpty else { return false }
+        guard vaultCheck == .ready, connection != "peer" || !peer.isEmpty else { return false }
         if route == .restoreWallet { return !words.isEmpty }
-        return !pairing.isEmpty && !inbox.isEmpty && !acknowledgments.isEmpty && !expected.isEmpty
+        return pairing.isReady && inbox.isReady && acknowledgments.isReady && !expected.isEmpty
     }
 
     private var walletTarget: Binding<String> {
@@ -585,6 +604,7 @@ struct OwnerWalletForm: View {
 
     private func changeTarget(_ selection: String) {
         guard selection != name else { return }
+        reveal.clear()
         clearSecrets()
         name = selection
     }
@@ -598,16 +618,24 @@ struct OwnerWalletForm: View {
             if route == .restoreWallet {
                 fields.merge(["network": network, "path": path, "seed": seed, "seed-format": seedFormat, "words": words]) { _, new in new }
             } else {
-                fields.merge(["pairing": pairing, "inbox": inbox, "ack-directory": acknowledgments]) { _, new in new }
+                fields.merge(["pairing": pairing.path, "inbox": inbox.path, "ack-directory": acknowledgments.path]) { _, new in new }
             }
         }
         let request = OwnerWalletRequest(purpose: requestedPurpose, fields: fields)
+        guard request.purpose != .backup || (visible && scenePhase == .active) else { return }
+        let revealID = request.purpose == .backup ? reveal.begin() : nil
         clearSecrets()
         failure = nil
         operation = Task {
             do {
-                let reply = try await access.perform(request)
-                if visible && !leaving { result = reply }
+                var reply = try await access.perform(request)
+                if visible && !leaving {
+                    let backup = reply.takeBackup()
+                    if let revealID {
+                        reveal.finish(backup, for: revealID, active: scenePhase == .active)
+                    }
+                    result = reply
+                }
             } catch is CancellationError {
                 if visible { dismiss() }
             } catch {
@@ -620,6 +648,7 @@ struct OwnerWalletForm: View {
     }
 
     private func leave() {
+        reveal.clear()
         clearSecrets()
         if let operation {
             leaving = true

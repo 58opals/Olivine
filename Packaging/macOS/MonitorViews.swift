@@ -463,18 +463,7 @@ struct MonitorWindow: View {
     private func sheet(_ route: MonitorSheet) -> some View {
         switch route {
         case .addAgent:
-            VStack(alignment: .leading) {
-                if let problem = session.monitorError ?? (session.isOpen ? nil : session.error) {
-                    HStack {
-                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                        Button("Retry Monitor", action: session.retryMonitor)
-                            .disabled(session.isBusy)
-                    }
-                    .padding()
-                }
-                AddAgentSheet(session: session, copyStatus: activationCopy, finish: { navigation.sheet = nil })
-            }
-            .presentationSizing(.form)
+            AddAgentSheet(session: session, copyStatus: activationCopy, finish: { navigation.sheet = nil })
         case .management(let route):
             switch route {
             case .earlierMonitors, .importMonitor:
@@ -628,6 +617,7 @@ private struct MonitorAccountView: View {
 
     @State private var recoveryForm: RecoveryFormMode?
     @State private var choosingReceipt = false
+    @State private var receipt = FileSelection()
     @State private var settingPeer = false
     @State private var editingPlatform = false
     @State private var confirmingRemoval = false
@@ -657,8 +647,9 @@ private struct MonitorAccountView: View {
             Button("Save") { send("monitor_platform", ["platform": platform]) }
         }
         .fileImporter(isPresented: $choosingReceipt, allowedContentTypes: [.data]) { result in
-            if case let .success(url) = result {
-                send("monitor_receipt_import", ["receipt": url.path])
+            if let path = receipt.receive(result) {
+                receipt = FileSelection()
+                send("monitor_receipt_import", ["receipt": path])
             }
         }
         .confirmationDialog("Remove Monitor?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
@@ -692,6 +683,10 @@ private struct MonitorAccountView: View {
     private var chainCoverage: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading) {
+                if receipt.failed {
+                    Label("Couldn’t choose the payment receipt.", systemImage: "exclamationmark.triangle")
+                    Button("Choose Receipt Again…") { choosingReceipt = true }
+                }
                 if let height = monitor.height {
                     ActivityVerification(
                         title: monitor.status == .connected ? "Verified through block \(height.formatted())"
@@ -1037,18 +1032,18 @@ private struct MonitorRecoveryForm: View {
     @State private var words = ""
     @State private var seed = ""
     @State private var seedFormat = "single-line"
-    @State private var pairing = ""
+    @State private var pairing = FileSelection()
     @State private var invitation = ""
     @State private var signedRequest = ""
     @State private var walletName = ""
     @State private var newVault = ""
     @State private var newVaultConfirmation = ""
     @State private var newVaultFormat = "single-line"
-    @State private var backupFile = ""
+    @State private var backupFile = FileSelection()
     @State private var recoveryCode = ""
     @State private var recoveryCodeFormat = "single-line"
-    @State private var backupDirectory = ""
-    @State private var recoveryCodeDirectory = ""
+    @State private var backupDirectory = FileSelection()
+    @State private var recoveryCodeDirectory = FileSelection()
 
     var body: some View {
         Form {
@@ -1090,6 +1085,7 @@ private struct MonitorRecoveryForm: View {
                     if mode.createsVault {
                         SecureField("Confirm recovery vault passphrase", text: $confirmation)
                             .privacySensitive()
+                        vaultCheck.feedback("Recovery vault passphrases don’t match.")
                     }
                     VaultFormatControl(format: $vaultFormat)
                 }
@@ -1099,6 +1095,7 @@ private struct MonitorRecoveryForm: View {
                     TextField("Wallet name", text: $walletName)
                     SecureField("New wallet vault passphrase", text: $newVault).privacySensitive()
                     SecureField("Confirm new wallet vault passphrase", text: $newVaultConfirmation).privacySensitive()
+                    newVaultCheck.feedback("New wallet passphrases don’t match.")
                     VaultFormatControl(format: $newVaultFormat)
                     Text("The restored wallet starts locked and restricted, with no installation grants.")
                         .foregroundStyle(.secondary)
@@ -1153,28 +1150,37 @@ private struct MonitorRecoveryForm: View {
         }
     }
 
+    private var vaultCheck: PassphraseConfirmation {
+        .recoveryVault(vault, confirmation, format: vaultFormat)
+    }
+
+    private var newVaultCheck: PassphraseConfirmation {
+        .recoveryVault(newVault, newVaultConfirmation, format: newVaultFormat)
+    }
+
     private var canSubmit: Bool {
         let hasBackupInput = isLocal && source == .words ? !words.isEmpty : !vault.isEmpty
-        guard hasBackupInput else { return false }
+        guard hasBackupInput, !mode.createsVault || vaultCheck == .ready else { return false }
         switch mode {
         case .verify:
             return true
         case .restore:
-            return !walletName.isEmpty && !newVault.isEmpty && !newVaultConfirmation.isEmpty
+            return !walletName.isEmpty && newVaultCheck == .ready
         case .importBackup:
-            return !backupFile.isEmpty && !recoveryCode.isEmpty && !confirmation.isEmpty
+            return backupFile.isReady && !recoveryCode.isEmpty
         case .delivered:
-            return !confirmation.isEmpty
+            return true
         case .export:
-            return !backupDirectory.isEmpty && !recoveryCodeDirectory.isEmpty
+            return backupDirectory.isReady && recoveryCodeDirectory.isReady
         case .save:
-            guard !confirmation.isEmpty, !words.isEmpty else { return false }
+            guard !words.isEmpty else { return false }
             return monitor.recoveryHandoffAvailable == true
-                || (!pairing.isEmpty && !invitation.isEmpty && !signedRequest.isEmpty)
+                || (pairing.isReady && !invitation.isEmpty && !signedRequest.isEmpty)
         }
     }
 
     private func submit() {
+        guard canSubmit else { return }
         var fields = ["vault": vault, "vault-format": vaultFormat]
         if isLocal {
             fields = ["monitor": monitor.name, "source": source.rawValue]
@@ -1190,22 +1196,22 @@ private struct MonitorRecoveryForm: View {
         }
         switch mode {
         case .importBackup:
-            fields["backup-file"] = backupFile
+            fields["backup-file"] = backupFile.path
             fields["recovery-code"] = recoveryCode
             fields["recovery-code-format"] = recoveryCodeFormat
             fields["vault-confirm"] = confirmation
         case .delivered:
             fields["vault-confirm"] = confirmation
         case .export:
-            fields["backup-directory"] = backupDirectory
-            fields["recovery-code-directory"] = recoveryCodeDirectory
+            fields["backup-directory"] = backupDirectory.path
+            fields["recovery-code-directory"] = recoveryCodeDirectory.path
         case .save:
             fields["vault-confirm"] = confirmation
             fields["words"] = words
             fields["seed-passphrase"] = seed
             fields["seed-format"] = seedFormat
             if monitor.recoveryHandoffAvailable != true {
-                fields["pairing"] = pairing
+                fields["pairing"] = pairing.path
                 fields["invitation"] = invitation
                 fields["signed-request"] = signedRequest
             }
@@ -1238,27 +1244,61 @@ private struct MonitorRecoveryForm: View {
     }
 }
 
+struct FileSelection {
+    var path = "" {
+        didSet {
+            if !path.utf8.elementsEqual(oldValue.utf8) { failed = false }
+        }
+    }
+    private(set) var failed = false
+    var isReady: Bool { !failed && !path.isEmpty }
+
+    // Only a new success can trigger an immediate import. A failed replacement
+    // leaves the previous entry visible but unusable until edited or reselected.
+    @discardableResult
+    mutating func receive(_ result: Result<URL, any Error>) -> String? {
+        switch result {
+        case .success(let url):
+            failed = false
+            path = url.path
+            return path
+        case .failure(let error):
+            if !(error is CancellationError) && (error as? CocoaError)?.code != .userCancelled {
+                failed = true
+            }
+            return nil
+        }
+    }
+}
+
 struct MonitorPathField: View {
     let title: String
-    @Binding var path: String
+    @Binding var selection: FileSelection
     let kind: UTType
 
     @State private var choosing = false
 
-    init(_ title: String, path: Binding<String>, kind: UTType = .data) {
+    init(_ title: String, path: Binding<FileSelection>, kind: UTType = .data) {
         self.title = title
-        self._path = path
+        self._selection = path
         self.kind = kind
     }
 
     var body: some View {
         HStack {
-            TextField(title, text: $path)
+            TextField(title, text: $selection.path)
             Button("Choose…") { choosing = true }
                 .accessibilityLabel("Choose \(title)")
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [kind]) { result in
-            if case let .success(url) = result { path = url.path }
+            selection.receive(result)
+        }
+        if selection.failed {
+            Label(selection.path.isEmpty
+                  ? "Couldn’t choose this location. Try again or enter a path."
+                  : "Selection failed. The previous path is unchanged. Choose again or edit the path.",
+                  systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
         }
     }
 }

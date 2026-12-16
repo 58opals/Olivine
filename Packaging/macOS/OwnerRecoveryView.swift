@@ -52,8 +52,12 @@ struct OwnerRecoveryOperation: Decodable, Identifiable {
     let canRetry: Bool
     var id: String { report.operationId }
 
-    var title: String {
-        switch report.status {
+    func status(at now: TimeInterval) -> String {
+        report.status == "prepared" && now >= expiresAt ? "expired" : report.status
+    }
+
+    func title(at now: TimeInterval) -> String {
+        switch status(at: now) {
         case "prepared": "Ready for review"
         case "expired": "Quote expired"
         case "chainChanged": "Chain changed"
@@ -66,8 +70,8 @@ struct OwnerRecoveryOperation: Decodable, Identifiable {
 
     func reviewFrame(backupVerified: Bool, current: Bool, now: TimeInterval = Date.now.timeIntervalSince1970) -> [String: String]? {
         guard current else { return nil }
-        switch report.status {
-        case "prepared" where backupVerified && now < expiresAt && report.attempts == 0 && report.txid == nil:
+        switch status(at: now) {
+        case "prepared" where backupVerified && report.attempts == 0 && report.txid == nil:
             return ["action": "approve", "digest": report.previewDigest]
         case "submissionUncertain" where canRetry && report.attempts > 0 && report.txid != nil:
             return ["action": "retry", "digest": report.previewDigest]
@@ -95,7 +99,8 @@ struct OwnerRecoveryView: View {
     @State private var vault = ""
     @State private var confirmation = ""
     @State private var vaultFormat = "single-line"
-    @State private var backup: RecoveryBackup?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var reveal = RecoveryReveal()
     @State private var backupVerified = false
     @State private var word4 = ""
     @State private var word11 = ""
@@ -108,14 +113,17 @@ struct OwnerRecoveryView: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            if let backup {
-                RecoveryWordsView(backup: backup, done: { self.backup = nil })
+            if let backup = reveal.backup, scenePhase == .active {
+                RecoveryWordsView(backup: backup, done: { reveal.clear() })
             } else {
                 reviewForm
             }
         }
         .presentationSizing(.form)
         .onAppear { visible = true }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { reveal.clear() }
+        }
         .onDisappear {
             visible = false
             task?.cancel()
@@ -177,6 +185,12 @@ struct OwnerRecoveryView: View {
         .onChange(of: sourceName) { clearSecrets() }
     }
 
+    private var vaultCheck: PassphraseConfirmation { PassphraseConfirmation(vault, confirmation) }
+
+    private var canOpenDestination: Bool {
+        !destinationName.isEmpty && !vault.isEmpty && (!create || vaultCheck == .ready)
+    }
+
     @ViewBuilder
     private var destinationForm: some View {
         Section("Owner Destination") {
@@ -210,15 +224,19 @@ struct OwnerRecoveryView: View {
                     }
                 }
                 SecureField("Destination vault passphrase", text: $vault).privacySensitive()
-                if create { SecureField("Confirm vault passphrase", text: $confirmation).privacySensitive() }
+                if create {
+                    SecureField("Confirm vault passphrase", text: $confirmation).privacySensitive()
+                    vaultCheck.feedback("Vault passphrases don’t match.")
+                }
                 VaultFormatControl(format: $vaultFormat)
                 Button(create ? "Create Owner Wallet" : "Open Owner Wallet") {
+                    guard canOpenDestination else { return }
                     var fields = ["action": create ? "createDestination" : "openDestination", "name": destinationName,
                                   "vault": vault, "vault-format": vaultFormat]
                     if create { fields["vault-confirm"] = confirmation }
                     send(fields)
                 }
-                .disabled(destinationName.isEmpty || vault.isEmpty || (create && confirmation != vault))
+                .disabled(!canOpenDestination)
             }
         }
         .onChange(of: create) {
@@ -230,22 +248,25 @@ struct OwnerRecoveryView: View {
 
     @ViewBuilder
     private var savedOperations: some View {
-        Section("Sweep Review") {
-            Picker("Operation", selection: $selected) {
-                ForEach(operations) { operation in
-                    Text("\(operation.title) · \(operation.id.prefix(8))").tag(Optional(operation.id))
+        let deadlines = operations.filter { $0.report.status == "prepared" }.map(\.expiresAt)
+        ReviewTimeline(deadlines: deadlines) { now in
+            Section("Sweep Review") {
+                Picker("Operation", selection: $selected) {
+                    ForEach(operations) { operation in
+                        Text("\(operation.title(at: now)) · \(operation.id.prefix(8))").tag(Optional(operation.id))
+                    }
                 }
-            }
-            if let operation = operations.first(where: { $0.id == selected }) {
-                operationDetails(operation)
+                if let operation = operations.first(where: { $0.id == selected }) {
+                    operationDetails(operation, now: now)
+                }
             }
         }
     }
 
-    private func operationDetails(_ operation: OwnerRecoveryOperation) -> some View {
+    private func operationDetails(_ operation: OwnerRecoveryOperation, now: TimeInterval) -> some View {
         let report = operation.report
         return Group {
-            LabeledContent("Status", value: operation.title)
+            LabeledContent("Status", value: operation.title(at: now))
             LabeledContent("Destination") { Text(verbatim: report.destination).textSelection(.enabled) }
             LabeledContent("Amount", value: amount(report.amountSat))
             LabeledContent("Miner fee", value: amount(report.feeSat))
@@ -263,14 +284,17 @@ struct OwnerRecoveryView: View {
             if let txid = report.txid {
                 LabeledContent("Transaction ID") { Text(verbatim: txid).textSelection(.enabled) }
             }
-            if report.status == "prepared" {
+            if operation.status(at: now) == "prepared" {
                 LabeledContent("Quote expires") { Text(Date(timeIntervalSince1970: operation.expiresAt), style: .time) }
+            } else if operation.status(at: now) == "expired" {
+                Text("Check Chain and Saved Operations before preparing a new sweep.")
+                    .foregroundStyle(.secondary)
             }
             if report.status == "confirmed" {
                 Text("Direct future deposits to the owner wallet. Old keys can still spend later deposits to the old addresses.")
                     .foregroundStyle(.secondary)
             }
-            if let frame = operation.reviewFrame(backupVerified: backupVerified, current: current) {
+            if let frame = operation.reviewFrame(backupVerified: backupVerified, current: current, now: now) {
                 Button(frame["action"] == "approve" ? "Approve This Sweep" : "Retry This Signed Transaction") {
                     guard let selectedOperation = operations.first(where: { $0.id == selected }),
                           selectedOperation.id == operation.id,
@@ -291,6 +315,9 @@ struct OwnerRecoveryView: View {
 
     private func send(_ fields: [String: String]) {
         guard task == nil else { return }
+        let showingWords = fields["action"] == "destinationBackup"
+        guard !showingWords || (visible && scenePhase == .active) else { return }
+        let revealID = showingWords ? reveal.begin() : nil
         clearSecrets()
         failure = nil
         task = Task {
@@ -311,6 +338,10 @@ struct OwnerRecoveryView: View {
                     source = name
                     reply = try await connection.recovery(["action": "inspect"])
                     guard visible else { return }
+                }
+                guard !Task.isCancelled else { return }
+                if let revealID, reply.error == nil {
+                    reveal.finish(reply.backup, for: revealID, active: scenePhase == .active)
                 }
                 apply(reply)
             } catch {
@@ -334,7 +365,6 @@ struct OwnerRecoveryView: View {
             backupVerified = verified
             current = false
         }
-        if let words = reply.backup { backup = words }
         if let rows = reply.operations {
             operations = rows
             if !rows.isEmpty && destination == nil { create = false }
@@ -353,7 +383,7 @@ struct OwnerRecoveryView: View {
 
     private func lock() {
         clearSecrets()
-        backup = nil
+        reveal.clear()
         backupVerified = false
         try? transport?.connection.requests.close()
         transport = nil

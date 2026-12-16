@@ -223,6 +223,48 @@ func protectedWindowDoesNotOfferTheSeparateOwnerWalletProcess() throws {
     #expect(ownerAccess.directory == catalog)
 }
 
+@Test(arguments: [false, true])
+func executableUpdateExpiresAtTheDeadlineEvenWithACachedPendingReply(automatic: Bool) {
+    let review = ExecutableUpdateReview(
+        status: .pending, enrollment: "original", installation: "runner", review: "review",
+        previousRevision: "0", previousSha256: "first", revision: "1", replacementSha256: "second",
+        expiresAt: 300, approval: nil
+    )
+    #expect(review.status(at: 299) == .pending)
+    #expect(review.confirmation(vault: "fixture", automatic: automatic, now: 299) != nil)
+    for now in [300.0, 301.0] {
+        #expect(review.status(at: now) == .expired)
+        #expect(review.confirmation(vault: "fixture", automatic: automatic, now: now) == nil)
+    }
+    #expect(review.confirmation(vault: "fixture", automatic: automatic) == nil)
+}
+
+@Test
+func fileSelectionFailureRequiresANewChoiceOrEditBeforeUse() {
+    var selection = FileSelection()
+    let first = URL(filePath: "/sample/first")
+    let next = URL(filePath: "/sample/next")
+    let failure = CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: next.path])
+    let unavailable = selection.receive(.failure(failure))
+    #expect(unavailable == nil && selection.failed && !selection.isReady)
+    let selected = selection.receive(.success(first))
+    #expect(selected == first.path && selection.isReady)
+    let cancelled = selection.receive(.failure(CocoaError(.userCancelled)))
+    #expect(cancelled == nil && !selection.failed && selection.path == first.path && selection.isReady)
+    let failed = selection.receive(.failure(failure))
+    #expect(failed == nil && selection.failed && selection.path == first.path && !selection.isReady)
+    selection.path = first.path
+    #expect(!selection.isReady)
+    let retry = selection.receive(.success(next))
+    #expect(retry == next.path && selection.path == next.path && selection.isReady)
+    selection.receive(.failure(failure))
+    selection.receive(.success(next))
+    #expect(selection.isReady)
+    selection.receive(.failure(failure))
+    selection.path = first.path
+    #expect(!selection.failed && selection.isReady)
+}
+
 @MainActor
 @Test
 func executableUpdateUsesTheExactReviewAndClearsItWhenTheAccountChanges() throws {
@@ -242,8 +284,8 @@ func executableUpdateUsesTheExactReviewAndClearsItWhenTheAccountChanges() throws
     let review = try #require(session.executableUpdate)
     #expect(review.previousSha256 == "old-digest")
     #expect(review.replacementSha256 == "replacement-digest")
-    #expect(review.confirmation(vault: "") == nil)
-    #expect(review.confirmation(vault: "fixture") == [
+    #expect(review.confirmation(vault: "", now: 1_799_999_999) == nil)
+    #expect(review.confirmation(vault: "fixture", now: 1_799_999_999) == [
         "enrollment": "original-enrollment", "review": "exact-review",
         "approve": "yes", "vault": "fixture",
     ])
@@ -256,7 +298,8 @@ func executableUpdateUsesTheExactReviewAndClearsItWhenTheAccountChanges() throws
         """)
     #expect(session.applyReply(approved, action: "monitor_update_approve"))
     #expect(session.executableUpdate?.approval == "signed-approval")
-    #expect(session.executableUpdate?.confirmation(vault: "fixture") == nil)
+    #expect(session.executableUpdate?.status(at: 1_800_000_001) == .approved)
+    #expect(session.executableUpdate?.confirmation(vault: "fixture", now: 1_799_999_999) == nil)
 
     let delivered = try monitorReply(status: "offline", complete: false, snapshotJSON: """
         , \(emptyActivitySnapshot), "executableUpdateAutomatic":true,
@@ -268,7 +311,7 @@ func executableUpdateUsesTheExactReviewAndClearsItWhenTheAccountChanges() throws
     #expect(session.applyReply(delivered, action: "monitor_update_open"))
     session.applyBackgroundSnapshot(owner)
     #expect(session.executableUpdateAutomatic == true)
-    #expect(session.executableUpdate?.confirmation(vault: "fixture", automatic: true) == [
+    #expect(session.executableUpdate?.confirmation(vault: "fixture", automatic: true, now: 1_800_000_099) == [
         "enrollment": "original-enrollment", "review": "new-protected-review",
         "approve": "yes", "vault": "fixture", "automatic": "yes",
     ])

@@ -1,6 +1,6 @@
 # Install and set up Olivine
 
-For macOS, use a native Apple silicon Mac with macOS 27.2 and local APFS storage. The standalone executable uses tools shipped with macOS. End users need no source checkout, development tools, package manager or separately installed language runtime. For Ubuntu x86-64, follow the [verified Linux executable procedure](#install-a-verified-linux-executable). [Platform and build profile](AgentRuntime.md#platform-and-build-profile)
+For macOS, use a native Apple silicon Mac with macOS 27.3 and local APFS storage. The standalone executable uses tools shipped with macOS. End users need no source checkout, development tools, package manager or separately installed language runtime. For Ubuntu x86-64, follow the [verified Linux executable procedure](#install-a-verified-linux-executable). [Platform and build profile](AgentRuntime.md#platform-and-build-profile)
 
 ## Install from the repository URL
 
@@ -181,7 +181,11 @@ The Mac app supports wallet names of up to 64 bytes in its selected catalog. Its
 
 Open `Olivine.app` to monitor dedicated accounts in one window. Choose **All Activity** in the sidebar to review activity by network. Use the sidebar’s **Add Agent** button or **File → Add Agent…** to start or resume enrollment. The **Management** menu is available from All Activity, including when the catalog is empty.
 
-Choose **Local Client** when the app includes a verified adapter for the client under this Mac login. Choose the network. A fresh local wallet defaults to **Full delegation** and lets you choose **Require owner review** before creation. Create a separate owner vault, write down the 24 recovery words, then re-enter the words and any BIP39 passphrase from your offline copy. **Allow Spending and Register** delegates access to the eligible balance and later deposits under the selected wallet review policy. Olivine registers the pinned stdio launcher with the local client after that decision. The client’s conversation preferences are separate from the wallet’s payment review policy. Use **Paired Installation** for the existing verified pairing flow.
+Choose **Local Client** when the app includes a verified adapter for the client under this Mac login. Choose the network. A fresh local wallet defaults to **Full delegation** and lets you choose **Require owner review** before creation. Create a separate owner vault. In private, enter your vault password and choose **Show Words**. Write down all 24 words in order, the network, the account path and any BIP39 passphrase. Choose **Continue** or, when resuming, **I Already Have an Offline Copy**.
+
+In **Check Recovery Words**, use your offline copy. Type just the first four lowercase letters of each word. The field advances automatically. For a three-letter word, type all three letters and press Space. Choose a numbered entry to replace it. With **Full Words**, enter all 24 complete words in order, separated by spaces. Switching methods clears your entries. Enter the vault password and any exact BIP39 passphrase from your copy, then choose **Verify Recovery**. Olivine checks the entire copy before you can allow spending.
+
+**Allow Spending** delegates access to the eligible balance and later deposits under the selected wallet review policy. Olivine registers the pinned stdio launcher with the local client after that decision. The client’s conversation preferences are separate from the wallet’s payment review policy. Use **Paired Installation** for the existing verified pairing flow.
 
 Other chats and desktop, command-line, and editor clients can use the same registration under the trusted login. Separate client profiles have their own settings and registrations.
 
@@ -221,24 +225,25 @@ After an interrupted restore or pairing, inspect and retain the named setup. For
 
 Use the existing terminal and authenticated MCP workflows for personal wallet creation, receive requests and payments. To check an interrupted owner payment from the earlier native Wallets window, run `setup wallet --print-url` and open the printed loopback address on the same Mac. For an explicit catalog, pass the absolute path to the catalog containing the named wallet with `--directory`. Open the same named wallet and review its saved payment. Choose **Check or resume this payment** when available. The loopback interface uses the same retained payment journal and operation. Check that operation before starting a new payment.
 
-Build the Apple silicon application bundle from the source root with Xcode 27.2 and Swift 6.4.2. The app targets macOS 27.2. The SwiftUI executable supplies the window and local session adapter. The bundle carries the same Rust executable as the standalone release. The ad hoc signature verifies the local bundle structure and code.
+Build the Apple silicon application bundle from the source root with Xcode 27.3 and Swift 6.4.4. The app and its bundled executable require macOS 27.3 or later. The SwiftUI executable supplies the window and local session adapter. The bundle carries the same Rust executable as the standalone release. The ad hoc signature verifies the local bundle structure and code.
 
 ```sh
-cargo build --locked --offline --release --bin olivine
+MACOSX_DEPLOYMENT_TARGET=27.3 cargo build --locked --offline --release --bin olivine
 app="Olivine.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun --sdk macosx swiftc -swift-version 6 -O -whole-module-optimization \
-  -parse-as-library -module-name OlivineApp -target arm64-apple-macosx27.2 \
+  -parse-as-library -module-name OlivineApp -target arm64-apple-macosx27.3 \
   -file-prefix-map "$PWD=/olivine-source" \
   Packaging/macOS/OlivineApp.swift Packaging/macOS/WalletSession.swift Packaging/macOS/MonitorViews.swift \
   Packaging/macOS/ActivityViews.swift Packaging/macOS/AgentEnrollmentViews.swift \
-  Packaging/macOS/LocalAgentView.swift \
+  Packaging/macOS/LocalAgentView.swift Packaging/macOS/RecoveryWordEntry.swift Packaging/macOS/RecoveryWordEntryView.swift \
   Packaging/macOS/OwnerWalletAccess.swift Packaging/macOS/ManagementViews.swift \
   Packaging/macOS/OwnerRecoveryView.swift \
   -o "$app/Contents/MacOS/OlivineApp"
 install -m 0755 target/release/olivine "$app/Contents/MacOS/olivine"
 install -m 0644 Packaging/macOS/Olivine-Info.plist "$app/Contents/Info.plist"
-install -m 0644 LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources"
+install -m 0644 LICENSE THIRD_PARTY_NOTICES.md src/bip39/english.txt "$app/Contents/Resources"
+cmp src/bip39/english.txt "$app/Contents/Resources/english.txt"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 ```
@@ -279,7 +284,8 @@ For private Finder delivery, package the signed bundle from the same directory. 
     "$app/Contents/MacOS/olivine" "$bundle/Contents/MacOS/"
   /usr/bin/install -m 0644 "$app/Contents/Info.plist" "$bundle/Contents/"
   /usr/bin/install -m 0644 "$app/Contents/Resources/LICENSE" \
-    "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" "$bundle/Contents/Resources/"
+    "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/english.txt" "$bundle/Contents/Resources/"
+  /usr/bin/cmp "$app/Contents/Resources/english.txt" "$bundle/Contents/Resources/english.txt"
   if test -f "$app/Contents/Resources/olivine-local-host.json"; then
     /usr/bin/install -m 0755 "$app/Contents/MacOS/olivine-local-host" "$bundle/Contents/MacOS/"
     /usr/bin/install -m 0644 "$app/Contents/Resources/olivine-local-host.json" "$bundle/Contents/Resources/"

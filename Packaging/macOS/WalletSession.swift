@@ -34,7 +34,7 @@ struct HiddenMonitor: Decodable, Identifiable {
     var id: String { name }
 }
 
-struct ExecutableUpdateReview: Decodable {
+struct ExecutableUpdateReview: Decodable, Equatable {
     enum Status: String, Decodable { case pending, approved, expired }
 
     let status: Status
@@ -48,8 +48,14 @@ struct ExecutableUpdateReview: Decodable {
     let expiresAt: UInt64
     let approval: String?
 
-    func confirmation(vault: String, automatic: Bool = false) -> [String: String]? {
-        guard status == .pending, !vault.isEmpty else { return nil }
+    func status(at now: TimeInterval) -> Status {
+        status == .pending && now >= TimeInterval(expiresAt) ? .expired : status
+    }
+
+    func confirmation(
+        vault: String, automatic: Bool = false, now: TimeInterval = Date.now.timeIntervalSince1970
+    ) -> [String: String]? {
+        guard status(at: now) == .pending, !vault.isEmpty else { return nil }
         var fields = ["enrollment": enrollment, "review": review, "approve": "yes", "vault": vault]
         if automatic { fields["automatic"] = "yes" }
         return fields

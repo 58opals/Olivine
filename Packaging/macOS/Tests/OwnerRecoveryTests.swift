@@ -7,8 +7,12 @@ func freshSweepRequiresCurrentVerifiedBackupAndExactDigest() throws {
     let operation = try recoveryOperation("prepared")
     #expect(operation.reviewFrame(backupVerified: false, current: true, now: 100) == nil)
     #expect(operation.reviewFrame(backupVerified: true, current: false, now: 100) == nil)
-    #expect(operation.reviewFrame(backupVerified: true, current: true, now: 300) == nil)
-    #expect(operation.reviewFrame(backupVerified: true, current: true, now: 100) == ["action": "approve", "digest": "fixture-digest"])
+    #expect(operation.title(at: 299) == "Ready for review")
+    for now in [300.0, 301.0] {
+        #expect(operation.title(at: now) == "Quote expired")
+        #expect(operation.reviewFrame(backupVerified: true, current: true, now: now) == nil)
+    }
+    #expect(operation.reviewFrame(backupVerified: true, current: true, now: 299) == ["action": "approve", "digest": "fixture-digest"])
     #expect(operation.report.amountSat == "5455")
     #expect(operation.report.feeSat == "326")
     #expect(operation.report.totalDebitSat == "5781")
@@ -18,6 +22,9 @@ func freshSweepRequiresCurrentVerifiedBackupAndExactDigest() throws {
 @Test(arguments: ["submissionUncertain", "conflicted", "confirmed", "chainChanged", "expired"])
 func onlyAnUnresolvedSignedOperationCanRetry(_ status: String) throws {
     let operation = try recoveryOperation(status, txid: "fixture-transaction", attempts: 1, canRetry: status == "submissionUncertain")
+    if status == "submissionUncertain" {
+        #expect(operation.title(at: 900) == "Submission uncertain")
+    }
     let frame = operation.reviewFrame(backupVerified: false, current: true, now: 900)
     #expect(frame == (status == "submissionUncertain" ? ["action": "retry", "digest": "fixture-digest"] : nil))
     #expect(operation.reviewFrame(backupVerified: true, current: false, now: 900) == nil)

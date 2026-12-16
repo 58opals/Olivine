@@ -8,7 +8,7 @@ One runtime owns one Wallet/writer, its two leased endpoints, optional existing 
 
 ## Run the wallet on macOS
 
-For a packaged macOS installation, use the [guided owner setup](Install.md). The advanced commands below use native Apple silicon with macOS 27.2 and local APFS, and an installed or [locally built executable](../README.md#build-from-source). Select `mainnet` or `chipnet`, a numeric `IP:PORT` peer for that profile and a new state directory beneath an existing private parent. Use the same executable, profile and state path in both terminals. The examples use shell variables `OLIVINE`, `PROFILE`, `STATE_DIR` and `PEER` for these values.
+For a packaged macOS installation, use the [guided owner setup](Install.md). The advanced commands below use native Apple silicon with macOS 27.3 and local APFS, and an installed or [locally built executable](../README.md#build-from-source). Select `mainnet` or `chipnet`, a numeric `IP:PORT` peer for that profile and a new state directory beneath an existing private parent. Use the same executable, profile and state path in both terminals. The examples use shell variables `OLIVINE`, `PROFILE`, `STATE_DIR` and `PEER` for these values.
 
 ### Create and start locked
 

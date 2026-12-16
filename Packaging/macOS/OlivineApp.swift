@@ -21,9 +21,12 @@ struct OlivineApp: App {
                 }
             }
             .task { monitor.start() }
-            .onDisappear { monitor.stop() }
+            .onDisappear {
+                navigation = MonitorWindowNavigation()
+                monitor.stop()
+            }
         }
-        .restorationBehavior(.disabled)
+        .restorationBehavior(monitor.usesProtectedLaunch ? .disabled : .automatic)
         .windowToolbarStyle(.unified)
         .windowToolbarLabelStyle(fixed: .iconOnly)
         .windowResizability(.contentMinSize)
@@ -50,6 +53,81 @@ struct OlivineApp: App {
     }
 }
 
+struct RecoveryReveal {
+    private var pending: UUID?
+    var backup: RecoveryBackup?
+
+    mutating func begin() -> UUID {
+        let request = UUID()
+        pending = request
+        backup = nil
+        return request
+    }
+
+    mutating func finish(_ words: RecoveryBackup?, for request: UUID, active: Bool) {
+        guard pending == request else { return }
+        pending = nil
+        backup = active ? words : nil
+    }
+
+    mutating func clear() {
+        pending = nil
+        backup = nil
+    }
+}
+
+enum PassphraseConfirmation {
+    case incomplete, mismatch, ready
+
+    init(_ value: String, _ confirmation: String) {
+        if value.isEmpty || confirmation.isEmpty {
+            self = .incomplete
+        } else {
+            self = value.utf8.elementsEqual(confirmation.utf8) ? .ready : .mismatch
+        }
+    }
+
+    // Monitor recovery sends both hex strings to the engine for decoding and comparison.
+    static func recoveryVault(_ value: String, _ confirmation: String, format: String) -> Self {
+        if format == "raw-hex" {
+            return value.isEmpty || confirmation.isEmpty ? .incomplete : .ready
+        }
+        return Self(value, confirmation)
+    }
+
+    @ViewBuilder
+    func feedback(_ message: LocalizedStringKey) -> some View {
+        if self == .mismatch {
+            Label(message, systemImage: "exclamationmark.circle.fill")
+                .foregroundStyle(.red)
+        }
+    }
+}
+
+struct ReviewTimeline<Content: View>: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastDeadline: TimeInterval = 0
+    let deadlines: [TimeInterval]
+    @ViewBuilder let content: (TimeInterval) -> Content
+
+    var body: some View {
+        let now = max(lastDeadline, Date.now.timeIntervalSince1970)
+        let next = scenePhase == .active ? deadlines.filter { $0 > now }.min() : nil
+        content(now)
+            .task(id: next) {
+                guard let next else { return }
+                let delay = max(0, next - Date.now.timeIntervalSince1970)
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                lastDeadline = next
+            }
+    }
+}
+
 struct VaultFormatControl: View {
     @Binding var format: String
 
@@ -64,6 +142,7 @@ struct VaultFormatControl: View {
 }
 
 struct RecoveryWordsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     let backup: RecoveryBackup
     var done: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -71,9 +150,11 @@ struct RecoveryWordsView: View {
     var body: some View {
         VStack(alignment: .leading) {
             Text("Recovery Words").font(.title2)
-            ViewThatFits(in: .vertical) {
-                recoveryDetails
-                ScrollView { recoveryDetails }
+            if scenePhase == .active {
+                ViewThatFits(in: .vertical) {
+                    recoveryDetails
+                    ScrollView { recoveryDetails }
+                }
             }
             HStack {
                 Spacer()

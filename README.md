@@ -18,7 +18,7 @@ The Mac monitor’s Management menu lists named wallets in the selected catalog.
 
 ## Build from source
 
-Use Rust and Cargo 1.99.1, edition 2024.
+Use Rust and Cargo 1.99.1, edition 2024. On Apple silicon, set `MACOSX_DEPLOYMENT_TARGET=27.3` for macOS builds.
 
 ```sh
 cargo build --locked --offline
@@ -26,7 +26,7 @@ cargo build --locked --offline
 ./target/debug/olivine runtime --help
 ```
 
-Native Apple silicon with local APFS is the first operating profile. The [manual owner walkthrough](Documentation/Install.md#owner-walkthrough) exercises the wallet lifecycle and final-checkpoint recovery. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
+The primary Mac profile requires native Apple silicon, macOS 27.3 or later and local APFS. The [manual owner walkthrough](Documentation/Install.md#owner-walkthrough) exercises the wallet lifecycle and final-checkpoint recovery. The [foreground runtime walkthrough](Documentation/Runtime.md#run-the-wallet-on-macos) covers an advanced layout. See the [runtime specification](Documentation/AgentRuntime.md#platform-and-build-profile) for platform requirements and qualification limits.
 
 ## Try the Linux development build
 

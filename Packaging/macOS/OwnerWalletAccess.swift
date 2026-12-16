@@ -43,7 +43,12 @@ struct OwnerWalletOutcome {
     let wallet: WalletOverview
     let messages: [String]
     let pendingOperation: String?
-    let backup: RecoveryBackup?
+    private(set) var backup: RecoveryBackup?
+
+    mutating func takeBackup() -> RecoveryBackup? {
+        defer { backup = nil }
+        return backup
+    }
 }
 
 struct OwnerWalletAccess {

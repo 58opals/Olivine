@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "OlivineMac",
-    platforms: [.macOS("27.2")],
+    platforms: [.macOS("27.3")],
     targets: [
         .executableTarget(
             name: "OlivineApp",
@@ -11,9 +11,10 @@ let package = Package(
             exclude: ["BackupHandoff-Info.plist", "BackupHandoff-Workflows", "Olivine-Info.plist", "Tests"],
             sources: [
                 "OlivineApp.swift", "WalletSession.swift", "MonitorViews.swift", "ActivityViews.swift",
-                "AgentEnrollmentViews.swift", "LocalAgentView.swift", "OwnerWalletAccess.swift",
-                "ManagementViews.swift", "OwnerRecoveryView.swift"
-            ]
+                "AgentEnrollmentViews.swift", "LocalAgentView.swift", "RecoveryWordEntry.swift", "RecoveryWordEntryView.swift",
+                "OwnerWalletAccess.swift", "ManagementViews.swift", "OwnerRecoveryView.swift"
+            ],
+            resources: [.copy("english.txt")]
         ),
         .testTarget(
             name: "OlivineAppTests",

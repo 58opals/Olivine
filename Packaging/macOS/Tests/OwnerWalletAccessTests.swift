@@ -4,6 +4,47 @@ import Testing
 
 private let walletName = "offline-fixture"
 
+@Test
+func recoveryRevealRequiresANewRequestAfterLosingActivity() {
+    var reveal = RecoveryReveal()
+    let display = RecoveryBackup(words: "display-only", network: "chipnet", path: "fixture", seedPassphrase: false)
+    let shown = reveal.begin()
+    reveal.finish(display, for: shown, active: true)
+    #expect(reveal.backup != nil)
+    reveal.clear()
+    #expect(reveal.backup == nil)
+
+    let inactive = reveal.begin()
+    reveal.finish(display, for: inactive, active: false)
+    reveal.finish(display, for: inactive, active: true)
+    #expect(reveal.backup == nil)
+
+    let pending = reveal.begin()
+    reveal.clear()
+    reveal.finish(display, for: pending, active: true)
+    #expect(reveal.backup == nil)
+    let fresh = reveal.begin()
+    reveal.finish(display, for: pending, active: true)
+    #expect(reveal.backup == nil)
+    reveal.finish(display, for: fresh, active: true)
+    reveal.finish(nil, for: pending, active: true)
+    #expect(reveal.backup != nil)
+}
+
+@Test
+func passphraseConfirmationUsesExactTextBytesAndPreservesMonitorHexInput() {
+    let composed = String(repeating: "é", count: 8)
+    let decomposed = String(repeating: "e\u{301}", count: 8)
+    #expect(PassphraseConfirmation(composed, composed) == .ready)
+    #expect(PassphraseConfirmation(composed, decomposed) == .mismatch)
+    #expect(PassphraseConfirmation(composed, "") == .incomplete)
+    #expect(PassphraseConfirmation("", "") == .incomplete)
+    #expect(PassphraseConfirmation.recoveryVault(composed, decomposed, format: "single-line") == .mismatch)
+    let hex = String(repeating: "a1", count: 16)
+    #expect(PassphraseConfirmation.recoveryVault(hex, hex.uppercased(), format: "raw-hex") == .ready)
+    #expect(PassphraseConfirmation.recoveryVault(hex, "", format: "raw-hex") == .incomplete)
+}
+
 @Test(arguments: [
     (OwnerWalletRequest.Purpose.status, ["open", "lock"]),
     (.backup, ["open", "backup", "lock"]),
@@ -30,7 +71,7 @@ func protectedOperationsUseOnlyTheirScopedFramesAndLock(
         }
     })
 
-    let outcome = try await OwnerWalletAccess.perform(request) { try await script.exchange($0) }
+    var outcome = try await OwnerWalletAccess.perform(request) { try await script.exchange($0) }
     let sent = await script.requests
     #expect(sent.compactMap { $0["action"] } == expectedActions)
     #expect(sent.first?["name"] == walletName)
@@ -42,7 +83,9 @@ func protectedOperationsUseOnlyTheirScopedFramesAndLock(
     }
     #expect(outcome.wallet.restricted == (purpose == .restore))
     #expect(outcome.wallet.name == walletName)
-    #expect((outcome.backup != nil) == (purpose == .backup))
+    let receivedBackup = outcome.takeBackup() != nil
+    #expect(receivedBackup == (purpose == .backup))
+    #expect(outcome.backup == nil)
     if purpose == .status { #expect(outcome.pendingOperation == "Prepared payment") }
 }
 
