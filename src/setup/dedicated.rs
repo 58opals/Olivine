@@ -161,15 +161,11 @@ pub(super) fn provision(directory: PathBuf, mut options: Options) -> Result<()> 
             source: embedded::Source::Peer(saved),
         });
     }
-    let network = match layout.profile {
-        Profile::Mainnet => "mainnet",
-        Profile::Chipnet => "chipnet",
-    };
     let mut fields = vec![
         ("schema_version", Value::Number("1".into())),
         ("runtime_version", string(env!("CARGO_PKG_VERSION"))),
         ("wallet_state", string(wallet_state)),
-        ("network_profile", string(network)),
+        ("network_profile", string(layout.profile.name())),
         ("client", string(&options.client)),
     ];
     if let Some(settings) = &options.embedded {

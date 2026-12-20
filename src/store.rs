@@ -7,7 +7,7 @@ use std::{
 use crate::{
     client::Checkpoint,
     hash::{Sha256, sha256},
-    header_files::{TemporaryFile, parent, suffixed, sync_directory},
+    header_files::{TemporaryFile, parent, suffixed, sync_directory, write_hashed},
     pow::validate_header,
 };
 
@@ -115,7 +115,7 @@ impl HeaderStore {
         // Reload before replacing, so external edits or deletion during the
         // download cannot silently discard or bless changed progress.
         let (mut source, snapshot) = load(&self.path, self.checkpoint)?;
-        if snapshot.count != self.count || !same_checkpoint(snapshot.tip, self.tip) {
+        if snapshot.count != self.count || snapshot.tip != self.tip {
             return Err(invalid("headers file changed since it was opened"));
         }
 
@@ -268,16 +268,6 @@ fn tip_height(checkpoint_height: u32, count: u64) -> io::Result<u32> {
     Ok(height as u32)
 }
 
-fn same_checkpoint(left: Checkpoint, right: Checkpoint) -> bool {
-    left.height == right.height && left.hash == right.hash
-}
-
-fn write_hashed(writer: &mut impl Write, engine: &mut Sha256, bytes: &[u8]) -> io::Result<()> {
-    writer.write_all(bytes)?;
-    engine.update(bytes);
-    Ok(())
-}
-
 fn check_file_type(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -394,8 +384,6 @@ mod tests {
         for case in [
             "format",
             "network",
-            "checkpoint-height",
-            "checkpoint-hash",
             "count",
             "prefix",
             "record",
@@ -409,8 +397,6 @@ mod tests {
             match case {
                 "format" => bytes[0] ^= 1,
                 "network" => bytes[8] ^= 1,
-                "checkpoint-height" => bytes[12] ^= 1,
-                "checkpoint-hash" => bytes[16] ^= 1,
                 "count" => bytes[48..56].copy_from_slice(&u64::MAX.to_le_bytes()),
                 "prefix" => bytes.truncate(20),
                 "record" => bytes.truncate(56 + 40),
@@ -453,29 +439,18 @@ mod tests {
                 ..checkpoint()
             },
         ] {
-            assert!(HeaderStore::open(&path, checkpoint).is_err());
+            let error = HeaderStore::open(&path, checkpoint).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(
+                error.to_string(),
+                "stored checkpoint does not match the selected checkpoint"
+            );
             assert_eq!(fs::read(&path).unwrap(), before);
         }
     }
 
     #[test]
-    fn divergent_or_oversized_batches_preserve_all_committed_progress() {
-        let directory = Directory::new();
-        let path = directory.file();
-        let first = seeded(&path);
-        let before = fs::read(&path).unwrap();
-        let mut store = HeaderStore::open(&path, checkpoint()).unwrap();
-        let next = fixture(1);
-        let divergent = fixture(0);
-        assert!(store.append(&[next, divergent]).is_err());
-        assert!(store.append(&vec![next; 2001]).is_err());
-        assert_eq!(fs::read(&path).unwrap(), before);
-        assert_eq!(store.header_count(), 1);
-        assert_eq!(store.tip().hash, header_hash(&first));
-    }
-
-    #[test]
-    fn invalid_work_after_a_valid_prefix_does_not_commit_any_part_of_the_batch() {
+    fn rejected_batches_preserve_committed_file_and_tip() {
         let directory = Directory::new();
         let path = directory.file();
         let first = seeded(&path);
@@ -486,13 +461,19 @@ mod tests {
         invalid_work[76] ^= 1;
         // Its previous hash still names the valid first header of this batch.
         assert_eq!(invalid_work[4..36], header_hash(&next));
-        let error = store.append(&[next, invalid_work]).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("proof"), "{error}");
-        assert_eq!(fs::read(&path).unwrap(), before);
-        assert_eq!(store.header_count(), 1);
-        assert_eq!(store.tip().height, CHECKPOINT_HEIGHT + 1);
-        assert_eq!(store.tip().hash, header_hash(&first));
+        for (batch, diagnostic) in [
+            (vec![next, first], "diverge"),
+            (vec![next; 2001], "exceeds 2000"),
+            (vec![next, invalid_work], "proof"),
+        ] {
+            let error = store.append(&batch).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(error.to_string().contains(diagnostic), "{error}");
+            assert_eq!(fs::read(&path).unwrap(), before);
+            assert_eq!(store.header_count(), 1);
+            assert_eq!(store.tip().height, CHECKPOINT_HEIGHT + 1);
+            assert_eq!(store.tip().hash, header_hash(&first));
+        }
     }
 
     #[test]

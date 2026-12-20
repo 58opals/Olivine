@@ -2,6 +2,7 @@
 use super::*;
 
 #[path = "../json.rs"]
+#[allow(dead_code, reason = "Fixtures use only the snapshot decoder.")]
 mod fixture_json;
 use fixture_json::{Limits, Value};
 

@@ -26,12 +26,23 @@ pub(crate) struct Directory {
     sources: Mutex<SourcePins>,
 }
 
-struct WriterLock(File);
+pub(crate) struct WriterLock(File);
+
+impl WriterLock {
+    pub(crate) fn try_acquire(file: File) -> Result<Self, TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+
+    pub(crate) fn file(&self) -> &File {
+        &self.0
+    }
+}
 
 impl Drop for WriterLock {
     fn drop(&mut self) {
-        // A child can briefly retain the descriptor before exec. Release the
-        // lock once the last wallet writer or listener lease has finished.
+        // Release promptly even if a child still holds a copy of the open file
+        // description before exec.
         let _ = self.0.unlock();
     }
 }
@@ -297,7 +308,7 @@ impl Directory {
             open_existing()?
         };
         private_file(&lock.metadata()?, owner)?;
-        lock.try_lock().map_err(|error| match error {
+        let lock = WriterLock::try_acquire(lock).map_err(|error| match error {
             TryLockError::WouldBlock => {
                 io::Error::new(io::ErrorKind::WouldBlock, "wallet writer is already in use")
             }
@@ -306,7 +317,7 @@ impl Directory {
         let result = Self {
             path: path.to_owned(),
             owner,
-            lock: Arc::new(WriterLock(lock)),
+            lock: Arc::new(lock),
             directory,
             sources: Mutex::new(SourcePins::default()),
         };
@@ -697,12 +708,8 @@ impl PrivateStateFile {
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         let parent = Self::parent(path)?;
         let (directory, owner) = open_private_root(parent)?;
-        directory.try_lock().map_err(io::Error::other)?;
-        Self::with_directory(
-            path,
-            StateFileDirectory::Owned(WriterLock(directory)),
-            owner,
-        )
+        let lock = WriterLock::try_acquire(directory).map_err(io::Error::other)?;
+        Self::with_directory(path, StateFileDirectory::Owned(lock), owner)
     }
 
     pub(crate) fn under_directory_lock(

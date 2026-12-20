@@ -325,13 +325,7 @@ fn prepare_with_output(
         ("authority_state", string("unlocked")),
         ("authority_selection", string(authority_selection)),
         ("network_configuration", string(network)),
-        (
-            "network_profile",
-            string(match layout.profile {
-                Profile::Mainnet => "mainnet",
-                Profile::Chipnet => "chipnet",
-            }),
-        ),
+        ("network_profile", string(layout.profile.name())),
         (
             "sync_coverage",
             string(if account.scan_complete {

@@ -29,6 +29,8 @@ pub mod hkdf;
 pub mod hmac;
 mod https;
 mod json;
+#[cfg(test)]
+mod json_conformance;
 mod macos_paths;
 #[cfg(target_os = "macos")]
 mod macos_socket;

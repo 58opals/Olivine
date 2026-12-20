@@ -1,7 +1,8 @@
 //! Files used by the legacy and contextual header snapshot stores.
+use crate::hash::Sha256;
 use std::{
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -19,6 +20,16 @@ pub(crate) fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 
 pub(crate) fn sync_directory(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
+}
+
+pub(crate) fn write_hashed(
+    writer: &mut impl Write,
+    engine: &mut Sha256,
+    bytes: &[u8],
+) -> io::Result<()> {
+    writer.write_all(bytes)?;
+    engine.update(bytes);
+    Ok(())
 }
 
 pub(crate) struct TemporaryFile {

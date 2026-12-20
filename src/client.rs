@@ -11,7 +11,7 @@ use crate::protocol::{
     parse_version, read_message, sha256d, write_message,
 };
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Checkpoint {
     pub height: u32,
     pub hash: [u8; 32],

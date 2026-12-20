@@ -1614,7 +1614,7 @@ impl Layout {
     fn hold_idle_writers(
         &self,
     ) -> Result<(
-        crate::chain_store::WriterLock,
+        crate::wallet_disk::WriterLock,
         crate::wallet_disk::Directory,
     )> {
         // Socket names are removed before the old process releases the

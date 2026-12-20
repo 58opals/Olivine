@@ -3,7 +3,6 @@
 use super::{AUTHORITY_OFFLINE, Layout, Owner, OwnerContext, Result, connection, mode, output};
 use crate::{
     authority::Policy,
-    contextual::Profile,
     local_protocol::{Command, PeerError, ProcessState, Reply, SetupAccount, SetupRecoveryBalance},
     wallet::ReadRequest,
     wallet_freshness::Blocker,
@@ -47,10 +46,7 @@ fn write_version(text: &mut String, reply: Result<Reply>) {
 
 fn unlocked(layout: &Layout, client: &str, owner: &Owner<'_>) -> Result<()> {
     let recovery = owner.recovery()?;
-    let profile = match layout.profile {
-        Profile::Mainnet => "mainnet",
-        Profile::Chipnet => "chipnet",
-    };
+    let profile = layout.profile.name();
     let mut text = format!(
         "Wallet is unlocked.\nNetwork: {profile}\nWallet ID: {}\nAccount ID: {}\nRecovery generation: {}\n",
         hex(&owner.wallet_id),

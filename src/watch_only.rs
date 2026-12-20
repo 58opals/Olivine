@@ -12,15 +12,16 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     net::SocketAddr,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
 use crate::{
     contextual::Profile,
+    file_metadata::same_inode,
     json::{self, Limits, Value, object, string},
     wallet_scan::{ChainPoint, Totals, TransactionRecord, Utxo},
+    wallet_state::{hex, unhex},
 };
 
 #[cfg(target_os = "macos")]
@@ -162,7 +163,7 @@ fn read_context(path: &Path) -> Option<Vec<[u8; 80]>> {
     }
     let file = File::open(path).ok()?;
     let held = file.metadata().ok()?;
-    if !held.is_file() || (held.dev(), held.ino()) != (listed.dev(), listed.ino()) {
+    if !held.is_file() || !same_inode(&held, &listed) {
         return None;
     }
     let mut bytes = Vec::new();
@@ -285,21 +286,7 @@ fn integer(fields: &[(String, Value)], name: &str) -> Option<u32> {
 }
 
 fn decode_hex<const N: usize>(input: &str) -> Option<[u8; N]> {
-    if input.len() != N * 2 {
-        return None;
-    }
-    fn nibble(byte: u8) -> Option<u8> {
-        match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            _ => None,
-        }
-    }
-    let mut output = [0; N];
-    for (byte, pair) in output.iter_mut().zip(input.as_bytes().as_chunks::<2>().0) {
-        *byte = nibble(pair[0])? << 4 | nibble(pair[1])?;
-    }
-    Some(output)
+    unhex(input).ok()
 }
 
 fn serve(
@@ -404,15 +391,11 @@ impl Reply {
     }
 
     fn value(&self, status: &str, accounting: Option<(&str, Value)>) -> Value {
-        let network = match self.profile {
-            Profile::Mainnet => "mainnet",
-            Profile::Chipnet => "chipnet",
-        };
         let mut fields = vec![
             ("version".into(), number(self.version)),
             ("id".into(), number(self.id)),
             ("state".into(), string(status)),
-            ("network".into(), string(network)),
+            ("network".into(), string(self.profile.name())),
             (
                 "checkpoint".into(),
                 point(
@@ -479,17 +462,9 @@ fn number(value: impl ToString) -> Value {
     Value::Number(value.to_string())
 }
 
-fn hex(bytes: impl IntoIterator<Item = u8>) -> String {
-    use std::fmt::Write as _;
-    let mut result = String::new();
-    for byte in bytes {
-        write!(result, "{byte:02x}").expect("writing to String succeeds");
-    }
-    result
-}
-
-fn hash_string(hash: [u8; 32]) -> Value {
-    string(hex(hash.into_iter().rev()))
+fn hash_string(mut hash: [u8; 32]) -> Value {
+    hash.reverse();
+    string(hex(&hash))
 }
 
 fn point(height: u32, hash: [u8; 32]) -> Value {
@@ -532,7 +507,7 @@ fn projected_view(
                 ("transactionID", hash_string(row.outpoint.txid)),
                 ("index", number(row.outpoint.index)),
                 ("satoshis", number(row.amount_sat)),
-                ("script", string(hex(*script))),
+                ("script", string(hex(script))),
                 ("height", number(row.creation_point.height)),
                 ("coinbase", Value::Bool(row.coinbase)),
                 (
@@ -546,7 +521,7 @@ fn projected_view(
         ("tip", point(tip.height, tip.hash)),
         (
             "scripts",
-            Value::Array(scripts.iter().map(|script| string(hex(*script))).collect()),
+            Value::Array(scripts.iter().map(|script| string(hex(script))).collect()),
         ),
         ("satoshis", number(totals.confirmed_sat)),
         ("immatureSatoshis", number(totals.immature_sat)),

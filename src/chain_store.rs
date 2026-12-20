@@ -14,7 +14,8 @@ use crate::{
     contextual::{Clock, Profile},
     file_metadata::{same_inode, same_read},
     hash::{Sha256, sha256, sha256d},
-    header_files::{TemporaryFile, parent, suffixed, sync_directory},
+    header_files::{TemporaryFile, parent, suffixed, sync_directory, write_hashed},
+    wallet_disk::WriterLock,
 };
 
 const MAGIC: &[u8; 8] = b"OLIVCHN1";
@@ -103,7 +104,8 @@ impl ChainStore {
         if exists_regular(path)? {
             return Err(Error::AlreadyExists);
         }
-        let (temporary, digest) = write_snapshot(path, &chain, 1)?;
+        let download_cursor = chain.latest_inserted_tip().hash;
+        let (temporary, digest) = write_snapshot(path, &chain, 1, download_cursor)?;
         // Same-directory create-only publication avoids rename's overwrite
         // semantics. Both names refer to the already synced complete inode.
         match fs::hard_link(&temporary.path, path) {
@@ -121,7 +123,7 @@ impl ChainStore {
         Ok(Self {
             path: path.to_owned(),
             lock_path,
-            download_cursor: chain.latest_inserted_tip().hash,
+            download_cursor,
             chain,
             sequence: 1,
             digest,
@@ -347,7 +349,7 @@ impl ChainStore {
             .checked_add(1)
             .ok_or(Error::Invalid("contextual store sequence exhausted"))?;
         let (mut temporary, digest) =
-            write_snapshot_at(&self.path, &candidate, sequence, download_cursor)?;
+            write_snapshot(&self.path, &candidate, sequence, download_cursor)?;
         let source = Source {
             file: temporary.file.as_ref().unwrap().try_clone()?,
             length: temporary.file.as_ref().unwrap().metadata()?.len(),
@@ -423,7 +425,7 @@ impl<'a> CheckpointHeaders<'a> {
             .mode(0o600)
             .open(&lock_path)?;
         let lock = WriterLock::try_acquire(lock).map_err(io::Error::other)?;
-        lock.0.sync_all()?;
+        lock.file().sync_all()?;
         check_lock(&lock_path, &lock)?;
         crate::wallet_disk::verify_directory(parent, owner, &directory)?;
         crate::wallet_disk::publish_private_new(parent, name, self.bytes)?;
@@ -627,14 +629,6 @@ fn write_snapshot(
     target: &Path,
     chain: &Chain,
     sequence: u64,
-) -> Result<(TemporaryFile, [u8; 32]), Error> {
-    write_snapshot_at(target, chain, sequence, chain.latest_inserted_tip().hash)
-}
-
-fn write_snapshot_at(
-    target: &Path,
-    chain: &Chain,
-    sequence: u64,
     download_cursor: chain::Hash,
 ) -> Result<(TemporaryFile, [u8; 32]), Error> {
     if chain.tip(&download_cursor).is_none() {
@@ -664,11 +658,9 @@ fn write_snapshot_at(
     let digest;
     {
         let mut writer = BufWriter::new(temporary.file.as_mut().unwrap());
-        writer.write_all(&prefix)?;
-        engine.update(&prefix);
+        write_hashed(&mut writer, &mut engine, &prefix)?;
         for header in chain.context().iter().chain(chain.insertion_headers()) {
-            writer.write_all(header)?;
-            engine.update(header);
+            write_hashed(&mut writer, &mut engine, header)?;
         }
         digest = sha256(&engine.finalize());
         writer.write_all(&digest)?;
@@ -709,23 +701,6 @@ fn exists_regular(path: &Path) -> Result<bool, Error> {
     }
 }
 
-pub(crate) struct WriterLock(File);
-
-impl WriterLock {
-    fn try_acquire(file: File) -> Result<Self, TryLockError> {
-        file.try_lock()?;
-        Ok(Self(file))
-    }
-}
-
-impl Drop for WriterLock {
-    fn drop(&mut self) {
-        // A child can briefly inherit the open file description before exec.
-        // Unlock now so closing this descriptor releases the writer immediately.
-        let _ = self.0.unlock();
-    }
-}
-
 fn acquire_lock(path: &Path, create: bool) -> Result<WriterLock, Error> {
     if !exists_regular(path)? && !create {
         return Err(Error::Invalid(
@@ -752,7 +727,7 @@ fn acquire_lock(path: &Path, create: bool) -> Result<WriterLock, Error> {
 
 fn check_lock(path: &Path, lock: &WriterLock) -> Result<(), Error> {
     let current = fs::symlink_metadata(path)?;
-    let held = lock.0.metadata()?;
+    let held = lock.file().metadata()?;
     if !current.is_file() || !held.is_file() || !same_inode(&current, &held) {
         return Err(Error::Invalid("contextual store lock path was replaced"));
     }
@@ -762,40 +737,12 @@ fn check_lock(path: &Path, lock: &WriterLock) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        process::Command,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    struct Directory(PathBuf);
-    impl Directory {
-        fn new() -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "olivine-context-publication-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&path).unwrap();
-            Self(path)
-        }
-        fn path(&self) -> PathBuf {
-            self.0.join("state")
-        }
-    }
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
+    use crate::test_fixture::{ScratchDirectory, hex_bytes};
+    use std::process::Command;
 
     fn headers(text: &str) -> Vec<[u8; 80]> {
         text.lines()
-            .map(|line| {
-                std::array::from_fn(|index| {
-                    u8::from_str_radix(&line[index * 2..index * 2 + 2], 16).unwrap()
-                })
-            })
+            .map(|line| hex_bytes(line).try_into().unwrap())
             .collect()
     }
     fn context() -> Vec<[u8; 80]> {
@@ -811,8 +758,8 @@ mod tests {
     fn checkpoint_preserves_exact_progressed_headers_and_uses_fresh_lock() {
         use std::os::unix::fs::DirBuilderExt;
 
-        let dir = Directory::new();
-        let path = dir.path();
+        let dir = ScratchDirectory::new("olivine-context-publication");
+        let path = dir.path("state");
         let context = context();
         let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
         store.replay_batch(&descendants()[..2]).unwrap();
@@ -838,8 +785,8 @@ mod tests {
         assert_eq!(reopened.chain(), store.chain());
         assert_eq!(reopened.sequence(), store.sequence());
         assert!(!crate::file_metadata::same_node(
-            &store.lock.0.metadata().unwrap(),
-            &reopened.lock.0.metadata().unwrap()
+            &store.lock.file().metadata().unwrap(),
+            &reopened.lock.file().metadata().unwrap()
         ));
         assert!(matches!(
             validated.install(&destination),
@@ -849,8 +796,8 @@ mod tests {
 
     #[test]
     fn post_rename_directory_sync_failure_stops_further_publication_until_reopen() {
-        let dir = Directory::new();
-        let path = dir.path();
+        let dir = ScratchDirectory::new("olivine-context-publication");
+        let path = dir.path("state");
         let context = context();
         let batch = descendants();
         let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
@@ -885,8 +832,8 @@ mod tests {
 
     #[test]
     fn dependent_source_verification_refuses_replaced_snapshot_and_lock() {
-        let dir = Directory::new();
-        let path = dir.path();
+        let dir = ScratchDirectory::new("olivine-context-publication");
+        let path = dir.path("state");
         let mut store = ChainStore::create(&path, Profile::Mainnet, &context()).unwrap();
         let original = fs::read(&path).unwrap();
         store.replay_batch(&descendants()[..2]).unwrap();
@@ -914,8 +861,8 @@ mod tests {
     #[test]
     fn source_checks_after_content_read_refuse_intervening_changes() {
         for change in ["append", "replace", "lock"] {
-            let dir = Directory::new();
-            let path = dir.path();
+            let dir = ScratchDirectory::new("olivine-context-publication");
+            let path = dir.path("state");
             let store = ChainStore::create(&path, Profile::Mainnet, &context()).unwrap();
             let original = fs::read(&path).unwrap();
             let result = store.verify_current_read(|| match change {
@@ -950,13 +897,13 @@ mod tests {
 
     #[test]
     fn closing_store_unlocks_while_another_descriptor_is_open() {
-        let dir = Directory::new();
-        let path = dir.path();
+        let dir = ScratchDirectory::new("olivine-context-publication");
+        let path = dir.path("state");
         let context = context();
         let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
         store.replay_batch(&descendants()[..2]).unwrap();
         let cursor = store.download_tip();
-        let shared_descriptor = store.lock.0.try_clone().unwrap();
+        let shared_descriptor = store.lock.file().try_clone().unwrap();
         assert!(matches!(
             ChainStore::open(&path, Profile::Mainnet, &context),
             Err(Error::Io(error)) if error.kind() == io::ErrorKind::WouldBlock
@@ -979,13 +926,15 @@ mod tests {
             let store = ChainStore::open(&path, Profile::Mainnet, &context).unwrap();
             let mut candidate = store.chain.clone();
             candidate.replay_batch(&batch[2..4]).unwrap();
-            let (_temporary, _) = write_snapshot(&path, &candidate, store.sequence + 1).unwrap();
+            let cursor = candidate.latest_inserted_tip().hash;
+            let (_temporary, _) =
+                write_snapshot(&path, &candidate, store.sequence + 1, cursor).unwrap();
             // Deliberately skip destructors after the real data-file sync,
             // before publication. OS exit releases the actual writer lock.
             std::process::exit(73);
         }
-        let dir = Directory::new();
-        let path = dir.path();
+        let dir = ScratchDirectory::new("olivine-context-publication");
+        let path = dir.path("state");
         let context = context();
         let batch = descendants();
         let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();
@@ -1028,12 +977,7 @@ mod tests {
 
     fn snapshot_bytes(text: &str) -> Vec<u8> {
         let text: String = text.split_whitespace().collect();
-        text.as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-            .collect()
+        hex_bytes(&text)
     }
 
     #[test]
@@ -1058,8 +1002,8 @@ mod tests {
                 include_str!("../tests/fixtures/sync-contextual-chipnet-known-cursor2-v2.hex"),
             ),
         ] {
-            let dir = Directory::new();
-            let path = dir.path();
+            let dir = ScratchDirectory::new("olivine-context-publication");
+            let path = dir.path("state");
             drop(ChainStore::create(&path, profile, &context).unwrap());
             let legacy = snapshot_bytes(legacy);
             fs::write(&path, &legacy).unwrap();
@@ -1130,8 +1074,8 @@ mod tests {
 
     #[test]
     fn cursor_only_publication_keeps_source_and_uncertainty_gates() {
-        let dir = Directory::new();
-        let path = dir.path();
+        let dir = ScratchDirectory::new("olivine-context-publication");
+        let path = dir.path("state");
         let context = context();
         let batch = descendants();
         let mut store = ChainStore::create(&path, Profile::Mainnet, &context).unwrap();

@@ -73,7 +73,7 @@ impl Generation {
         )
         .ok_or(Error::Uncertain)?;
         Ok(object([
-            ("generation", string(hex(self.token))),
+            ("generation", string(hex(&self.token))),
             ("offset", number(offset)),
             ("historyCount", number(history.len())),
             ("utxoCount", number(utxos.len())),
