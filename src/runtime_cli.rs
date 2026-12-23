@@ -511,8 +511,19 @@ fn request(profile: Profile, method: &str, params: &str) -> Parsed<Request> {
     )
     .map_err(|_| Usage)
 }
-fn stdout(bytes: &[u8]) -> bool {
-    io::stdout().lock().write_all(bytes).is_ok()
+fn write_stdout(response: Option<&[u8]>) -> ExitCode {
+    write_response(&mut io::stdout().lock(), response)
+}
+fn write_response(output: &mut impl Write, response: Option<&[u8]>) -> ExitCode {
+    match response {
+        Some(bytes) if output.write_all(bytes).is_ok() => ExitCode::SUCCESS,
+        // A failed write may have already emitted a prefix of the response.
+        Some(_) => ExitCode::FAILURE,
+        None => {
+            let _ = output.write_all(UNAVAILABLE);
+            ExitCode::FAILURE
+        }
+    }
 }
 fn client(result: Result<Reply, local_client::ClientError>) -> ExitCode {
     client_with(&mut io::stdout().lock(), result)
@@ -535,8 +546,7 @@ fn client_with(
             };
         }
     }
-    let _ = output.write_all(UNAVAILABLE);
-    ExitCode::FAILURE
+    write_response(output, None)
 }
 fn client_with_fee_rate(
     output: &mut impl Write,
@@ -617,25 +627,13 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         }
     };
     match action {
-        Action::Help => {
-            if stdout(HELP.as_bytes()) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
-        }
-        Action::VerifyRecoveryHelp => {
-            if stdout(recovery::VERIFY_HELP.as_bytes()) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
-        }
+        Action::Help => write_stdout(Some(HELP.as_bytes())),
+        Action::VerifyRecoveryHelp => write_stdout(Some(recovery::VERIFY_HELP.as_bytes())),
         Action::Initialize { profile, directory } => {
             let initialized = {
                 let material = match local_client::read_unlock_stdin() {
                     Ok(material) => material,
-                    Err(error) => return client(Err(error)),
+                    Err(_) => return write_stdout(None),
                 };
                 let wallet =
                     olivine::wallet::Wallet::create(&directory, profile, material.as_bytes());
@@ -643,15 +641,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
                 // Release the short-lived writer before the first ACK byte.
                 wallet.map(drop)
             };
-            if initialized.is_err() {
-                client(Err(local_client::ClientError))
-            } else if stdout(INITIALIZED) {
-                ExitCode::SUCCESS
-            } else {
-                // Creation completed. Output failure never rolls it back or
-                // appends another result to an already accepted prefix.
-                ExitCode::FAILURE
-            }
+            write_stdout(initialized.is_ok().then_some(INITIALIZED))
         }
         Action::Recover {
             profile,
@@ -678,27 +668,13 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             store,
             context,
         } => {
-            let created = super::verify::load_context(&context).and_then(|headers| {
-                ChainStore::create(&store, profile, &headers)
-                    .map(drop)
-                    .map_err(io::Error::other)
-            });
-            if created.is_err() {
-                client(Err(local_client::ClientError))
-            } else if stdout(CHAIN_STORE_INITIALIZED) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
+            let created = super::verify::load_context(&context)
+                .is_ok_and(|headers| ChainStore::create(&store, profile, &headers).is_ok());
+            write_stdout(created.then_some(CHAIN_STORE_INITIALIZED))
         }
         Action::RecoverEndpoints { profile, directory } => {
-            if olivine::wallet::Wallet::recover_local_endpoints(&directory, profile).is_err() {
-                client(Err(local_client::ClientError))
-            } else if stdout(ENDPOINTS_RECOVERED) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
+            let recovered = olivine::wallet::Wallet::recover_local_endpoints(&directory, profile);
+            write_stdout(recovered.is_ok().then_some(ENDPOINTS_RECOVERED))
         }
         Action::InspectOwner { profile, directory } => {
             let result = runtime_client::inspect_owner(&directory, profile);

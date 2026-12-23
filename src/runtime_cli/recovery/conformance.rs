@@ -28,16 +28,19 @@ fn recovery_output_failure_keeps_only_the_accepted_fixed_ack_prefix() {
             limit,
             bytes: Vec::new(),
         };
-        assert_eq!(finish(&mut output, Ok(())), ExitCode::FAILURE);
+        assert_eq!(
+            write_response(&mut output, Some(RECOVERED)),
+            ExitCode::FAILURE
+        );
         assert_eq!(output.bytes, RECOVERED[..limit]);
     }
     let mut output = Vec::new();
-    assert_eq!(finish(&mut output, Ok(())), ExitCode::SUCCESS);
+    assert_eq!(
+        write_response(&mut output, Some(RECOVERED)),
+        ExitCode::SUCCESS
+    );
     assert_eq!(output, RECOVERED);
     output.clear();
-    assert_eq!(
-        finish(&mut output, Err(local_client::ClientError)),
-        ExitCode::FAILURE
-    );
+    assert_eq!(write_response(&mut output, None), ExitCode::FAILURE);
     assert_eq!(output, UNAVAILABLE);
 }

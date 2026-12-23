@@ -14,18 +14,6 @@ Pass the recovery package passphrase as 16–1024 raw bytes through a protected 
 A match returns the verified file's SHA-256. The command creates no wallet and makes no connection.
 ";
 
-fn finish(output: &mut impl Write, recovered: Result<(), local_client::ClientError>) -> ExitCode {
-    if recovered.is_err() {
-        return super::client_with(output, Err(local_client::ClientError));
-    }
-    if output.write_all(RECOVERED).is_ok() {
-        ExitCode::SUCCESS
-    } else {
-        // The new store can already be complete. Never append, repeat or undo.
-        ExitCode::FAILURE
-    }
-}
-
 pub(super) fn run(profile: Profile, directory: &Path, path: &Path) -> ExitCode {
     let recovered = (|| {
         let (recovery, new) = local_client::read_recovery_stdin()?;
@@ -43,7 +31,7 @@ pub(super) fn run(profile: Profile, directory: &Path, path: &Path) -> ExitCode {
     })();
     // The effect scope owns every input and returned writer on every outcome.
     // Only a secret-free Result<()> reaches the first public output byte.
-    finish(&mut io::stdout().lock(), recovered)
+    write_stdout(recovered.is_ok().then_some(RECOVERED))
 }
 
 pub(super) fn verify(
@@ -69,17 +57,13 @@ pub(super) fn verify(
     })();
     // Only the public verification result survives protected input.
     let Ok(package_sha256) = result else {
-        return super::client(Err(local_client::ClientError));
+        return write_stdout(None);
     };
     let receipt = format!(
         "{{\"ok\":true,\"data\":{{\"address_matches\":true,\"package_sha256\":\"{}\"}}}}\n",
         hex(&package_sha256)
     );
-    if stdout(receipt.as_bytes()) {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    write_stdout(Some(receipt.as_bytes()))
 }
 
 #[cfg(test)]

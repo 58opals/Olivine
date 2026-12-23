@@ -2,7 +2,10 @@
 
 use super::*;
 use crate::initialize::hex;
-use std::os::unix::fs::FileTypeExt;
+use std::{
+    os::{fd::OwnedFd, unix::fs::FileTypeExt},
+    process::ExitStatus,
+};
 
 const OWNER_PASSWORD: &[u8] = b"independent disposable owner password";
 const SEED_PASSPHRASE: &[u8] = b"disposable recovery phrase extension";
@@ -21,6 +24,34 @@ struct Enrollment {
     root: Temporary,
     directory: PathBuf,
     activated: bool,
+}
+
+struct ReadyWriter(Child);
+
+impl ReadyWriter {
+    fn wait(&mut self) -> io::Result<ExitStatus> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = self.0.try_wait()? {
+                return Ok(status);
+            }
+            if Instant::now() >= deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for ReadyWriter {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            if let Err(error) = self.wait() {
+                eprintln!("could not reap disposable writer: {error}");
+            }
+        }
+    }
 }
 
 impl Enrollment {
@@ -119,6 +150,28 @@ impl Enrollment {
 
     fn writer(&self) -> PathBuf {
         self.directory.join("r/wallet")
+    }
+
+    fn start_writer(&self, pin: &str) -> ReadyWriter {
+        let (mut receipt, output) = UnixStream::pair().unwrap();
+        // Match the setup lifecycle's writer readiness budget.
+        receipt
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        let writer = ReadyWriter(
+            self.setup("__local-enrollment-writer", &["--expected-connection", pin])
+                .current_dir(&self.directory)
+                .stdout(Stdio::from(OwnedFd::from(output)))
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn disposable writer"),
+        );
+        let mut ready = [0];
+        receipt
+            .read_exact(&mut ready)
+            .expect("disposable writer readiness receipt");
+        assert_eq!(&ready, b"R");
+        writer
     }
 
     fn stop(&self) {
@@ -325,8 +378,28 @@ fn local_registration_resumes_one_grant_and_concurrent_stdio_reopens_writer() {
     ));
     let reference = super::fixture();
     let frames = member(&reference, "frames");
+    // Give both cold launchers one startup budget before timing protocol replies.
+    let startup_deadline = Instant::now() + Duration::from_secs(30);
     let mut one = Bridge::stdio(launch(&entry));
     let mut two = Bridge::stdio(launch(&entry));
+    let ping = string(frames, "before_cancel_ping");
+    let pong = string(frames, "before_cancel_pong").as_bytes();
+    one.send(ping);
+    two.send(ping);
+    for (client, bridge) in [("first", &one), ("second", &two)] {
+        let remaining = startup_deadline
+            .checked_duration_since(Instant::now())
+            .expect("cold MCP startup deadline elapsed");
+        let (replies, _) = bridge.frames.as_ref().unwrap();
+        let ready = replies
+            .recv_timeout(remaining)
+            .unwrap_or_else(|error| panic!("{client} cold MCP readiness pong: {error}"));
+        assert!(ready == pong, "{client} exact startup pong");
+    }
+    assert!(
+        Instant::now() <= startup_deadline,
+        "cold MCP startup exceeded its deadline"
+    );
     one.initialize(frames);
     modern::send(&mut two, &modern::frame("1", "server/discover", ""));
     let discovery = object(&two.line());
@@ -461,7 +534,8 @@ fn local_owner_vault_opens_independently_and_expiry_closes_connections() {
             .unwrap()
             .as_secs()
     };
-    let expiry = seconds() + 25;
+    // Leave time for enrollment, vault recovery, and the first authenticated read.
+    let expiry = seconds() + 60;
     fixture.create("full-delegation", Some(expiry));
     let words = fixture.words();
     success(fixture.verify(&words, SEED_PASSPHRASE));
@@ -488,15 +562,27 @@ fn local_owner_vault_opens_independently_and_expiry_closes_connections() {
     );
 
     let entry = fixture.launcher();
+    let pin = text(array(member(&entry, "args")).last().unwrap());
+    let mut writer = fixture.start_writer(pin);
     let mut bridge = Bridge::open(launch(&entry), member(&super::fixture(), "frames"));
     wallet(&mut bridge, "before-expiry");
-    let remaining = expiry.saturating_sub(seconds());
+    let before_expiry = seconds();
+    assert!(
+        before_expiry < expiry,
+        "the authenticated read finished at or after expiry"
+    );
+    let remaining = expiry - before_expiry;
     thread::sleep(Duration::from_secs(remaining + 1));
+    assert!(
+        seconds() >= expiry,
+        "the refusal checks require an expired grant"
+    );
     let denied = bridge.tool_content("after-expiry", "list_wallets", "{}");
     assert!(matches!(member(&denied, "ok"), Value::Bool(false)));
     refuse(run_with_input(launch(&entry), None));
     bridge.finish_cleanly();
     fixture.stop();
+    assert!(writer.wait().expect("reap disposable writer").success());
     refuse(run_with_input(launch(&entry), None));
     fixture.activated = false;
 }
